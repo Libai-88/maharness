@@ -225,7 +225,7 @@ export class AgentRunner {
             opts.task?.objective ??
             opts.messages.findLast((message) => message.role === 'user' && message.context?.source === 'user')?.content ??
             '';
-          if (/^(?:team_create|role_directory|role_assume|run_parallel|run_subagent)$/.test(tool.name)) return true;
+          if (/^(?:run_parallel|run_subagent)$/.test(tool.name)) return true; if (/^(?:team_create|role_directory|role_assume)$/.test(tool.name)) return /团队|分工|协作|角色|组队|组织/i.test(objective);
           if (/^item_/.test(tool.name)) return /待办|日程|日历|提醒|\btodo\b|\bcalendar\b/i.test(objective);
           if (['create_document', 'patch_document'].includes(tool.name))
             return /\b(?:docx|xlsx|pptx|csv|word|excel|powerpoint|office)\b|幻灯片|工作簿|电子表格|文档编辑/i.test(objective);
