@@ -6,15 +6,6 @@ import type { Session } from '../kernel/types';
 import type { ToolDef } from '../kernel/types';
 import type { TaskPluginService } from '../kernel/task-plugins';
 import type { Store } from './db';
-import type { OrganizationService } from './services/organization/service';
-
-export interface OrganizationRunBinding {
-  workOrderId: string;
-  assignmentContractId: string;
-  organizationRoleId: string;
-  teamCycleId?: string;
-  cachePrefixHash?: string;
-}
 
 export class RunError extends Error {
   constructor(
@@ -39,7 +30,6 @@ export interface RunEnvironment {
   tools?(): ToolDef[];
   maxDepth?: number;
   executionSlots?: number;
-  organization?: OrganizationService;
 }
 
 export type { ChildRunFallback };

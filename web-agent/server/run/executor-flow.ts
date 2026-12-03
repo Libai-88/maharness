@@ -133,7 +133,6 @@ export async function shutdownRun(
     RUN_TERMINAL.has(terminal.status) &&
     (terminal.status === 'cancelled' || abort.signal.aborted || terminal.status === 'failed')
   )
-    runtime.env.organization?.finalizeRun(terminal);
   runtime.env.store.touchSession(record.sessionId);
   if (!abort.signal.aborted) abort.abort('run_finished');
 }

@@ -60,7 +60,7 @@ export { STORAGE_CAPACITY_THRESHOLDS } from './health';
 export function registerRoutes(app: Express, kernel: Kernel, store: Store, tracker?: ClientTracker, scheduler?: Scheduler): RunService {
   app.use(express.json({ limit: '5mb' }));
 
-  const { automations, organization, experience, runTools } = createHostServices(kernel, store);
+  const { automations, experience, runTools } = createHostServices(kernel, store);
 
   const deps = {
     kernel,
@@ -68,7 +68,6 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
     tracker,
     ...(scheduler ? { scheduler } : {}),
     automations,
-    organization,
     experience,
     sseLimiter: new SseConnectionLimiter(Math.max(1, kernel.config.get<number>('sse.maxConnections', 8))),
     activeRunCount: () => activeRunCount(),
@@ -81,7 +80,6 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
     tools: runTools,
     maxDepth: kernel.config.get<number>('agent.maxDelegationDepth', 4),
     executionSlots: kernel.config.get<number>('agent.executionSlots', 16),
-    organization,
     workspace: (tenant) => tenantSandboxRoot(kernel.config.get<string>('sandboxRoot', kernel.rootDir), tenant),
     provider: (session, selected) => {
       const providers = getChatService(kernel)?.providers ?? [];

@@ -59,10 +59,9 @@ function buildChild(parent: RunRecord, tenant: string, request: ChildRunRequest,
 }
 
 /** 分工契约预算与请求预算取小，并同时预留父子两侧额度。 */
-function reserveBudgets(host: Host, parent: RunRecord, child: RunRecord, request: ChildRunRequest, contractId?: string, tenant?: string) {
-  const contract = contractId ? host.env.store.organization.getContract(contractId, tenant ?? parent.tenantId) : undefined;
-  const money = moneyBudget(request, contract);
-  const tokens = tokenBudget(request, contract);
+function reserveBudgets(host: Host, parent: RunRecord, child: RunRecord, request: ChildRunRequest) {
+  const money = request.budgetUsd;
+  const tokens = request.budgetTokens;
   child.budgetTokens = host.env.store.runs.reserveChildTokens(parent, child.id, tokens);
   if (
     child.budgetTokens !== undefined &&
@@ -73,20 +72,6 @@ function reserveBudgets(host: Host, parent: RunRecord, child: RunRecord, request
     throw new RunError(409, 'TEAM_BUDGET_INSUFFICIENT', '子任务 token 预算不能超过父任务预算');
   child.budgetUsd = host.env.store.runs.reserveChild(parent, child.id, money);
   child.budgetPolicy = parent.budgetPolicy;
-}
-
-function moneyBudget(request: ChildRunRequest, contract: { budgetUsd?: number } | undefined): number | undefined {
-  if (contract?.budgetUsd !== undefined && request.budgetUsd !== undefined && request.budgetUsd > contract.budgetUsd + 1e-10)
-    throw new RunError(409, 'TEAM_BUDGET_INSUFFICIENT', '子任务预算不能超过分工契约预算');
-  if (request.budgetUsd === undefined) return contract?.budgetUsd;
-  return Math.min(request.budgetUsd, contract?.budgetUsd ?? request.budgetUsd);
-}
-
-function tokenBudget(request: ChildRunRequest, contract: { budgetTokens?: number } | undefined): number | undefined {
-  if (contract?.budgetTokens !== undefined && request.budgetTokens !== undefined && request.budgetTokens > contract.budgetTokens)
-    throw new RunError(409, 'TEAM_BUDGET_INSUFFICIENT', '子任务 token 预算不能超过分工契约预算');
-  if (request.budgetTokens === undefined) return contract?.budgetTokens;
-  return Math.min(request.budgetTokens, contract?.budgetTokens ?? request.budgetTokens);
 }
 
 /** 插件继承：跟随显式请求并补齐依赖；只读子任务不允许继承写插件。 */
@@ -119,21 +104,9 @@ function persistChild(
   child: RunRecord,
   request: ChildRunRequest,
   readOnly: boolean,
-  tools: string[],
 ): RunEvent {
-  let contractId = request.assignmentContractId;
   return host.env.store.runs.transaction(() => {
-    if (host.env.organization) {
-      try {
-        contractId = host.env.organization.prepareDelegation(parent, child, request, tools).id;
-      } catch (error) {
-        if (error instanceof Error && 'code' in error && 'status' in error) {
-          throw new RunError(Number((error as { status: number }).status), String((error as { code: string }).code), error.message);
-        }
-        throw error;
-      }
-    }
-    reserveBudgets(host, parent, child, request, contractId, parent.tenantId);
+    reserveBudgets(host, parent, child, request);
     const event = host.env.store.runs.create(child);
     inheritPlugins(host, parent, child, request, readOnly);
     host.env.store.runs.saveCheckpoint(child.id, {
@@ -175,13 +148,8 @@ async function awaitChild(
     host.env.store.runs.releaseChild(child.id);
   }
   const finished = host.get(child.id, parent.tenantId);
-  let fallback: ChildRunFallback | undefined;
-  if (finished.status !== 'completed' && !execution.abort.signal.aborted) {
-    const reason = finished.error ?? `分支状态：${finished.status}`;
-    host.env.organization?.collapseToSolo(parent, reason);
-    const current = host.get(parent.id, parent.tenantId);
-    if (current.fallbackReason === 'ROLLBACK_TO_SOLO') fallback = host.env.organization?.soloTakeoverContract(current, reason);
-  }
+  const fallback: ChildRunFallback | undefined = undefined;
+
   return {
     runId: child.id,
     traceId: child.id,
@@ -217,7 +185,6 @@ export async function delegateRun(
     child,
     request,
     readOnly,
-    tools.map((tool) => tool.name),
   );
   host.publish(event);
   host.publish(host.env.store.runs.append(parent.id, 'child_created', { runId: child.id, objective: child.objective }));

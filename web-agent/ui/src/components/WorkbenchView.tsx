@@ -1,32 +1,24 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Activity,
   AlertCircle,
   ArrowRight,
-  Bot,
-  Building2,
   CheckCircle2,
-  CircleDollarSign,
   Clock3,
   ExternalLink,
   FileText,
   FolderKanban,
-  Gauge,
   ListTodo,
   Play,
   Plus,
   RefreshCw,
-  ShieldAlert,
   Sparkles,
-  TriangleAlert,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, subscribeEvents } from '../api';
 import { runLabels } from '../run-api';
 import { automationApi } from '../automation-api';
-import { workbenchApi, type WorkbenchItem, type WorkbenchProject, type WorkbenchSummary } from '../workbench-api';
+import { workbenchApi, type WorkbenchItem, type WorkbenchSummary } from '../workbench-api';
 import { materialApi } from '../material-api';
-import { experienceApi, type ExperienceFinding, type FindingStatus } from '../experience-api';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
@@ -35,30 +27,12 @@ import { Input } from './ui/input';
 import { Field, FieldLabel } from './ui/field';
 import { ScrollArea } from './ui/scroll-area';
 import { Skeleton } from './ui/skeleton';
-import { OrganizationDialog } from './OrganizationDialog';
 import { ExperienceFindingsPanel } from './ExperienceFindingsPanel';
 
 interface Props {
   onSession: (id: string) => void;
   onAutomations: () => void;
   onOpenWorkbench: () => void;
-}
-
-const roleStateLabels = {
-  ready: '可调度',
-  busy: '工作中',
-  waiting: '等待授权',
-  resting: '休整中',
-} as const;
-
-const contextPressureLabels = {
-  unknown: '未知',
-  normal: '正常',
-  high: '偏高',
-} as const;
-
-function ratio(value: number): string {
-  return `${Math.round(value * 100)}%`;
 }
 
 function ItemRow({
@@ -192,8 +166,6 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
       clearTimeout(timer);
     };
   }, [load]);
-  useEffect(() => {
-
   const addItem = async () => {
     const title = quick.trim();
     if (!title || busy) return;
@@ -273,7 +245,6 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
         className="mx-auto flex w-full max-w-6xl flex-col gap-5 p-4 md:p-6"
       data-testid="workbench-home"
       >
-        <>
           <header className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-xs font-medium text-muted-foreground">{summary!.today}</p>
@@ -291,11 +262,8 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
               </Button>
             </div>
           </header>
-        </>
 
 
-        <>
-          <>
             <div className="grid gap-4 lg:grid-cols-[1.35fr_.65fr]">
               <Card>
                 <CardHeader>
@@ -466,14 +434,6 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
               </Card>
             </div>
             <ExperienceFindingsPanel experience={summary!.experience} metrics={summary!.metrics} onSession={onSession} onChanged={load} />
-          </>
-        )}
-                  </div>
-                </CardContent>
-              </Card>
-            ) : null}
-          </>
-        </>
       </main>
     </Container>
   );

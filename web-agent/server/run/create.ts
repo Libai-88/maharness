@@ -4,7 +4,6 @@ import { resolve } from 'node:path';
 import type { LLMMessage, Session } from '../../kernel/types';
 import { RUN_TERMINAL, type RunRecord } from '../../kernel/run';
 import { RunError } from '../run-types';
-import type { OrganizationRunBinding } from '../run-types';
 import type { RunService } from '../run-service';
 
 export type CreateRunInput = {
@@ -26,7 +25,6 @@ export type CreateRunInput = {
   instructions?: string;
   toolNames?: string[];
   authorization?: { workspace: string; readOnly: boolean; profile: 'standard' | 'developer' };
-  organizationBinding?: OrganizationRunBinding;
 };
 
 type Host = RunService;
@@ -55,7 +53,6 @@ function fingerprintOf(input: CreateRunInput): string {
     input.deadlineAt ?? null,
     input.acceptance ?? null,
     input.frameworkChange?.id ?? null,
-    input.organizationBinding ?? null,
   ];
   if (input.materials?.length) parts.push(input.materials.map(({ id, version }) => ({ id, version })));
   if (input.origin) parts.push(input.origin);
@@ -94,9 +91,7 @@ function loadRework(host: Host, input: CreateRunInput, tenantId: string, session
   if (!input.reworkOfRunId) return undefined;
   const rework = host.get(input.reworkOfRunId, tenantId);
   if (
-    !host.env.organization ||
     rework.parentId ||
-    rework.origin?.kind === 'society' ||
     !RUN_TERMINAL.has(rework.status) ||
     rework.sessionId !== session.id ||
     resolve(rework.authorization.workspace) !== resolve(workspace)
@@ -174,15 +169,6 @@ function optionalRecordFields(args: RecordArgs): Partial<RunRecord> {
     ...(input.origin ? { origin: input.origin } : {}),
     ...(input.instructions ? { instructions: input.instructions } : {}),
     ...(input.toolNames?.length ? { toolNames: [...new Set(input.toolNames)] } : {}),
-    ...(input.organizationBinding
-      ? {
-          workOrderId: input.organizationBinding.workOrderId,
-          assignmentContractId: input.organizationBinding.assignmentContractId,
-          organizationRoleId: input.organizationBinding.organizationRoleId,
-          teamCycleId: input.organizationBinding.teamCycleId,
-          cachePrefixHash: input.organizationBinding.cachePrefixHash,
-        }
-      : {}),
     ...(materials.length ? { materials } : {}),
   };
 }
@@ -250,12 +236,6 @@ function persistCreate(
   history: LLMMessage[],
 ) {
   return host.env.store.runs.transaction(() => {
-    if (input.organizationBinding) {
-      if (!host.env.organization) throw new RunError(503, 'ORGANIZATION_UNAVAILABLE', '组织运行服务不可用');
-      host.env.organization.prepareSocietyRun(record, input.organizationBinding.assignmentContractId);
-    } else {
-      host.env.organization?.createForRun(record, input.projectId);
-    }
     record.usageMessageId = host.env.store.addMessage({
       sessionId: session.id,
       role: 'user',

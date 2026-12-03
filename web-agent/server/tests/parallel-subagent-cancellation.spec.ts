@@ -73,45 +73,6 @@ function makeCancellableProvider(toolName: 'run_subagent' | 'run_parallel', chil
         yield {
           type: 'tool_call',
           toolCall: {
-            id: `enable-team-${call}`,
-            type: 'function',
-            function: { name: 'enable_tools', arguments: JSON.stringify({ names: ['team_create'] }) },
-          },
-        };
-        return;
-      }
-      if (call === 2) {
-        assert.ok(opts.tools?.some((tool) => tool.name === 'team_create'));
-        assert.ok(!opts.tools?.some((tool) => tool.name === toolName));
-        const assignments = Array.from({ length: Math.max(2, childCount) }, (_, index) => ({
-          roleName: `取消测试角色 ${index + 1}`,
-          objective: `独立取消测试分支 ${index + 1}`,
-          expectedArtifacts: [`cancel-branch-${index + 1}.md`],
-          acceptance: [`分支 ${index + 1} 可独立验收`],
-          budgetUsd: 0.1,
-        }));
-        yield {
-          type: 'tool_call',
-          toolCall: {
-            id: `team-call-${call}`,
-            type: 'function',
-            function: {
-              name: 'team_create',
-              arguments: JSON.stringify({
-                assignments,
-                teamEstimateUsd: Math.max(2, childCount) * 0.1,
-                reason: '取消传播测试',
-              }),
-            },
-          },
-        };
-        return;
-      }
-      if (call === 3) {
-        assert.ok(opts.tools?.some((tool) => tool.name === 'enable_tools'));
-        yield {
-          type: 'tool_call',
-          toolCall: {
             id: `enable-delegation-${call}`,
             type: 'function',
             function: { name: 'enable_tools', arguments: JSON.stringify({ names: [toolName] }) },
@@ -119,27 +80,17 @@ function makeCancellableProvider(toolName: 'run_subagent' | 'run_parallel', chil
         };
         return;
       }
-      if (call === 4) {
+      if (call === 2) {
         assert.ok(opts.tools?.some((tool) => tool.name === toolName));
-        assert.ok(started);
-        const root = started.store.runs.active('default').find((run) => !run.parentId && run.providerId === provider.id);
-        assert.ok(root?.workOrderId);
-        const contracts = started.store.organization
-          .contracts(root.workOrderId, 'default')
-          .filter((contract) => contract.status === 'proposed');
-        assert.ok(contracts.length >= Math.max(2, childCount));
-        const childArgs =
+        const args =
           toolName === 'run_subagent'
-            ? JSON.stringify({ objective: 'cancel-child-20261031', contractId: contracts[0]!.id })
+            ? JSON.stringify({ objective: 'cancel-child-20261031' })
             : JSON.stringify({
-                tasks: Array.from({ length: childCount }, (_, i) => ({
-                  objective: `cancel-child-${i}-20261031`,
-                  contractId: contracts[i]!.id,
-                })),
+                tasks: Array.from({ length: childCount }, (_, index) => ({ objective: `cancel-child-${index}-20261031` })),
               });
         yield {
           type: 'tool_call',
-          toolCall: { id: `cancel-call-${call}`, type: 'function', function: { name: toolName, arguments: childArgs } },
+          toolCall: { id: `cancel-call-${call}`, type: 'function', function: { name: toolName, arguments: args } },
         };
         return;
       }
@@ -243,7 +194,7 @@ describe('LR-05 父任务停止传播到子代理与并行子任务', () => {
     }
     off();
     assert.equal(fixture.stats().peakActive, 4);
-    assert.equal(fixture.stats().calls, 8, '取消后父循环不得再发起新一轮模型调用');
+    assert.equal(fixture.stats().calls, 6, '取消后父循环不得再发起新一轮模型调用');
     for (const child of started.store.runs.children(run.id, 'default')) assert.equal(child.status, 'cancelled');
   });
 
@@ -270,6 +221,6 @@ describe('LR-05 父任务停止传播到子代理与并行子任务', () => {
       assert.ok(Date.now() - abortTs < 5000, '取消后 5 秒内子代理流必须回收');
       await new Promise((r) => setTimeout(r, 20));
     }
-    assert.equal(fixture.stats().calls, 5, '取消后父循环不得再发起新一轮模型调用');
+    assert.equal(fixture.stats().calls, 3, '取消后父循环不得再发起新一轮模型调用');
   });
 });

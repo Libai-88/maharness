@@ -71,47 +71,27 @@ export function recoverCheckpoint(runtime: RecoveryRuntime, run: RunRecord, cp: 
   });
 }
 
-/** 父任务恢复后，把仍满足授权与契约的子任务一并拉起；不满足的子任务保持中断并记录原因。 */
+/** 父任务恢复后，把仍有断点且授权未收窄的子任务一并拉起；不满足的子任务保持中断并记录原因。 */
 export async function resumeChildren(runtime: RecoveryRuntime, parent: RunRecord, signal: AbortSignal): Promise<void> {
   const repo = runtime.env.store.runs;
-  const organization = runtime.env.store.organization;
   const children = repo
     .children(parent.id, parent.tenantId)
-    .filter(
-      (child) =>
-        child.status === 'interrupted' &&
-        child.assignmentContractId &&
-        organization.getContract(child.assignmentContractId, parent.tenantId)?.status === 'active',
-    );
+    .filter((child) => child.status === 'interrupted' && !!repo.checkpoint(child.id));
   await Promise.all(
     children.map(async (child) => {
       if (signal.aborted) return;
       try {
         const checkpoint = repo.checkpoint(child.id);
-        const role = child.organizationRoleId && organization.getRole(child.organizationRoleId, child.tenantId);
-        if (
-          !checkpoint ||
-          !role ||
-          role.employment !== 'active' ||
-          (role.authority.workspace && role.authority.workspace !== parent.authorization.workspace)
-        )
-          throw new Error('分支断点或角色授权不可用');
+        if (!checkpoint) throw new Error('分支断点不可用');
         if (child.authorization.workspace !== parent.authorization.workspace) throw new Error('分支工作区授权已变更');
         child.authorization = {
           ...child.authorization,
           revision: parent.authorization.revision,
-          profile:
-            parent.authorization.profile === 'developer' && role.authority.profile !== 'standard'
-              ? child.authorization.profile
-              : 'standard',
-          readOnly: child.authorization.readOnly || parent.authorization.readOnly || role.authority.readOnly,
+          profile: parent.authorization.profile === 'developer' ? child.authorization.profile : 'standard',
+          readOnly: child.authorization.readOnly || parent.authorization.readOnly,
         };
         child.principalRole = parent.principalRole;
-        child.toolNames = child.toolNames?.filter(
-          (name) =>
-            (!parent.toolNames || parent.toolNames.includes(name)) &&
-            (!role.authority.allowedTools.length || role.authority.allowedTools.includes(name)),
-        );
+        child.toolNames = child.toolNames?.filter((name) => !parent.toolNames || parent.toolNames.includes(name));
         if (child.authorization.readOnly || child.authorization.profile !== 'developer' || !parent.authorization.pluginDevelopment?.enabled)
           child.authorization.pluginDevelopment = undefined;
         recoverCheckpoint(runtime, child, checkpoint);
@@ -128,7 +108,6 @@ export async function resumeChildren(runtime: RecoveryRuntime, parent: RunRecord
         runtime.publish(queued);
       } catch (error) {
         runtime.publish(repo.update(child, { status: 'interrupted', error: error instanceof Error ? error.message : String(error) }));
-        runtime.env.organization?.finalizeRun(child);
         return;
       }
       runtime.launch(child, true);

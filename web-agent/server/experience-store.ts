@@ -228,7 +228,7 @@ export interface AIUserReview {
   rubricHash?: string;
   evaluationVersion?: number;
   evaluationHash?: string;
-  evaluationPolicy?: import('./organization-store').EvaluationPolicy;
+  evaluationPolicy?: import('./services/experience/evaluation').ReviewEvaluationPolicy;
   verdict: ReviewVerdict;
   dimensions: ReviewDimensionScore[];
   observations: ReviewObservation[];

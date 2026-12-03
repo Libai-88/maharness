@@ -15,7 +15,6 @@ import { Kernel } from '../../kernel';
 import { AgentRunner } from '../../core/chat/agent';
 import type { KernelLike, ToolDef } from '../../kernel/types';
 import { resolveRuleDescriptors, runtimeRuleDescriptor } from '../../kernel/rules';
-import { OrganizationService } from '../services/organization/service';
 
 const provider: ProviderDef = { id: 'test', label: 'Test', defaultModel: 'test', async *chat() {} };
 const done = { type: 'assistant_done' as const, content: 'complete', reasoning: '', usage: { input: 10, output: 2 }, cost: 0.02 };
@@ -49,35 +48,6 @@ function deferred() {
   });
   return { promise, resolve };
 }
-
-test('rework retries reuse a new execution on the original work order', async () => {
-  const { store, session, environment } = setup({
-    approveApproval: () => false,
-    async *run() {
-      yield done;
-    },
-  });
-  const organization = new OrganizationService({ store });
-  const service = new RunService({ ...environment, organization });
-  try {
-    const original = service.create(session, { message: '交付首版' });
-    await terminal(service, original.id);
-    const input = { message: '调整首版', reworkOfRunId: original.id, requestKey: 'rework-1' };
-    const revision = service.create(session, input);
-    assert.equal(service.create(session, input).id, revision.id);
-    assert.throws(() => service.create(store.createSession('test', 'test'), input), /同一会话/);
-    await terminal(service, revision.id);
-    assert.equal(revision.workOrderId, original.workOrderId);
-    assert.equal(revision.reworkOfRunId, original.id);
-    assert.notEqual(revision.assignmentContractId, original.assignmentContractId);
-    assert.equal(store.organization.listWorkOrders('default').length, 1);
-    assert.equal(store.organization.getContract(original.assignmentContractId!, 'default')?.status, 'delivered');
-    assert.equal(store.organization.getContract(revision.assignmentContractId!, 'default')?.status, 'delivered');
-  } finally {
-    await service.shutdown();
-    store.close();
-  }
-});
 
 test('delegation call cancellation stops only its child while the parent remains usable', async () => {
   const ready = deferred(),
@@ -501,147 +471,9 @@ test('nested delegation, failed child and recovery account each execution exactl
     const finished = terminal(service, root.id);
     service.resume(root.id, 'default');
     await finished;
-    assert.ok(Math.abs(service.get(root.id, 'default').cost - 0.06) < 1e-10);
-    assert.equal(service.get(root.id, 'default').tokensIn, 30);
-    assert.ok(Math.abs(store.aggregateSessions()[0].cost - 0.06) < 1e-10);
-  } finally {
-    await service.shutdown();
-    store.close();
-  }
-});
-
-test('failed team returns a persisted solo takeover contract to the running coordinator', async () => {
-  const store = new Store(':memory:');
-  store.upsertProvider({
-    id: 'test',
-    label: 'Test',
-    baseUrl: 'https://test.invalid/v1',
-    apiKey: '',
-    model: 'test',
-    priceIn: 1,
-    priceOut: 2,
-  });
-  const session = store.createSession('test', 'test');
-  const organization = new OrganizationService({ store });
-  let team: ReturnType<OrganizationService['createTeam']> | undefined;
-  let coordinatorSawFallback = false;
-  const runner: AgentLoop = {
-    approveApproval: () => false,
-    async *run(opts) {
-      if (opts.parentRunId) {
-        yield { type: 'error', error: '分支执行失败', kind: 'max-turns' };
-        return;
-      }
-      const parent = store.runs.get(opts.runId!, 'default')!;
-      team = organization.createTeam(parent, {
-        assignments: [
-          {
-            roleName: '资料分析员',
-            objective: '分析资料 A',
-            expectedArtifacts: ['analysis-a.md'],
-            acceptance: ['结论带来源'],
-            budgetUsd: 0.02,
-            allowedTools: ['read_file'],
-          },
-          {
-            roleName: '资料分析员 B',
-            objective: '分析资料 B',
-            expectedArtifacts: ['analysis-b.md'],
-            acceptance: ['结论带来源'],
-            budgetUsd: 0.02,
-            allowedTools: ['read_file'],
-          },
-        ],
-        teamEstimateUsd: 0.04,
-        reason: '两个独立资料来源与产物',
-      });
-      for (const contract of team.contracts) {
-        const result = await opts.delegate!({
-          objective: contract.branchObjective,
-          tools: 'read',
-          budgetUsd: contract.budgetUsd,
-          assignmentContractId: contract.id,
-        });
-        if (contract === team.contracts.at(-1)) {
-          assert.equal(result.fallback?.kind, 'solo_takeover');
-          assert.equal(result.fallback?.runId, parent.id);
-          assert.equal(result.fallback?.workOrderId, parent.workOrderId);
-          assert.equal(result.fallback?.teamCycleId, parent.teamCycleId);
-          assert.equal(result.fallback?.contractId, parent.assignmentContractId);
-          assert.equal(result.fallback?.coordinatorRoleId, parent.organizationRoleId);
-          assert.deepEqual(result.fallback?.expectedArtifacts.sort(), ['analysis-a.md', 'analysis-b.md']);
-          coordinatorSawFallback = true;
-        }
-      }
-      for (const [index, ref] of ['analysis-a.md', 'analysis-b.md'].entries()) {
-        const callId = `takeover-artifact-${index}`;
-        store.runs.startTool(opts.runId!, callId, 'write_file', ref, { sideEffect: 'write' });
-        store.runs.finishTool(opts.runId!, callId, {
-          ok: true,
-          data: {},
-          evidence: [{ artifact: true, kind: 'file', label: ref, ref }],
-        });
-      }
-      yield { type: 'assistant_done', content: '协调角色已接管并完成最终交付', reasoning: '', usage: { input: 10, output: 2 }, cost: 0.02 };
-    },
-  };
-  const service = new RunService({
-    store,
-    organization,
-    runner: () => runner,
-    workspace: () => process.cwd(),
-    projectRoot: process.cwd(),
-    provider: () => ({ id: 'test', model: 'test' }),
-    prepare: () => ({ provider, model: 'test', messages: [], traceId: '' }),
-    tools: () => [
-      {
-        name: 'read_file',
-        version: '1.0.0',
-        description: 'read',
-        permissions: [],
-        sideEffect: 'read',
-        parameters: { type: 'object' },
-        outputSchema: { type: 'object' },
-        async handler() {
-          return { ok: true, data: {} };
-        },
-      },
-    ],
-  });
-  try {
-    const run = service.create(session, {
-      message: '请组织团队并行分析，失败时直接完成最终交付',
-      budgetUsd: 0.1,
-      budgetPolicy: 'enforce',
-    });
-    await terminal(service, run.id);
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    const finished = service.get(run.id, 'default');
-    assert.equal(finished.status, 'completed', finished.error);
-    assert.equal(finished.answer, '协调角色已接管并完成最终交付');
-    assert.equal(finished.fallbackReason, 'ROLLBACK_TO_SOLO');
-    assert.equal(coordinatorSawFallback, true);
-    assert.deepEqual(
-      store.runs.children(run.id, 'default').map((child) => child.status),
-      ['interrupted', 'interrupted'],
-    );
-    const workOrder = organization.workOrderForRun(finished);
-    const detail = organization.detail(workOrder.id, 'default');
-    assert.equal(detail.receipt?.status, 'completed');
-    assert.deepEqual(detail.receipt?.artifacts.sort(), ['analysis-a.md', 'analysis-b.md']);
-    assert.equal(detail.receipt?.unfinished.length, 0);
-    assert.match(detail.receipt?.answer ?? '', /协调角色已接管并完成最终交付/);
-    assert.equal(detail.teamCycles.find((cycle) => cycle.id === team!.teamCycle.id)?.status, 'partial');
-    assert.equal(
-      detail.contracts
-        .filter((contract) => team!.contracts.some((item) => item.id === contract.id))
-        .every((contract) => contract.status === 'collapsed'),
-      true,
-    );
-    const handoffs = detail.ledger.filter((entry) => entry.type === 'handoff');
-    assert.equal(handoffs.length, 1);
-    assert.equal(handoffs[0]?.contractId, finished.assignmentContractId);
-    assert.equal(handoffs[0]?.actorId, finished.organizationRoleId);
+    assert.ok(Math.abs(service.get(root.id, 'default').cost - 0.09) < 1e-10);
+    assert.equal(service.get(root.id, 'default').tokensIn, 45);
+    assert.ok(Math.abs(store.aggregateSessions()[0].cost - 0.09) < 1e-10);
   } finally {
     await service.shutdown();
     store.close();
@@ -758,7 +590,6 @@ test('parent cancellation propagates to child runs', async () => {
 test('resuming a paused team reuses delivered branches and recovers the pending branch write', async () => {
   const store = new Store(':memory:');
   const session = store.createSession('test');
-  const organization = new OrganizationService({ store });
   let enterPause!: () => void;
   const atPause = new Promise<void>((resolve) => {
     enterPause = resolve;
@@ -769,7 +600,6 @@ test('resuming a paused team reuses delivered branches and recovers the pending 
   const makeService = () =>
     new RunService({
       store,
-      organization,
       workspace: () => process.cwd(),
       provider: () => ({ id: 'test', model: 'test' }),
       prepare: () => ({ provider, model: 'test', messages: [], traceId: '' }),
@@ -820,28 +650,8 @@ test('resuming a paused team reuses delivered branches and recovers the pending 
               store.runs.finishTool(opts.runId!, 'first-write', result);
             }
           } else if (attempts++ === 0) {
-            const parent = store.runs.get(opts.runId!, 'default')!;
-            const team = organization.createTeam(parent, {
-              reason: '两份独立文件',
-              assignments: [
-                {
-                  roleName: '第一角色',
-                  objective: '第一项',
-                  expectedArtifacts: ['first.md'],
-                  acceptance: ['交付第一项'],
-                  allowedTools: ['write_file'],
-                },
-                {
-                  roleName: '第二角色',
-                  objective: '第二项',
-                  expectedArtifacts: ['second.md'],
-                  acceptance: ['交付第二项'],
-                  allowedTools: ['write_file'],
-                },
-              ],
-            });
-            for (const contract of team.contracts)
-              await opts.delegate!({ objective: contract.branchObjective, tools: 'read', assignmentContractId: contract.id });
+            await opts.delegate!({ objective: '第一项', tools: 'read' });
+            await opts.delegate!({ objective: '第二项', tools: 'read' });
             return;
           } else {
             assert.match(JSON.stringify(opts.contextMessages), /first\.md.*second\.md/);

@@ -1,37 +1,15 @@
 import type { ToolDef } from '../../kernel/types';
 import type { AutomationService } from '../automations';
 import type { ExperienceService } from '../experience';
-import type { OrganizationService } from '../services/organization/service';
 
 /**
  * Narrow host-service ports consumed by HTTP routes and read-only projections.
  *
  * These are deliberately smaller than the service classes: routes validate and
- * map HTTP, while durable Run/organization facts remain owned by the host
- * services. New route code must extend a port here instead of importing a
- * concrete service implementation.
+ * map HTTP, while durable Run facts remain owned by the host services. New
+ * route code must extend a port here instead of importing a concrete service
+ * implementation.
  */
-export type OrganizationPort = Pick<
-  OrganizationService,
-  | 'createForRun'
-  | 'detail'
-  | 'updateRole'
-  | 'confirmPersistentRole'
-  | 'roleHistory'
-  | 'rollbackRole'
-  | 'evaluationHistory'
-  | 'updateEvaluation'
-  | 'rollbackEvaluation'
-  | 'scorecards'
-  | 'wellbeing'
-  | 'raiseException'
-  | 'resolveException'
-  | 'setTeamState'
-  | 'reassign'
-  | 'createProposal'
-  | 'decideProposal'
->;
-
 export type ExperiencePort = Pick<
   ExperienceService,
   | 'estimate'
@@ -58,7 +36,6 @@ export type AutomationPort = Pick<
 
 export interface HostPorts {
   automations?: AutomationPort;
-  organization?: OrganizationPort;
   experience?: ExperiencePort;
 }
 

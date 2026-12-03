@@ -42,7 +42,7 @@ export function resolveToolsFor(runtime: ExecutorRuntime, repo: RunRepo, record:
     const current = repo.get(record.id, record.tenantId) ?? record;
     const allowed = current.toolNames ? new Set(current.toolNames) : undefined;
     const tools = (runtime.env.tools?.() ?? options.tools ?? []).filter((tool) => !allowed || allowed.has(tool.name));
-    return runtime.env.organization ? runtime.env.organization.authorizeTools(current, tools) : tools;
+    return tools;
   };
 }
 
@@ -172,7 +172,6 @@ export function finishRun(
   const exhausted = (repo.checkpoint(record.id)?.turn ?? -1) + 1 >= (record.maxTurns ?? options.maxTurns ?? 30);
   const terminal = repo.transaction(() => {
     const state = repo.update(record, { status: terminalStatus({ completed, nonRecoverable, exhausted }) });
-    runtime.env.organization?.finalizeRun(record);
     return state;
   });
   runtime.publish(terminal);
@@ -198,8 +197,7 @@ export function settleAssistantDone(
     );
     return 'empty';
   }
-  const current = repo.get(record.id, record.tenantId)!;
-  const gaps = runtime.env.organization?.deliveryGaps(current) ?? [];
+  const gaps = [] as string[];
   const verification = record.verification as { type?: string; checks?: { ok: boolean; reason: string }[] } | undefined;
   if (verification?.type === 'task_failed' || verification?.type === 'task_partial') {
     const failed = verification.checks?.filter((check) => !check.ok).map((check) => check.reason) ?? [];

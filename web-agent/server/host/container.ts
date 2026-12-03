@@ -3,17 +3,12 @@ import type { ProviderDef, ToolDef } from '../../kernel/types';
 import type { Store } from '../db';
 import { AutomationService } from '../automations';
 import { ExperienceService } from '../experience';
-import { OrganizationService } from '../services/organization/service';
-import { organizationTools } from '../organization-tools';
 import { tenantSandboxRoot } from '../tenant-workspace';
-import { currentPlan } from './adapters/goal-plan';
 
 export interface HostServices {
   automations: AutomationService;
-  organization: OrganizationService;
   experience: ExperienceService;
   automationTools: ToolDef[];
-  organizationTools: ToolDef[];
   runTools: () => ToolDef[];
 }
 
@@ -36,21 +31,6 @@ export function createHostServices(kernel: Kernel, store: Store): HostServices {
     },
   );
   const automationTools = automations.tools();
-  let runtimeToolNames: () => string[] = () => [];
-  const organization = new OrganizationService({
-    store,
-    emit: (type, data) => kernel.bus.emit({ type, data, ts: Date.now() }),
-    runtimeAuthority: (tenant) => {
-      const workspace = tenantSandboxRoot(kernel.config.get<string>('sandboxRoot', kernel.rootDir), tenant);
-      return {
-        workspace,
-        readOnly: false,
-        profile: store.runs.permission(tenant, workspace).profile,
-        allowedTools: runtimeToolNames(),
-      };
-    },
-    goalPlan: { currentPlan },
-  });
   const experience = new ExperienceService({
     store,
     providers: () => {
@@ -60,12 +40,9 @@ export function createHostServices(kernel: Kernel, store: Store): HostServices {
     emit: (type, data, traceId) => kernel.bus.emit({ type, data, ...(traceId ? { traceId } : {}), ts: Date.now() }),
     now: Date.now,
   });
-  const orgTools = organizationTools(organization, store);
   const runTools = (): ToolDef[] => [
     ...kernel.plugins.capabilities('tool').map((capability) => capability.tool),
     ...automationTools,
-    ...orgTools,
   ];
-  runtimeToolNames = () => runTools().map((tool) => tool.name);
-  return { automations, organization, experience, automationTools, organizationTools: orgTools, runTools };
+  return { automations, experience, automationTools, runTools };
 }

@@ -115,11 +115,10 @@ export function loadFactSources(store: Store, runs: RunRecord[]) {
 }
 
 export function buildFactLedger(store: Store, tenantId: string, runs: RunRecord[], now = Date.now()): FactLedger {
-  return buildFactLedgerFromSources(store, tenantId, loadFactSources(store, runs), now, REVIEW_RUBRIC_VERSION);
+  return buildFactLedgerFromSources(tenantId, loadFactSources(store, runs), now, REVIEW_RUBRIC_VERSION);
 }
 
 export function buildFactLedgerFromSources(
-  store: Store,
   tenantId: string,
   sources: ReturnType<typeof loadFactSources>,
   now: number,
@@ -257,8 +256,6 @@ export function buildFactLedgerFromSources(
       });
     }
     const conflicts = run.capabilityResolution?.conflicts.length ?? 0;
-    const contract = store.organization.contractsForRun(run.id, tenantId)[0];
-    const workOrder = store.organization.workOrderByRun(run.rootId, tenantId);
     const durationMs = Math.max(0, run.updatedAt - run.createdAt);
     toolTotal += calls.length;
     failedTotal += failedTools;
@@ -290,21 +287,6 @@ export function buildFactLedgerFromSources(
       invalidArtifacts,
       capabilities: (run.capabilityResolution?.selected ?? []).slice(0, 16),
       conflicts,
-      ...(workOrder
-        ? {
-            team: {
-              workOrderId: workOrder.id,
-              ...(run.teamCycleId ? { teamCycleId: run.teamCycleId } : {}),
-              ...(run.organizationRoleId ? { roleId: run.organizationRoleId } : {}),
-              ...(contract ? { contractId: contract.id, contractStatus: contract.status } : {}),
-              expectedArtifacts: (contract?.expectedArtifacts ?? []).slice(0, 6),
-              unfinished: (contract?.delivery?.unfinished ?? []).slice(0, 6),
-              evidenceRefs: (contract?.delivery?.evidence ?? contract?.evidenceInputs ?? []).map((item) => item.id).slice(0, 8),
-              ...(run.cachePrefixHash ? { cachePrefixHash: run.cachePrefixHash.slice(0, 24) } : {}),
-              ...(run.fallbackReason ? { fallbackReason: run.fallbackReason } : {}),
-            },
-          }
-        : {}),
     });
   }
 
@@ -368,8 +350,6 @@ export function buildCachedFactLedger(
       tools: source.calls,
       modelCalls: source.modelCalls,
       artifacts: source.artifacts,
-      contracts: store.organization.contractsForRun(source.run.id, tenantId),
-      workOrder: store.organization.workOrderByRun(source.run.rootId, tenantId),
     })),
   });
   const cached = cache.get(key);
@@ -379,7 +359,7 @@ export function buildCachedFactLedger(
     cache.set(key, reused);
     return reused;
   }
-  const ledger = buildFactLedgerFromSources(store, tenantId, sources, now, rubric.version);
+  const ledger = buildFactLedgerFromSources(tenantId, sources, now, rubric.version);
   cache.set(key, ledger);
   if (cache.size > 32) cache.delete(cache.keys().next().value!);
   return ledger;
