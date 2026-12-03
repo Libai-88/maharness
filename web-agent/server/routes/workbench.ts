@@ -55,7 +55,6 @@ export function registerWorkbenchRoutes(app: Express, deps: RouteDeps): void {
       metrics,
       experience,
       organization,
-      society: deps.society?.snapshot(tenantId) ?? null,
     });
   });
 }

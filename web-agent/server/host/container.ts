@@ -5,14 +5,12 @@ import { AutomationService } from '../automations';
 import { ExperienceService } from '../experience';
 import { OrganizationService } from '../services/organization/service';
 import { organizationTools } from '../organization-tools';
-import { SocietyService } from '../services/society';
 import { tenantSandboxRoot } from '../tenant-workspace';
 import { currentPlan } from './adapters/goal-plan';
 
 export interface HostServices {
   automations: AutomationService;
   organization: OrganizationService;
-  society: SocietyService;
   experience: ExperienceService;
   automationTools: ToolDef[];
   organizationTools: ToolDef[];
@@ -53,11 +51,6 @@ export function createHostServices(kernel: Kernel, store: Store): HostServices {
     },
     goalPlan: { currentPlan },
   });
-  const society = new SocietyService({
-    store,
-    emit: (type, data) => kernel.bus.emit({ type, data, ts: Date.now() }),
-    organization,
-  });
   const experience = new ExperienceService({
     store,
     providers: () => {
@@ -74,5 +67,5 @@ export function createHostServices(kernel: Kernel, store: Store): HostServices {
     ...orgTools,
   ];
   runtimeToolNames = () => runTools().map((tool) => tool.name);
-  return { automations, organization, society, experience, automationTools, organizationTools: orgTools, runTools };
+  return { automations, organization, experience, automationTools, organizationTools: orgTools, runTools };
 }

@@ -2,7 +2,6 @@ import type { ToolDef } from '../../kernel/types';
 import type { AutomationService } from '../automations';
 import type { ExperienceService } from '../experience';
 import type { OrganizationService } from '../services/organization/service';
-import type { SocietyService } from '../services/society';
 
 /**
  * Narrow host-service ports consumed by HTTP routes and read-only projections.
@@ -33,19 +32,6 @@ export type OrganizationPort = Pick<
   | 'decideProposal'
 >;
 
-export type SocietyPort = Pick<
-  SocietyService,
-  | 'snapshot'
-  | 'createTask'
-  | 'tick'
-  | 'approveTask'
-  | 'releaseTask'
-  | 'experiment'
-  | 'roleLife'
-  | 'updateInstitution'
-  | 'rollbackInstitution'
->;
-
 export type ExperiencePort = Pick<
   ExperienceService,
   | 'estimate'
@@ -73,7 +59,6 @@ export type AutomationPort = Pick<
 export interface HostPorts {
   automations?: AutomationPort;
   organization?: OrganizationPort;
-  society?: SocietyPort;
   experience?: ExperiencePort;
 }
 

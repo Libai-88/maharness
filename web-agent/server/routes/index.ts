@@ -35,7 +35,6 @@ import { registerScheduleRoutes } from './schedules';
 import { registerAutomationRoutes } from './automations';
 import { registerWorkbenchRoutes } from './workbench';
 import { registerExperienceRoutes } from './experience';
-import { registerOrganizationRoutes } from './organization';
 import type { Scheduler } from '../scheduler';
 import { createHostServices } from '../host/container';
 import { getChatService, SseConnectionLimiter } from './shared';
@@ -61,7 +60,7 @@ export { STORAGE_CAPACITY_THRESHOLDS } from './health';
 export function registerRoutes(app: Express, kernel: Kernel, store: Store, tracker?: ClientTracker, scheduler?: Scheduler): RunService {
   app.use(express.json({ limit: '5mb' }));
 
-  const { automations, organization, society, experience, runTools } = createHostServices(kernel, store);
+  const { automations, organization, experience, runTools } = createHostServices(kernel, store);
 
   const deps = {
     kernel,
@@ -70,7 +69,6 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
     ...(scheduler ? { scheduler } : {}),
     automations,
     organization,
-    society,
     experience,
     sseLimiter: new SseConnectionLimiter(Math.max(1, kernel.config.get<number>('sse.maxConnections', 8))),
     activeRunCount: () => activeRunCount(),
@@ -195,12 +193,10 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
     },
     activity: (active) => (active ? beginRun() : endRun()),
   });
-  society.attachRunService(runs);
   runs.attachMaintenance(setMaintenanceModelScope(runs.maintenanceScope()));
   registerRunRoutes(app, deps, runs);
   registerItemRoutes(app, deps, runs);
   scheduler?.attach(runs);
-  if (scheduler) scheduler.attachSociety(society);
   automations.attach(runs);
   scheduler?.attachAutomations(automations);
 
@@ -224,7 +220,6 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
   registerAutomationRoutes(app, deps);
   registerWorkbenchRoutes(app, deps);
   registerExperienceRoutes(app, deps);
-  registerOrganizationRoutes(app, { ...deps, organization, society }, runs);
   registerChatRoutes(app, deps, runs);
   registerWorkspaceRoutes(app, deps); // 工作区
   registerFileRoutes(app, deps); // 文件 API（沙箱内）
