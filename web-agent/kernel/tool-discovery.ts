@@ -1,25 +1,14 @@
 import type { CapabilityDescriptor, ToolDef } from './types';
 import { estimateTokens } from './tokens';
 
-const DEFAULT_TOOLS = new Set([
-  'list_dir',
-  'read_file',
-  'glob',
-  'grep',
-  'write_file',
-  'edit_file',
-  'delete_file',
-  'command_start',
-  'command_output',
-  'command_wait',
-  'command_cancel',
-  'powershell_execute',
-  'web_search',
-  'web_fetch',
-  'recall_tool_result',
-  'search_history',
-  'read_history',
-]);
+/**
+ * 默认模型面（surface）：一个 shell 原语 + 七个文件原语。
+ * 其余能力不进首轮 schema，由 discover_tools / enable_tools 按需加载——
+ * 这是「脚手架」定位的结构性约束，不要往这里加专用工具（见 docs/CAPABILITY-BUDGET.md）。
+ */
+const DEFAULT_TOOLS = new Set(['powershell_execute', 'list_dir', 'read_file', 'glob', 'grep', 'write_file', 'edit_file', 'delete_file']);
+/** 对外只读视图：给预算检查脚本与回归测试用，避免它们各自维护一份清单。 */
+export const DEFAULT_SURFACE: readonly string[] = [...DEFAULT_TOOLS].sort();
 const REQUIRED_TOOLS = new Set(['recall_tool_result']);
 const OBSERVATION_TOOLS = new Set(['list_dir', 'glob', 'grep', 'read_file', 'read_document_content']);
 export const CATALOG_MANAGER_TOOLS = new Set([
@@ -309,7 +298,7 @@ export function createToolCatalog(
   );
   let used = active.reduce((sum, tool) => sum + schemaTokens(tool), 0);
   for (const tool of authorized) {
-    if (active.includes(tool) || released.has(tool.name) || !(tool.discovery?.initial ?? DEFAULT_TOOLS.has(tool.name))) continue;
+    if (active.includes(tool) || released.has(tool.name) || !(tool.discovery?.initial ?? DEFAULT_SURFACE.includes(tool.name))) continue;
     const tokens = schemaTokens(tool);
     if (used + tokens <= tokenBudget) {
       active.push(tool);

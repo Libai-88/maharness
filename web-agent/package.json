@@ -64,7 +64,8 @@
     "eval:experience:v2": "tsx evals/experience-v2.ts",
     "check:coverage": "node scripts/check-coverage.mjs",
  "check:complexity": "node scripts/check-complexity.mjs",
- "check:contracts": "node scripts/check-contracts.mjs"
+ "check:contracts": "node scripts/check-contracts.mjs",
+ "probe:surface": "tsx scripts/probe-surface.ts"
   },
   "dependencies": {
     "@xmldom/xmldom": "^0.9.12",

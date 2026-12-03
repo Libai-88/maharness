@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   capabilityConflicts,
   createToolCatalog,
+  DEFAULT_SURFACE,
   refreshToolCatalog,
   releasedToolNames,
   selectedCapabilityNames,
@@ -411,4 +412,41 @@ test('authorized file observations bypass discovery even when manager schemas ex
     ).some((tool) => tool.name === 'grep'),
     false,
   );
+});
+
+test('默认模型面保持 8 个原语，新增常驻工具必须先改预算文档', () => {
+  assert.deepEqual(DEFAULT_SURFACE, [
+    'delete_file',
+    'edit_file',
+    'glob',
+    'grep',
+    'list_dir',
+    'powershell_execute',
+    'read_file',
+    'write_file',
+  ]);
+  assert.ok(DEFAULT_SURFACE.length <= 8, '默认面扩容须同步 docs/CAPABILITY-BUDGET.md 并走 ADR');
+});
+
+test('默认模型面只保留 shell + 文件原语，其余能力靠 discovery 加载', () => {
+  const make = (name: string, description = name): ToolDef => ({
+    name,
+    description,
+    version: '1.0.0',
+    permissions: [],
+    parameters: { type: 'object' },
+    outputSchema: {},
+    sideEffect: 'read',
+    handler: async () => ({ ok: true }),
+  });
+  const surface = [...DEFAULT_SURFACE];
+  const specialized = ['web_search', 'browser_open', 'memory_recall', 'mcp_status'];
+  // 专用工具体量大，保证总 schema 超过预算 → 走 discovery 分支而不是「全量直通」
+  const tools = [...surface.map((name) => make(name)), ...specialized.map((name) => make(name, 'x'.repeat(8000)))];
+  const active = createToolCatalog(tools, [], 4096);
+  const activeNames = active.map((tool) => tool.name);
+  for (const name of surface) assert.ok(activeNames.includes(name), `${name} 应在默认面`);
+  for (const name of specialized) assert.equal(activeNames.includes(name), false, `${name} 不应常驻`);
+  // 专用工具仍可通过 discovery 找回，说明是收口而非删除能力
+  assert.ok(activeNames.includes('discover_tools'));
 });

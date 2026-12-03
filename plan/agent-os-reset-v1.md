@@ -1,0 +1,189 @@
+# maharness 定位回归：从「功能平台」回到「Agent OS 脚手架」
+
+> 状态：提案 v1（Proposed），未删任何文件。
+> 测量日期：2026-12-03，基线 commit `1981654`（v4 migration waves 0-4 已落地）。
+> 触发：开发者认为 maharness 偏离初衷——本应只提供「简短环境说明 + AI 易用工具 + 开箱即用预置」，实际越来越臃肿，且对新手不友好。
+
+---
+
+## 0. 先给结论
+
+1. **仓库里没有「一半」是死代码。** 静态导入图实测：612 个源文件中无引用文件 12 个（1,531 行），其中大部分还是 `plugin.json` 的入口（动态加载），真实死代码不足 500 行；只被测试引用的 17 个文件（5,341 行）。合计约 7k 行，占跟踪总量（55.3 万行）的 1.3%。
+2. **臃肿不在行数，在两个「替人做决定」的地方：**
+   - 模型侧：一次性给模型 **87 个已授权工具（首轮实际暴露 21 个）+ 19 条模块规则/persona**，把"怎么做事"提前写死了；
+   - 人类侧：把**组织治理、AI 社会、自动化、经验库**这类成品功能塞进 core 和 36 条路由，超出脚手架范畴。
+3. 因此正确的动作不是"删一半代码"，而是**收口模型面 + 下线模块 + 简化 UI**，并用「白名单 + 能力按需加载」把"不再膨胀"变成结构性约束，而不是靠自觉。
+
+---
+
+## 1. 对标：Freehand 做了什么（微软研究院，2026-12-01）
+
+来源：<https://github.com/microsoft/FreeHand>、arXiv:2612.02442、项目页 <https://microsoft.github.io/FreeHand/>（MIT）。
+
+| 决策点 | 主流 harness | Freehand |
+| --- | --- | --- |
+| 怎么做任务（策略） | 长 system prompt 里的规则、工作流、提醒 | 约 200 词的**纯描述性**运行时说明，无规则 |
+| 用什么工具（执行） | 20+ 预置工具 | **1 个 bash 工具**，其余由模型自己现写 |
+| 命令跑多久 | 固定超时 + 轮询 | **模型为每条命令自设超时**，可 detach |
+| 留什么在上下文 | 固定阈值自动压缩 | **模型自己改历史**（editable history） |
+| 反馈 | 少量日志 | 每轮 **meter**：上下文大小、token（含缓存占比）、成本、耗时 |
+
+开局模型只看到 **0.35K token + 1 个工具**。
+
+实测结果（5 个基准 × 3 个模型家族 = 11 组）：全部组别得分最高、成本最低，平均比 Codex / Claude Code / Gemini CLI 高 **5.1 分**、成本低 **49%**，受控复跑中对手耗时多 **17–62%**。
+
+三条真正值得借鉴的：
+
+1. **模型面极小，人类面完整。** Freehand 的人类侧有桌面端、Web、终端、流式 Markdown、会话恢复、逐轮 undo、模型切换、成本与上下文显示。极简 ≠ 功能少，而是"不给模型预设决策，给人类完整的可见与可撤销"。
+2. **信任模型，但把判断权显性化。** 不是"藏起来"，而是每轮把成本/上下文摆出来，让模型自己权衡。
+3. **一个通用原语 > N 个专用工具。** 一个 shell 能长出所有工具；工具越多，路由错、参数错、上下文占用越多。
+
+两条**不能照抄**的：
+
+1. Freehand **没有沙箱、没有审批**，命令以你的权限直接跑。它的目标用户是前沿模型 + 敢用 VM 的开发者；maharness 面向新手，审批与沙箱是保护而非束缚。
+2. 作者自己写明：**弱模型上原厂 harness 反而更强**（GPT-6 Sol：Codex 34.9% vs Freehand 29.2%）。"少即是多"成立的前提是模型足够强，不能当成普适真理。
+
+---
+
+## 2. 现状度量
+
+### 2.1 代码量（git 跟踪，1904 文件 / 552,897 行）
+
+| 区域 | 行数 | 占比 | 性质 |
+| --- | --- | --- | --- |
+| `web-agent/vendor/`（ARS 学术技能包） | 371,139 | 67% | 第三方，但**运行时被引用** |
+| `web-agent/server/` | 41,560 | 7.5% | 含 16,343 行测试 |
+| `web-agent/core/` | 28,529 | 5.2% | 21 个模块 |
+| `web-agent/ui/`（`src` 26,132） | 50,857 | 9.2% | 125 个 src 文件 |
+| `web-agent/kernel/` | 22,236 | 4.0% | 内核 |
+| `web-agent/evals/` + `scripts/` | 24,448 | 4.4% | 65 个 eval 文件 |
+| `web-agent/plugins/workbench` | 6,058 | 1.1% | 单个插件 |
+| `plan/` + 根文档 | ~2.6k | 0.5% | 规划与评审 |
+
+### 2.2 模型面（决定"是否像个脚手架"的关键指标）
+
+| 指标 | maharness | Freehand |
+| --- | --- | --- |
+| 常驻工具数（首轮可见） | **21**（改动后 15），授权总数 87 | 1 |
+| 开局提示构成 | 基础 prompt + 21 个模块各自注入的 persona / 使用规则 | 约 200 词运行时说明 |
+| 上下文策略 | 服务端阈值压缩 + 规则裁决 | 模型自管 |
+| 每轮成本可见 | 有（trace / 仪表盘），但面向调试而非面向模型 | 直接喂回模型 |
+
+工具分布：mcp 12、browser 9、memory 7、code-intel 6、document 6、self-extend 6、tools-fs 5、skills 5、blackboard 4、todo 3、goal-plan 3、search 3、academic 2、subagent 2、vision 2、powershell 2、chat 2、rules 2、parallel 1、evolve 1。
+
+### 2.3 产品面（超出手脚架的部分）
+
+36 条路由里，与"给模型一个可执行环境"无关的成品功能包括：`organization` / `organization-governance` / `organization-society` / `automations` / `experience` / `materials` / `items` / `tenants` / `stats`。对应后端热点文件：
+
+- `server/services/organization/service.ts` 1,850 行
+- `server/services/society/index.ts` 1,813 行
+- `server/organization-store.ts` 1,763 行
+- `server/automations.ts` 1,419 行
+- `server/experience.ts` 1,226 行
+
+### 2.4 单文件热点（自己定的 ≤400 行规则已大面积失效）
+
+`core/mcp/index.ts` 2,008；`core/chat/agent.ts` 1,854；`core/tools-fs/index.ts` 903；`core/search/index.ts` 866；`core/powershell/index.ts` 853；`server/index.ts` 829。
+
+---
+
+## 3. 偏离点诊断
+
+1. **工具面失控**：87 个授权工具、21 个首轮可见，意味着模型要在 21 个选项里选（且随时可发现另外 66 个），工具描述本身挤占上下文，也放大了选错工具的概率。Freehand 的对照是 1 个。
+2. **规则替模型做决定**：每个模块都往 prompt 里塞"使用规则"和 persona，本质是把探索路径写死——这正是"越用越像配置好的工作流，不像 agent"的根因。
+3. **成品功能长进骨架**：组织/社会/自动化/经验库属于"上层产品"，却和核心循环共享 core 与配置，导致改动任何一处都要考虑全局，新手读不懂也改不动。
+4. **UI 与新手不匹配**：工作台承载了太多概念（组织、社会、经验、材料），首屏没有"这就是一个能帮你干活的 agent"的单一叙事。
+5. **vendor 占了 67%**：学术技能包是唯一"开箱即用"的卖点，不能简单删；但它让"代码库规模"这个直觉指标彻底失真——**规模不等于复杂度**。
+
+---
+
+## 4. 可删清单（实测，只测量未删除）
+
+### A 级：零功能影响，可立即清（可重新生成，git 不跟踪）
+
+| 对象 | 规模 | 依据 |
+| --- | --- | --- |
+| `coverage/` | 1.8 MB | 覆盖率报告，`.gitignore` 已忽略 |
+| `dist/` | 87 文件 / 7.4 MB | 构建产物，`npm run build` 可重建 |
+| `core/*@<hash>/` 共 23 个 | 0.9 MB | strengthening 评测的 A/B 副本，`.gitignore: core/*@*/` |
+
+### B 级：静态无引用，需逐个确认后删（约 7k 行）
+
+| 类别 | 数量 | 行数 | 说明 |
+| --- | --- | --- | --- |
+| 无任何 import 的文件 | 12 | 1,531 | 其中 `core/chat/index.ts`、`core/self-extend/index.ts`、`plugins/reference-hello/index.ts` 是 `plugin.json` 入口，**不是死代码**；真实可删 ≤ 9 个，约 800 行 |
+| 只被测试引用 | 17 | 5,341 | 删文件必须连同测试一起删，否则 `npm test` 掉 |
+
+结论：**B 级最多删掉 1.3%**。想删到 50%，只能动 vendor（等于砍掉学术技能包）或整块功能（等于改产品）。
+
+### C 级：功能面取舍（需要你决策，不是"清理"）
+
+- 下线 `organization` / `society` / `automations` / `experience` 四条产品线：约 8k 行 + 前端对应页面；
+- 下线或迁出 `document` / `academic` / `code-intel` / `blackboard`：约 5k 行；
+- 保留为"预置功能"但移出默认工具面（按需加载）：`browser` / `memory` / `todo` / `goal-plan` / `subagent`。
+
+---
+
+## 5. 建议路线
+
+### 阶段 0：立规矩（不改代码）
+
+- 建 `docs/CAPABILITY-BUDGET.md`：常驻工具写死上限（建议 ≤ 12），新增工具必须走 ADR 并说明"为什么不能用一个通用原语替代"。
+- 把"单文件 ≤400 行 / 模块 ≤3 公开职责"接回 CI 硬门禁（现值已失效，见 2.4）。
+
+### 阶段 1：收口模型面（收益最大、风险最低）
+
+- 默认工具集收敛到 `powershell_execute` + `read_file` / `write_file` / `edit_file` / `list_dir` / `glob` / `grep` / `delete_file` 共 8 个；
+- 其余 79 个工具保持"授权但在目录里"，由 `discover_tools` / `enable_tools` 按需加载（机制原本就有，改的是默认值）；
+- 21 份模块 persona 合并/按需注入——**待 eval:ci 后执行**，见下方执行记录；
+- 每轮向模型回填 meter（上下文、token、成本、耗时）——Freehand 唯一"加"的东西，成本低收益高。
+
+#### 阶段 1 执行记录（2026-12-03）
+
+**先纠正一处此前的判断错误**：正文里说"91 个常驻工具"不准确。91 是插件的工具注册总数；真正进模型首轮输入的是 `createToolCatalog` 算出来的 **21 个**（目录预算 4,096 tokens，实测占用 3,278）。命令 `npm run probe:surface` 可直接复现。
+
+已落地（分支 `feat/agent-os-reset`）：
+
+| 指标 | 改动前 | 改动后 |
+| --- | --- | --- |
+| 授权工具（插件注册总数） | 87 | 87（未删能力） |
+| 模型首轮可见工具 | 21 | **15** |
+| 首轮工具 schema 开销 | 3,278 tokens | **2,509 tokens**（−769，−23%） |
+| 其中常驻原语 | 17 个默认工具（含 web_search / command_* 等） | **8 个** |
+| 首轮总预算上限 | 4,096 tokens | 4,096（未动） |
+
+配套（防止反弹）：
+
+- `kernel/tool-discovery.ts` 导出 `DEFAULT_SURFACE`，`kernel/tests/tool-discovery.spec.ts` 用断言锁死"8 个原语"，谁想加常驻工具必须先改文档；
+- `scripts/probe-surface.ts` + `npm run probe:surface`：随时量工具面与 persona 开销，超阈值直接非零退出；
+- `docs/CAPABILITY-BUDGET.md`：新增工具的四条门槛（不可被 shell 替代 / 有独立安全边界 / schema ≤300 tokens / 走 ADR）。
+
+门禁结果：`typecheck` ✅、`test` 1612 通过 0 失败 ✅、`check:complexity` ✅（三次修改才做到零增长）、`check:contracts` ✅、`skill:eval` 5/5 ✅。
+
+**刻意没做的两件事**：
+
+1. 没有加 `tools.defaultEnabled` 配置开关。加了两行代码就让复杂度门禁报 `agent.ts 1904 → 1906`，且多一个配置项本身就是新的隐性复杂度；改为"代码内单一事实源 + 测试锁定"。
+2. 没有动 persona 默认值。19 条 / 5,604 字符确实与工具面同量级，但其中含 skill 路由与文件边界规则，无 `eval:ci` 数据就改，属于拿产品行为赌博。
+
+### 阶段 2：模块下线与迁移
+
+- 产品线（组织/社会/自动化/经验）整体迁出 `core`，能删的删、能挪到 `plugins` 的挪；
+- `web-agent/core` 目标：8–10 个模块，总行数 ≤ 12k。
+
+### 阶段 3：UI 回到单叙事
+
+- 首屏只留"对话 + 文件 + 成本/上下文仪表"，其余进二级入口；
+- 新手路径：打开即能跑一个真实任务，不需要理解"组织/社会/经验"这些概念。
+
+### 每阶段验收（缺一不可）
+
+`npm run typecheck` → `npm test` → `npm run check:quality` → `npm run skill:eval` → `npm run e2e`；阶段 2 起加跑 `eval:ci` 对比基线，得分下降超过 2 分即回滚。
+
+---
+
+## 6. 明确不建议做的
+
+1. **删 vendor**：学术技能包是"开箱即用"的核心资产，且被 `core/skills`、`core/academic`、`skill:eval` 三处真实引用。
+2. **照抄 Freehand 的无沙箱无审批**：那是给前沿模型 + 可弃 VM 的设计，面向新手等于拆掉护栏。
+3. **一次性大重构**：v4 刚落地，应该用"默认值 + 门禁"逐步收口，而不是再开一轮迁移。
+4. **以行数作为唯一 KPI**：本次测量的核心教训是——行数被 vendor 稀释，真正该量的是「常驻工具数 / 注入 prompt 的规则数 / 首屏概念数」。

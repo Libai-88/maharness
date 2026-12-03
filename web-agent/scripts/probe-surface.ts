@@ -1,0 +1,52 @@
+/**
+ * scripts/probe-surface.ts —— 模型面预算探针（只读，不写业务数据）
+ * 用法：npm run probe:surface
+ * 输出：授权工具数、首轮可见工具数与其 schema token 开销、persona 条数与字符数。
+ * 判定：见 docs/CAPABILITY-BUDGET.md（首轮工具 ≤ 16，阶段 1.1 后 ≤ 12；persona ≤ 6,000 字符）。
+ */
+import { Kernel } from '../kernel';
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createToolCatalog, DEFAULT_SURFACE, toolCatalogBudget } from '../kernel/tool-discovery';
+import { estimateTokens } from '../kernel/tokens';
+
+const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+const dataDir = mkdtempSync(join(tmpdir(), 'mh-surface-'));
+const userPluginsDir = join(dataDir, 'plugins');
+mkdirSync(userPluginsDir, { recursive: true });
+process.env.AGENT_ROOT = rootDir;
+
+const kernel = new Kernel(rootDir, {}, { dataDir, userPluginsDir });
+await kernel.start();
+
+const tools = kernel.plugins.capabilities('tool').map((cap) => cap.tool);
+const schemaTokens = (tool: (typeof tools)[number]) =>
+  estimateTokens(JSON.stringify({ name: tool.name, description: tool.description, parameters: tool.parameters }));
+const contextWindow = 60_000;
+const budget = toolCatalogBudget(contextWindow);
+const active = createToolCatalog(tools, [], budget);
+
+const personae = kernel.plugins.capabilities('persona').map((cap) => cap.persona);
+const personaChars = personae.reduce((sum, persona) => sum + (persona.content ?? '').length, 0);
+
+const surfaceNames = active.map((tool) => tool.name).sort();
+const report = {
+  defaultSurface: [...DEFAULT_SURFACE],
+  authorizedTools: tools.length,
+  authorizedSchemaTokens: tools.reduce((sum, tool) => sum + schemaTokens(tool), 0),
+  budgetTokens: budget,
+  activeTools: active.length,
+  activeSchemaTokens: active.reduce((sum, tool) => sum + schemaTokens(tool), 0),
+  exceededBudget: active.length > 16,
+  personaCount: personae.length,
+  personaChars,
+  exceededPersonaBudget: personaChars > 6000,
+  surfaceNames,
+};
+
+console.log(JSON.stringify(report, null, 1));
+await kernel.stop?.();
+rmSync(dataDir, { recursive: true, force: true });
+process.exit(report.exceededBudget || report.exceededPersonaBudget ? 1 : 0);
