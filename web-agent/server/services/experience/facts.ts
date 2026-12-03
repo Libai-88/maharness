@@ -2,7 +2,7 @@ import type { ProviderDef } from '../../../kernel/types';
 import { estimateTokens } from '../../../kernel/tokens';
 import type { RunRecord } from '../../../kernel/run';
 import type { Store } from '../../db';
-import type { EvaluationVersion } from '../../organization-store';
+import type { ReviewEvaluationPolicy, ReviewEvaluationVersion } from './evaluation';
 import { REVIEW_DIMENSIONS, REVIEW_RUBRIC_VERSION, REVIEW_SYSTEM_PROMPT } from '../../review-rubric';
 import type { AIUserReview, FactAnomaly, FactLedger, FactRun, ReviewBudget, ReviewEvidenceRef } from '../../experience-store';
 import { jsonText, severityRank, stableHash, terminal, trimToTokens, verificationStatus } from './shared';
@@ -27,7 +27,7 @@ export interface ReviewRubric {
   hash: string;
 }
 
-export function rubricFromPolicy(policy?: EvaluationVersion['record']): ReviewRubric {
+export function rubricFromPolicy(policy?: ReviewEvaluationPolicy): ReviewRubric {
   const version = policy?.review.rubricVersion ?? REVIEW_RUBRIC_VERSION;
   const dimensions = policy?.review.dimensions?.length ? [...policy.review.dimensions] : [...REVIEW_DIMENSIONS];
   const systemPrompt = policy?.review.systemPrompt ?? REVIEW_SYSTEM_PROMPT;
@@ -591,7 +591,7 @@ export function hasFocusedSignal(facts: FactLedger, factsIncomplete: boolean): b
 export function budgetFor(
   runs: number,
   focused: boolean,
-  evaluation: EvaluationVersion,
+  evaluation: ReviewEvaluationVersion,
 ): Pick<ReviewBudget, 'inputTokenLimit' | 'outputTokenLimit' | 'totalTokenLimit'> {
   const configured = runs > 1 ? evaluation.record.review.multi : focused ? evaluation.record.review.focused : evaluation.record.review.fast;
   const fallback =
