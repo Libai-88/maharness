@@ -40,7 +40,6 @@ import PluginTabView from './PluginTabView';
 const MaterialViewer = lazy(() => import('./MaterialViewer'));
 const RunsView = lazy(() => import('./RunsView'));
 const FilesView = lazy(() => import('./FilesView'));
-const SocietyView = lazy(() => import('./SocietyView'));
 const WorkbenchView = lazy(() => import('./WorkbenchView'));
 const AutomationsView = lazy(() => import('./AutomationsView'));
 const PluginsView = lazy(() => import('./PluginsView'));
@@ -286,8 +285,6 @@ export default function AppView(props: Props) {
                           ? '运行记录'
                           : activeTab === 'files'
                             ? '文件工作区'
-                            : activeTab === 'society'
-                              ? 'AI 社会'
                               : activeTab === 'workbench'
                                 ? '工作台'
                                 : activeTab === 'automations'
@@ -482,12 +479,6 @@ export default function AppView(props: Props) {
                 <RunsView onSession={(id) => props.onSelectSession(id)} />
               ) : activeTab === 'files' ? (
                 <FilesView onFrameworkTask={props.onFrameworkTask} onUseMaterial={handleUseMaterial} />
-              ) : activeTab === 'society' ? (
-                <SocietyView
-                  onSession={props.onSelectSession}
-                  onAutomations={() => props.onTab('automations')}
-                  onOpenWorkbench={() => props.onTab(workbenchTabKey ?? 'workbench')}
-                />
               ) : activeTab === 'workbench' ? (
                 <WorkbenchView
                   onSession={props.onSelectSession}

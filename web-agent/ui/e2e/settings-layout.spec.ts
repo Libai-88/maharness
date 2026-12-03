@@ -241,10 +241,10 @@ test('固定功能页和设置的关闭按钮直接返回会话', async ({ page 
   }
 });
 
-test('主导航包含独立 AI 社会入口，浏览器后退与 Esc 返回会话', async ({ page }) => {
+test('主导航包含会话、文件、工作台与自动化，浏览器后退与 Esc 返回会话', async ({ page }) => {
   await setup(page);
   const input = page.getByRole('textbox', { name: '消息', exact: true });
-  for (const name of ['会话', '文件', '工作台', 'AI 社会', '自动化']) {
+  for (const name of ['会话', '文件', '工作台', '自动化']) {
     await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
   }
   await page.getByRole('button', { name: '工作台', exact: true }).click();
