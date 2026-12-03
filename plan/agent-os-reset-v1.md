@@ -185,10 +185,22 @@
 
 至此默认面达到 `docs/CAPABILITY-BUDGET.md` 的上限（≤12），且没有删除任何一个能力：79 个非原语工具仍全部授权、可按需加载。
 
-### 阶段 2：模块下线与迁移
+#### 阶段 1.2 执行记录（同日，第三刀：修一处"常驻白名单"缺陷）
 
-- 产品线（组织/社会/自动化/经验）整体迁出 `core`，能删的删、能挪到 `plugins` 的挪；
-- `web-agent/core` 目标：8–10 个模块，总行数 ≤ 12k。
+- 发现：`core/chat/agent.ts` 的 `taskTools` 里，`team_create / role_directory / role_assume` 三件组织工具被一条永远为真的正则放进了"每轮必加载"，绕过了 12 件预算——探针量到的 12 件只是目录默认面，真实首轮是 15 件、2,762 tokens。
+- 处理：拆成两条判定，组织三件改为"任务描述命中 团队/分工/协作/角色/组队/组织 才加载"；`run_parallel / run_subagent` 仍常驻。
+- 实测：这三件 schema 合计 609 tokens（role_directory 101、role_assume 113、team_create 395）。
+- 结果：首轮回到 12 件 / 2,153 tokens；`node scripts/run-tests.mjs` 1612 通过 0 失败；复杂度门禁通过。commit `97a79f5`。
+
+### 阶段 2：按"功能"下线，不按"模块"下线
+
+原先写成"组织/社会/自动化/经验迁出 core"——这是架构口令，没有可验证的功能边界，已废弃。
+
+改为：先把每条产品线拆成"用户能点到的功能"，逐条给出入口、模型工具、表、文件与行数、删掉失去什么/不影响什么，再逐批执行。清单见 `plan/line-disposition-v1.md`：
+
+- 批次 2：下线「AI 社会」——但它不是"删一个页面"：复盘问题池目前寄生在社会页（`ui/e2e/experience-review.spec.ts` 可证），且 `services/experience/facts.ts` 依赖 `organization-store` 的 `EvaluationVersion`。必须先"复盘搬家 + 类型解耦"，再摘壳、断线、删域、删表，六步顺序见 `plan/line-disposition-v1.md` 第八节。
+- 组织与社会是同一条产品线（社会是执行层、组织是数据层），一起下线：约 −15k 行、−26 张表、−6 件工具、−1 个一级导航。
+- 保留：经验复盘、自动化。
 
 ### 阶段 3：UI 回到单叙事
 
