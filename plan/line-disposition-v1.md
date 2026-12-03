@@ -150,3 +150,26 @@
 另外，模型面那 6 件组织工具仍留在 `runTools()`：把 `team_create` 换成别的工具名会让 4 个并行/子代理测试的 mock 失真（它们用这个工具名当"可启用的按需工具"夹具）。所以第 5 步要连着改 `run/create`、`delegate`、`recovery`、`facts` 与那 4 个夹具，才是完整的一刀。
 
 **至此已完成第 1–4 步**：用户可见的「AI 社会」从导航、页面、控制台、路由、执行层全部消失；复盘搬到工作台；代码从 1,453 行的 `WorkbenchView` 降到 461 行。组织数据层 23 张表与 5k 行服务仍在，但已无任何 UI 或 HTTP 入口。
+
+**第 5 步（同日，第三刀）：组织数据层删除完成**
+
+- 提交 `9c08554`：31 个文件，+110 / −6,410。
+- 删掉：`server/services/organization/`（3 文件）、`organization-store.ts`（1,763 行）、`organization-tools.ts`、`ui/src/components/OrganizationDialog.tsx`（533 行）、`scripts/optimization-live.ts`。
+- 解耦 run 层：`create.ts` 不再有 `organizationBinding`/`prepareSocietyRun`；`delegate.ts` 只按请求预算预留、删除契约预算校验与 collapse-to-solo；`executor-support.ts` 的 `deliveryGaps`/`finalizeRun` 钩子消失，交付完整性改由 `verification` 推导；`recovery.ts` 的 `resumeChildren` 改为按断点恢复，不再看契约状态与角色门槛。
+- 复盘自持 rubric：`services/experience/evaluation.ts` 提供 `DEFAULT_REVIEW_POLICY` 与 `defaultReviewEvaluation()`，`experience.ts` 不再 `new OrganizationService(...).ensureEvaluation`，复盘仍冻结版本号、哈希与三档预算。代价是：制度自定义入口（原本只在社会控制台里）随控制台一起消失，复盘固定用内置 rubric。
+- 工具面：`runTools()` 去掉 6 件组织工具（`team_create`/`work_contract_deliver`/`raise_exception`/`role_directory`/`role_assume`/`role_scorecard`，共 1,022 tokens 的按需 schema）。默认面不变：12 件 / 2,153 tokens。
+- 数据库：新建库不再建 23 张组织表；保留一张 `organization_society_tasks_v1` 只为让已发布的 `002_v16.sql` 能 replay（它 ALTER 这张表），删表留给下一条迁移。
+- 契约表：`api-contract.ts` 删掉 48 条已无路由的 work-order/组织/社会端点。
+- 测试：删 10 个组织专属用例；并行取消、子代理因果链、恢复队列 3 个 spec 的夹具改写到 `run_subagent`/`run_parallel`。**1,522 通过 0 失败**（跳 1）。
+
+**过程中发现的两个既有问题（都已修）**
+
+1. `WorkbenchView.tsx` 从 `a0f4043` 起就没有编译过：删控制台时留下孤立 JSX 与一个空 `useEffect(() => {`，`ui:typecheck` 一直红。此前每步只跑 `tsc`（服务端）与单测，没跑 `ui:typecheck`，所以没被发现。**今后每步必须跑 `npm run ui:typecheck`。**
+2. `api-contract.ts` 里 48 条已删端点从第 4 步起就是死条目，契约检查只比对生成文件、不比对路由，所以一直"一致"。
+
+**行为变化（不是 bug，需记住）**
+
+- 恢复不再复用"已交付的分支"：中断的父任务重启后，会按断点重新委派子任务，已完成的子分支不会自动复用（契约是复用依据，契约没了）。代价是重跑成本，收益是不再靠角色/契约判断授权。
+- 无契约预算上限：子任务预算只受请求预算与父预算约束，不再有"契约预算"这一层。
+
+**下一步（第 6 步）**：写 `003_v17.sql` 删掉 23 张 `organization_*` 表（含那张兼容表），同步 `manifest.json` 与 `db.spec`。这一步只动数据，不动代码。
