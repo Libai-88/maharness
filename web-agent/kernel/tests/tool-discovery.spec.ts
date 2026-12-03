@@ -260,14 +260,14 @@ test('任务能力索引按意图发现、稳定去重并只加载胜出插件�
   const z = tool('read_pdf_z', 'zeta');
   const filler = Array.from({ length: 14 }, (_, index) => ({ ...tool(`filler_${index}`, `p${index}`), discovery: {} }));
   const catalog = createToolCatalog([a, z, ...filler], [], 1);
-  const discover = catalog.find((item) => item.name === 'discover_capabilities')!;
+  const discover = catalog.find((item) => item.name === 'discover_tools')!;
   const found = await discover.handler({ query: 'PDF 来源' }, {} as ToolContext);
-  const entries = (found.data as { capabilities: { id: string; availableTools: string[] }[] }).capabilities;
+  const entries = (found.data as { capabilities: { id: string; tools: string[] }[] }).capabilities;
   assert.equal(entries.length, 1);
   assert.equal(entries[0]?.id, 'document.read');
-  assert.deepEqual(entries[0]?.availableTools, ['read_pdf_a']);
+  assert.deepEqual(entries[0]?.tools, ['read_pdf_a']);
   assert.deepEqual(capabilityConflicts(catalog), [{ capabilityId: 'document.read', shadowedBy: 'alpha' }]);
-  await catalog.find((item) => item.name === 'enable_capabilities')!.handler({ ids: ['document.read'] }, {} as ToolContext);
+  await catalog.find((item) => item.name === 'enable_tools')!.handler({ names: ['document.read'] }, {} as ToolContext);
   assert.deepEqual(selectedCapabilityNames(catalog), ['document.read']);
   assert.equal(
     catalog.some((item) => item.name === 'read_pdf_a'),
@@ -336,7 +336,7 @@ test('capability discovery matches its name inside a natural-language action phr
   } satisfies ToolDef;
   const active = createToolCatalog([tool], [], 1);
   const result = await active
-    .find((item) => item.name === 'discover_capabilities')!
+    .find((item) => item.name === 'discover_tools')!
     .handler(
       {
         query: '记录个人事项 日历 日程 保存事件',
@@ -387,8 +387,8 @@ test('cross-plugin capability conflicts are reported once per competing owner', 
 });
 
 test('authorized file observations bypass discovery even when manager schemas exhaust the budget', () => {
-  const names = ['list_dir', 'glob', 'grep', 'read_file', 'read_document_content'];
-  const tools: ToolDef[] = [...names, 'other'].map((name) => ({
+  const names = ['list_dir', 'glob', 'grep', 'read_file'];
+  const tools: ToolDef[] = [...names, 'read_document_content', 'other'].map((name) => ({
     name,
     description: name,
     version: '1.0.0',
@@ -400,6 +400,11 @@ test('authorized file observations bypass discovery even when manager schemas ex
   }));
   const active = createToolCatalog(tools, [], 1);
   for (const name of names) assert.ok(active.some((tool) => tool.name === name));
+  // 文档读取已从"常驻观察工具"降为按需：不在默认面，也不靠 OBSERVATION 直通
+  assert.equal(
+    active.some((tool) => tool.name === 'read_document_content'),
+    false,
+  );
   assert.equal(
     active.some((tool) => tool.name === 'other'),
     false,

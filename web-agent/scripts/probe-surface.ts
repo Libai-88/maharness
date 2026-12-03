@@ -2,7 +2,7 @@
  * scripts/probe-surface.ts —— 模型面预算探针（只读，不写业务数据）
  * 用法：npm run probe:surface
  * 输出：授权工具数、首轮可见工具数与其 schema token 开销、persona 条数与字符数。
- * 判定：见 docs/CAPABILITY-BUDGET.md（首轮工具 ≤ 16，阶段 1.1 后 ≤ 12；persona ≤ 6,000 字符）。
+ * 判定：见 docs/CAPABILITY-BUDGET.md（首轮工具 ≤ 12；persona ≤ 6,000 字符）。
  */
 import { Kernel } from '../kernel';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
@@ -39,7 +39,7 @@ const report = {
   budgetTokens: budget,
   activeTools: active.length,
   activeSchemaTokens: active.reduce((sum, tool) => sum + schemaTokens(tool), 0),
-  exceededBudget: active.length > 16,
+  exceededBudget: active.length > 12,
   personaCount: personae.length,
   personaChars,
   exceededPersonaBudget: personaChars > 6000,

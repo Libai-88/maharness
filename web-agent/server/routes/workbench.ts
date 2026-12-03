@@ -151,7 +151,7 @@ function workbenchMetrics(deps: RouteDeps, tenantId: string) {
   }
   for (const call of calls) {
     if (call.status === 'failed' && /INVALID|NOT_AUTHORIZED|UNKNOWN|CONFLICT/.test(call.failure?.code ?? '')) invalid++;
-    if (call.status === 'failed' && (call.name === 'discover_capabilities' || call.name === 'enable_capabilities')) capabilityFailures++;
+    if (call.status === 'failed' && call.name === 'enable_tools') capabilityFailures++;
   }
   const recovered = allRuns.flatMap((run) => deps.store.runs.events(run.id).filter((event) => event.type === 'tool_recovered')).length;
   const failedToolCalls = calls.filter((call) => call.status === 'failed' || call.status === 'unknown').length;

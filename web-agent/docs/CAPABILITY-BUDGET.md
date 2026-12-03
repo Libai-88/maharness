@@ -7,18 +7,18 @@
 
 | 指标 | 上限 | 现状（2026-12-03 实测） | 检查方式 |
 | --- | --- | --- | --- |
-| 模型首轮可见的工具数 | **≤ 16**（阶段 1.1 目标 ≤ 12） | 15：8 个原语 + 5 个目录工具 + `recall_tool_result` + `read_document_content` | `npm run probe:surface` |
+| 模型首轮可见的工具数 | **≤ 12** | 12：8 个原语 + 3 个目录工具 + `recall_tool_result` | `npm run probe:surface` |
 | 注入 prompt 的 persona 字符数 | **≤ 6,000** | 5,604（19 条，约 1,900 tokens） | 同上 |
 
-工具预算口径：`kernel/tool-discovery.ts` 的 `toolCatalogBudget()`，默认上下文 60K 时约 4,096 tokens；实测默认面占 2,509 tokens（改动前为 3,278 tokens / 21 个工具）。
+工具预算口径：`kernel/tool-discovery.ts` 的 `toolCatalogBudget()`，默认上下文 60K 时约 4,096 tokens；实测首轮占 2,153 tokens（收口前是 3,278 tokens / 21 个工具，−34%）。
 
-阶段 1.1 的减法是**合并而不是删除能力**：5 个目录工具（`discover_tools` / `enable_tools` / `release_tools` / `discover_capabilities` / `enable_capabilities`）应收敛为 2 个（发现 + 加载），`read_document_content` 从"常驻观察工具"降为按需。
+能力目录的减法坚持**合并而不是删除能力**：`discover_capabilities` 的索引并入 `discover_tools` 的返回值，`enable_capabilities` 并入 `enable_tools`（`names` 里直接写能力 id 即可）；`read_document_content` 从"常驻观察工具"降为按需。`release_tools` 保留——它是模型自己回收上下文的手段，属于 Freehand 那套"记忆交给模型"的一部分。
 
 ## 默认模型面（8 个原语）
 
 `powershell_execute`、`list_dir`、`read_file`、`glob`、`grep`、`write_file`、`edit_file`、`delete_file`。
 
-外加 6 个固定项：`recall_tool_result`（必需）+ `discover_tools` / `enable_tools` / `release_tools` / `discover_capabilities` / `enable_capabilities`（目录管理）。
+外加 4 个固定项：`recall_tool_result`（必需）+ `discover_tools` / `enable_tools` / `release_tools`（目录管理）。
 
 默认面写在 `kernel/tool-discovery.ts` 的 `DEFAULT_SURFACE`，由 `kernel/tests/tool-discovery.spec.ts` 锁定：改动清单会让测试失败，必须先改本文档并说明理由。没有配置开关——**有意为之**，避免"多一个配置项"变成新的隐性复杂度。
 
@@ -43,7 +43,7 @@
 
 ## 评审清单（每次碰工具面时过一遍）
 
-- [ ] 默认面工具数是否仍 ≤ 16（阶段 1.1 后 ≤ 12）？
+- [ ] 默认面工具数是否仍 ≤ 12？
 - [ ] 新增工具是否只声明 `discovery`，没有进 `DEFAULT_TOOLS`？
 - [ ] `npm run typecheck` / `npm test` / `npm run check:quality` 是否全绿？
 - [ ] `npm run skill:eval` 是否仍全通过？

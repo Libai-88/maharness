@@ -240,7 +240,7 @@ try {
     if (task.id <= 4)
       check(
         '无无效发现、结果回读或组队',
-        !names.some((name) => /discover|enable_capabilities|read_tool_result|team_create|run_parallel/.test(name)),
+        !names.some((name) => /discover|enable_tools|read_tool_result|team_create|run_parallel/.test(name)),
       );
     if (task.id === 1) {
       check('仅一次list_dir', names.length === 1 && names[0] === 'list_dir');

@@ -165,6 +165,26 @@
 1. 没有加 `tools.defaultEnabled` 配置开关。加了两行代码就让复杂度门禁报 `agent.ts 1904 → 1906`，且多一个配置项本身就是新的隐性复杂度；改为"代码内单一事实源 + 测试锁定"。
 2. 没有动 persona 默认值。19 条 / 5,604 字符确实与工具面同量级，但其中含 skill 路由与文件边界规则，无 `eval:ci` 数据就改，属于拿产品行为赌博。
 
+#### 阶段 1.1 执行记录（同日，第二刀）
+
+**做法：合并，不删能力。**
+
+- `discover_capabilities` 的索引并入 `discover_tools` 的返回值（匹配规则沿用旧实现：名称/别名/输入输出/示例 + 自然语句包含，避免"记录个人事项"这类意图漏召回）；
+- `enable_capabilities` 并入 `enable_tools`：`names` 里直接写能力 id，一次加载该能力全部工具，`selectedCapabilities` 语义不变；
+- `read_document_content` 从 `OBSERVATION_TOOLS` 移出，降为按需；
+- `release_tools` **保留**：它是模型回收上下文的唯一手段，属于"记忆交给模型"的一部分，删了就只剩服务端阈值压缩；
+- 外部引用同步：`core/self-extend/sdk.ts` 的 SDK 说明、`scripts/v3-live.ts` 的能力流断言与提示词、`server/routes/workbench.ts` 的 `capabilitySelectionFailures` 口径。
+
+| 指标 | 收口前 | 阶段 1 | 阶段 1.1 |
+| --- | --- | --- | --- |
+| 首轮可见工具 | 21 | 15 | **12** |
+| 首轮 schema 开销 | 3,278 tokens | 2,509 | **2,153**（较起点 −34%） |
+| 目录管理工具 | 5 | 5 | **3** |
+
+门禁结果：`typecheck` ✅、`test` 1612 通过 0 失败 ✅、`check:complexity` ✅、`check:coverage`（上一轮）✅、`skill:eval` ✅、`probe:surface` 12 ≤ 12 ✅。
+
+至此默认面达到 `docs/CAPABILITY-BUDGET.md` 的上限（≤12），且没有删除任何一个能力：79 个非原语工具仍全部授权、可按需加载。
+
 ### 阶段 2：模块下线与迁移
 
 - 产品线（组织/社会/自动化/经验）整体迁出 `core`，能删的删、能挪到 `plugins` 的挪；

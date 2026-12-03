@@ -10,7 +10,11 @@ const DEFAULT_TOOLS = new Set(['powershell_execute', 'list_dir', 'read_file', 'g
 /** 对外只读视图：给预算检查脚本与回归测试用，避免它们各自维护一份清单。 */
 export const DEFAULT_SURFACE: readonly string[] = [...DEFAULT_TOOLS].sort();
 const REQUIRED_TOOLS = new Set(['recall_tool_result']);
-const OBSERVATION_TOOLS = new Set(['list_dir', 'glob', 'grep', 'read_file', 'read_document_content']);
+const OBSERVATION_TOOLS = new Set(['list_dir', 'glob', 'grep', 'read_file']);
+/**
+ * 保留名：插件不得注册这些名字。带 capabilities 的两项已并入 discover_tools / enable_tools，
+ * 仍留在保留集里，避免旧插件用同名工具覆盖目录语义。
+ */
 export const CATALOG_MANAGER_TOOLS = new Set([
   'discover_tools',
   'enable_tools',
@@ -68,7 +72,7 @@ export function createToolCatalog(
     version: '2.0.0',
     permissions: [] as ToolDef['permissions'],
     name: 'enable_tools',
-    description: '把已发现的工具加载到本任务的模型输入；不能扩大当前任务权限。',
+    description: '把已发现的工具加载到本任务的模型输入；names 里也可直接写能力 id（一次加载该能力的全部工具）。不能扩大当前任务权限。',
     sideEffect: 'none' as const,
     parameters: {
       type: 'object',
@@ -77,19 +81,26 @@ export function createToolCatalog(
     },
     outputSchema: { type: 'object', properties: { enabled: { type: 'array', items: { type: 'string' } } }, required: ['enabled'] },
     async handler(args: { names?: string[] }) {
-      const names = [...new Set(args.names ?? [])];
-      if (names.some((name) => !byName.has(name)))
+      const requested = [...new Set(args.names ?? [])];
+      // 能力 id 与工具名共用同一入口：少一个工具，就少一次选错的机会。
+      const unknown = requested.filter((name) => !byName.has(name));
+      const capabilities = unknown.flatMap((id) => capabilityIndex.entries.filter((item) => item.key === id));
+      if (capabilities.length !== unknown.length)
         return {
           ok: false,
-          error: '包含不存在或未授权的工具',
+          error: '包含不存在或未授权的工具或能力',
           failure: { code: 'TOOL_NOT_AUTHORIZED', retryable: false, outcome: 'not_started' as const },
         };
+      const names = [...new Set([...requested, ...capabilities.flatMap((item) => item.descriptor.tools)])].filter((name) =>
+        byName.has(name),
+      );
       for (const name of names) {
         released.delete(name);
         if (!active.some((tool) => tool.name === name)) active.push(byName.get(name)!);
       }
+      for (const item of capabilities) states.get(active)!.selectedCapabilities.add(item.key);
       active.sort((a, b) => a.name.localeCompare(b.name));
-      return { ok: true, data: { enabled: names } };
+      return { ok: true, data: { enabled: names, capabilities: capabilities.map((item) => item.key) } };
     },
   };
   const capabilityIndex = (() => {
@@ -181,105 +192,44 @@ export function createToolCatalog(
               sideEffect: tool.sideEffect,
               enabled: active.some((item) => item.name === tool.name),
             })),
+            // 能力索引随工具索引一起返回：模型不必再多记一个 discover_capabilities。
+            // 匹配规则沿用旧实现（名称/别名/输入输出/示例 + 自然语句包含），否则"记录个人事项"这类意图会漏。
+            capabilities: capabilityIndex.entries
+              .map((item) => {
+                const haystack = [
+                  item.key,
+                  item.descriptor.name,
+                  item.descriptor.description,
+                  ...(item.descriptor.aliases ?? []),
+                  ...(item.descriptor.inputs ?? []),
+                  ...(item.descriptor.outputs ?? []),
+                  ...(item.descriptor.examples ?? []),
+                ]
+                  .join(' ')
+                  .toLowerCase();
+                const compact = query.replace(/[\s_\-，、,。:：;；/]+/g, '');
+                const names = [item.descriptor.name, ...(item.descriptor.aliases ?? [])]
+                  .map((value) => value.toLowerCase().replace(/[\s_\-，、,。:：;；/]+/g, ''))
+                  .filter((value) => value.length >= 2);
+                const score =
+                  (names.some((name) => compact.includes(name)) ? 3 : 0) +
+                  words.reduce((sum, word) => sum + (haystack.includes(word) ? 1 : 0), 0);
+                return { item, score };
+              })
+              .filter((entry) => !words.length || entry.score > 0)
+              .sort((a, b) => b.score - a.score || a.item.key.localeCompare(b.item.key))
+              .slice(0, limit)
+              .map(({ item }) => ({
+                id: item.key,
+                name: item.descriptor.name,
+                description: item.descriptor.description,
+                tools: item.descriptor.tools.filter((name) => byName.has(name)),
+              })),
           },
         };
       },
     },
     enableTools,
-    {
-      version: '3.0.0',
-      permissions: [],
-      name: 'discover_capabilities',
-      description: '按用户意图查找任务级能力。返回能力说明和需要加载的底层工具；query 可省略以分页读取索引。',
-      sideEffect: 'read',
-      parameters: {
-        type: 'object',
-        properties: {
-          query: { type: 'string' },
-          offset: { type: 'integer', minimum: 0 },
-          limit: { type: 'integer', minimum: 1, maximum: 20 },
-        },
-      },
-      outputSchema: {
-        type: 'object',
-        properties: { capabilities: { type: 'array' }, conflicts: { type: 'array' } },
-        required: ['capabilities', 'conflicts'],
-      },
-      async handler(args: { query?: string; limit?: number; offset?: number }) {
-        const query = String(args.query ?? '')
-          .toLowerCase()
-          .trim();
-        const words = query.split(/[\s，、,]+/).filter(Boolean);
-        const compactQuery = query.replace(/[\s_\-，、,。:：;；/]+/g, '');
-        const haystack = (item: { key: string; descriptor: CapabilityDescriptor }) =>
-          [
-            item.key,
-            item.descriptor.name,
-            item.descriptor.description,
-            ...(item.descriptor.aliases ?? []),
-            ...(item.descriptor.inputs ?? []),
-            ...(item.descriptor.outputs ?? []),
-            ...(item.descriptor.examples ?? []),
-          ]
-            .join(' ')
-            .toLowerCase();
-        const matches = capabilityIndex.entries
-          .map((item) => {
-            const names = [item.descriptor.name, ...(item.descriptor.aliases ?? [])]
-              .map((value) => value.toLowerCase().replace(/[\s_\-，、,。:：;；/]+/g, ''))
-              .filter((value) => value.length >= 2);
-            const nameScore = names.some((name) => compactQuery.includes(name)) ? 3 : 0;
-            return { ...item, score: nameScore + words.reduce((sum, word) => sum + (haystack(item).includes(word) ? 1 : 0), 0) };
-          })
-          .filter((item) => !words.length || item.score > 0)
-          .sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
-        const offset = Math.max(0, args.offset ?? 0);
-        const limit = Math.min(20, Math.max(1, args.limit ?? 10));
-        return {
-          ok: true,
-          data: {
-            total: matches.length,
-            nextOffset: offset + limit < matches.length ? offset + limit : null,
-            capabilities: matches.slice(offset, offset + limit).map((item) => ({
-              ...item.descriptor,
-              id: item.key,
-              availableTools: item.descriptor.tools.filter((name) => byName.has(name)),
-              enabledTools: item.descriptor.tools.filter((name) => active.some((tool) => tool.name === name)),
-            })),
-            conflicts: capabilityIndex.conflicts,
-          },
-        };
-      },
-    },
-    {
-      version: '3.0.0',
-      permissions: [],
-      name: 'enable_capabilities',
-      description: '加载一个或多个已发现能力所需的全部底层工具。不会扩大任务授权。',
-      sideEffect: 'none',
-      parameters: {
-        type: 'object',
-        properties: { ids: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'string' } } },
-        required: ['ids'],
-      },
-      outputSchema: { type: 'object', properties: { enabledTools: { type: 'array' } }, required: ['enabledTools'] },
-      async handler(args: { ids?: string[] }) {
-        const ids = [...new Set(args.ids ?? [])];
-        const selected = ids.flatMap((id) => capabilityIndex.entries.filter((item) => item.key === id));
-        if (selected.length !== ids.length)
-          return {
-            ok: false,
-            error: '包含不存在或未授权的能力',
-            failure: { code: 'CAPABILITY_NOT_AUTHORIZED', retryable: false, outcome: 'not_started' as const },
-          };
-        const names = [...new Set(selected.flatMap((item) => item.descriptor.tools).filter((name) => byName.has(name)))];
-        const enabled = await enableTools.handler({ names });
-        if (!enabled.ok) return enabled;
-        const state = states.get(active)!;
-        for (const id of ids) state.selectedCapabilities.add(id);
-        return { ok: true, data: { selected: ids, enabledTools: names } };
-      },
-    },
     {
       version: '2.0.0',
       permissions: [],
@@ -314,7 +264,7 @@ export function refreshToolCatalog(active: ToolDef[], authorized: ToolDef[], bud
   const enabled = [...active.map((tool) => tool.name), ...initial];
   const previous = states.get(active);
   const next = createToolCatalog(authorized, enabled, budget, releasedToolNames(active));
-  for (const tool of next.filter((tool) => ['enable_tools', 'release_tools', 'enable_capabilities'].includes(tool.name))) {
+  for (const tool of next.filter((tool) => ['enable_tools', 'release_tools'].includes(tool.name))) {
     const handler = tool.handler;
     tool.handler = async (args, ctx) => {
       const result = await handler(args, ctx);
