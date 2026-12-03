@@ -133,3 +133,20 @@
 **第 4 步的一个前置发现**：把 6 件组织工具从 `runTools()` 里摘掉会直接打红 4 个测试（并行/子代理的取消与因果链），它们依赖这些工具名出现在子 Run 的授权面里。所以模型的工具面下线必须和服务层删除、测试断言更新放在同一个提交，不能单独先摘。
 
 第 4–6 步（路由与接线、服务层 9k 行、26 张表）尚未动，代码保持可运行。
+
+**第 4 步（同日，第二刀）：社会执行层删除完成**
+
+- 提交 `668527e`：32 个文件，+2 / −11,764。
+- 删掉：`server/services/society/` 12 个文件、`server/run/society.ts`、`routes/organization.ts` / `organization-governance.ts` / `organization-society.ts`、`scripts/ai-society-acceptance.ts`、3 个组织实操脚本、`docs/AI-SOCIETY.md`、`docs/AI-ORGANIZATION.md`，以及 5 个领域 spec（society×3、organization×2）。
+- 断线：`routes/index.ts`（注册与 `attachRunService`）、`container.ts`（SocietyService）、`ports.ts`（SocietyPort）、`scheduler.ts`（`attachSociety` 与 tick）、`run-service.ts`（`startSocietyAssignment`）、`routes/workbench.ts`（`society` 快照字段）。
+- e2e 与单测同步：`scheduler.spec` 删除 2 个社会调度用例；`tsc`、契约检查、复杂度门禁通过；单测 1,533 通过 0 失败（原 1,612 减少的 79 个全部属于已删社会/组织 spec）。
+
+**第 5 步未做，原因是三条真实耦合还在**（这是组织的"残留骨架"，不是社会）：
+
+1. `run/create.ts:255` 在带 `organizationBinding` 时调用 `prepareSocietyRun`；
+2. `run/delegate.ts` 用 `store.organization` 的契约做委派授权，`run/executor-support.ts`、`run/recovery.ts` 同样依赖；
+3. `services/experience/facts.ts` 仍读 `store.organization.contractsForRun` / `workOrderByRun` 作为复盘证据。
+
+另外，模型面那 6 件组织工具仍留在 `runTools()`：把 `team_create` 换成别的工具名会让 4 个并行/子代理测试的 mock 失真（它们用这个工具名当"可启用的按需工具"夹具）。所以第 5 步要连着改 `run/create`、`delegate`、`recovery`、`facts` 与那 4 个夹具，才是完整的一刀。
+
+**至此已完成第 1–4 步**：用户可见的「AI 社会」从导航、页面、控制台、路由、执行层全部消失；复盘搬到工作台；代码从 1,453 行的 `WorkbenchView` 降到 461 行。组织数据层 23 张表与 5k 行服务仍在，但已无任何 UI 或 HTTP 入口。
