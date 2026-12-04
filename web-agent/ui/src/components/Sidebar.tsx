@@ -265,7 +265,7 @@ export default memo(function Sidebar({
         <SidebarMenuButton
           isActive={managing ? selected.has(s.id) : active}
           size="lg"
-          className={cn('h-auto min-h-14 items-start gap-2.5 py-2 pr-8', managing && 'pl-9')}
+          className={cn('h-auto min-h-14 items-start gap-2.5 py-2 pr-8 data-[active=true]:ring-1 data-[active=true]:ring-border/60', managing && 'pl-9')}
           onClick={() => {
             if (managing) toggleSelect(s.id);
             else {
@@ -292,7 +292,7 @@ export default memo(function Sidebar({
         >
           {!managing && (
             <span
-              className="relative flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-accent text-sidebar-accent-foreground"
+              className="relative flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-accent ring-1 ring-border/50 text-sidebar-accent-foreground"
               aria-hidden
             >
               <BrandMark size={18} />

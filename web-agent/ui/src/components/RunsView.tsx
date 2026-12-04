@@ -3,7 +3,6 @@ import MaterialViewer from './MaterialViewer';
 import type { Material } from '../material-api';
 import { api } from '../api';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { verificationLabel } from '../run-status';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { activeRun, runLabels, runsApi, type RunInfo } from '../run-api';
@@ -13,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription } from '@/components/ui/empty';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import RunDiagnostics from './RunDiagnostics';
+import { RunMeta } from './RunControls';
 import Markdown from './Markdown';
 import ExperienceReviewPanel from './ExperienceReviewPanel';
 
@@ -21,6 +21,50 @@ function RunAnswer({ text }: { text: string }) {
   return (
     <div className="max-h-72 overflow-hidden rounded-xl bg-muted/40 px-3.5 py-2.5 text-sm [mask-image:linear-gradient(to_bottom,black_88%,transparent)]">
       <Markdown text={text.slice(0, 1000)} />
+    </div>
+  );
+}
+
+/** 运行卡片底座：状态 + 费用/Token/验收 与三个动作，和对话里的运行卡保持同一套外观。 */
+function RunFooter({
+  run,
+  onSession,
+  inspect,
+  refresh,
+}: {
+  run: RunInfo;
+  onSession: (id: string) => void;
+  inspect: (run: RunInfo) => void | Promise<void>;
+  refresh: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Badge variant="secondary" className="rounded-full">
+        {runLabels[run.status]}
+      </Badge>
+      <RunMeta run={run} />
+      <div className="ml-auto flex flex-wrap gap-1.5 [&_[data-slot=button]]:rounded-full">
+        <Button size="sm" variant="outline" onClick={() => onSession(run.sessionId)}>
+          打开会话
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => void inspect(run)}>
+          诊断与子任务
+        </Button>
+        {activeRun(run) && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              void runsApi
+                .cancel(run.id)
+                .then(refresh)
+                .catch((error) => toast.error(String(error)))
+            }
+          >
+            停止
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
@@ -98,7 +142,7 @@ export default function RunsView({ onSession }: { onSession: (id: string) => voi
                     !!reviewModel && run.providerId === selectedReviewRuns[0]?.providerId && run.model === selectedReviewRuns[0]?.model;
                   const checked = reviewIds.includes(run.id);
                   return (
-                    <label key={run.id} className={`flex items-start gap-2 rounded-md p-2 text-sm ${checked ? 'bg-muted' : ''}`}>
+                    <label key={run.id} className={`flex items-start gap-2 rounded-xl p-2 text-sm transition-colors hover:bg-muted/50 ${checked ? 'bg-muted/70 ring-1 ring-border/60' : ''}`}>
                       <input
                         type="checkbox"
                         className="mt-1"
@@ -149,30 +193,7 @@ export default function RunsView({ onSession }: { onSession: (id: string) => voi
                   </p>
                 )}
                 <RunFiles runId={run.id} sessionId={run.sessionId} revision={run.updatedAt} onOpen={setViewing} />
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="secondary">{runLabels[run.status]}</Badge>
-                  <Badge variant="outline">{verificationLabel(run.verification)}</Badge>
-                  <Button size="sm" variant="outline" onClick={() => onSession(run.sessionId)}>
-                    打开会话
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => void inspect(run)}>
-                    诊断与子任务
-                  </Button>
-                  {activeRun(run) && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        void runsApi
-                          .cancel(run.id)
-                          .then(refresh)
-                          .catch((error) => toast.error(String(error)))
-                      }
-                    >
-                      停止
-                    </Button>
-                  )}
-                </div>
+                <RunFooter run={run} onSession={onSession} inspect={inspect} refresh={refresh} />
               </CardContent>
             </Card>
           ))}

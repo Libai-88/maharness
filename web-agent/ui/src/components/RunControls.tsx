@@ -9,7 +9,7 @@ import { Field, FieldLabel } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 
 /** 费用 / Token / 验收结论：三枚小徽标，别让它们挤成一串灰字。 */
-function RunMeta({ run }: { run: RunInfo }) {
+export function RunMeta({ run }: { run: RunInfo }) {
   const cost =
     run.usageStatus === 'unknown'
       ? run.cost > 0
