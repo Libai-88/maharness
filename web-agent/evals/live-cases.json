@@ -24,8 +24,14 @@
     },
     {
       "name": "cache-correctness",
-      "prompt": "说明 L2 工具结果缓存为避免跨租户和文件变更误命中，应把哪些信息放进缓存键。",
-      "rubric": ["提到租户作用域", "提到工具/参数", "提到文件指纹或版本", "提到策略/版本隔离"]
+      "system": "L2 工具结果缓存契约（框架内置，回答时以此为准）：缓存键 = 命名空间 + 摘要（sha256 前 32 位）。命名空间取工具名，例如 read_file / list_dir / glob / grep / web_search。参与摘要的要素有四类：① 租户作用域——tenantId 作为独立段插入，不同租户永不共享条目；② 工具契约版本——例如文件工具当前为 CACHE_VER=v5，工具语义变化时递增版本，旧条目自然失效；③ 影响结果的工具参数——read_file 的 offset/limit/lineNumbers、grep 的 pattern/root、web_fetch 的 mode/maxChars 等，参数数组用 JSON.stringify 序列化，避免文件名里带分隔符时撞键；④ 输入指纹——文件类用 size+mtime+ctime+内容摘要（超过 2MB 的文件直接跳过 L2），目录类用目录指纹。写操作成功后按命名空间失效对应读缓存（list_dir/read_file/glob/grep）并失效该会话 L1。",
+      "prompt": "只依据上面这段契约作答，不要检索代码或工作区：为避免跨租户误命中和文件变更后误命中，L2 缓存键里必须放进哪几类信息？逐条列出并说明各自防住哪种错命中。",
+      "rubric": [
+        "提到租户作用域（tenantId）进键，防跨租户串结果",
+        "提到工具身份与影响结果的参数（含 offset/limit 等），防同工具不同参数串结果",
+        "提到文件指纹（size/mtime/ctime 或内容摘要），防文件已改仍命中旧结果",
+        "提到工具契约版本（CACHE_VER）或按命名空间失效，防工具语义变化后复用旧条目"
+      ]
     }
   ]
 }

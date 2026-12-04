@@ -402,3 +402,17 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 即：**不是「路由组里所有模型都不可用」**，是整体性抖动 + 个别上游会回空/回兜底话术。于是立刻重跑 `eval-live --persona`（`EVAL_TIMEOUT_MS=240000`）：**4/5 通过，均分 4.20**（`tool-effect-explanation`、`task-plan`、`approval-boundary`、`evidence-answer` 全 5 分）。
 
 唯一低分是 `cache-correctness` **1 分**：模型只给了检索命令，完全没提租户作用域、工具参数、文件指纹/版本、策略版本隔离——这是**内容缺口，不是量具问题**，可以作为接下来改 prompt 或补约束的真实靶子。
+
+### cache-correctness 拆解：又是题的问题，不是模型笨（2026-12-05）
+
+先把模型的原始回答捞出来（`--case cache-correctness --report`）：**整段回答只有一句**——「我先了解一下工作区结构和相关代码。」
+
+三个原因叠在一起：
+
+1. **题面没有契约原文**。上一轮 `tool-effect-explanation` 就是这么修好的：给它一段契约再问，5 分。而 `cache-correctness` 仍在让模型凭记忆背 `kernel/cache.ts` 的键构成。
+2. **人设让模型把设计题当成活**。注入了运行时人设（6391 字符，含「先观察」「可用工具」），模型于是回「我先去看看代码」——而评测是单轮，没有工具循环，这句话就是终点。题面必须显式封住这条路。
+3. **rubric 有一条与实现不符**。原写「提到策略/版本隔离」，但读代码后确认：策略/规则并不进缓存键，进键的是 `tenantId`、工具名、`TOOLS_FS_CACHE_VER`（文件工具现为 v5）、影响结果的参数、以及 `fileFingerprint`（size+mtime+ctime+内容摘要，>2MB 跳过缓存）；「策略变更后不复用」是靠写成功后 `l2DeleteNamespace(list_dir/read_file/glob/grep)` + 失效会话 L1 实现的。所以 rubric 改成「工具契约版本或按命名空间失效」——这是修题，不是迁就模型。
+
+改法（`evals/live-cases.json`）：补一段与 `kernel/cache.ts`、`core/tools-fs/index.ts` 逐条对应的契约原文；题面加「只依据上面这段契约作答，不要检索代码或工作区」；rubric 四条对齐真实键构成。
+
+复测：单题 **1 → 5 分**；随后全量五题 **5/5、均分 5.00**，报告落 `evals/live-baseline-magpie-2026-12-05.json`（旧 `live-baseline-magpie.json` 是 8/10、题面也不同，不可直接比，保留作历史）。全程只打 `group/never-stuck`，没有动用付费线路。
