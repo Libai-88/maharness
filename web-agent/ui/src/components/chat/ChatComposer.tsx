@@ -1,5 +1,6 @@
 import type { ChatComposerController } from '../../hooks/useChatComposer';
 import AttachmentControls from './AttachmentControls';
+import ShortcutHints from './ShortcutHints';
 import { Children, useId, useState, type ReactNode } from 'react';
 import { money } from '../../voice';
 import {
@@ -207,7 +208,7 @@ export default function ChatComposer({
                           aria-label={`切换模型，当前${modelLabel || '未选择模型'}`}
                           title="切换模型"
                           disabled={!hasModels || models.length === 0}
-                          className="max-w-[min(50vw,16rem)]"
+                          className="max-w-[min(50vw,16rem)] rounded-full text-[12px] text-muted-foreground hover:bg-muted/70 hover:text-foreground data-[state=open]:bg-muted/70 data-[state=open]:text-foreground"
                         >
                           <IconBrain data-icon="inline-start" />
                           <span className="truncate">{modelLabel || '未选择模型'}</span>
@@ -243,7 +244,7 @@ export default function ChatComposer({
                     </Popover>
                     {sessionCost > 0 && (
                       <span
-                        className="hidden items-center gap-1 text-xs text-muted-foreground sm:inline-flex"
+                        className="hidden items-center gap-1 rounded-full bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground sm:inline-flex"
                         title={`本会话累计花费 ${money(sessionCost)}`}
                       >
                         <IconCoin size={11} />
@@ -357,10 +358,7 @@ export default function ChatComposer({
           </PopoverContent>
         </Popover>
       </div>
-      <div className="mx-auto hidden text-center text-xs text-muted-foreground sm:block">
-        <span className="font-mono">Enter</span> 发送 · <span className="font-mono">Shift+Enter</span> 换行 ·{' '}
-        <span className="font-mono">/</span> 命令 · <span className="font-mono">Esc</span> 让它停下
-      </div>
+      <ShortcutHints />
     </div>
   );
 }
