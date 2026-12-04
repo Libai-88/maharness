@@ -10,7 +10,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
-    "e2e:headed": "playwright test --headed"
+    "e2e:headed": "playwright test --headed",
+    "sweep": "node scripts/console-sweep.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

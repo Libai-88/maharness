@@ -323,3 +323,10 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 `git` 记录后立即探测 `http://127.0.0.1:3425/v1/chat/completions`（`group/never-stuck`，64 token ping），**90 秒无响应**，与本轮早前一致。因此「新题面 + `--persona` + 恢复语义」的基线仍未跑到；网关恢复后直接跑 `node --import tsx scripts/eval-live.ts --persona`。
 
 另：新增 `core/chat/tests/base-prompt.spec.ts` 锁住两件事——基础提示必须含恢复语义（只读不进账本 / 有副作用进账本 / 不得自行重试），且整段不超过 1000 字符（每次请求都进 system，膨胀即成本）。
+
+### 第四批（`24db085`、本次）
+
+- 新增 `docs/UI-VISUAL-LANGUAGE.md`：三条原则、token 表、字号阶梯、组件配方、禁忌（紫/印章/硬边/近纯黑）、新页面检查清单。
+- 标题层级全站统一：技能、缓存与成本、运行记录、自动化页 2xl；人设面板按设置分节降到 13px。
+- 新增 `ui/scripts/console-sweep.mjs`（`npm --prefix ui run sweep`）：遍历 8 个主视图 + 3 个插件页，捕获 console error / pageerror / 失败请求；当前结果 `no console errors`。
+- 网关探测（25s）仍无响应，基线重跑继续挂起。

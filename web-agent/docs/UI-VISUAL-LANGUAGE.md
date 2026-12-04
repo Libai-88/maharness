@@ -57,3 +57,4 @@
 3. 空态用 `EmptyHint`，不要 `<p>暂无…</p>`。
 4. 深浅两套都截一次图（`localStorage['maharness-theme']` 设 `light` / `dark`），确认深色里玻璃仍能读出层次。
 5. 无紫色、无印章风图标、无写死颜色。
+6. 开着 dev server 跑一次 `npm --prefix ui run sweep`：它会遍历 8 个主视图和 3 个插件页，任何 console error、页面异常或失败请求都会打出来。
