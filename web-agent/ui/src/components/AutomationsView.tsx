@@ -395,8 +395,8 @@ export default function AutomationsView({ onSession }: { onSession: (id: string)
         <div className="flex flex-col gap-4">
           <header className="flex items-end justify-between gap-3">
             <div>
-              <h1 className="text-xl font-semibold">我的自动化</h1>
-              <p className="mt-1 text-sm text-muted-foreground">手动、定时和文件变化任务都在这里管理。</p>
+              <h1 className="text-2xl font-semibold tracking-[-0.02em]">我的自动化</h1>
+              <p className="mt-1 text-[13px] text-muted-foreground">手动、定时和文件变化任务都在这里管理。</p>
             </div>
             <Button variant="outline" onClick={() => void load()}>
               <RefreshCw data-icon="inline-start" />

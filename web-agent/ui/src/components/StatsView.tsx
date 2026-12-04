@@ -122,8 +122,8 @@ export default function StatsView() {
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-[11px] tracking-[0.06em] text-muted-foreground">观测</p>
-            <h1>缓存与成本</h1>
-            <p>三层缓存、调用消耗与上下文质量。</p>
+            <h1 className="mt-0.5 text-2xl font-semibold tracking-[-0.02em]">缓存与成本</h1>
+            <p className="mt-1 text-[13px] text-muted-foreground">三层缓存、调用消耗与上下文质量。</p>
           </div>
           <div className="flex items-center gap-2">
             <Badge variant="outline">每 5 秒更新</Badge>

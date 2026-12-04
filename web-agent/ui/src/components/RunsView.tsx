@@ -69,7 +69,7 @@ export default function RunsView({ onSession }: { onSession: (id: string) => voi
     <ScrollArea className="min-h-0 flex-1">
       <div className="mx-auto flex max-w-5xl flex-col gap-4 p-4 sm:p-6">
         <div className="flex items-center justify-between gap-2">
-          <h1 className="text-xl font-semibold">运行记录</h1>
+          <h1 className="text-2xl font-semibold tracking-[-0.02em]">运行记录</h1>
           <Button variant="outline" onClick={() => void refresh()}>
             刷新
           </Button>

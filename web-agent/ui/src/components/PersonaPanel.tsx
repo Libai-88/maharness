@@ -113,8 +113,8 @@ export default function PersonaPanel() {
     <div className="flex flex-col gap-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1>人设与提示词</h1>
-          <p>人设按序叠加，即时生效；运行时规则固定，插件规则随插件调整。</p>
+          <h1 className="text-[13px] font-semibold tracking-[-0.01em]">人设与提示词</h1>
+          <p className="mt-1 text-xs text-muted-foreground">人设按序叠加，即时生效；运行时规则固定，插件规则随插件调整。</p>
         </div>
         <Button onClick={startCreate}>
           <Plus data-icon="inline-start" />
