@@ -356,3 +356,11 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 - 运行卡：费用 / Token / 验收拆成三枚徽标（验收按结论取色），卡内按钮统一胶囊。
 
 验收：typecheck、门禁、ui vitest 10/10、e2e `chat-layout`+`main-flows` 29/29、`a11y` 5/5。
+
+### 第九批（`ed772a2`）
+
+- 运行卡跨页统一：把 RunMeta（费用 / Token / 验收）从 RunControls 导出，运行记录页复用；两处现在都是「状态 + 三枚徽标 + 胶囊按钮」。运行记录页的按钮组抽成 RunFooter，主函数回到基线内。
+- 复盘勾选行：ounded-md → ounded-xl，选中加 g-muted/70 与细环。
+- 侧栏会话卡：选中态补 ing-1 ring-border/60，头像块加细描边，白底选中时不再糊在一起（深色同时受用）。
+
+验收：typecheck、门禁、ui vitest 10/10、e2e `main-flows`+`a11y` 12/12。
