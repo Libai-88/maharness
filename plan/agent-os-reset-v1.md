@@ -375,3 +375,13 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 2. `society.spec.ts`、`society-real-backend.spec.ts` 共 7 项仍断言 `society-home` 等已下线界面的 testid —— 功能已按第 1–5 步下线，这两份 spec 是死测试，删除。
 3. `--destructive` 从 `#c23b2e` 收到 `#b2342a`：在 `bg-destructive/10`（#f4e5e1）上对比度 4.32 < 4.5，a11y 断言卡 13px 正文。改后约 5.0。
 4. 侧栏会话卡与首页贴纸：窄屏下贴纸被挤到首屏之外（`flex-col` + 居中），改 `flex-col-reverse`、移动端 `w-28`；`HeroSticker` 接 `className`。`file-workbench` 里工作区文件行的可访问名从「📄 文件名」变成「文件名」（emoji 换成 lucide 图标），spec 相应改成按文件名精确匹配。
+
+### 真实模型基线：网关「活着但不说话」（2026-12-04 23:0x）
+
+`GET /v1/models` 恢复 200（能列出 `group/never-stuck` 与 12 个 `auto/*` 型号），于是按旧命令带 `--persona` 重跑 `eval-live`：
+
+- 结果 **2/5 通过**（`approval-boundary` 5 分 / `evidence-answer` 5 分），另 3 项（`tool-effect-explanation`、`task-plan`、`cache-correctness`）全部在 **180s** 处 abort，报「调用失败 / operation aborted due to timeout」。
+- 不是 harness 慢：直连网关发一句「用一句话解释什么是 HTTP 缓存」，`group/never-stuck` 120s 无响应；换成具体型号 `auto/glm-5.3-flash` 60s 同样无响应。**结论：网关的生成侧卡死，只有元数据接口通。**
+- 旧的 `evals/live-baseline-magpie.json`（8/10、均分 4.30）没有被这次运行覆盖，可作为恢复到健康态后的对照。
+
+所以真实基线仍处于「被阻塞」而非「已测出」。要等 magpie 的上游恢复；恢复后命令不变：`node --import tsx scripts/eval-live.ts --persona`（需 `EVAL_BASE_URL/EVAL_API_KEY/EVAL_MODEL/EVAL_BUDGET_USD/EVAL_*_USD_PER_MILLION`，超时可用 `EVAL_TIMEOUT_MS`）。
