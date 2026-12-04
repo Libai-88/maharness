@@ -87,7 +87,7 @@ function TreeNode({
       <Button
         variant={selected === rel ? 'secondary' : 'ghost'}
         size="sm"
-        className="w-full justify-start"
+        className="h-8 w-full justify-start rounded-lg font-normal text-[13px]"
         style={{ paddingLeft: depth * 14 + 24 }}
         aria-pressed={selected === rel}
         title={rel}
@@ -101,7 +101,7 @@ function TreeNode({
   return (
     <Collapsible open={open} onOpenChange={(next) => void changeOpen(next)}>
       <CollapsibleTrigger asChild>
-        <Button variant="ghost" size="sm" className="w-full justify-start" style={{ paddingLeft: depth * 14 + 8 }}>
+        <Button variant="ghost" size="sm" className="h-8 w-full justify-start rounded-lg font-normal text-[13px]" style={{ paddingLeft: depth * 14 + 8 }}>
           <ChevronRight data-icon="inline-start" className={open ? 'rotate-90' : undefined} />
           <Folder data-icon="inline-start" />
           <span className="truncate">{entry.name}</span>

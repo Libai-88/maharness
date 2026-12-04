@@ -10,7 +10,7 @@ const markerVariants = cva(
       variant: {
         default: '',
         separator:
-          'before:mr-1 before:h-px before:min-w-0 before:flex-1 before:bg-border after:ml-1 after:h-px after:min-w-0 after:flex-1 after:bg-border',
+          'before:mr-2 before:h-px before:min-w-0 before:flex-1 before:bg-[linear-gradient(to_right,transparent,var(--border))] after:ml-2 after:h-px after:min-w-0 after:flex-1 after:bg-[linear-gradient(to_left,transparent,var(--border))]',
         border: 'border-b border-border pb-2',
       },
     },
@@ -47,7 +47,7 @@ function MarkerContent({ className, ...props }: React.ComponentProps<'span'>) {
     <span
       data-slot="marker-content"
       className={cn(
-        'min-w-0 wrap-break-word group-data-[variant=separator]/marker:flex-none group-data-[variant=separator]/marker:text-center *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground',
+        'min-w-0 wrap-break-word group-data-[variant=separator]/marker:flex-none group-data-[variant=separator]/marker:text-center group-data-[variant=separator]/marker:rounded-full group-data-[variant=separator]/marker:bg-muted/70 group-data-[variant=separator]/marker:px-2.5 group-data-[variant=separator]/marker:py-0.5 group-data-[variant=separator]/marker:text-[11px] group-data-[variant=separator]/marker:tracking-wide *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground',
         className,
       )}
       {...props}
