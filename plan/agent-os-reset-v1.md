@@ -253,3 +253,18 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 | 整轮 5 个 case 全超时 | magpie 免费路由组当时对单次请求也不返回（64 token 的 ping 超过 200 秒） | `eval-live` 默认超时 60s → 180s，支持 `EVAL_TIMEOUT_MS`；该轮作废 |
 
 修正后两轮有效基线（`evals/live-baseline-magpie.json`）：**8/10 通过、均分 4.30**，四个 case 顶到 5 分天花板，唯一稳定低分是 `tool-effect-explanation`（0/2，均 1.5，答案只有约 250 字符，欠「只读工具需重新观察、写工具进恢复账本」两点）。每案 n=2 且天花板效应明显，**仍不足以做 persona A/B**；要判 persona，得先固定一个具体模型（magpie 可用 `X-Magpie-Model` 头确认实际路由，当前是 `loomy/spark-x2.6`）并把每案重复到 5 次以上。
+
+#### 再修正（同日）：低分不是模型笨，是那条 case 在考它背我们的代码
+
+`tool-effect-explanation` 原来问「解释 agent 工具副作用契约」，但：
+
+- 「恢复账本 / 副作用契约」这两个词只出现在 `kernel/tool-contract.ts`、`core/chat/agent.ts` 和对应单测里，**19 条 persona 里一次都没有**；
+- live 评测当时既不注入 persona、也不给任何契约原文，等于让模型凭空猜内部设计；
+- 而这套运行时行为本来就有确定性覆盖：`kernel/tests/tool-contract.spec.ts` 四个用例（只读不进账本、调用级副作用优先、描述保留边界、只读幂等可重试）。
+
+所以 0/2 分是题的问题，不是模型的问题，也不能算 maharness 的 bug——是评测设计 bug。已改：
+
+- 该 case 改为**带契约摘录的阅读理解题**（`system` 里给五级副作用 + 恢复规则，问题改成「读文件中断 vs 写文件中断各怎么做」），rubric 跟着改成可判定的三条；
+- `eval-live` 新增 `--persona`：用内核同一份人设（基础运行时说明 + 19 条 persona，共 6,252 字符）当 system 跑，顺序与 `core/chat` 的 `getContext` 一致（排除 `user-rules`，按 priority 降序）。
+
+**基线数字的适用范围随之收窄**：`8/10、均分 4.30` 只对旧题面有效，其中 `tool-effect` 那条是废题。gateway 恢复后要重跑，且优先用 `--persona` 版本——那才是「模型在 maharness 里的人设下表现如何」。
