@@ -307,3 +307,19 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 - `server/tests/db.spec.ts` 的 v15→v16 回放用例依赖 `organization_society_tasks_v1` 存在（002 迁移要 ALTER 它），drop 会让历史迁移回放失败。
 
 结论：**保留为惰性遗留，不执行 drop**——drop 不可逆、收益为零（表不占运行时成本），还要连带改迁移链。要回收时先备份 `data/agent.db` 再手工执行 `DROP TABLE organization_*`。
+
+### 第三批（`8ecec02`、`0a?`）
+
+- 文件页：左栏抬成玻璃面板并加分隔线；空预览从裸文本改为圆角卡片。
+- 设置页：分节标题加细线分隔、标题/描述拉开字号层级。
+- 自动化页：空态给卡片底。
+- 运行记录：答复改为 Markdown 渲染（旧版直接打印原文，`**加粗**` 与标题符号会漏出来），加渐隐遮罩限高。
+- 插件管理：标题层级。
+
+验收：`ui` typecheck 通过、复杂度门禁通过、全量单测 **1,529 项（1,528 通过 / 0 失败 / 1 跳过）**。
+
+### 真实基线重跑：被网关挡住
+
+`git` 记录后立即探测 `http://127.0.0.1:3425/v1/chat/completions`（`group/never-stuck`，64 token ping），**90 秒无响应**，与本轮早前一致。因此「新题面 + `--persona` + 恢复语义」的基线仍未跑到；网关恢复后直接跑 `node --import tsx scripts/eval-live.ts --persona`。
+
+另：新增 `core/chat/tests/base-prompt.spec.ts` 锁住两件事——基础提示必须含恢复语义（只读不进账本 / 有副作用进账本 / 不得自行重试），且整段不超过 1000 字符（每次请求都进 system，膨胀即成本）。
