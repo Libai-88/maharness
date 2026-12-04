@@ -404,7 +404,7 @@ export default function AutomationsView({ onSession }: { onSession: (id: string)
             </Button>
           </header>
           {automations.length === 0 && (
-            <Empty>
+            <Empty className="rounded-2xl bg-card/40">
               <EmptyHeader>
                 <CalendarClock />
                 <EmptyTitle>还没有自动化</EmptyTitle>

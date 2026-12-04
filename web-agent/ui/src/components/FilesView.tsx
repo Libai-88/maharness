@@ -635,7 +635,7 @@ export default function FilesView({
           </CodeBlock>
         )
       ) : (
-        <Empty className="flex-1">
+        <Empty className="m-4 flex-1 rounded-2xl bg-card/40">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <FileText />
@@ -669,7 +669,7 @@ export default function FilesView({
         </Alert>
       )}
       <div className="flex min-h-0 flex-1">
-        {!mobile && <aside className="w-64 shrink-0 border-r">{explorer}</aside>}
+        {!mobile && <aside className="w-64 shrink-0 border-r border-border/60 bg-card/40 backdrop-blur-sm">{explorer}</aside>}
         {fullscreen ? (
           <Dialog open onOpenChange={setFullscreen}>
             <DialogContent className="flex h-[90dvh] max-w-[94vw] flex-col sm:max-w-[94vw]" showCloseButton={false}>

@@ -13,7 +13,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription } from '@/components/ui/empty';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import RunDiagnostics from './RunDiagnostics';
+import Markdown from './Markdown';
 import ExperienceReviewPanel from './ExperienceReviewPanel';
+
+/** 运行记录的答复按 Markdown 渲染（旧版直接打印原文，星号与标题符号会漏出来）。 */
+function RunAnswer({ text }: { text: string }) {
+  return (
+    <div className="max-h-72 overflow-hidden rounded-xl bg-muted/40 px-3.5 py-2.5 text-sm [mask-image:linear-gradient(to_bottom,black_88%,transparent)]">
+      <Markdown text={text.slice(0, 1000)} />
+    </div>
+  );
+}
 
 export default function RunsView({ onSession }: { onSession: (id: string) => void }) {
   const [viewing, setViewing] = useState<Material>();
@@ -132,7 +142,7 @@ export default function RunsView({ onSession }: { onSession: (id: string) => voi
                     </a>
                   </p>
                 )}
-                {run.answer && <p className="whitespace-pre-wrap text-sm">{run.answer.slice(0, 1000)}</p>}
+                {run.answer && <RunAnswer text={run.answer} />}
                 {run.error && (
                   <p role="alert" className="text-sm">
                     {run.error}
