@@ -174,8 +174,8 @@ export default function PluginsView({ plugins, diagnostics, onAction }: Props) {
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-[11px] tracking-[0.06em] text-muted-foreground">扩展</p>
-            <h1>插件管理</h1>
-            <p>管理插件的运行状态、能力和配置。</p>
+            <h1 className="mt-0.5 text-2xl font-semibold tracking-[-0.02em]">插件管理</h1>
+            <p className="mt-1 text-[13px] text-muted-foreground">管理插件的运行状态、能力和配置。</p>
           </div>
           <Badge variant="secondary">{plugins.length} 个插件</Badge>
         </header>
