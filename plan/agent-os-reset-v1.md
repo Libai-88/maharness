@@ -336,3 +336,9 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 空会话首屏重做：抽出 `ui/src/components/chat/WelcomeHero.tsx`（品牌徽记白瓷片、标题 28px、能力徽章带状态点、建议改两列起始卡并补第 6 条「把会议记录整理成纪要」、首屏文案收成一句），ChatThread 192→168 行。
 
 验收：ui typecheck、复杂度门禁、ui vitest（10/10）、e2e `chat-layout.spec.ts`（22/22，含三套主题与贴纸布局）全过。截图期间脚本建的空会话已通过 `DELETE /api/sessions/:id` 清掉。
+
+### 第六批（`42b3309`）
+
+输入区附件：添加文件 / 选择工作区文件 改带图标胶囊；工作区选择器改图标行 + 面包屑头部 + 图标化空态；已选附件从「链接 + 移除」改为单胶囊（点名字预览、点叉移除）。拆出 WorkspacePicker / MaterialChip，无障碍名称保持原样。
+
+验收：typecheck、门禁、ui vitest 10/10、e2e ile-workbench（17/17）与 11y（5/5，含 1280/390 两档视口无遮挡）全过。
