@@ -17,7 +17,7 @@ import { toast } from 'sonner';
 import MaterialViewer from '../../components/MaterialViewer';
 import RunFiles from '../../components/RunFiles';
 import { Choice } from '../workbench/shared';
-
+import { EmptyHint } from '@/components/ui/empty';
 interface Attempt {
   runId: string;
   itemRevision: number;
@@ -250,7 +250,7 @@ export default function PersonalItemsView({ overview = false }: { overview?: boo
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-4 p-4 sm:p-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1>{overview ? '工作台' : '待办'}</h1>
+        <h1 className="text-2xl font-semibold tracking-[-0.02em]">{overview ? '工作台' : '待办'}</h1>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => void load()}>
             刷新
@@ -294,17 +294,17 @@ export default function PersonalItemsView({ overview = false }: { overview?: boo
       {overview ? (
         <>
           <section className="flex flex-col gap-3" aria-label="今日事项">
-            <h2>今日及逾期事项</h2>
+            <h2 className="text-sm font-medium text-muted-foreground">今日及逾期事项</h2>
             {items.filter(today).map(itemCard)}
-            {!items.some(today) && <p className="text-sm text-muted-foreground">暂无今日事项</p>}
+            {!items.some(today) && <EmptyHint text="暂无今日事项" />}
           </section>
           <section className="flex flex-col gap-3" aria-label="正在执行">
-            <h2>正在执行</h2>
+            <h2 className="text-sm font-medium text-muted-foreground">正在执行</h2>
             {items.filter((item) => active(item)).map(itemCard)}
-            {!items.some((item) => active(item)) && <p className="text-sm text-muted-foreground">暂无执行中的事项</p>}
+            {!items.some((item) => active(item)) && <EmptyHint text="暂无执行中的事项" />}
           </section>
           <section className="flex flex-col gap-3" aria-label="最近结果">
-            <h2>最近结果与待确认事项</h2>
+            <h2 className="text-sm font-medium text-muted-foreground">最近结果与待确认事项</h2>
             {items
               .filter((item) => item.lifecycle === 'review' || item.attempts.some((a) => a.run?.status === 'completed'))
               .sort((a, b) => (b.attempts[0]?.run?.updatedAt ?? b.updatedAt) - (a.attempts[0]?.run?.updatedAt ?? a.updatedAt))
@@ -344,7 +344,7 @@ export default function PersonalItemsView({ overview = false }: { overview?: boo
             ))}
           </ToggleGroup>
           {rows.map(itemCard)}
-          {loaded && !rows.length && <p className="text-sm text-muted-foreground">暂无事项</p>}
+          {loaded && !rows.length && <EmptyHint text="暂无事项，先记一件想做的事吧" />}
         </>
       )}
       <Dialog

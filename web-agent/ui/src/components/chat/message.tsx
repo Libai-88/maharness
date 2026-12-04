@@ -578,7 +578,7 @@ export const AssistantRun = memo(function AssistantRun({
       <Message align="start" className={cn('min-w-0')}>
         <MessageAvatar
           className={cn(
-            'mt-0.5 self-start transition-transform group-has-data-[slot=message-footer]/message:translate-y-0',
+            'mt-0.5 self-start rounded-full ring-1 ring-border/60 shadow-2xs transition-transform group-has-data-[slot=message-footer]/message:translate-y-0',
             patted && 'animate-bounce',
           )}
           onDoubleClick={onPat}

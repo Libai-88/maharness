@@ -177,7 +177,7 @@ function BoardColumn({
       ref={setNodeRef}
       aria-label={`${label}任务`}
       data-status={status}
-      className={cn('flex min-h-40 min-w-0 flex-col gap-3 rounded-xl bg-muted/40 p-3', isOver && 'ring-2 ring-ring')}
+      className={cn('flex min-h-40 min-w-0 flex-col gap-3 rounded-2xl bg-muted/50 p-3', isOver && 'ring-2 ring-ring')}
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-medium">{label}</h2>
@@ -187,7 +187,7 @@ function BoardColumn({
         <TaskCard key={card.id} card={card} busy={busy} onEdit={onEdit} onMove={onMove} onDelete={onDelete} />
       ))}
       {!cards.length && (
-        <Empty className="border border-dashed py-8">
+        <Empty className="border-0 py-8">
           <EmptyHeader>
             <EmptyTitle>暂无任务</EmptyTitle>
             <EmptyDescription>可将卡片拖到此列。</EmptyDescription>
