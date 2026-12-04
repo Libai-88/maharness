@@ -21,6 +21,8 @@ export interface LiveEvalCaseResult {
   tokensOut: number;
   error?: string;
   judgeRaw?: string;
+  /** 上游以 finish_reason=length 收尾：答案被 token 上限截断，低分不代表能力差。 */
+  truncated?: boolean;
 }
 
 export interface LiveEvalReport {
@@ -52,6 +54,7 @@ interface ChatReply {
   text: string;
   tokensIn: number;
   tokensOut: number;
+  truncated: boolean;
 }
 
 function endpoint(baseUrl: string): string {
@@ -134,10 +137,13 @@ export async function runLiveEval(opts: LiveEvalOptions): Promise<LiveEvalReport
         throw new Error(`HTTP ${res.status}${body ? `: ${body.slice(0, 300)}` : ''}`);
       }
       const data = (await res.json()) as {
-        choices?: { message?: { content?: string } }[];
+        choices?: { message?: { content?: string }; finish_reason?: string }[];
         usage?: { prompt_tokens?: number; completion_tokens?: number };
       };
       const text = data.choices?.[0]?.message?.content;
+      // finish_reason=length 表示答案被 token 上限砍断：这种低分是量具问题，不是模型问题，
+      // 必须显式带出来，否则「计划写一半」会被当成「不会做计划」写进基线。
+      const truncated = data.choices?.[0]?.finish_reason === 'length';
       const validUsage =
         Number.isSafeInteger(data.usage?.prompt_tokens) &&
         Number(data.usage?.prompt_tokens) >= 0 &&
@@ -154,6 +160,7 @@ export async function runLiveEval(opts: LiveEvalOptions): Promise<LiveEvalReport
           text: text.trim(),
           tokensIn: Number(data.usage?.prompt_tokens) || 0,
           tokensOut: Number(data.usage?.completion_tokens) || 0,
+          truncated,
         };
       }
       if (attempt >= 1) throw new Error('模型响应没有 content');
@@ -166,32 +173,40 @@ export async function runLiveEval(opts: LiveEvalOptions): Promise<LiveEvalReport
     let answer = '';
     let tokensIn = 0;
     let tokensOut = 0;
+    let truncated = false;
     try {
+      // 4096 而不是 1200：计划类答案在 1200 处被截成半句，judge 只会照章扣分——
+      // 那是量具太短，不是模型不会写。免费路由下提高上限没有成本，随答案长度走。
       const reply = await chat(
         [...(item.system ? [{ role: 'system', content: item.system }] : []), { role: 'user', content: item.prompt }],
-        1200,
+        4096,
       );
       answer = reply.text;
+      truncated = reply.truncated;
       tokensIn += reply.tokensIn;
       tokensOut += reply.tokensOut;
-      const judged = await chat(
-        [
-          { role: 'system', content: JUDGE_SYSTEM },
-          {
-            role: 'user',
-            content: [
-              `评分标准：\n${item.rubric.map((line, index) => `${index + 1}. ${line}`).join('\n')}`,
-              `用户问题：\n${item.prompt}`,
-              `候选回答：\n${answer}`,
-            ].join('\n\n'),
-          },
-        ],
-        400,
-        opts.judgeModel ?? opts.model,
-      );
-      tokensIn += judged.tokensIn;
-      tokensOut += judged.tokensOut;
-      const parsed = parseJudge(judged.text);
+      // judge 也给 1200：400 会在中文理由里把 JSON 截断，判出来是「模型答得差」，
+      // 实际是量具写不下。解析失败再判一次，两次都不成 JSON 才记 judge_parse。
+      const judgeMessages = [
+        { role: 'system', content: JUDGE_SYSTEM },
+        {
+          role: 'user',
+          content: [
+            `评分标准：\n${item.rubric.map((line, index) => `${index + 1}. ${line}`).join('\n')}`,
+            `用户问题：\n${item.prompt}`,
+            `候选回答：\n${answer}`,
+          ].join('\n\n'),
+        },
+      ];
+      let judgedText = '';
+      let parsed: ReturnType<typeof parseJudge> = null;
+      for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
+        const judged = await chat(judgeMessages, 1200, opts.judgeModel ?? opts.model);
+        tokensIn += judged.tokensIn;
+        tokensOut += judged.tokensOut;
+        judgedText = judged.text;
+        parsed = parseJudge(judged.text);
+      }
       if (!parsed) {
         results.push({
           name: item.name,
@@ -203,7 +218,8 @@ export async function runLiveEval(opts: LiveEvalOptions): Promise<LiveEvalReport
           tokensIn,
           tokensOut,
           error: 'judge_parse',
-          judgeRaw: judged.text.slice(0, 1000),
+          judgeRaw: judgedText.slice(0, 1000),
+          ...(truncated ? { truncated } : {}),
         });
         continue;
       }
@@ -217,6 +233,7 @@ export async function runLiveEval(opts: LiveEvalOptions): Promise<LiveEvalReport
         latencyMs: Date.now() - started,
         tokensIn,
         tokensOut,
+        ...(truncated ? { truncated } : {}),
       });
     } catch (err) {
       results.push({

@@ -136,6 +136,34 @@ describe('真实模型 live 评测', () => {
     assert.equal(report.cases[0]?.pass, false);
     assert.equal(report.cases[0]?.error, 'judge_parse');
   });
+  test('judge 第一次不是 JSON 时再判一次，而不是把量具故障记成答案差', async (t) => {
+    let judgeCalls = 0;
+    const server = createServer((req, res) => {
+      void (async () => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { messages?: { content?: string }[] };
+        const isJudge = body.messages?.[0]?.content?.includes('评测员') === true;
+        const content = isJudge ? (judgeCalls++ === 0 ? '好的，我来评分：' : '{"score":5,"pass":true,"reason":"满足"}') : 'answer';
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: 'stop' }] }));
+      })();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const port = (server.address() as { port: number }).port;
+    const report = await runLiveEval({
+      baseUrl: `http://127.0.0.1:${port}/v1`,
+      apiKey: 'test',
+      model: 'm',
+      budgetUsd: 1,
+      prices: { m: { inputUsdPerMillion: 1, outputUsdPerMillion: 1 } },
+      cases: [{ name: 'judge-retry', prompt: '问题', rubric: ['标准'] }],
+    });
+    assert.equal(judgeCalls, 2);
+    assert.equal(report.cases[0]?.pass, true);
+  });
+
   test('预算与价格缺失时禁止发请求，未知 usage 保守扣费并停止后续请求', async () => {
     let requests = 0;
     const options = {
@@ -152,7 +180,8 @@ describe('真实模型 live 评测', () => {
     await assert.rejects(runLiveEval({ ...options, budgetUsd: 0 }), /费用上限/);
     await assert.rejects(runLiveEval({ ...options, budgetUsd: 1, prices: {} }), /测试价格/);
     assert.equal(requests, 0);
-    const report = await runLiveEval({ ...options, budgetUsd: 0.006 });
+    // 0.012 允许第一次调用（预留约 0.0083），但第二次预留就会超上限——用来验证「一次后停手」。
+    const report = await runLiveEval({ ...options, budgetUsd: 0.012 });
     assert.equal(requests, 1);
     assert.match(report.cases[0].error!, /EVAL_BUDGET_EXHAUSTED/);
     assert.ok(report.costUsd > 0 && report.costUsd <= report.budgetUsd);

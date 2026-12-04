@@ -51,6 +51,9 @@ if (!cases.length) {
 }
 const selected = option('--case') ? cases.filter((item) => item.name === option('--case')) : cases;
 const limit = Math.max(1, Math.trunc(Number(option('--limit')) || selected.length));
+// 思考型模型的单次生成经常超过 60 秒；默认 180 秒，可用 EVAL_TIMEOUT_MS 覆盖。
+// 超时按失败计入（不重试），所以这个值太小会把「慢」记成「错」。
+const timeoutMs = Math.max(5_000, Number(process.env.EVAL_TIMEOUT_MS) || 180_000);
 
 const report = await runLiveEval({
   baseUrl,
@@ -59,6 +62,7 @@ const report = await runLiveEval({
   budgetUsd,
   prices: { [model]: { inputUsdPerMillion, outputUsdPerMillion } },
   cases: selected.slice(0, limit),
+  timeoutMs,
   ...(option('--judge-model') ? { judgeModel: option('--judge-model') } : {}),
 });
 
