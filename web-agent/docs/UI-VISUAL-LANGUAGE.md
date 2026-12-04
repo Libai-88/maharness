@@ -58,3 +58,10 @@
 4. 深浅两套都截一次图（`localStorage['maharness-theme']` 设 `light` / `dark`），确认深色里玻璃仍能读出层次。
 5. 无紫色、无印章风图标、无写死颜色。
 6. 开着 dev server 跑一次 `npm --prefix ui run sweep`：它会遍历 8 个主视图和 3 个插件页，任何 console error、页面异常或失败请求都会打出来。
+
+## 改完怎么验（顺序别弄反）
+
+1. `node ./node_modules/typescript/bin/tsc --noEmit -p ui/tsconfig.json`（在 `web-agent` 下）。
+2. `npm --prefix ui run build` —— **e2e 跑的是 `ui/dist`，不 build 就是在验上一版**。这一条吃过亏：九批改完直接跑 e2e，10 个失败里有 3 个是旧包里的颜色，新的反而没被测到。
+3. `node node_modules/@playwright/test/cli.js test --reporter=line --workers=1`（在 `ui` 下），125 项。
+4. 单测与门禁：`node scripts/run-tests.mjs`（1,529 项）、`node scripts/check-complexity.mjs`。

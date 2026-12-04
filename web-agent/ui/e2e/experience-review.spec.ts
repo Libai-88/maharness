@@ -465,8 +465,8 @@ test('体验问题池按分诊、复现、修复、真实验证和自进化提�
   await page.getByTestId('experience-review-result').getByRole('button', { name: '加入问题池' }).click();
 
   await page.goto('/?view=workbench');
-  const panel = page.getByTestId('experience-findings');
-  const row = () => panel.getByText('保留证据入口').locator('..').locator('..');
+  const findings = page.getByTestId('experience-findings');
+  const row = () => findings.getByText('保留证据入口').locator('..').locator('..');
   await expect(row()).toContainText('new');
   await row().getByRole('button', { name: '分诊' }).click();
   await expect(row()).toContainText('triaged');

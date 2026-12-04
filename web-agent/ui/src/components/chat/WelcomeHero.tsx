@@ -68,7 +68,7 @@ export default function WelcomeHero({
   return (
     <div
       data-testid="chat-welcome"
-      className="flex min-h-[min(58dvh,32rem)] flex-col items-center justify-center gap-8 py-6 sm:flex-row sm:items-center sm:justify-center sm:gap-10 sm:py-10"
+      className="flex min-h-[min(58dvh,32rem)] flex-col-reverse items-center justify-center gap-6 py-6 sm:flex-row sm:items-center sm:justify-center sm:gap-10 sm:py-10"
     >
       <Empty className="min-w-0 max-w-lg flex-none border-0 px-0 sm:items-start sm:text-left">
         <EmptyHeader className="sm:items-start">

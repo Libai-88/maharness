@@ -364,3 +364,14 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 - 侧栏会话卡：选中态补 ing-1 ring-border/60，头像块加细描边，白底选中时不再糊在一起（深色同时受用）。
 
 验收：typecheck、门禁、ui vitest 10/10、e2e `main-flows`+`a11y` 12/12。
+
+### 整体回归（2026-12-04 晚）
+
+**量具故障（又一次，记下来）**：`ui/playwright.config.ts` 的 webServer 跑 `npm start --prefix ..`，服务端托管的是 `ui/dist`。九批 UI 改完之后我直接跑全量 e2e，测的是 **21:33 的旧构建**——结果里 3 个 `settings-layout` 颜色对比失败拿的是旧的 `#c23b2e`，而我改过的新包根本没被加载。也就是说"e2e 通过"在那一步没有证明力。规矩写进 `docs/UI-VISUAL-LANGUAGE.md`：**先 `npm --prefix ui run build`，再跑 e2e**。
+
+**全量结果**：单测 1,529 项（1,528 通过 / 0 失败 / 1 跳过，97s）；e2e 五个 spec 12 → 全量 **125 项全通过**（2.6m，单 worker）。为达到这个数修了四处：
+
+1. `experience-review.spec.ts` 同一测试里 `const panel` 声明两次 —— 语法错误导致整份文件加载失败，之前只跑过子集所以从没触发。改名 `findings`。
+2. `society.spec.ts`、`society-real-backend.spec.ts` 共 7 项仍断言 `society-home` 等已下线界面的 testid —— 功能已按第 1–5 步下线，这两份 spec 是死测试，删除。
+3. `--destructive` 从 `#c23b2e` 收到 `#b2342a`：在 `bg-destructive/10`（#f4e5e1）上对比度 4.32 < 4.5，a11y 断言卡 13px 正文。改后约 5.0。
+4. 侧栏会话卡与首页贴纸：窄屏下贴纸被挤到首屏之外（`flex-col` + 居中），改 `flex-col-reverse`、移动端 `w-28`；`HeroSticker` 接 `className`。`file-workbench` 里工作区文件行的可访问名从「📄 文件名」变成「文件名」（emoji 换成 lucide 图标），spec 相应改成按文件名精确匹配。
