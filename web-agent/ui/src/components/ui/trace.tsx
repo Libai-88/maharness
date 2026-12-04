@@ -84,7 +84,7 @@ function TraceCollapsibleTrigger({ className, children, ...props }: Omit<React.C
       {...props}
     >
       {children}
-      <TraceIcon className="transition-transform group-aria-expanded/trace-collapsible-trigger:rotate-90">
+      <TraceIcon className="transition-transform duration-200 ease-out group-aria-expanded/trace-collapsible-trigger:rotate-90">
         <ChevronRightIcon />
       </TraceIcon>
     </CollapsibleTrigger>
@@ -95,7 +95,7 @@ function TraceCollapsibleContent({ className, children, ...props }: Omit<React.C
   return (
     <CollapsibleContent
       data-slot="trace-collapsible-content"
-      className="min-w-0 overflow-hidden duration-200 [--radix-accordion-content-height:var(--radix-collapsible-content-height)] data-open:animate-accordion-down data-closed:animate-accordion-up"
+      className="min-w-0 overflow-hidden duration-200 ease-out [--radix-accordion-content-height:var(--radix-collapsible-content-height)] data-open:animate-accordion-down data-closed:animate-accordion-up data-closed:opacity-0 data-open:opacity-100"
       {...props}
     >
       <div

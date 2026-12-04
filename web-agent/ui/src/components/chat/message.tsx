@@ -366,7 +366,6 @@ function ReasoningTrace({ part }: { part: Extract<ChatPart, { kind: 'reasoning' 
         <TraceLine status={part.streaming ? 'running' : undefined}>
           <TraceIcon>{part.streaming ? <Spinner className="size-3.5" /> : <IconBrain />}</TraceIcon>
           <TraceTitle>{part.streaming ? '正在思考' : '思考过程'}</TraceTitle>
-          <TraceDescription>{open ? '收起' : '展开'}</TraceDescription>
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent>
@@ -593,10 +592,10 @@ export const AssistantRun = memo(function AssistantRun({
         </MessageAvatar>
         <MessageContent className="min-w-0">
           <MessageHeader className="gap-2">
-            <span>{AGENT_ID}</span>
-            <Badge variant="outline">{modelTag || 'AI'}</Badge>
+            <span className="text-[13px] font-medium text-foreground/85">{AGENT_ID}</span>
+            <Badge variant="secondary" className="rounded-full bg-muted/60 px-2 font-mono text-[10px] font-normal text-muted-foreground">{modelTag || 'AI'}</Badge>
             {!run.streaming && run.cached && (
-              <Badge variant="secondary">
+              <Badge variant="secondary" className="rounded-full">
                 <IconBolt />
                 秒回
               </Badge>
