@@ -19,7 +19,7 @@ import { createResultTool } from './result-tool';
 import { globalApprovalBoard, type PendingApproval } from './approvals';
 import type { ProviderGateway } from '../../kernel/plugin-sdk';
 
-function makeBasePrompt(): string {
+export function makeBasePrompt(): string {
   return [
     '【Agent 运行时】',
     '你是 maharness 框架中的主代理，具备工具、文件、网络、记忆、技能、MCP、子代理等能力。身份、语气与偏好由已注入的人设层定义；未定义时保持简洁专业。',

@@ -3,9 +3,13 @@
  * 没有 API key 时明确跳过（exit 2），不伪装成通过；CI 仍使用确定性的 eval:ci。
  */
 import 'dotenv/config';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { runLiveEval, type LiveEvalCase } from '../evals/live';
+import { makeBasePrompt } from '../core/chat';
+import { Kernel } from '../kernel';
 
 const args = process.argv.slice(2);
 const option = (name: string): string | undefined => {
@@ -55,13 +59,43 @@ const limit = Math.max(1, Math.trunc(Number(option('--limit')) || selected.lengt
 // 超时按失败计入（不重试），所以这个值太小会把「慢」记成「错」。
 const timeoutMs = Math.max(5_000, Number(process.env.EVAL_TIMEOUT_MS) || 180_000);
 
+/**
+ * --persona：用运行时同一份人设跑评测。
+ * 不带人设时，问「工具副作用契约」「L2 缓存键」等于考模型背我们的代码——低分是题的问题，
+ * 不是模型笨。人设顺序与 core/chat 的 getUserContext 一致（排除 user-rules，按 priority 降序）。
+ */
+async function loadPersonaPrompt(): Promise<{ text: string; chars: number }> {
+  const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const dataDir = mkdtempSync(join(tmpdir(), 'mh-eval-persona-'));
+  mkdirSync(join(dataDir, 'plugins'), { recursive: true });
+  process.env.AGENT_ROOT = rootDir;
+  const kernel = new Kernel(rootDir, {}, { dataDir, userPluginsDir: join(dataDir, 'plugins') });
+  await kernel.start();
+  const personae = kernel.plugins
+    .capabilities('persona')
+    .map((cap) => cap.persona)
+    .filter((persona) => persona.id !== 'user-rules')
+    .sort((left, right) => (right.priority ?? 0) - (left.priority ?? 0) || left.id.localeCompare(right.id));
+  await kernel.stop?.();
+  rmSync(dataDir, { recursive: true, force: true });
+  const blocks = personae.map((persona) => `【${persona.name}】\n${persona.content ?? ''}`);
+  const text = [makeBasePrompt(), ...blocks].join('\n\n');
+  return { text, chars: text.length };
+}
+
+const persona = args.includes('--persona') ? await loadPersonaPrompt() : undefined;
+const casesWithPersona = persona
+  ? selected.map((item) => ({ ...item, system: [item.system, persona.text].filter(Boolean).join('\n\n') }))
+  : selected;
+if (persona) console.log(`[eval:live] 已注入运行时人设（${persona.chars} 字符）`);
+
 const report = await runLiveEval({
   baseUrl,
   apiKey,
   model,
   budgetUsd,
   prices: { [model]: { inputUsdPerMillion, outputUsdPerMillion } },
-  cases: selected.slice(0, limit),
+  cases: casesWithPersona.slice(0, limit),
   timeoutMs,
   ...(option('--judge-model') ? { judgeModel: option('--judge-model') } : {}),
 });
