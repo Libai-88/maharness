@@ -268,3 +268,16 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 - `eval-live` 新增 `--persona`：用内核同一份人设（基础运行时说明 + 19 条 persona，共 6,252 字符）当 system 跑，顺序与 `core/chat` 的 `getContext` 一致（排除 `user-rules`，按 priority 降序）。
 
 **基线数字的适用范围随之收窄**：`8/10、均分 4.30` 只对旧题面有效，其中 `tool-effect` 那条是废题。gateway 恢复后要重跑，且优先用 `--persona` 版本——那才是「模型在 maharness 里的人设下表现如何」。
+
+## 前端 UI 刷新（2026-12-04，主线临时切换）
+
+用户拍板：**视觉方向 = 暖纸圆润（浅色）+ 墨色玻璃（深色）双主题**，**范围 = 全站统一刷新**；硬约束：不用紫色、不用印章/老旧图标。
+
+| 批次 | 内容 | 提交 |
+| --- | --- | --- |
+| 1 | `ui/src/index.css` 设计变量重写（`--radius` 0.875rem、`--elev-*` 阴影、`--glass-*`、三层 ambient 光晕）；card/button/input/tabs/input-group/bubble 与全部浮层件统一圆角 + 阴影 + 深色玻璃；`sidebar` 菜单药丸化；Markdown 15px、用户气泡改 `tinted`、顶栏玻璃化；`SidebarInset` 挂 `.app-canvas` 让主内容区带环境光（否则深色玻璃无折射来源） | `e2de41d` |
+| 2 | 日期分隔改渐变细线 + 胶囊标签；表头小号大写、行分隔减淡；outline 徽标半透明；文件树行收紧为 h-8 圆角行 | `d53c952` |
+
+验收：`tsc --noEmit -p ui/tsconfig.json` 通过、`check-complexity.mjs` 通过；浅/深两套截图逐页看过（会话/文件/运行记录/插件/自动化/设置/统计）。
+
+仍待精修：对话区的头像、「思考过程 展开」行、运行完成卡片；工作台与待办页只吃到 token 级变化。
