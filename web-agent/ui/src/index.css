@@ -50,64 +50,113 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  /* 阴影统一走「暖调投影」：纸面上是墨色加深，深色下是黑而不是灰白边。 */
+  --shadow-2xs: var(--elev-2xs);
+  --shadow-xs: var(--elev-xs);
+  --shadow-sm: var(--elev-sm);
+  --shadow-md: var(--elev-md);
+  --shadow-lg: var(--elev-lg);
+  --shadow-xl: var(--elev-xl);
 }
 
+/* ── 浅色：暖纸圆润 ─────────────────────────────────────────────
+   底是暖纸，面是白瓷：卡片靠柔和投影浮起来，而不是靠描边围起来。
+   选中态用「白底 + 投影」的小药丸，不用深色块。 */
 :root {
   --font-sans: "Geist Variable", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
-  --radius: 0.625rem;
-  --background: #f7f7f5;
-  --foreground: #1c1b19;
-  --card: #fdfdfc;
+  --radius: 0.875rem;
+
+  --background: #f6f3ee;
+  --foreground: #1f1d1a;
+  --card: #ffffff;
   --card-foreground: var(--foreground);
   --popover: #ffffff;
   --popover-foreground: var(--foreground);
-  --secondary: #efede8;
+  --secondary: #f3f0ea;
   --secondary-foreground: #2c2a26;
-  --muted: #f0efeb;
-  --muted-foreground: #5f5b53;
-  --destructive: #b9382d;
-  --border: #e3e0d9;
-  --input: #dedbd3;
-  --sidebar: #f2f1ed;
+  --muted: #f4f1eb;
+  --muted-foreground: #6b665d;
+  --destructive: #c23b2e;
+  --border: #ebe6dc;
+  --input: #e5e0d5;
+
+  --sidebar: #f4f1ea;
   --sidebar-foreground: #262420;
-  --sidebar-accent: #e9e6df;
+  --sidebar-accent: #ffffff;
   --sidebar-accent-foreground: var(--foreground);
-  --sidebar-border: #dfdcd4;
-  --brand-primary: #b94727;
-  --brand-secondary: #2e7d64;
-  --brand-accent: #996a20;
+  --sidebar-border: #e8e3d9;
+
+  --brand-primary: #c2502f;
+  --brand-secondary: #2f8067;
+  --brand-accent: #a1721f;
   --brand-on-primary: #fffaf7;
-  --brand-highlight: #f4e7dd;
-  --brand-highlight-soft: #f7eee8;
+  --brand-highlight: #f6e9df;
+  --brand-highlight-soft: #faf1ea;
   --purple: #6467a8;
+
+  /* 玻璃面：浅色下几乎不透明，只留一点纸的透感 */
+  --glass-bg: color-mix(in oklab, #ffffff 86%, transparent);
+  --glass-border: color-mix(in oklab, #7a5c3a 12%, transparent);
+  --glass-highlight: color-mix(in oklab, #ffffff 92%, transparent);
+
+  --elev-2xs: 0 1px 1px -1px rgb(74 52 28 / 0.05);
+  --elev-xs: 0 1px 2px -1px rgb(74 52 28 / 0.07), 0 1px 1px -1px rgb(74 52 28 / 0.04);
+  --elev-sm: 0 2px 6px -2px rgb(74 52 28 / 0.09), 0 1px 2px -1px rgb(74 52 28 / 0.05);
+  --elev-md: 0 10px 26px -10px rgb(74 52 28 / 0.14), 0 2px 6px -2px rgb(74 52 28 / 0.06);
+  --elev-lg: 0 24px 48px -18px rgb(74 52 28 / 0.2), 0 6px 14px -6px rgb(74 52 28 / 0.08);
+  --elev-xl: 0 36px 72px -24px rgb(74 52 28 / 0.26), 0 8px 20px -8px rgb(74 52 28 / 0.1);
+
+  --ambient: radial-gradient(72rem 44rem at 6% -12%, color-mix(in oklab, var(--brand-primary) 14%, transparent), transparent 62%),
+    radial-gradient(60rem 40rem at 100% -4%, color-mix(in oklab, var(--brand-secondary) 12%, transparent), transparent 60%),
+    radial-gradient(48rem 32rem at 70% 110%, color-mix(in oklab, var(--brand-accent) 8%, transparent), transparent 62%);
   color-scheme: light;
 }
 
+/* ── 深色：墨色玻璃 ─────────────────────────────────────────────
+   底是墨，面是半透明玻璃：靠 1px 高光描边和背景折射分出层次。 */
 .dark,
 :root[data-theme="dark"] {
-  --background: #141413;
-  --foreground: #f1efe9;
-  --card: #1b1a18;
-  --popover: #211f1c;
-  --secondary: #262420;
-  --secondary-foreground: #f1efe9;
-  --muted: #23211e;
-  --muted-foreground: #a8a299;
-  --destructive: #e06459;
-  --border: #312f2a;
-  --input: #3a3731;
-  --sidebar: #181715;
-  --sidebar-foreground: #ebe8e2;
-  --sidebar-accent: #24221f;
-  --sidebar-border: #2c2a26;
-  --brand-primary: #e06d48;
-  --brand-secondary: #71ab91;
-  --brand-accent: #c2a467;
+  --background: #0f0f11;
+  --foreground: #f3f1ec;
+  --card: color-mix(in oklab, #1c1c20 78%, transparent);
+  --popover: color-mix(in oklab, #222227 90%, transparent);
+  --secondary: color-mix(in oklab, #2a2a30 82%, transparent);
+  --secondary-foreground: #f3f1ec;
+  --muted: color-mix(in oklab, #24242a 78%, transparent);
+  --muted-foreground: #a9a59c;
+  --destructive: #e4695c;
+  --border: color-mix(in oklab, #ffffff 9%, transparent);
+  --input: color-mix(in oklab, #ffffff 13%, transparent);
+
+  --sidebar: color-mix(in oklab, #0c0c0e 84%, transparent);
+  --sidebar-foreground: #ece9e3;
+  --sidebar-accent: color-mix(in oklab, #ffffff 10%, transparent);
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: color-mix(in oklab, #ffffff 7%, transparent);
+
+  --brand-primary: #ea7350;
+  --brand-secondary: #6fb396;
+  --brand-accent: #cfa964;
   --brand-on-primary: #1d0d08;
   --brand-highlight: #3a2b24;
   --brand-highlight-soft: #2d2520;
   --purple: #9295c7;
+
+  --glass-bg: color-mix(in oklab, #1d1d21 66%, transparent);
+  --glass-border: color-mix(in oklab, #ffffff 11%, transparent);
+  --glass-highlight: color-mix(in oklab, #ffffff 10%, transparent);
+
+  --elev-2xs: 0 1px 1px -1px rgb(0 0 0 / 0.5);
+  --elev-xs: 0 1px 2px -1px rgb(0 0 0 / 0.55), 0 1px 1px -1px rgb(0 0 0 / 0.4);
+  --elev-sm: 0 2px 8px -2px rgb(0 0 0 / 0.6), 0 1px 2px -1px rgb(0 0 0 / 0.45);
+  --elev-md: 0 12px 28px -10px rgb(0 0 0 / 0.7), 0 2px 8px -2px rgb(0 0 0 / 0.5);
+  --elev-lg: 0 26px 52px -18px rgb(0 0 0 / 0.78), 0 8px 18px -8px rgb(0 0 0 / 0.55);
+  --elev-xl: 0 40px 80px -26px rgb(0 0 0 / 0.85), 0 10px 24px -10px rgb(0 0 0 / 0.6);
+
+  --ambient: radial-gradient(72rem 44rem at 8% -12%, color-mix(in oklab, var(--brand-primary) 26%, transparent), transparent 62%),
+    radial-gradient(60rem 40rem at 100% 0%, color-mix(in oklab, var(--brand-secondary) 20%, transparent), transparent 60%),
+    radial-gradient(48rem 32rem at 60% 108%, color-mix(in oklab, var(--brand-accent) 12%, transparent), transparent 62%);
   color-scheme: dark;
 }
 
@@ -173,8 +222,47 @@
   }
   body {
     @apply bg-background text-foreground;
+    background-image: var(--ambient);
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
   html {
     @apply font-sans;
+    scrollbar-color: color-mix(in oklab, var(--foreground) 18%, transparent) transparent;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 22%, transparent);
+  }
+  /* 细滚动条：内容不被一条灰轨子抢视线 */
+  * {
+    scrollbar-width: thin;
+  }
+}
+
+@layer components {
+  /* 应用画布：主内容区垫一层环境光，玻璃面才有东西可折射。 */
+  .app-canvas {
+    background-image: var(--ambient);
+    background-attachment: fixed;
+  }
+  /* 玻璃面：面板、浮层、弹窗共用。浅色=白瓷，深色=墨玻璃。 */
+  .glass-surface {
+    background: var(--glass-bg);
+    border-color: var(--glass-border);
+    box-shadow: var(--elev-md), inset 0 1px 0 0 var(--glass-highlight);
+    -webkit-backdrop-filter: blur(18px) saturate(1.5);
+    backdrop-filter: blur(18px) saturate(1.5);
+  }
+  /* 主按钮的柔光：让主操作有「按得下去」的厚度 */
+  .primary-glow {
+    box-shadow: var(--elev-xs), 0 6px 16px -8px color-mix(in oklab, var(--primary) 55%, transparent);
+  }
+  /* 选中态药丸：白底浮起（浅色）/ 玻璃亮片（深色） */
+  .nav-pill[data-active="true"] {
+    background: var(--sidebar-accent);
+    color: var(--sidebar-accent-foreground);
+    box-shadow: var(--elev-xs);
   }
 }

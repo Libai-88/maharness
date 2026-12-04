@@ -234,7 +234,7 @@ export default function AppView(props: Props) {
         />
 
         <SidebarInset className="min-h-0 overflow-hidden min-w-0">
-          <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/90 px-4 backdrop-blur-md">
+          <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-background/70 px-4 backdrop-blur-xl backdrop-saturate-150">
             {settingsOpen ? (
               <div className="flex min-w-0 items-center gap-2 text-[13px]">
                 <SidebarTrigger className="size-8 shrink-0" />

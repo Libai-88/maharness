@@ -517,7 +517,7 @@ export function UserMessage({
     <>
       <Message align="end">
         <MessageContent className="min-w-0 items-end">
-          <Bubble align="end" variant="muted" className="max-w-[86%]">
+          <Bubble align="end" variant="tinted" className="max-w-[86%]">
             <MessageMenu message={message} canResend={canResend} onResend={onResend} onQuote={onQuote} onRemove={onRemove}>
               <BubbleContent data-testid="msg-bubble-user" tabIndex={0} aria-label="你发送的消息，按 Enter 打开操作菜单">
                 <span className="whitespace-pre-wrap">{message.content}</span>
