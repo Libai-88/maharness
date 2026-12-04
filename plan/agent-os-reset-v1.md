@@ -385,3 +385,20 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 - 旧的 `evals/live-baseline-magpie.json`（8/10、均分 4.30）没有被这次运行覆盖，可作为恢复到健康态后的对照。
 
 所以真实基线仍处于「被阻塞」而非「已测出」。要等 magpie 的上游恢复；恢复后命令不变：`node --import tsx scripts/eval-live.ts --persona`（需 `EVAL_BASE_URL/EVAL_API_KEY/EVAL_MODEL/EVAL_BUDGET_USD/EVAL_*_USD_PER_MILLION`，超时可用 `EVAL_TIMEOUT_MS`）。
+
+### 网关恢复：全组可用，基线 4/5、均分 4.20（2026-12-05）
+
+上一节「生成侧卡死」的结论要**加时间限定**：那是 12-04 深夜的窗口状态，不是网关的稳定属性。今早逐型号探了一遍（`max_tokens=8`，25s 上限）：
+
+| 模型 | 结果 |
+| --- | --- |
+| `group/never-stuck` | OK 5.5s |
+| `auto/deepseek-v4.1-flash` | OK 2.6s（空正文） |
+| `auto/glm-5.4` | OK 6.4s |
+| `auto/minimax-m4` | OK 4.1s |
+| `auto/step-5` | OK 2.5s（回「出了点问题」） |
+| `auto/gpt-6.1-sol` | OK 2.3s |
+
+即：**不是「路由组里所有模型都不可用」**，是整体性抖动 + 个别上游会回空/回兜底话术。于是立刻重跑 `eval-live --persona`（`EVAL_TIMEOUT_MS=240000`）：**4/5 通过，均分 4.20**（`tool-effect-explanation`、`task-plan`、`approval-boundary`、`evidence-answer` 全 5 分）。
+
+唯一低分是 `cache-correctness` **1 分**：模型只给了检索命令，完全没提租户作用域、工具参数、文件指纹/版本、策略版本隔离——这是**内容缺口，不是量具问题**，可以作为接下来改 prompt 或补约束的真实靶子。
