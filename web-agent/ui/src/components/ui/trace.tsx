@@ -29,7 +29,7 @@ function TraceLine({
       data-slot="trace-line"
       data-status={status}
       className={cn(
-        'flex w-fit max-w-full min-w-0 items-center gap-2 text-sm text-muted-foreground transition-colors in-[a,button]:cursor-pointer in-[a:hover,button:hover]:text-foreground data-[status=error]:text-destructive data-[status=error]:in-[a:hover,button:hover]:text-destructive data-[status=pending]:opacity-60 data-[status=running]:*:data-[slot=trace-title]:shimmer',
+        'flex w-fit max-w-full min-w-0 items-center gap-2 text-[13px] text-muted-foreground transition-colors in-[a,button]:cursor-pointer in-[a:hover,button:hover]:text-foreground data-[status=error]:text-destructive data-[status=error]:in-[a:hover,button:hover]:text-destructive data-[status=pending]:opacity-60 data-[status=running]:*:data-[slot=trace-title]:shimmer',
         className,
       )}
       {...props}
@@ -78,7 +78,7 @@ function TraceCollapsibleTrigger({ className, children, ...props }: Omit<React.C
     <CollapsibleTrigger
       data-slot="trace-collapsible-trigger"
       className={cn(
-        'group/trace-collapsible-trigger flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-md text-left text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 has-[[data-status=error]]:text-destructive',
+        'group/trace-collapsible-trigger flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-left text-[13px] text-muted-foreground transition-colors outline-none hover:bg-muted/70 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 has-[[data-status=error]]:text-destructive',
         className,
       )}
       {...props}
@@ -101,7 +101,7 @@ function TraceCollapsibleContent({ className, children, ...props }: Omit<React.C
       <div
         data-slot="trace-collapsible-content-inner"
         className={cn(
-          'mt-2 mb-1 ml-[calc(--spacing(2)-1px)] min-w-0 border-l pr-1 pl-4 leading-relaxed wrap-break-word text-muted-foreground',
+          'mt-2 mb-1 ml-[calc(--spacing(2)-1px)] min-w-0 border-l border-border/70 pr-1 pl-4 leading-relaxed wrap-break-word text-muted-foreground',
           className,
         )}
       >
