@@ -107,50 +107,57 @@ export async function runLiveEval(opts: LiveEvalOptions): Promise<LiveEvalReport
     const price = opts.prices[model];
     // UTF-8 bytes bound text token count conservatively; reserve framing overhead separately.
     const inputBound = Buffer.byteLength(JSON.stringify(messages), 'utf8') + 4096;
-    const reservation = (inputBound * price.inputUsdPerMillion + maxTokens * price.outputUsdPerMillion) / 1_000_000;
-    if (costUsd + reservation > opts.budgetUsd) throw new Error('EVAL_BUDGET_EXHAUSTED');
-    costUsd += reservation;
-    // A failed/ambiguous request retains its full reservation and is never replayed.
-    const res = await fetchImpl(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${opts.apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        messages,
-        temperature,
-        max_tokens: maxTokens,
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`HTTP ${res.status}${body ? `: ${body.slice(0, 300)}` : ''}`);
+    // 空正文重试一次：运行时本身容忍连着两次空回答（core/chat/agent.ts 的 emptyResponses），
+    // 而路由型网关（如 magpie 的 group/*）会把请求分给「只产出推理、正文为空」的模型——
+    // 直接判 0 分等于把上游路由波动记成模型能力差。每次尝试都单独预留费用，不重复计同一笔。
+    for (let attempt = 0; ; attempt++) {
+      const reservation = (inputBound * price.inputUsdPerMillion + maxTokens * price.outputUsdPerMillion) / 1_000_000;
+      if (costUsd + reservation > opts.budgetUsd) throw new Error('EVAL_BUDGET_EXHAUSTED');
+      costUsd += reservation;
+      // A failed/ambiguous request retains its full reservation and is never replayed.
+      const res = await fetchImpl(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${opts.apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages,
+          temperature,
+          max_tokens: maxTokens,
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        throw new Error(`HTTP ${res.status}${body ? `: ${body.slice(0, 300)}` : ''}`);
+      }
+      const data = (await res.json()) as {
+        choices?: { message?: { content?: string } }[];
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+      };
+      const text = data.choices?.[0]?.message?.content;
+      const validUsage =
+        Number.isSafeInteger(data.usage?.prompt_tokens) &&
+        Number(data.usage?.prompt_tokens) >= 0 &&
+        Number.isSafeInteger(data.usage?.completion_tokens) &&
+        Number(data.usage?.completion_tokens) >= 0;
+      if (validUsage) {
+        const actual =
+          (Number(data.usage!.prompt_tokens) * price.inputUsdPerMillion + Number(data.usage!.completion_tokens) * price.outputUsdPerMillion) /
+          1_000_000;
+        costUsd += actual - reservation;
+      }
+      if (typeof text === 'string' && text.trim()) {
+        return {
+          text: text.trim(),
+          tokensIn: Number(data.usage?.prompt_tokens) || 0,
+          tokensOut: Number(data.usage?.completion_tokens) || 0,
+        };
+      }
+      if (attempt >= 1) throw new Error('模型响应没有 content');
     }
-    const data = (await res.json()) as {
-      choices?: { message?: { content?: string } }[];
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
-    };
-    const text = data.choices?.[0]?.message?.content;
-    const validUsage =
-      Number.isSafeInteger(data.usage?.prompt_tokens) &&
-      Number(data.usage?.prompt_tokens) >= 0 &&
-      Number.isSafeInteger(data.usage?.completion_tokens) &&
-      Number(data.usage?.completion_tokens) >= 0;
-    if (validUsage) {
-      const actual =
-        (Number(data.usage!.prompt_tokens) * price.inputUsdPerMillion + Number(data.usage!.completion_tokens) * price.outputUsdPerMillion) /
-        1_000_000;
-      costUsd += actual - reservation;
-    }
-    if (typeof text !== 'string' || !text.trim()) throw new Error('模型响应没有 content');
-    return {
-      text: text.trim(),
-      tokensIn: Number(data.usage?.prompt_tokens) || 0,
-      tokensOut: Number(data.usage?.completion_tokens) || 0,
-    };
   };
 
   const results: LiveEvalCaseResult[] = [];

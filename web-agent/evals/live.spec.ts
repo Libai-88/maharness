@@ -45,6 +45,72 @@ describe('真实模型 live 评测', () => {
     assert.ok(report.totalTokensIn > 0 && report.totalTokensOut > 0);
   });
 
+  test('候选回答正文为空时重试一次，不把路由波动记成能力差', async (t) => {
+    let candidateCalls = 0;
+    const server = createServer((req, res) => {
+      void (async () => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+          messages?: { role?: string; content?: string }[];
+        };
+        const isJudge = body.messages?.[0]?.content?.includes('评测员') === true;
+        const content = isJudge ? '{"score":5,"pass":true,"reason":"覆盖了关键点"}' : candidateCalls++ === 0 ? '' : '这是候选回答，覆盖关键点。';
+        res.setHeader('Content-Type', 'application/json');
+        res.end(
+          JSON.stringify({
+            choices: [{ message: { content } }],
+            usage: { prompt_tokens: 10, completion_tokens: 8 },
+          }),
+        );
+      })();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const port = (server.address() as { port: number }).port;
+    const report = await runLiveEval({
+      baseUrl: `http://127.0.0.1:${port}/v1`,
+      apiKey: 'test',
+      model: 'm',
+      budgetUsd: 1,
+      prices: { m: { inputUsdPerMillion: 1, outputUsdPerMillion: 1 } },
+      cases: [{ name: 'retry-empty', prompt: '问题', rubric: ['标准'] }],
+    });
+    assert.equal(candidateCalls, 2);
+    assert.equal(report.passRate, 1);
+  });
+
+  test('连续两次空正文才判失败，且失败原因可追溯', async (t) => {
+    let candidateCalls = 0;
+    const server = createServer((req, res) => {
+      void (async () => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+          messages?: { role?: string; content?: string }[];
+        };
+        const isJudge = body.messages?.[0]?.content?.includes('评测员') === true;
+        if (!isJudge) candidateCalls++;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ choices: [{ message: { content: '' } }], usage: { prompt_tokens: 10, completion_tokens: 0 } }));
+      })();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const port = (server.address() as { port: number }).port;
+    const report = await runLiveEval({
+      baseUrl: `http://127.0.0.1:${port}/v1`,
+      apiKey: 'test',
+      model: 'm',
+      budgetUsd: 1,
+      prices: { m: { inputUsdPerMillion: 1, outputUsdPerMillion: 1 } },
+      cases: [{ name: 'always-empty', prompt: '问题', rubric: ['标准'] }],
+    });
+    assert.equal(candidateCalls, 2);
+    assert.equal(report.cases[0]?.pass, false);
+    assert.match(report.cases[0]?.error ?? '', /没有 content/);
+  });
+
   test('judge 输出无法解析时标记失败而不是静默通过', async (t) => {
     const server = createServer((req, res) => {
       void (async () => {
