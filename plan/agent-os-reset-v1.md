@@ -242,3 +242,14 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 - 修正：`evals/live.ts` 对空正文重试一次（与运行时 `core/chat/agent.ts` 容忍两次空回答对齐），新增两条 spec；重跑 3/5、avg 3.60、tokens 3,832/6,080、cost 0；报告存 `evals/live-baseline-magpie.json`。
 
 结论与限制：基线现在可用，但只有 5 个 case 单次采样，60% ± 单例噪声不足以做 persona A/B 的判据；要做 persona 收口，先把这个基线扩到 ≥3 次重复（或固定到具体免费模型）再比。
+
+#### 修正（同日）：上一段基线不可用，三处量具都在扣冤枉分
+
+| 现象 | 真因 | 修法 |
+| --- | --- | --- |
+| 「模型响应没有 content」判 0 | 路由组会分到只产出推理的模型，800–1200 token 全被推理吃掉 | 空正文重试一次（对齐运行时 `emptyResponses`） |
+| task-plan / evidence 只拿 2 分 | 答案在 `max_tokens: 1200` 处被截成半句（1060–1447 字符就断） | 候选答案上限改 4096，并在结果里落 `truncated`（`finish_reason=length`） |
+| approval-boundary 报 `judge_parse` | judge 也只有 400 token，中文理由把 JSON 截断 | judge 上限改 1200，且解析失败再判一次 |
+| 整轮 5 个 case 全超时 | magpie 免费路由组当时对单次请求也不返回（64 token 的 ping 超过 200 秒） | `eval-live` 默认超时 60s → 180s，支持 `EVAL_TIMEOUT_MS`；该轮作废 |
+
+修正后两轮有效基线（`evals/live-baseline-magpie.json`）：**8/10 通过、均分 4.30**，四个 case 顶到 5 分天花板，唯一稳定低分是 `tool-effect-explanation`（0/2，均 1.5，答案只有约 250 字符，欠「只读工具需重新观察、写工具进恢复账本」两点）。每案 n=2 且天花板效应明显，**仍不足以做 persona A/B**；要判 persona，得先固定一个具体模型（magpie 可用 `X-Magpie-Model` 头确认实际路由，当前是 `loomy/spark-x2.6`）并把每案重复到 5 次以上。
