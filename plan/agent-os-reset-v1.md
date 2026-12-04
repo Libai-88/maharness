@@ -330,3 +330,9 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 - 标题层级全站统一：技能、缓存与成本、运行记录、自动化页 2xl；人设面板按设置分节降到 13px。
 - 新增 `ui/scripts/console-sweep.mjs`（`npm --prefix ui run sweep`）：遍历 8 个主视图 + 3 个插件页，捕获 console error / pageerror / 失败请求；当前结果 `no console errors`。
 - 网关探测（25s）仍无响应，基线重跑继续挂起。
+
+### 第五批（`fa05544`）
+
+空会话首屏重做：抽出 `ui/src/components/chat/WelcomeHero.tsx`（品牌徽记白瓷片、标题 28px、能力徽章带状态点、建议改两列起始卡并补第 6 条「把会议记录整理成纪要」、首屏文案收成一句），ChatThread 192→168 行。
+
+验收：ui typecheck、复杂度门禁、ui vitest（10/10）、e2e `chat-layout.spec.ts`（22/22，含三套主题与贴纸布局）全过。截图期间脚本建的空会话已通过 `DELETE /api/sessions/:id` 清掉。
