@@ -233,3 +233,12 @@
 当前实测：授权工具 87 → 81（组织 6 件已不在 `runTools()`），默认面 12 件 / 2,153 tokens，persona 19 条 / 5,604 字符；1,522 个单测通过。
 
 **两条验收补丁**：每步必须跑 `npm run ui:typecheck`（`a0f4043` 起的 UI 编译错误就是这样漏掉的），契约检查要额外比对"声明的端点是否真有路由"。
+
+### 真实模型基线（2026-12-04，magpie 免费路由组）
+
+Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3425/v1` + `group/never-stuck`（`magpie-99t6`，价格改 0/0，`tool-check` = confirmed）。
+
+- `eval:live` 首次跑（无重试）：3/5 通过、avg 3.00，两例挂在「模型响应没有 content」——路由组把请求分给了只产出推理、正文为空的模型，max_tokens=1200 被推理吃光。
+- 修正：`evals/live.ts` 对空正文重试一次（与运行时 `core/chat/agent.ts` 容忍两次空回答对齐），新增两条 spec；重跑 3/5、avg 3.60、tokens 3,832/6,080、cost 0；报告存 `evals/live-baseline-magpie.json`。
+
+结论与限制：基线现在可用，但只有 5 个 case 单次采样，60% ± 单例噪声不足以做 persona A/B 的判据；要做 persona 收口，先把这个基线扩到 ≥3 次重复（或固定到具体免费模型）再比。

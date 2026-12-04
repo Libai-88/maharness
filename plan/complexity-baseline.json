@@ -114,10 +114,10 @@
   "exports": 7
  },
  "kernel/tool-discovery.ts": {
-  "lines": 340,
-  "functionLines": 275,
+  "lines": 279,
+  "functionLines": 221,
   "complexity": 15,
-  "exports": 7
+  "exports": 8
  },
  "kernel/tool-domain.ts": {
   "lines": 94,
@@ -378,9 +378,9 @@
   "exports": 15
  },
  "server/db.ts": {
-  "lines": 1447,
-  "functionLines": 124,
-  "complexity": 26,
+  "lines": 1446,
+  "functionLines": 115,
+  "complexity": 25,
   "exports": 3
  },
  "server/deploy-mode.ts": {
@@ -396,7 +396,7 @@
   "exports": 25
  },
  "server/experience.ts": {
-  "lines": 1278,
+  "lines": 1277,
   "functionLines": 74,
   "complexity": 32,
   "exports": 5
@@ -430,18 +430,6 @@
   "functionLines": 65,
   "complexity": 8,
   "exports": 2
- },
- "server/organization-store.ts": {
-  "lines": 1889,
-  "functionLines": 62,
-  "complexity": 16,
-  "exports": 50
- },
- "server/organization-tools.ts": {
-  "lines": 278,
-  "functionLines": 258,
-  "complexity": 5,
-  "exports": 1
  },
  "server/routes/approvals.ts": {
   "lines": 219,
@@ -498,8 +486,8 @@
   "exports": 1
  },
  "server/routes/index.ts": {
-  "lines": 241,
-  "functionLines": 181,
+  "lines": 234,
+  "functionLines": 175,
   "complexity": 15,
   "exports": 5
  },
@@ -513,12 +501,6 @@
   "lines": 193,
   "functionLines": 181,
   "complexity": 17,
-  "exports": 1
- },
- "server/routes/organization.ts": {
-  "lines": 202,
-  "functionLines": 193,
-  "complexity": 7,
   "exports": 1
  },
  "server/routes/plugins.ts": {
@@ -582,9 +564,9 @@
   "exports": 4
  },
  "server/routes/workbench.ts": {
-  "lines": 213,
+  "lines": 169,
   "functionLines": 70,
-  "complexity": 19,
+  "complexity": 18,
   "exports": 2
  },
  "server/routes/workspaces.ts": {
@@ -594,9 +576,9 @@
   "exports": 4
  },
  "server/run/recovery.ts": {
-  "lines": 147,
-  "functionLines": 73,
-  "complexity": 23,
+  "lines": 126,
+  "functionLines": 54,
+  "complexity": 16,
   "exports": 3
  },
  "server/run/usage.ts": {
@@ -606,7 +588,7 @@
   "exports": 2
  },
  "server/run-service.ts": {
-  "lines": 289,
+  "lines": 277,
   "functionLines": 54,
   "complexity": 21,
   "exports": 2
@@ -624,52 +606,10 @@
   "exports": 10
  },
  "server/services/experience/facts.ts": {
-  "lines": 613,
-  "functionLines": 229,
-  "complexity": 60,
+  "lines": 593,
+  "functionLines": 211,
+  "complexity": 50,
   "exports": 18
- },
- "server/services/organization/contract.ts": {
-  "lines": 246,
-  "functionLines": 79,
-  "complexity": 16,
-  "exports": 15
- },
- "server/services/organization/projections.ts": {
-  "lines": 147,
-  "functionLines": 63,
-  "complexity": 15,
-  "exports": 3
- },
- "server/services/organization/service.ts": {
-  "lines": 1907,
-  "functionLines": 128,
-  "complexity": 51,
-  "exports": 8
- },
- "server/services/society/experiments.ts": {
-  "lines": 301,
-  "functionLines": 81,
-  "complexity": 12,
-  "exports": 6
- },
- "server/services/society/index.ts": {
-  "lines": 1867,
-  "functionLines": 354,
-  "complexity": 78,
-  "exports": 2
- },
- "server/services/society/selection.ts": {
-  "lines": 198,
-  "functionLines": 84,
-  "complexity": 15,
-  "exports": 1
- },
- "server/services/society/snapshot.ts": {
-  "lines": 295,
-  "functionLines": 233,
-  "complexity": 35,
-  "exports": 4
  },
  "server/usecases/provider-models.ts": {
   "lines": 119,
@@ -695,12 +635,6 @@
   "complexity": 76,
   "exports": 0
  },
- "scripts/ai-society-acceptance.ts": {
-  "lines": 1375,
-  "functionLines": 148,
-  "complexity": 59,
-  "exports": 0
- },
  "scripts/composition-live.ts": {
   "lines": 455,
   "functionLines": 213,
@@ -712,24 +646,6 @@
   "functionLines": 101,
   "complexity": 4,
   "exports": 1
- },
- "scripts/optimization-live.ts": {
-  "lines": 424,
-  "functionLines": 11,
-  "complexity": 6,
-  "exports": 0
- },
- "scripts/organization-live.ts": {
-  "lines": 579,
-  "functionLines": 215,
-  "complexity": 33,
-  "exports": 0
- },
- "scripts/organization-paired-live.ts": {
-  "lines": 741,
-  "functionLines": 180,
-  "complexity": 25,
-  "exports": 9
  },
  "scripts/regress-reasoning.ts": {
   "lines": 204,
@@ -786,9 +702,9 @@
   "exports": 6
  },
  "ui/src/components/AppView.tsx": {
-  "lines": 534,
-  "functionLines": 411,
-  "complexity": 48,
+  "lines": 525,
+  "functionLines": 403,
+  "complexity": 46,
   "exports": 1
  },
  "ui/src/components/AutomationsView.tsx": {
@@ -881,12 +797,6 @@
   "complexity": 15,
   "exports": 1
  },
- "ui/src/components/OrganizationDialog.tsx": {
-  "lines": 533,
-  "functionLines": 510,
-  "complexity": 18,
-  "exports": 1
- },
  "ui/src/components/PdfPreview.tsx": {
   "lines": 81,
   "functionLines": 74,
@@ -948,7 +858,7 @@
   "exports": 1
  },
  "ui/src/components/Sidebar.tsx": {
-  "lines": 536,
+  "lines": 535,
   "functionLines": 432,
   "complexity": 23,
   "exports": 4
@@ -956,12 +866,6 @@
  "ui/src/components/SkillsView.tsx": {
   "lines": 417,
   "functionLines": 381,
-  "complexity": 19,
-  "exports": 1
- },
- "ui/src/components/SocietyView.tsx": {
-  "lines": 365,
-  "functionLines": 334,
   "complexity": 19,
   "exports": 1
  },
@@ -996,9 +900,9 @@
   "exports": 1
  },
  "ui/src/components/WorkbenchView.tsx": {
-  "lines": 1489,
-  "functionLines": 1326,
-  "complexity": 51,
+  "lines": 440,
+  "functionLines": 307,
+  "complexity": 12,
   "exports": 1
  },
  "ui/src/components/WorkspacePermissions.tsx": {
