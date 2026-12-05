@@ -13,6 +13,8 @@ export interface RunLoopState {
   reasoning: string;
   completed: boolean;
   nonRecoverable: boolean;
+  /** 最后一轮被强制收尾且未通过验收：终态按 interrupted 保留续跑语义，而不是 failed/completed。 */
+  forcedFinal: boolean;
 }
 
 export function buildRunnerInput(
@@ -103,7 +105,10 @@ export function consumeEvent(
   if (event.type === 'reasoning') state.reasoning += event.text;
   if (event.type === 'assistant_done') {
     const settled = settleAssistantDone(runtime, repo, record, account, event, state.reasoning);
-    if (settled !== 'empty') state.completed = settled.completed;
+    if (settled !== 'empty') {
+      state.completed = settled.completed;
+      state.forcedFinal = settled.forcedFinal === true;
+    }
   } else if (event.type === 'error') {
     if (applyErrorEvent(record, event)) state.nonRecoverable = true;
   } else if (event.type === 'task_verified' || event.type === 'task_partial' || event.type === 'task_failed') {

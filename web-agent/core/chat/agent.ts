@@ -1106,8 +1106,7 @@ export class AgentRunner {
           type: 'assistant_done',
           content: finalText,
           reasoning: runReasoning,
-          usage: { input: totalIn, output: totalOut },
-          cost: totalCost,
+          usage: { input: totalIn, output: totalOut }, cost: totalCost, forcedFinal: finalTurn,
         };
         emitFinish('answered', q, text, turn + 1);
         return;

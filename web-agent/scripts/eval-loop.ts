@@ -160,6 +160,8 @@ type Sample = {
   answer: string;
   /** 哪几次调用里模型看到了「剩余轮次」状态（用于判断状态是否真的送到模型眼前）。 */
   notices?: number[];
+  /** 最后一轮被强制收尾（工具已禁用）且未通过验收：状态应为 interrupted，而不是 completed。 */
+  forcedFinal?: boolean;
   error?: string;
 };
 
@@ -310,9 +312,15 @@ async function runCase(model: string, task: Task, dir: string): Promise<Sample> 
     await driveRun(rig, record.id, session.id, task, sample, started);
     const final = rig.service.get(record.id, 'default');
     sample.status = final.status;
+    sample.forcedFinal = final.problem?.code === 'FORCED_FINAL';
     sample.answer = (final.answer ?? '').slice(0, 4000);
-    sample.checks = task.checks(workspace);
-    sample.checks.unshift({ name: '任务跑到终态', passed: final.status === 'completed' });
+    const artifacts = task.checks(workspace);
+    const artifactsPass = artifacts.every((item) => item.passed);
+    // 「跑到终态」不再只认 completed：被迫收尾但产物全对，也是把活干完了；产物不对则照样失败。
+    sample.checks = [
+      { name: '任务跑到终态', passed: final.status === 'completed' || (final.status === 'interrupted' && artifactsPass) },
+      ...artifacts,
+    ];
     sample.passed = sample.checks.every((item) => item.passed);
   } catch (error) {
     sample.error = error instanceof Error ? error.message : String(error);
@@ -336,7 +344,7 @@ for (const model of models) {
       const mark = sample.passed ? 'PASS' : 'FAIL';
       const failed = sample.checks.filter((item) => !item.passed).map((item) => item.name);
       console.log(
-        `${mark} ${model} · ${task.id} #${round}  ${sample.elapsedMs}ms calls=${sample.calls} turns=${sample.turns} status=${sample.status} notices=${sample.notices?.join('/') ?? '-'}`,
+        `${mark} ${model} · ${task.id} #${round}  ${sample.elapsedMs}ms calls=${sample.calls} turns=${sample.turns} status=${sample.status} forced=${sample.forcedFinal ? 'yes' : 'no'} notices=${sample.notices?.join('/') ?? '-'}`,
       );
       if (failed.length) console.log(`     未过: ${failed.join(' / ')}${sample.error ? ` (${sample.error})` : ''}`);
       writeFileSync(join(output, 'report.json'), JSON.stringify({ baseUrl, models, repeat, maxCalls, samples }, null, 2));

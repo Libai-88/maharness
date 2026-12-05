@@ -77,7 +77,7 @@ export type AgentEvent =
       evidence?: { kind: string; label: string; ref?: string; value?: unknown }[];
     }
   | { type: 'approval_required'; approvalId: string; name: string; summary: string; args: unknown }
-  | { type: 'assistant_done'; content: string; reasoning: string; usage: { input: number; output: number }; cost: number; cached?: boolean }
+  | { type: 'assistant_done'; content: string; reasoning: string; usage: { input: number; output: number }; cost: number; cached?: boolean; /** 该答复来自最后一轮（工具已禁用）：未通过验收时不得算 completed */ forcedFinal?: boolean }
   | {
       type: 'task_verified' | 'task_partial' | 'task_failed';
       objective: string;

@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AgentRunner } from '../agent';
-import type { AgentEvent, EventBusLike, KernelLike, LLMChunk, LLMMessage, ProviderDef, StepHandle, ToolDef, TraceStepInit } from '../../../kernel/types';
+import type { AgentEvent, EventBusLike, KernelLike, LLMChunk, ProviderDef, StepHandle, ToolDef, TraceStepInit } from '../../../kernel/types';
 
 const bus: EventBusLike = {
   on: () => () => {},
@@ -111,8 +111,18 @@ describe('最后一轮禁用工具', () => {
     const toolCalls: string[] = [];
     const events = await drive({ script: ['tool', 'text'], maxTurns: 2, sentinel, toolCalls });
     assert.equal(sentinel.toolsSeen[1], 0);
-    assert.ok(events.some((event) => event.type === 'assistant_done'));
+    const answered = events.find((event) => event.type === 'assistant_done');
+    assert.ok(answered && answered.type === 'assistant_done');
+    assert.equal(answered.forcedFinal, true, '最后一轮答复应带 forcedFinal，供运行状态区分「被迫收尾」');
     assert.equal(toolCalls.length, 1);
+  });
+
+  test('预算充足时的正常答复不带 forcedFinal', async () => {
+    const sentinel: Sentinel = { toolsSeen: [] };
+    const events = await drive({ script: ['text'], maxTurns: 3, sentinel, toolCalls: [] });
+    const answered = events.find((event) => event.type === 'assistant_done');
+    assert.ok(answered && answered.type === 'assistant_done');
+    assert.equal(answered.forcedFinal, false);
   });
 
   test('预算充足时最后一轮以外仍带工具', async () => {

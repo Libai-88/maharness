@@ -168,13 +168,32 @@ export function finishRun(
   options: RunOptions,
   completed: boolean,
   nonRecoverable: boolean,
+  forcedFinal = false,
 ): void {
-  const exhausted = (repo.checkpoint(record.id)?.turn ?? -1) + 1 >= (record.maxTurns ?? options.maxTurns ?? 30);
+  // 被迫收尾不是「轮数耗尽失败」：它仍有可续跑的答复与检查点，按 interrupted 保留恢复语义。
+  const exhausted = !forcedFinal && (repo.checkpoint(record.id)?.turn ?? -1) + 1 >= (record.maxTurns ?? options.maxTurns ?? 30);
   const terminal = repo.transaction(() => {
     const state = repo.update(record, { status: terminalStatus({ completed, nonRecoverable, exhausted }) });
     return state;
   });
   runtime.publish(terminal);
+}
+
+/** 从验收结果提取缺口；没有验收结果时不算缺口（由 forcedFinal / completed 决定语义）。 */
+function verificationGaps(verification: { type?: string; checks?: { ok: boolean; reason: string }[] } | undefined): string[] {
+  if (verification?.type !== 'task_failed' && verification?.type !== 'task_partial') return [];
+  const failed = verification.checks?.filter((check) => !check.ok).map((check) => check.reason) ?? [];
+  return failed.length ? failed : ['任务验收未通过'];
+}
+
+/** 未完成交付的错误语义：被迫收尾可续跑，验收缺口则是交付不完整。 */
+function deliveryFailure(gaps: string[], forcedFinal: boolean): { error: string; code: string; stage: string; hint: string } {
+  if (!forcedFinal) {
+    const error = [...new Set(gaps)].join('；');
+    return { error, code: 'DELIVERY_INCOMPLETE', stage: 'verification', hint: error };
+  }
+  const error = gaps.length ? [...new Set(gaps)].join('；') : '任务在最后一轮被强制收尾，未通过验收，可继续。';
+  return { error, code: 'FORCED_FINAL', stage: 'execution', hint: '最后一轮工具已禁用，答复与检查点已保留，可继续任务。' };
 }
 
 /** assistant_done 的交付判定：空交付、验收缺口、用量结算与最终消息落库。 */
@@ -185,7 +204,7 @@ export function settleAssistantDone(
   account: RunAccount,
   event: Extract<AgentEvent, { type: 'assistant_done' }>,
   reasoning: string,
-): 'empty' | { completed: boolean } {
+): 'empty' | { completed: boolean; forcedFinal?: boolean } {
   if (!event.content.trim()) {
     record.error = '模型未返回有效交付，任务可恢复。';
     record.problem = { code: 'EMPTY_RESPONSE', stage: 'model', hint: '工具事实与检查点已保留，可继续任务。' };
@@ -197,13 +216,12 @@ export function settleAssistantDone(
     );
     return 'empty';
   }
-  const gaps = [] as string[];
   const verification = record.verification as { type?: string; checks?: { ok: boolean; reason: string }[] } | undefined;
-  if (verification?.type === 'task_failed' || verification?.type === 'task_partial') {
-    const failed = verification.checks?.filter((check) => !check.ok).map((check) => check.reason) ?? [];
-    gaps.push(...(failed.length ? failed : ['任务验收未通过']));
-  }
-  const completed = gaps.length === 0;
+  const gaps = verificationGaps(verification);
+  // 最后一轮禁工具是为了保「必有答复」，不是把没干完的活洗成完成：只有验收真的通过才算完成。
+  const verified = verification?.type === 'task_verified';
+  const forcedFinal = event.forcedFinal === true && !verified;
+  const completed = gaps.length === 0 && !forcedFinal;
   const patch = account.managed
     ? { cost: record.cost, tokensIn: record.tokensIn, tokensOut: record.tokensOut }
     : account.patch(event.cost, event.usage.input, event.usage.output);
@@ -218,15 +236,15 @@ export function settleAssistantDone(
       });
     const payload = { ...event, cost: patch.cost, usage: { input: patch.tokensIn, output: patch.tokensOut } };
     if (completed) return account.account({ answer: event.content, ...patch }, 'done', payload);
-    const error = [...new Set(gaps)].join('；');
+    const failure = deliveryFailure(gaps, forcedFinal);
     return account.account(
-      { answer: event.content, ...patch, error, problem: { code: 'DELIVERY_INCOMPLETE', stage: 'verification', hint: error } },
+      { answer: event.content, ...patch, error: failure.error, problem: { code: failure.code, stage: failure.stage, hint: failure.hint } },
       'error',
-      { ...payload, error, code: 'DELIVERY_INCOMPLETE' },
+      { ...payload, error: failure.error, code: failure.code },
     );
   });
   account.publishUsage(persisted);
-  return { completed };
+  return { completed, forcedFinal };
 }
 
 /** error 事件：记录问题描述，并判断是否属于不可恢复的上游错误。 */

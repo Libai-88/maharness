@@ -49,6 +49,25 @@ function deferred() {
   return { promise, resolve };
 }
 
+test('forced final answer is marked interrupted instead of completed', async () => {
+  const { service, store, session } = setup({
+    approveApproval: () => false,
+    async *run() {
+      yield { ...done, forcedFinal: true };
+    },
+  });
+  try {
+    const run = service.create(session, { message: 'last turn' });
+    await terminal(service, run.id);
+    const final = service.get(run.id, 'default');
+    assert.equal(final.status, 'interrupted');
+    assert.equal(final.problem?.code, 'FORCED_FINAL');
+  } finally {
+    await service.shutdown();
+    store.close();
+  }
+});
+
 test('delegation call cancellation stops only its child while the parent remains usable', async () => {
   const ready = deferred(),
     holdParent = deferred();
