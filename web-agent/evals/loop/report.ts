@@ -309,7 +309,8 @@ export function writeSummary(report: Report, output: string): string {
       .filter((sample) => !sample.passed)
       .map((sample) => {
         const failed = sample.checks.filter((check) => !check.passed).map((check) => check.name);
-        return `- ${sample.target} / ${sample.task}：${attribute(sample)}；未过 ${failed.join('、') || '-'}${sample.error ? `；${sample.error.slice(0, 160)}` : ''}`;
+        const reason = sample.error || sample.runError;
+        return `- ${sample.target} / ${sample.task}：${attribute(sample)}；未过 ${failed.join('、') || '-'}${reason ? `；${reason.slice(0, 160)}` : ''}`;
       }),
     '',
   );

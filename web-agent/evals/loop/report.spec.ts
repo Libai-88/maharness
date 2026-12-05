@@ -139,3 +139,23 @@ test('summary and JSON never expose api keys', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('summary surfaces gateway runError when error is empty', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'eval-replay-report-'));
+  try {
+    const failed = sample(targets[1], {
+      passed: false,
+      status: 'interrupted',
+      error: '',
+      runError: 'fetch failed',
+      checks: [{ name: '产物正确', passed: false }],
+    });
+    const result = report([sample(targets[0]), sample(targets[0]), failed, sample(targets[1])]);
+    const summaryPath = writeSummary(result, dir);
+    const text = readFileSync(summaryPath, 'utf8');
+    assert.match(text, /gateway/);
+    assert.match(text, /fetch failed/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

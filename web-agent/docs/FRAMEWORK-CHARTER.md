@@ -357,6 +357,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 - 已把工具选择说明从 `makeBasePrompt()` 移除，工具选择回到工具描述/能力索引；基础提示只保留身份、执行纪律、计划、恢复与验收语义。
 - 已删除 `core/chat/agent.ts` 里按 objective 关键词预选工具的 `taskTools`；工具进入模型输入统一由 `createToolCatalog` 的能力发现/预算机制决定。
 - 已建立统一验收回放：`eval:acceptance` 从 `evals/targets.json` 读取多 Provider/模型目标，所有目标跑同一任务包与同一套机器断言；报告 schema 3 带 `acceptance.suiteFingerprint` 与 `acceptance.comparable`，目标文件出现 `maxCalls` / `timeoutMs` / `requestTimeoutMs` / `checks` 等验收覆盖字段会被拒绝。矩阵不完整或同一题检查目录漂移时报告标为不可比并退出非零。
+- 真实矩阵冒烟（2026-12-05）：`edit-verify` × 2 目标 × 1 轮，MAGPIE 通过；NEWAPI 本机到 `newapi.qwqtao.one:443` 不可达，报告归因 `gateway`。这不是模型失败，也不能拿来评价模型能力；完整多题矩阵尚未执行。
 - 目标：路由层意图正则 0；基础提示只写环境手册；同一验收口径可复现（已达成）。
 
 ---
