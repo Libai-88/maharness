@@ -1,4 +1,4 @@
-import { isUserMessage } from '../../kernel/plugin-sdk';
+import { isUserMessage } from '../../kernel/core-sdk';
 /**
  * core/memory/index.ts —— 长期记忆插件
  * 上下文工程（context provider 的实战消费者）：
@@ -12,10 +12,10 @@ import { isUserMessage } from '../../kernel/plugin-sdk';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { bigramSet } from '../../kernel/plugin-sdk';
-import { cosineSimilarity } from '../../kernel/plugin-sdk';
+import { bigramSet } from '../../kernel/core-sdk';
+import { cosineSimilarity } from '../../kernel/core-sdk';
 import type { AgentHookCtx } from '../chat/agent';
-import type { Plugin, ToolContext } from '../../kernel/plugin-sdk';
+import type { Plugin, ToolContext } from '../../kernel/core-sdk';
 import { buildFact, isFactActive, normalizeFact, type MemoryFact, type MemoryFactInput } from './schema';
 import { inspectMemoryText } from './privacy';
 
@@ -48,7 +48,7 @@ interface MemoryData {
   vectors?: Record<string, number[]>;
 }
 
-export { cosineSimilarity } from '../../kernel/plugin-sdk';
+export { cosineSimilarity } from '../../kernel/core-sdk';
 
 export function memoryScore(task: string, fact: Fact, queryVector?: number[], factVector?: number[]): number {
   const ageDays = Math.max(0, Date.now() - fact.ts) / 86_400_000;

@@ -1,15 +1,15 @@
-import { isUserMessage } from '../../kernel/plugin-sdk';
-import { callModel, modelOutputBudget, setModelCallTurn } from '../../kernel/plugin-sdk';
+import { isUserMessage } from '../../kernel/core-sdk';
+import { callModel, modelOutputBudget, setModelCallTurn } from '../../kernel/core-sdk';
 /**
  * core/chat/agent.ts —— Agent 执行器（自研）
  * 循环模型：决策(LLM 流式) → 动作(工具执行) → 观测(结果回填)，直到无工具调用。
  * 每一步发 Trace 事件（llm_call / tool_call），全程可观测；支持预算与中断。
  */
 import { randomUUID, createHash } from 'node:crypto';
-import { sharedPrefixTokens, estimateTokens, countMessageTokens } from '../../kernel/plugin-sdk';
-import { ContextCapacityError } from '../../kernel/plugin-sdk';
-import { classifyTask } from '../../kernel/plugin-sdk';
-import { validateAgainstSchema, validateToolArguments } from '../../kernel/plugin-sdk';
+import { sharedPrefixTokens, estimateTokens, countMessageTokens } from '../../kernel/core-sdk';
+import { ContextCapacityError } from '../../kernel/core-sdk';
+import { classifyTask } from '../../kernel/core-sdk';
+import { validateAgainstSchema, validateToolArguments } from '../../kernel/core-sdk';
 import { resultStore, sessionKeyOf } from './result-store';
 import { withMeter } from './meter';
 import { withHistoryEdit } from './history-edit'; import { isFinalTurn } from './final-turn';import { estimateCost, pricesFor } from './provider';
@@ -29,13 +29,13 @@ import type {
   ToolResult,
   TraceStep,
   TraceStepInit,
-} from '../../kernel/plugin-sdk';
+} from '../../kernel/core-sdk';
 // 循环契约来自内核（kernel/loop.ts）：内核承诺接口形状，本文件只实现行为。
-import type { AgentEvent, AgentHookCtx, RunOptions } from '../../kernel/plugin-sdk';
-import { verifyTaskContract } from '../../kernel/plugin-sdk';
-import { effectiveToolSideEffect, shouldJournalToolEffect, toolSideEffectLabel } from '../../kernel/plugin-sdk';
-import { classifyError, shouldRetry } from '../../kernel/plugin-sdk';
-import { redactTraceValue, scanValueForWarnings, shouldScanToolContent, summarizeWarnings } from '../../kernel/plugin-sdk';
+import type { AgentEvent, AgentHookCtx, RunOptions } from '../../kernel/core-sdk';
+import { verifyTaskContract } from '../../kernel/core-sdk';
+import { effectiveToolSideEffect, shouldJournalToolEffect, toolSideEffectLabel } from '../../kernel/core-sdk';
+import { classifyError, shouldRetry } from '../../kernel/core-sdk';
+import { redactTraceValue, scanValueForWarnings, shouldScanToolContent, summarizeWarnings } from '../../kernel/core-sdk';
 export { redactTraceValue };
 import { sanitizeToolHistory } from './policy';
 import {
@@ -46,16 +46,16 @@ import {
   selectedCapabilityNames,
   toolCatalogBudget,
   releasedToolNames,
-} from '../../kernel/plugin-sdk';
+} from '../../kernel/core-sdk';
 import { ToolExecutor, abortableDelay } from './tool-executor';
 import { assessToolApproval } from './tool-approval';
-import { historyTools } from '../../kernel/plugin-sdk';
+import { historyTools } from '../../kernel/core-sdk';
 import { createResultTool, isResultTool } from './result-tool';
-import { describeModelInput } from '../../kernel/plugin-sdk';
+import { describeModelInput } from '../../kernel/core-sdk';
 import { createToolBroker, forwardToolEvents } from './tool-broker';
 
 // 契约类型对外再导出：既有 `from './agent'` 的引用保持可用（本轮不制造破坏性改动）
-export type { AgentEvent, AgentHookCtx, RunOptions } from '../../kernel/plugin-sdk';
+export type { AgentEvent, AgentHookCtx, RunOptions } from '../../kernel/core-sdk';
 
 const DEFAULT_SYSTEM_PROMPT = ['你是具备工具能力的 maharness Agent。基于工具返回回答事实问题，不编造结果。'].join('\n');
 

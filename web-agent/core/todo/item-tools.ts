@@ -1,4 +1,4 @@
-import type { PluginContext } from '../../kernel/plugin-sdk';
+import type { PluginContext } from '../../kernel/core-sdk';
 import type { PersonalItems } from './items';
 import { isItemError } from './items';
 

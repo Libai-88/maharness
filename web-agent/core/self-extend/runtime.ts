@@ -1,19 +1,19 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { EventBus } from '../../kernel/plugin-sdk';
-import { Config } from '../../kernel/plugin-sdk';
-import { PluginLoader, validatePluginManifest } from '../../kernel/plugin-sdk';
-import { reviewPluginSource } from '../../kernel/plugin-sdk';
-import { runPluginTrial } from '../../kernel/plugin-sdk';
-import type { RunRecord } from '../../kernel/plugin-sdk';
-import type { Capability, KernelLike, PluginManifest, ToolDef, ToolResult, ToolContext, LLMMessage } from '../../kernel/plugin-sdk';
-import { callModel } from '../../kernel/plugin-sdk';
+import { EventBus } from '../../kernel/core-sdk';
+import { Config } from '../../kernel/core-sdk';
+import { PluginLoader, validatePluginManifest } from '../../kernel/core-sdk';
+import { reviewPluginSource } from '../../kernel/core-sdk';
+import { runPluginTrial } from '../../kernel/core-sdk';
+import type { RunRecord } from '../../kernel/core-sdk';
+import type { Capability, KernelLike, PluginManifest, ToolDef, ToolResult, ToolContext, LLMMessage } from '../../kernel/core-sdk';
+import { callModel } from '../../kernel/core-sdk';
 import { taskPluginSDK } from './sdk';
 import { taskPluginExamples } from './examples';
-import type { TaskPluginBinding, TaskPluginPersistence, TaskPluginService, TaskPluginSession } from '../../kernel/plugin-sdk';
-import { pluginFilePath } from '../../kernel/plugin-sdk';
-import { capabilityName, CAPABILITY_IDENTIFIERS } from '../../kernel/plugin-sdk';
+import type { TaskPluginBinding, TaskPluginPersistence, TaskPluginService, TaskPluginSession } from '../../kernel/core-sdk';
+import { pluginFilePath } from '../../kernel/core-sdk';
+import { capabilityName, CAPABILITY_IDENTIFIERS } from '../../kernel/core-sdk';
 
 const kinds = ['tool', 'service', 'context', 'listener', 'command', 'role', 'provider', 'persona', 'api'];
 const reserved =
@@ -651,7 +651,7 @@ class Session implements TaskPluginSession {
                 specifier = node.arguments[0].text;
               }
               if (specifier?.startsWith('.') || specifier?.startsWith('/') || specifier?.includes('\\')) {
-                const sdkType = typeOnly && /^\.\.\/\.\.\/kernel\/(plugin-sdk|types|loop|run|task-plugins)(\.ts)?$/.test(specifier!);
+                const sdkType = typeOnly && /^\.\.\/\.\.\/kernel\/(plugin-api|plugin-sdk|types|loop|run|task-plugins)(\.ts)?$/.test(specifier!);
                 const local = relative(resolve('/plugin'), resolve('/plugin', dirname(name), specifier!)).replaceAll('\\', '/');
                 if (
                   !sdkType &&

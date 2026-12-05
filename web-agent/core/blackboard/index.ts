@@ -6,7 +6,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { Plugin, ToolContext } from '../../kernel/plugin-sdk';
+import type { Plugin, ToolContext } from '../../kernel/core-sdk';
 
 interface Entry {
   value: unknown;

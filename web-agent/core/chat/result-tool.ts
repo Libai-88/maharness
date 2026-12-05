@@ -1,7 +1,7 @@
-import type { ToolDef } from '../../kernel/plugin-sdk';
-import { resultPage } from '../../kernel/plugin-sdk';
+import type { ToolDef } from '../../kernel/core-sdk';
+import { resultPage } from '../../kernel/core-sdk';
 import { resultStore, sessionKeyOf } from './result-store';
-import { sharedSingleton } from '../../kernel/plugin-sdk';
+import { sharedSingleton } from '../../kernel/core-sdk';
 
 const readers = sharedSingleton('chat.resultTool.readers.v2', () => new WeakSet<object>());
 export function isResultTool(tool: ToolDef): boolean {

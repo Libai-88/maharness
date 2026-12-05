@@ -28,8 +28,8 @@
 | 概念 | 判定 | 已经成立的部分 | 尚未成立的部分 |
 | --- | --- | --- | --- |
 | AI 原生脚手架 | **骨架成立，边界未收口** | 工具契约、能力发现、审批、断点、副作用账本、机器验收 | 路由层仍用中文正则猜任务意图；系统提示仍替模型做工具选择；宿主端口仍暴露对话实现细节 |
-| 插件化设计 | **运行时强，作者契约不成立** | manifest、权限、热加载、事务回滚、EffectScope、进程隔离 | `plugin-sdk` 是 41 个模块的 barrel；`ChatService` 13 个成员；core 插件与内核实现没有真正分层 |
-| 极简架构 | **目前不成立** | 依赖方向门禁、契约单一来源、复杂度只降不升 | kernel 60 文件 / 13.6k 行；41 个 SDK 模块；17 张已下线领域表；60 处死领域引用；170 个复杂度超标文件 |
+| 插件化设计 | **运行时强，公共契约已拆出，宿主端口未收口** | manifest、权限、热加载、事务回滚、EffectScope、进程隔离；`plugin-api` 公共面 6 个模块，legacy importer 0 | `core-sdk` 仍有 41 个第一方模块；`ChatService` 13 个成员；host ports 25 个方法 |
+| 极简架构 | **目前不成立** | 依赖方向门禁、契约单一来源、复杂度只降不升；公共 SDK 已从 41 收到 6 | kernel 62 文件 / 13.7k 行；core-sdk 41 个第一方模块；17 张已下线领域表；60 处死领域引用；170 个复杂度超标文件 |
 
 这不是否定已有工作。恰恰相反，运行时机制是这套系统最强的地方；问题在于**机制强、边界弱**——机制越强，越容易把「什么都能接」误当成「什么都在正确的位置」。
 
@@ -167,11 +167,16 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 - core 与 plugins 的源码边界测试会拒绝深层 `kernel/*` 导入。
 - task plugin 支持现场创建、验证、启用、保存与回滚。
 
-**不成立的部分**
+**已经收口的部分**
 
-- `kernel/plugin-sdk.ts` 不是窄契约，而是内核实现的汇总出口：43 条 `export` 语句、41 个模块，包含 `cache`、`budget`、`skillsSync`、`fssearch`、`plugin-process`、`plugin-loader` 等实现模块。  
-  「插件只通过 SDK 使用公共契约」在形式上成立，在语义上仍是「插件可以依赖几乎整个内核」。
-- 48 个 core 源文件 import `plugin-sdk`；这意味着 SDK 的任何变化都可能波及大部分第一方能力。
+- `kernel/plugin-api.ts` 成为唯一允许用户插件依赖的公共入口：当前 8 条导出语句 / 6 个契约模块（types、loop、task-contract、model-schema、plugin-manifest、service）。
+- `plugins/reference-hello` 与 `plugins/workbench` 已迁移到 `plugin-api`；`legacy plugin-sdk` 的 core/plugins importer 为 0。
+- `kernel/tests/dependency-boundary.spec.ts` 现在同时检查三件事：core 只能使用 `core-sdk` 或 `plugin-api`；plugins 只能使用 `plugin-api`；`plugin-api` 不得 re-export 运行时实现模块。
+- `core/` 与 `plugins/` 源码边界测试会拒绝深层 `kernel/*` 导入。
+
+**尚未收口的部分**
+
+- `kernel/core-sdk.ts` 仍是 41 个第一方模块的运行时 SDK；core 中仍有 47 个文件 import 它。它是“第一方实现层”，不是第三方契约，但体量仍大，后续需要按机制域拆细。
 - `ChatService` 13 个成员，其中多个是对话插件的内部策略函数；server 通过服务接口拿到它们，形成事实上的宽接口。
 - `server/host/ports.ts` 的 `ExperiencePort` 15 个方法、`AutomationPort` 10 个方法。它们比具体类窄，但仍不是按用例切分的最小端口。
 - `core/` 有 21 个第一方能力，`plugins/` 只有 2 个用户插件。机制上「一切可插拔」成立，但绝大多数能力是随仓库发布的 core，不是现场插件；core 是否允许热替换、是否允许被用户插件覆盖，需要明确政策。
@@ -241,16 +246,15 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 
 **不成立的部分**
 
-- kernel 60 个源文件 / 13,634 行；`plugin-loader.ts` 2,121 行、`types.ts` 1,039 行、`cache.ts` 1,019 行、`skillsSync.ts` 817 行、`trace.ts` 693 行。  
+- kernel 62 个源文件 / 13,662 行；`plugin-loader.ts` 2,121 行、`types.ts` 1,039 行、`cache.ts` 1,019 行、`skillsSync.ts` 817 行、`trace.ts` 693 行。  
   「薄内核」已经不能描述现实；ADR 0006 也承认内核不是越薄越好。继续用「薄」会掩盖真实边界。
-- `plugin-sdk` 41 个模块，说明内核的公共面几乎等于内核本身。
+- `core-sdk` 仍有 41 个第一方模块；公共 `plugin-api` 已收到 6 个模块，这是进步，但内核机制面仍未按域拆细。
 - `loop.ts` 的 `AgentHookCtx` / `RunOptions` 仍带 `workOrderId`、`assignmentContractId`、`organizationRoleId`、`teamCycleId`；`kernel/run.ts` 仍有 `kind: 'society'`。  
   这些字段属于已下线的 AI 劳动组织/社会运行层，却仍留在内核契约里。
 - `server/migrations/001_v15_baseline.sql` 仍有 17 张 `organization_*` 表；`server/db.ts` 为迁移 replay 保留 `organization_society_tasks_v1`。  
-  这是**已知的兼容债务**，不是隐藏代码；但 README 说「已移除」、ARCHITECTURE 仍把社会层写成当前能力，二者都不准确。
+  这是**已知的兼容债务**，不是隐藏代码；文档已改成「历史兼容表，无领域读写者」，删除需要 v17 迁移。
 - 复杂度基线 170 个超标文件；`core/chat/agent.ts` 仍是一个 1,600+ 行的执行器。  
   「极简」目前主要靠门禁冻结，不是架构已经收口。
-- `docs/ARCHITECTURE.md` 仍描述 `server/services/society/`、`server/services/organization/`，并链接不存在的 `AI-SOCIETY.md`、`AI-ORGANIZATION.md`；`AI-NATIVE-V2.md` 仍写 schema 15；`HANDOFF.md` 仍把 `?view=society` 当入口。
 
 ### 3.4 判定标准
 
@@ -284,21 +288,23 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 
 | 指标 | 当前基线 | 收口方向 |
 | --- | --- | --- |
-| kernel 文件数 | 60 | 只登记三类身份；不属于三类的迁出 |
-| kernel 行数 | 13,634 | 先停止增长，再按模块拆分/迁出 |
-| plugin-sdk 导出模块 | 41 | 拆成「稳定公共契约」与「core 内部运行时」两套 |
-| core 中 import plugin-sdk | 48 文件 | 迁移到稳定契约后应下降 |
+| kernel 文件数 | 62 | 只登记三类身份；不属于三类的迁出 |
+| kernel 行数 | 13,662 | 先停止增长，再按模块拆分/迁出 |
+| plugin-api 公共模块 | 6 | 只保留契约 + 注册面；新增必须改 ADR |
+| core-sdk 第一方模块 | 41 | 按机制域拆细；不得重新变成公共 API |
+| core 中 import core-sdk | 47 文件 | 随机制域拆分逐步下降 |
+| legacy plugin-sdk importer | 0 | 保持 0；旧入口只做兼容别名 |
 | ChatService 成员 | 13 | 拆成 runtime / policy / admin 三个窄端口 |
 | host ports 方法 | 25（15 + 10） | 按用例切分，单端口不超过一个用例所需 |
 | 已下线领域引用 | 60 | 清字段、清类型、清 UI 类型；目标 0 |
 | organization_* 表 | 17 | 追加迁移删除；保留期必须写 ADR |
 | 复杂度基线超标文件 | 170 | 只降不升；新增超标直接失败 |
 | 路由层意图正则 | 2 | 目标 0；改由模型或显式配置决定 |
-| 文档过时口径 | 7 | 目标 0；文档只描述当前代码 |
+| 文档过时口径 | 0 | 保持 0；文档只描述当前代码 |
 
 门禁分工：
 
-- `check:boundaries`：依赖方向（kernel/core/server/ui、plugin-sdk）。
+- `check:boundaries`：依赖方向（kernel/core/server/ui、plugin-api/core-sdk 分层）。
 - `check:complexity`：文件/函数/圈复杂度/导出数。
 - `check:contracts`：API 类型单一来源。
 - `check:coverage`：关键文件覆盖率。
@@ -317,12 +323,13 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 - 移除指向不存在文档的链接。
 - 不改 schema、不改运行逻辑；避免在边界未定时制造新破坏。
 
-### P1：把「插件 SDK」变成真契约
+### P1：把「插件 SDK」变成真契约（第一刀已落地）
 
-- 拆出 `kernel/plugin-api.ts`：只放稳定类型、能力描述、工具/任务契约、服务键、错误与结果形状。
-- 把 `plugin-sdk` 的运行时模块迁到 `kernel/core-sdk.ts` 或 `kernel/internal/*`，只允许第一方 core 使用；用户插件只能 import `plugin-api`。
-- 用导出快照测试锁住 `plugin-api`；新增导出必须改 ADR。
-- 目标：公共 API 从 41 个模块降到「契约 + 注册面」；core 的 48 个 importer 逐步迁移。
+- 已拆出 `kernel/plugin-api.ts`：当前 8 条导出语句 / 6 个契约模块，只放稳定类型、能力描述、工具/任务契约、服务键与结果形状。
+- 已把运行时模块迁到 `kernel/core-sdk.ts`，只允许第一方 core 使用；用户插件只允许 import `plugin-api`。
+- 已把 `plugins/reference-hello`、`plugins/workbench` 迁移到 `plugin-api`；core/plugins 对 legacy `plugin-sdk` 的 importer 为 0。
+- `kernel/tests/dependency-boundary.spec.ts` 已锁住三层：core → core-sdk / plugin-api；plugins → plugin-api；plugin-api 不得 re-export 实现模块；公共导出面另有一条冻结快照测试，新增导出必须改 ADR。
+- 下一步：把 `core-sdk` 的 41 个第一方模块按机制域拆细。
 
 ### P2：把 host 端口收窄
 

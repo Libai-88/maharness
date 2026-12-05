@@ -13,7 +13,7 @@ import {
   type Task,
   type WorkbenchState,
 } from '../../plugins/workbench/model';
-import type { MaterialRef } from '../../kernel/plugin-sdk';
+import type { MaterialRef } from '../../kernel/core-sdk';
 
 export class ItemError extends Error {
   constructor(

@@ -167,7 +167,7 @@ test('plugin branch validation, child failures and throwing handlers preserve ex
     const dynamic = await call('create_plugin', {
       id: 'dynamic',
       source:
-        "const id='review';export default {id:'dynamic',name:'dynamic',version:'1.0.0',onLoad(ctx:import('../../kernel/plugin-sdk').PluginContext){ctx.register({kind:'role',role:{id,name:'Review',description:'r',systemPrompt:'r'}})}}",
+        "const id='review';export default {id:'dynamic',name:'dynamic',version:'1.0.0',onLoad(ctx:import('../../kernel/plugin-api').PluginContext){ctx.register({kind:'role',role:{id,name:'Review',description:'r',systemPrompt:'r'}})}}",
     });
     assert.equal(dynamic.failure?.code, 'PLUGIN_MANIFEST_REQUIRED');
     const broken = taskPluginExamples[0];
@@ -203,7 +203,7 @@ test('a long command does not lock status or unload its in-flight version', asyn
     release = resolve;
   });
   try {
-    const source = `export default {id:'waiting',name:'waiting',version:'1.0.0',onLoad(ctx:import('../../kernel/plugin-sdk').PluginContext){ctx.register({kind:'command',command:{name:'wait',description:'wait',async handler(){await (globalThis as any).__mhCommandWait;return ctx.storage.read('value')??'alive'}}});ctx.resources!.defer(()=>{(globalThis as any).__mhCommandDisposed=true})}}`;
+    const source = `export default {id:'waiting',name:'waiting',version:'1.0.0',onLoad(ctx:import('../../kernel/plugin-api').PluginContext){ctx.register({kind:'command',command:{name:'wait',description:'wait',async handler(){await (globalThis as any).__mhCommandWait;return ctx.storage.read('value')??'alive'}}});ctx.resources!.defer(()=>{(globalThis as any).__mhCommandDisposed=true})}}`;
     assert.equal((await call('create_plugin', { id: 'waiting', source })).ok, true);
     const activation = await call('enable_plugin', { id: 'waiting' });
     assert.equal(activation.ok, true, activation.error);

@@ -77,11 +77,11 @@
   "complexity": 20,
   "exports": 7
  },
- "kernel/plugin-sdk.ts": {
-  "lines": 54,
+ "kernel/core-sdk.ts": {
+  "lines": 50,
   "functionLines": 0,
   "complexity": 0,
-  "exports": 43
+  "exports": 41
  },
  "kernel/rules.ts": {
   "lines": 468,

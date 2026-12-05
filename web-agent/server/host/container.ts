@@ -17,8 +17,9 @@ export interface HostServices {
  *
  * Product services in this module are intentionally not plugins: they own
  * durable Run/tenant facts and must be constructed once for the host process.
- * Plugins continue to enter through kernel/plugin-sdk; routes receive narrow
- * ports (server/host/ports.ts) instead of constructing their own instances.
+ * Plugins continue to enter through kernel/plugin-api; first-party core plugins
+ * use kernel/core-sdk. Routes receive narrow ports (server/host/ports.ts) instead
+ * of constructing their own instances.
  */
 export function createHostServices(kernel: Kernel, store: Store): HostServices {
   const automations = new AutomationService(

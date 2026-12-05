@@ -19,7 +19,7 @@ ctx.bus.emit({type,ts:Date.now(),data}); emitAsync; serial; bail; parallel; wate
 ctx.storage.read(name) -> string|null; write(name,string); list(); remove(name);
 ctx.resources.interval(()=>void,milliseconds), timeout, defer(()=>void|Promise<void>), each returns cancel().
 ctx.config.get(key,default); ctx.configWith(values); ctx.watchConfig(key,callback).
-No raw filesystem/process/network/host implementation imports. Pure local modules may import './helper'; type imports from '../../kernel/plugin-sdk' are supported. Only user-approved installed external dependencies are available.
+No raw filesystem/process/network/host implementation imports. Pure local modules may import './helper'; type imports from '../../kernel/plugin-api' are supported. Only user-approved installed external dependencies are available.
 manifest.requires=['base-plugin'] orders scoped dependencies. ctx.inject('service:prices') resolves a registered service; ctx.provide('prices',value) instead uses the exact key 'prices'. Reserved runtime services cannot be replaced in run scope.
 
 command handler may return string or Promise<string>; optional second argument has signal. Command execution defaults to 30s; command.timeoutMs overrides it. Role/provider calls default to 240s. Cancellation is cooperative for trusted host JavaScript. invoke_plugin({kind:'command',name:'upper',args:['ready']}) invokes it.

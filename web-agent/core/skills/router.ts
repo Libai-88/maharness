@@ -1,5 +1,5 @@
-import { contentWords, bigramSet, dice } from '../../kernel/plugin-sdk';
-import { cosineSimilarity } from '../../kernel/plugin-sdk';
+import { contentWords, bigramSet, dice } from '../../kernel/core-sdk';
+import { cosineSimilarity } from '../../kernel/core-sdk';
 
 export interface SkillRouteEntry {
   name: string;

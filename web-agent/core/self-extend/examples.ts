@@ -1,4 +1,4 @@
-import type { Capability, PluginManifest } from '../../kernel/plugin-sdk';
+import type { Capability, PluginManifest } from '../../kernel/core-sdk';
 
 const registrations: { id: string; kind: Capability['kind']; name: string; code: string }[] = [
   {
@@ -49,7 +49,7 @@ const registrations: { id: string; kind: Capability['kind']; name: string; code:
     id: 'composition',
     kind: 'tool',
     name: 'read_note',
-    code: `{kind:'tool',tool:{name:'read_note',version:'2.0.0',description:'Read note.txt through the host',permissions:['workspace.read'],sideEffect:'read',invokesTools:true,parameters:{type:'object'},outputSchema:{type:'object'},async handler(_args:unknown,tctx:import('../../kernel/plugin-sdk').ToolContext){if(!tctx.invoke)return {ok:false,error:'Host tool broker unavailable',failure:{code:'HOST_UNAVAILABLE',retryable:false,outcome:'not_started'}};return tctx.invoke('read_file',{path:'note.txt'})}}}`,
+    code: `{kind:'tool',tool:{name:'read_note',version:'2.0.0',description:'Read note.txt through the host',permissions:['workspace.read'],sideEffect:'read',invokesTools:true,parameters:{type:'object'},outputSchema:{type:'object'},async handler(_args:unknown,tctx:import('../../kernel/plugin-api').ToolContext){if(!tctx.invoke)return {ok:false,error:'Host tool broker unavailable',failure:{code:'HOST_UNAVAILABLE',retryable:false,outcome:'not_started'}};return tctx.invoke('read_file',{path:'note.txt'})}}}`,
   },
 ];
 
@@ -63,6 +63,6 @@ export const taskPluginExamples = registrations.map(({ id, kind, name, code }) =
     entry: 'index.ts',
     permissions: { capabilities: { [kind]: [name] } },
   };
-  const source = `export default {id:'${pluginId}',name:'${id}',version:'1.0.0',onLoad(ctx:import('../../kernel/plugin-sdk').PluginContext){ctx.register(${code});}};`;
+  const source = `export default {id:'${pluginId}',name:'${id}',version:'1.0.0',onLoad(ctx:import('../../kernel/plugin-api').PluginContext){ctx.register(${code});}};`;
   return { id, kind, name, manifest, source };
 });

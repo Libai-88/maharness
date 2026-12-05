@@ -22,7 +22,7 @@ import {
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve, relative } from 'node:path';
 import { spawn } from 'node:child_process';
-import type { CacheLike, Plugin, ToolContext, ToolResult, TraceLike } from '../../kernel/plugin-sdk';
+import type { CacheLike, Plugin, ToolContext, ToolResult, TraceLike } from '../../kernel/core-sdk';
 import {
   contractArtifactPath,
   resolveInSandbox,
@@ -30,8 +30,8 @@ import {
   isDeniedReadPath,
   readTextSmart,
   isApprovalRequiredWritePath,
-} from '../../kernel/plugin-sdk';
-import type { ReadResult } from '../../kernel/plugin-sdk';
+} from '../../kernel/core-sdk';
+import type { ReadResult } from '../../kernel/core-sdk';
 import {
   matchesGlob,
   grepFiles,
@@ -42,9 +42,9 @@ import {
   directoryFingerprint,
   fileFingerprint,
   treeFingerprint,
-} from '../../kernel/plugin-sdk';
-import type { EditOp } from '../../kernel/plugin-sdk';
-import { reviewPluginWrite } from '../../kernel/plugin-sdk';
+} from '../../kernel/core-sdk';
+import type { EditOp } from '../../kernel/core-sdk';
+import { reviewPluginWrite } from '../../kernel/core-sdk';
 
 export { resolveInSandbox, isProtectedWritePath, isDeniedReadPath, readTextSmart };
 export type { ReadResult };

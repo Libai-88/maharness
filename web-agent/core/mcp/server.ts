@@ -1,4 +1,4 @@
-import type { ToolDef, ToolResult } from '../../kernel/plugin-sdk';
+import type { ToolDef, ToolResult } from '../../kernel/core-sdk';
 
 export interface McpServerOptions {
   tools: ToolDef[];

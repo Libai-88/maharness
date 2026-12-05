@@ -24,13 +24,16 @@
 
 | 指标 | 当前值 |
 | --- | --- |
-| `kernel/` | 60 文件 / 13,634 行 |
+| `kernel/` | 62 文件 / 13,662 行 |
 | `core/` | 59 文件 / 21,402 行 |
-| `server/` | 100 文件 / 17,944 行 |
+| `server/` | 100 文件 / 17,945 行 |
 | `ui/src/` | 123 文件 / 25,560 行 |
 | `plugins/` | 3 文件 / 882 行（2 个用户插件） |
-| `kernel/plugin-sdk.ts` | 43 条导出语句 / 41 个模块 |
-| `core/` 中 import `plugin-sdk` | 48 文件 |
+| `kernel/plugin-api.ts` | 8 条导出语句 / 6 个公共模块 |
+| `kernel/core-sdk.ts` | 41 条导出语句 / 41 个第一方模块 |
+| `core/` 中 import `core-sdk` | 47 文件 |
+| `plugins/` 中 import `plugin-api` | 2 文件 |
+| legacy `plugin-sdk` importer | 0 |
 | `ChatService` 成员 | 13 |
 | `server/host/ports.ts` | Experience 15 + Automation 10 = 25 方法 |
 | 已下线领域引用 | 60（kernel 20 / core 11 / server 17 / ui 12） |
@@ -56,25 +59,34 @@
 
 ## 关键发现
 
-### 1. 「薄内核」已经与事实不符，继续使用这个词会误导新代码
+### 1. 「薄内核」已经与事实不符，继续使用这个词会误导新代码（已修正）
 
-根 `README.md` 仍写「薄内核 · 全插件化」，`web-agent/README.md` 仍写「6 个状态件 + 契约件 + 跨插件机制，当前 60 个源文件」。  
+审计时根 `README.md` 仍写「薄内核 · 全插件化」，`web-agent/README.md` 仍写「6 个状态件 + 契约件 + 跨插件机制，当前 60 个源文件」。  
 ADR 0006 已经改为「内核不是越薄越好，而是只放机制与契约」，但 README 没有同步。
 
-现实是：kernel 60 文件、13.6k 行，最大的 `plugin-loader.ts` 2,121 行，`types.ts` 1,039 行，`cache.ts` 1,019 行。  
+现实是：kernel 62 文件、13.7k 行（拆出 SDK 后），最大的 `plugin-loader.ts` 2,121 行，`types.ts` 1,039 行，`cache.ts` 1,019 行。  
+本轮已把主口号改为「只放机制与契约」，并删掉「薄内核 / 万物都是插件」的绝对化表述。  
 **结论：保留「只放机制与契约」的判据，删除「薄」作为主口号。**
 
-### 2. `plugin-sdk` 是内核实现的总 barrel，不是窄契约
+### 2. `plugin-sdk` 曾是内核实现的总 barrel（第一刀已拆）
 
-`kernel/plugin-sdk.ts` 只有 54 行，却用 43 条 `export` 语句把 41 个模块全部摊开：
+审计时 `kernel/plugin-sdk.ts` 只有 54 行，却用 43 条 `export` 语句把 41 个模块全部摊开：
 
 - 契约类：`types`、`loop`、`tool-contract`、`task-contract`、`model-schema`、`run`；
 - 机制类：`cache`、`budget`、`trace`、`plugin-loader`、`plugin-process`、`plugin-snapshot`、`sandbox`、`write-lock`；
 - 业务/工具类：`skillsSync`、`fssearch`、`history-tools`、`material`、`rules`、`modelCatalog`、`provider-gateway`。
 
 48 个 core 文件 import 这个 barrel。  
-「插件只依赖公共契约」在形式上成立，在语义上仍是「插件可以依赖几乎整个内核」。  
-**结论：必须拆成稳定的 `plugin-api` 与第一方 core 使用的内部运行时 SDK；否则插件化只是目录分离。**
+「插件只依赖公共契约」在形式上成立，在语义上仍是「插件可以依赖几乎整个内核」。
+
+本轮已拆成：
+
+- `kernel/plugin-api.ts`：8 条导出语句 / 6 个公共契约模块；
+- `kernel/core-sdk.ts`：41 个第一方运行时模块，只允许 core 使用；
+- `kernel/plugin-sdk.ts`：只剩兼容别名，core/plugins 的 importer 为 0；
+- `plugins/` 两个用户插件已改用 `plugin-api`；core 47 个文件改用 `core-sdk`。
+
+**结论：第一刀已落地；剩余问题是 `core-sdk` 仍有 41 个模块，需要按机制域继续拆细。**
 
 ### 3. `ChatService` 不是端口，是把对话插件的内部类型抄了一遍
 
@@ -128,28 +140,29 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 `kernel/run.ts` 仍有 `kind: 'society'`；`server/run/executor-flow.ts` 把这些字段传给 runner；`server/routes/runs.ts` 的 summary 仍返回 `workOrderId`；UI `run-api.ts` / `workbench-api.ts` 仍有对应类型。  
 **结论：这些不是「历史文档」，是活着的类型契约；必须按 P3 清理。**
 
-### 7. 17 张 organization 表仍在 schema 里，文档却说「已移除」
+### 7. 17 张 organization 表仍在 schema 里，文档已改成「历史兼容」（表未删）
 
 `server/migrations/001_v15_baseline.sql` 有 17 张 `organization_*` 表；`server/db.ts` 第 188-199 行为迁移 replay 保留 `organization_society_tasks_v1`。  
 代码注释明确说「领域代码已无读写者，表删除留待后续迁移」，所以这是**已知兼容债务**，不是偷偷留下的代码。  
-但 README 写「已于 2026-12 移除」，ARCHITECTURE 仍把社会层写成当前能力，HANDOFF 仍把 `?view=society` 当入口。  
-**结论：文档必须区分「领域代码已移除」与「历史表待迁移删除」；P3 追加 v17 迁移。**
+审计时 README 写「已于 2026-12 移除」，ARCHITECTURE 仍把社会层写成当前能力，HANDOFF 仍把 `?view=society` 当入口；本轮已改成「领域代码已移除，历史表仅作迁移兼容」。  
+**结论：文档口径已修正；P3 仍需追加 v17 迁移删除表。**
 
-### 8. ARCHITECTURE 文档包含已不存在目录与死链
+### 8. ARCHITECTURE 文档包含已不存在目录与死链（已修正）
 
-`web-agent/docs/ARCHITECTURE.md` 第 23 行仍写：
+审计时 `web-agent/docs/ARCHITECTURE.md` 第 23 行仍写：
 
 - `server/services/society/`（不存在）
 - `server/services/organization/`（不存在）
 
 第 113-119 行仍用「AI 劳动组织」描述 `OrganizationService`、`WorkOrder`、`AssignmentContract`、`WorkReceipt`；第 119 行链接 `AI-SOCIETY.md`、`AI-ORGANIZATION.md`，两个文件都不存在（只剩 `AI-SOCIETY-ACCEPTANCE.md`）。  
 第 123 行仍说 schema 16 包含工作单、角色、团队周期、社会任务等表——表确实还在，但这是兼容债务，不是当前能力。  
-**结论：P0 修正文档；保留历史验收链接，但明确标注「已下线，仅供追溯」。**
+本轮已把相关段落改为「已下线」历史说明，删除死链，并把 schema 描述改成「历史表仅作迁移兼容」。  
+**结论：P0 文档修正已完成；保留历史验收链接，但明确标注「已下线，仅供追溯」。**
 
-### 9. 版本口径漂移
+### 9. 版本口径漂移（已修正）
 
-- `docs/AI-NATIVE-V2.md` 第 35 行仍写「数据库 schema 为 15」；实际 `Store.DB_SCHEMA_VERSION` 为 16。
-- `HANDOFF.md` 的验收数字是 2026-11-23 快照（1610 单测、133 E2E、186 复杂度基线）；当前审计是 170 个复杂度超标文件，不能把旧数字当现状。
+- 审计时 `docs/AI-NATIVE-V2.md` 第 35 行仍写「数据库 schema 为 15」；实际 `Store.DB_SCHEMA_VERSION` 为 16，本轮已改。
+- `HANDOFF.md` 的验收数字是 2026-11-23 快照（1610 单测、133 E2E、186 复杂度基线）；本轮已加 2026-12-05 注记，明确旧数字不代表当前全量。
 - `README.md` 仍写 `0.2.0`、插件 API `3.0.0`、schema 16；版本本身没错，但需要与 CHANGELOG/代码一致。
 
 **结论：文档只描述当前代码；历史数字保留但标注日期与失效条件。**
@@ -189,12 +202,15 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - 不修改 schema、不修改运行逻辑。
 - 验收：`npm run audit:framework` 输出基线；`npm run check:framework` 通过；文档过时口径为 0。
 
-### P1：插件 SDK 收窄
+### P1：插件 SDK 收窄（第一刀已落地）
 
-- 新增 `kernel/plugin-api.ts`：稳定契约、能力描述、工具/任务契约、服务键、错误/结果形状。
-- 将运行时模块迁到 `kernel/core-sdk.ts` 或 `kernel/internal/*`；用户插件只允许 `plugin-api`。
-- 导出快照测试锁住 `plugin-api`；新增导出必须改 ADR。
-- 验收：`plugin-sdk` 导出模块从 41 降到一个明确清单；core 的 48 个 importer 分批迁移；typecheck + 全量测试通过。
+- 已新增 `kernel/plugin-api.ts`：8 条导出语句 / 6 个公共契约模块。
+- 已新增 `kernel/core-sdk.ts`：41 个第一方运行时模块；core 47 个文件迁移到它。
+- `kernel/plugin-sdk.ts` 改为兼容别名；core/plugins 对它的 importer 为 0。
+- `plugins/reference-hello`、`plugins/workbench` 已迁移到 `plugin-api`。
+- `kernel/tests/dependency-boundary.spec.ts` 已锁住 core → core-sdk / plugin-api、plugins → plugin-api、plugin-api 不得 re-export 实现模块；并有公共导出面冻结快照。
+- 下一步：把 core-sdk 的 41 个模块按机制域拆细；新增公共导出必须改 ADR。
+- 验收：typecheck、boundary 测试通过；公共 API 从 41 个模块降到 6 个。
 
 ### P2：host 端口收窄
 
@@ -230,6 +246,11 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 | `web-agent/docs/AI-NATIVE-V2.md` | schema 15 → 16，标注社会层已下线 |
 | `HANDOFF.md` | 增加 2026-12-05 审计注记，标记历史口径 |
 | `web-agent/package.json` | 新增 `audit:framework` / `check:framework` |
+| `web-agent/kernel/plugin-api.ts` | 新增：稳定公共契约，8 条导出语句 / 6 个模块 |
+| `web-agent/kernel/core-sdk.ts` | 新增：第一方 core 运行时 SDK，41 个模块 |
+| `web-agent/kernel/plugin-sdk.ts` | 改为 deprecated 兼容别名 |
+| `web-agent/kernel/tests/dependency-boundary.spec.ts` | 重写为三层 SDK 边界测试 |
+| `web-agent/core/**`、`web-agent/plugins/**` | 迁移到 `core-sdk` / `plugin-api`；legacy importer 0 |
 
 ## 未决问题
 
@@ -240,7 +261,7 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
    代码已无读写者；建议追加 v17 迁移删除，保留历史验收文档。若担心旧库回滚，可先保留一版只读备份，再删表。
 
 3. **kernel 文件数目标是多少？**  
-   不建议拍一个拍脑袋的数字。先做「三类身份登记」，把不属于三类的迁出；文件数自然下降。预算先冻结在 60，只降不升。
+   不建议拍一个拍脑袋的数字。先做「三类身份登记」，把不属于三类的迁出；文件数自然下降。P1 新增 `plugin-api.ts`、`core-sdk.ts` 后，预算从 60 调到 62，并在 ADR 0012 中登记为「契约/机制文件」；后续只降不升。
 
 4. **是否保留 `server/services/experience/`？**  
    它是宿主服务，拥有持久事实，不应做成插件；但端口需要按用例收窄。建议保留，归入 `server/host/` 边界。
@@ -250,7 +271,7 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 当前 maharness 不是「假插件化」，而是「真机制 + 宽契约 + 未收口的内核」。  
 最值得做的不是再写一份架构宣言，而是三件事：
 
-1. 把 `plugin-sdk` 从 41 个模块收成真正的公共契约；
+1. 把 `plugin-sdk` 从 41 个模块收成真正的公共契约（第一刀已落地：公共面 6 个模块，legacy importer 0；core-sdk 仍需分域）；
 2. 把 host 端口从「实现类型抄写」收成按用例切分的窄端口；
 3. 把已下线领域从内核契约、Run 链路、schema 和文档里彻底清掉。
 

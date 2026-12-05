@@ -128,12 +128,23 @@ const server = areaMetrics('server');
 const ui = areaMetrics('ui/src');
 const plugins = areaMetrics('plugins');
 
-const sdkText = read('kernel/plugin-sdk.ts');
-const sdkExportStatements = sdkText.split(/\r?\n/).filter((line) => /^export\s+(?:type\s+)?(?:\*|\{)/.test(line.trim())).length;
-const sdkExportModules = uniqueMatches(sdkText, /export\s+(?:type\s+)?(?:\*|\{[\s\S]*?\})\s+from\s+['"]([^'"]+)['"]/g);
+function exportStats(file) {
+  const text = read(file);
+  return {
+    exportStatements: text.split(/\r?\n/).filter((line) => /^export\s+(?:type\s+)?(?:\*|\{)/.test(line.trim())).length,
+    exportModules: uniqueMatches(text, /export\s+(?:type\s+)?(?:\*|\{[\s\S]*?\})\s+from\s+['"]([^'"]+)['"]/g),
+  };
+}
+
+const publicApi = exportStats('kernel/plugin-api.ts');
+const coreSdk = exportStats('kernel/core-sdk.ts');
+const legacySdk = exportStats('kernel/plugin-sdk.ts');
 
 const coreFiles = collect('core');
-const coreSdkImporters = coreFiles.filter((file) => readFileSync(file, 'utf8').includes('kernel/plugin-sdk')).length;
+const pluginFiles = collect('plugins');
+const coreSdkImporters = coreFiles.filter((file) => readFileSync(file, 'utf8').includes('kernel/core-sdk')).length;
+const pluginApiImporters = pluginFiles.filter((file) => readFileSync(file, 'utf8').includes('kernel/plugin-api')).length;
+const legacySdkImporters = [...coreFiles, ...pluginFiles].filter((file) => readFileSync(file, 'utf8').includes('kernel/plugin-sdk')).length;
 
 const chatServiceBody = interfaceBody('server/http/chat-service.ts', 'ChatService');
 const chatServiceMembers = topLevelMembers(chatServiceBody);
@@ -184,10 +195,20 @@ const report = {
   ui,
   plugins,
   sdk: {
-    exportStatements: sdkExportStatements,
-    exportModules: sdkExportModules.length,
-    modules: sdkExportModules,
+    exportStatements: publicApi.exportStatements,
+    exportModules: publicApi.exportModules.length,
+    modules: publicApi.exportModules,
   },
+  coreSdk: {
+    exportStatements: coreSdk.exportStatements,
+    exportModules: coreSdk.exportModules.length,
+    modules: coreSdk.exportModules,
+  },
+  legacySdk: {
+    exportStatements: legacySdk.exportStatements,
+    importers: legacySdkImporters,
+  },
+  pluginApi: { importers: pluginApiImporters },
   coreSdkImporters,
   chatService: { members: chatServiceMembers.length, names: chatServiceMembers },
   hostPorts: {
@@ -205,9 +226,12 @@ const report = {
 const checks = [
   ['kernel.files', 'kernel 文件数', report.kernel.files],
   ['kernel.lines', 'kernel 行数', report.kernel.lines],
-  ['sdk.exportStatements', 'plugin-sdk 导出语句数', report.sdk.exportStatements],
-  ['sdk.exportModules', 'plugin-sdk 导出模块数', report.sdk.exportModules],
-  ['coreSdkImporters', 'core 中 import plugin-sdk 的文件数', report.coreSdkImporters],
+  ['sdk.exportStatements', 'plugin-api 导出语句数', report.sdk.exportStatements],
+  ['sdk.exportModules', 'plugin-api 导出模块数', report.sdk.exportModules],
+  ['coreSdk.exportModules', 'core-sdk 导出模块数', report.coreSdk.exportModules],
+  ['coreSdkImporters', 'core 中 import core-sdk 的文件数', report.coreSdkImporters],
+  ['pluginApi.importers', 'plugins 中 import plugin-api 的文件数', report.pluginApi.importers],
+  ['legacySdk.importers', 'legacy plugin-sdk 的 importer 数', report.legacySdk.importers],
   ['chatService.members', 'ChatService 成员数', report.chatService.members],
   ['hostPorts.total', 'host ports 方法数', report.hostPorts.total],
   ['staleDomain.total', '已下线领域引用数', report.staleDomain.total],
@@ -224,8 +248,11 @@ function plain(report) {
     ['server', `${report.server.files} 文件 / ${report.server.lines} 行`],
     ['ui/src', `${report.ui.files} 文件 / ${report.ui.lines} 行`],
     ['plugins', `${report.plugins.files} 文件 / ${report.plugins.lines} 行`],
-    ['plugin-sdk 导出模块', `${report.sdk.exportStatements} 条语句 / ${report.sdk.exportModules} 个模块`],
-    ['core 中 import plugin-sdk', `${report.coreSdkImporters} 文件`],
+    ['plugin-api 公共面', `${report.sdk.exportStatements} 条语句 / ${report.sdk.exportModules} 个模块`],
+    ['core-sdk 第一方面', `${report.coreSdk.exportStatements} 条语句 / ${report.coreSdk.exportModules} 个模块`],
+    ['core 中 import core-sdk', `${report.coreSdkImporters} 文件`],
+    ['plugins 中 import plugin-api', `${report.pluginApi.importers} 文件`],
+    ['legacy plugin-sdk importer', `${report.legacySdk.importers}`],
     ['ChatService 成员', `${report.chatService.members}`],
     ['host ports 方法', `experience ${report.hostPorts.experience} / automation ${report.hostPorts.automation}`],
     [
