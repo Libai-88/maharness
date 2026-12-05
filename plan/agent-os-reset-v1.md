@@ -526,7 +526,7 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 
 ## 附：v2 迭代执行记录（2026-12-05）
 
-状态：P0–P4 代码全部落地并提交；真实模型矩阵、meter A/B、技能训练因当前环境缺少 spark-x2.6 的 `EVAL_API_KEY` 尚未执行。本记录只写已发生的事实，不把 mock 冒烟当成能力结论。
+状态：P0–P4 代码全部落地并提交；真实模型矩阵、meter A/B、长上下文 A/B、技能训练已用本地网关的 `loomy/spark-x2.6` 跑完（复用 `web-agent/.env` 的 `MAGPIE_*` 凭据，没有新增付费组）。本记录只写已发生的事实。
 
 ### 提交
 
@@ -535,7 +535,7 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 | `ff9641d` | P0：被迫收尾不再伪装完成，终态记 `interrupted`，保留续跑 |
 | `088a182` | P1：评测任务包化（8 题）、失败归因、报告 schema 2 |
 | `eaeef02` | P2/P3：运行时 meter、按需 `history_edit` |
-| `81dddb5` | P4：SkillOpt-lite 种子技能训练闭环 |
+| `81dddb5` | P4：SkillOpt-lite 种子技能训练闭环 |`n| `1531ebd` | 修复 write_file 父路径是文件时中断 run |`n| `51ca223` | 超长上下文题与 meter/history_edit A/B 开关 |`n| `3a32e43` | 分离轮次上限，恢复复杂度基线 |`n| `71b20d7` | 恢复后只剩一轮时强制收尾 |
 
 ### P0 完成语义收口
 
@@ -585,10 +585,48 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 - 修复后：typecheck 通过、复杂度门禁通过（`core/chat/agent.ts` 1,618 行函数 / 复杂度 340，未上调基线）、全量 **1,545 项（1,544 通过 / 0 失败 / 1 跳过）**。
 - `npm run probe:surface` 确认首轮工具面 12 个：`delete_file`、`discover_tools`、`edit_file`、`enable_tools`、`glob`、`grep`、`list_dir`、`powershell_execute`、`read_file`、`recall_tool_result`、`release_tools`、`write_file`。
 
-### 待真实模型回答的问题
+### 实测结果（2026-12-05）
 
-1. 8 题 × 5 次矩阵的通过率、平均调用/耗时、forcedFinal 次数与失败归因。
-2. `agent.meter` 开/关的 token、成本、可靠性差异；默认值是否维持 false。
-3. `history_edit` 在长上下文题上的收益；`summarize` 是否升级为模型摘要。
-4. 技能训练是否出现「训练题提升且 held-out 不回退」的候选；没有就保留种子技能，不强行合入。
-5. forced final 记 `interrupted` 的真实模型表现，是否需要额外的用户可见提示。
+运行方式：复用 `web-agent/.env` 的 `MAGPIE_BASE_URL` / `MAGPIE_API_KEY`，模型 `loomy/spark-x2.6`；没有新增付费组。
+
+**P1 8 题 × 5 次**
+
+- 首次 40 次：39 通过 / 1 失败。失败 `error-recovery #2` 的 `runError` 是 `EEXIST mkdir ...\out`：题面把 `out` 造成文件，模型直接写 `out/result.txt` 时 `write_file` 未捕获父路径错误，run 被中断——这是产品 bug，不是模型错。
+- 修复 `write_file`：父路径不是目录时返回 `WRITE_TARGET_INVALID / not_started`，不再中断 run；补回归测试。重跑 `error-recovery` 5/5。
+- 合并口径：40/40；平均 5.9 次调用 / 71 秒 / 29.8k in + 1.2k out tokens；forcedFinal 0；审批 24 次。分题全部 5/5。
+- 报告：`evals/reports/loop-matrix/2026-12-05T04-51-17-788Z/`（首次 39/40）与 `.../2026-12-05T05-39-40-892Z/`（error-recovery 5/5）。
+
+**P0 被迫收尾**
+
+- 单测 5 项（含预算充足不误标、最后一轮不带工具、forcedFinal=true）。
+- 真实模型 `edit-verify --max-turns 2 --max-calls 8` 重复 3 次：3/3 `status=interrupted`、`forced=yes`、产物未完成；没有一次伪装 `completed`。
+- 额外修复：恢复执行只剩 1 轮时，原逻辑走 `error kind=max-turns` 记 failed；新增 `RunOptions.resumeRemaining`，此时禁用工具并走 forcedFinal。测试覆盖。
+- 报告：`evals/reports/loop-matrix/2026-12-05T07-08-27-518Z/`。
+
+**P2 Meter A/B**
+
+- 同一题 `interrupt-resume`：开 3 次 3/3，平均 8.67 次调用 / 95.4 秒 / 31.1k in + 2.8k out；关（矩阵 5 次）5/5，平均 9.0 次 / 115.9 秒 / 31.9k in + 1.8k out。
+- 没有看到 token 或可靠性收益，输出 token 反而略高（样本小）。结论：`agent.meter` 维持默认 false，不默认开启。
+
+**P3 history_edit A/B**
+
+- 新增 `long-context-stress`：2400 行 / 300KB 日志（约 9 万 tokens，超过默认 60k 窗口），要求不整文件读入。
+- 关 2/2（310s、130s）；开 2/2（140s、153s）；但两组 `toolCalls` 里都没有 `history_edit`，模型没主动发现/使用它。
+- 结论：没有证据支持默认开启；`agent.historyEdit` 维持默认 false。`summarize` 仍是机械截断，未升级模型摘要。
+
+**P4 SkillOpt-lite**
+
+- `skill-train --task edit-verify --heldout long-context --rounds 2`：baseline train 2/2、heldout 2/2；candidate train 2/2、heldout 1/2；训练题未提升，REJECTED。
+- 候选只改了技能第 2、3 步措辞，held-out 反而回退；说明有界编辑门与 held-out 门能拦住“看起来更细但泛化更差”的改动。
+- 报告：`evals/reports/skill-train/2026-12-05T06-27-20-743Z/report.md`；未生成 `best_skill.md`。
+
+**门禁**
+
+- typecheck 通过；复杂度门禁通过（未上调基线）；全量 1,546 项 / 1,545 通过 / 0 失败 / 1 跳过。
+- 首轮工具面 12 个不变；`history_edit` 只有显式开启才挂载。
+
+**结论**
+
+- 默认开启：无。meter、history_edit 保持 false；技能训练产物未合入。
+- 保留的修复：forced final 不伪装完成、恢复只剩一轮也强制收尾、write_file 父路径错误可恢复、eval harness 中断轮询不再卡死。
+- 下一步若还要提升：加大模型/题目难度（当前 8 题对 spark 太容易，baseline 满分，技能训练没有提升空间），再做 N≥5 的 A/B；不要把这次的“无差异”当成机制无效的最终结论。
