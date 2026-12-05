@@ -293,8 +293,8 @@ export default function Workbench() {
           className="h-dvh min-h-0 overflow-hidden"
         >
           <Navigation view={view} navigate={setView} search={() => setSearch(true)} />
-          <SidebarInset className="h-dvh min-w-0 overflow-hidden">
-            <header className="flex h-14 shrink-0 items-center gap-2 border-b px-5">
+          <SidebarInset className="workspace-canvas h-dvh min-w-0 overflow-hidden">
+            <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border/70 bg-background/65 px-5 backdrop-blur-xl">
               <SidebarTrigger aria-label={L('切换导航', 'Toggle navigation')} />
               <h1 className="min-w-0 flex-1 truncate text-[15px] font-medium">{page.title}</h1>
               <Button variant="ghost" size="sm" onClick={() => setPomoOpen(true)}>
@@ -337,10 +337,9 @@ export default function Workbench() {
               <main className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-7 p-5 md:p-8" data-testid="workbench-view">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex flex-col gap-1">
-                    <h2 className="text-2xl font-semibold tracking-tight">{page.title}</h2>
-                    <p className="text-sm text-muted-foreground">
-                      {new Date().toLocaleDateString(english ? 'en-US' : 'zh-CN', { weekday: 'long', month: 'long', day: 'numeric' })}
-                    </p>
+                    <p className="font-display text-[12px] italic tracking-[0.08em] text-muted-foreground">Workbench</p>
+                    <h2 className="text-[30px] leading-tight font-medium tracking-[-0.03em]">{page.title}</h2>
+                    <p className="text-sm text-muted-foreground">{new Date().toLocaleDateString(english ? 'en-US' : 'zh-CN', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
                   </div>
                   {data.meta.sample && (
                     <Badge variant="outline" aria-hidden>

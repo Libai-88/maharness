@@ -247,9 +247,9 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
       >
           <header className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-medium text-muted-foreground">{summary!.today}</p>
-              <h1 className="mt-1 text-2xl font-semibold tracking-tight">今天从这里继续</h1>
-              <p className="mt-1 text-sm text-muted-foreground">事项、自动化、最近结果和可继续处理的任务集中在这里。</p>
+              <p className="font-display text-[13px] italic tracking-[0.06em] text-muted-foreground">{summary!.today}</p>
+              <h1 className="mt-1 text-[30px] leading-tight font-medium tracking-[-0.03em]">今天从这里继续</h1>
+              <p className="mt-1.5 text-sm text-muted-foreground">事项、自动化、最近结果和可继续处理的任务集中在这里。</p>
             </div>
             <div className="flex gap-2">
               <Button variant="outline" onClick={() => void load()}>

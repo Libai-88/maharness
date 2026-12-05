@@ -13,7 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import BrandMark from '@/brand/BrandMark';
+import BrandStroke from '@/brand/BrandStroke';
 import type { Session } from '../types';
 import { AGENT_NAME, APP_VERSION, chatTime, displayTitle, previewOf } from '../voice';
 import { Button } from '@/components/ui/button';
@@ -339,12 +339,12 @@ export default memo(function Sidebar({
   };
 
   return (
-    <SidebarRoot collapsible="offcanvas" className="border-r border-sidebar-border">
-      <SidebarHeader className="h-14 flex-row items-center gap-3 px-4">
-        <BrandMark size={22} />
+    <SidebarRoot collapsible="offcanvas" className="sidebar-surface border-r border-sidebar-border">
+      <SidebarHeader className="h-14 flex-row items-center gap-2.5 px-4">
+        <BrandStroke size={28} />
         <div className="min-w-0">
-          <div className="truncate text-[15px] font-semibold tracking-[-0.02em]">maharness</div>
-          <div className="text-[11px] tracking-[0.05em] text-muted-foreground uppercase">Agent workspace</div>
+          <div className="truncate font-display text-[23px] leading-none tracking-[-0.025em]">{AGENT_NAME.toLowerCase()}</div>
+          <div className="mt-1 text-[9px] leading-none tracking-[0.16em] text-muted-foreground uppercase">Agent workspace</div>
         </div>
       </SidebarHeader>
 
@@ -374,7 +374,8 @@ export default memo(function Sidebar({
           <SidebarGroupLabel>对话</SidebarGroupLabel>
           <div className="flex gap-2 px-3 pb-2">
             <Button
-              className="h-9 flex-1 justify-start rounded-lg px-3.5 text-sm"
+              variant="secondary"
+              className="h-9 flex-1 justify-start rounded-lg bg-sidebar-accent px-3.5 text-sm text-sidebar-accent-foreground shadow-none hover:bg-sidebar-accent/80"
               disabled={managing}
               onClick={() => {
                 onCreate();

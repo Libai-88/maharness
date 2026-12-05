@@ -150,3 +150,40 @@
 - `web-agent/ui/test-results/settings-layout-390px-页面布局、表单与详情可访问/settings.png`
 - `web-agent/ui/test-results/todo-board-light-1440px-看板布局与可访问性/board.png`
 - `web-agent/ui/test-results/workbench-light-工作台布局与可访问性/light.png`
+
+## 第三轮：品牌感与艺术方向（2026-12-05）
+
+触发：用户反馈页面“特别扁平，少了一些艺术设计”，并直接对比 Microsoft FreeHand 的桌面端。
+
+### 诊断
+
+FreeHand 的“克制”不是把所有东西磨平成灰底黑字，而是三件事同时成立：
+
+1. 一个 authored 的品牌记号与展示字体，建立第一眼识别；
+2. 衬线、手写体和 UI 无衬线之间的强对比，让文字本身有表情；
+3. 极宽容的留白和一个不喧闹的彩色焦点。
+
+上一轮解决了尺度，但品牌只缩在角落贴纸里，页面没有视觉主角，所以仍然像一张排版正确的工具页。
+
+### 本轮落地
+
+- 字体：自托管 Instrument Serif（OFL，`public/fonts/`），只用于品牌 lockup、英文题眼；中文题句使用 `Kaiti SC / STKaiti / KaiTi` 回退，正文继续 Geist，不把整页变成杂志。
+- 品牌：新增 `brand/BrandStroke.tsx`，一条陶土—麦金—苔绿—雨灰的连续笔触（取自羊角），用于侧栏与首页；保留小羊贴纸，但默认图改为纯图标，不再和 wordmark 重复。
+- 首页：改为品牌居中 lockup（桌面 68px、移动 46px）+ 手写题句 + 渐变笔划 + 能力状态 + 编号建议；问候与贴纸放在同一顶部行，贴纸仍是可换图的实体照片卡。
+- 表面：加很轻的纸面颗粒、两处低饱和径向 wash；卡片加 1px 内高光与几乎看不见的托底；输入区与浮层使用 `surface-sheet`；顶栏/侧栏改成半透明层。
+- 页面：设置页标题上移到内容首位（此前“开始使用”卡片会跑到标题前面），并统一为 `Settings` 衬线题眼 + 24px 标题；工作台、待办看板、工作台插件页统一为英文衬线题眼 + 30px 标题，页面背景接入同一画布。
+- 修复：欢迎页的“回到底部”按钮只在有消息时显示，避免空会话中浮在建议列表上；侧栏选中态、设置页竖向选中线加入低饱和品牌色。
+
+### 取舍
+
+- 品牌色只出现在笔触、选中态、设置页指示线和极少数状态点，正文保持黑灰；没有引入紫色。
+- 深色模式降低 wash 强度，避免大面积棕色雾；贴纸在深色下自然融为一张暗底照片。
+- 首页的留白与居中 lockup 会牺牲一点首屏信息密度，但这是本轮“艺术感”的主要来源；建议列表仍保持两列可扫读。
+
+### 验证
+
+- `web-agent/ui`：`npm run typecheck`、`npm run build` 通过。
+- `web-agent`：`npm run typecheck` 通过；后端 1547 项 / 1546 通过 / 1 跳过 / 0 失败。
+- UI E2E：125/125 通过（含浅/深/三品牌主题、390/900/1440、axe、设置、看板、工作台）。
+- `check:complexity`、`check:boundaries` 2/2、`check:contracts` 均通过；复杂度门禁曾抓到 WelcomeHero 63 行、HeroSticker 75 行等新增超标，已通过拆出 `HeroBrand` / `StickerPhoto` 收口。
+- 构建体积：`main` 248.46 KB / gzip 79.35 KB；CSS 206.85 KB / gzip 32.37 KB（含字体与品牌层新增样式，字体文件另计）。

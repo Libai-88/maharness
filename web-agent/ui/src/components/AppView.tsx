@@ -240,8 +240,8 @@ export default function AppView(props: Props) {
           version={APP_VERSION}
         />
 
-        <SidebarInset className="min-h-0 overflow-hidden min-w-0">
-          <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background px-5">
+        <SidebarInset className="workspace-canvas min-h-0 overflow-hidden min-w-0">
+          <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-background/65 px-5 backdrop-blur-xl">
             <div className="flex min-w-0 items-center gap-3">
               <SidebarTrigger className="size-8 shrink-0" />
               {activeTab === 'chat' && !settingsOpen ? (

@@ -650,7 +650,6 @@ function GeneralSection({
   const [autoScroll, setAutoScroll] = useState(readAutoScroll);
   return (
     <>
-      <SettingsHeading title="通用" description="外观与对话偏好。" />
       <Card>
         <CardHeader>
           <CardTitle>外观</CardTitle>
@@ -966,13 +965,12 @@ export default function SettingsView({
       <ScrollArea className="min-h-0 min-w-0 flex-1">
         <div className="mx-auto w-full max-w-3xl p-5 md:p-8">
           <TabsContent value="general" className="flex flex-col gap-5">
+            <SettingsHeading title="通用" description="外观、对话偏好与工作区状态。" />
             <GettingStarted providers={providers} onModels={() => setTab('providers')} onChanged={onChanged} onStart={onStartTask} />
             <DocumentSettings />
             <GeneralSection theme={theme} onThemeChange={onThemeChange} brand={brand} onBrandChange={onBrandChange} />
           </TabsContent>
-          <TabsContent value="providers" className="flex flex-col gap-5">
-            <ProvidersSection providers={providers} onChanged={onChanged} />
-          </TabsContent>
+          <TabsContent value="providers" className="flex flex-col gap-5"><ProvidersSection providers={providers} onChanged={onChanged} /></TabsContent>
           <TabsContent value="context" className="flex flex-col gap-5">
             <ContextSection />
           </TabsContent>
@@ -980,12 +978,14 @@ export default function SettingsView({
             <RoutingSection providers={providers} />
           </TabsContent>
           <TabsContent value="personas" className="flex flex-col gap-5">
+            <SettingsHeading title="人设与提示词" description="设定助手是谁、怎么说话，以及每次对话的底层提示。" />
             <PersonaPanel />
           </TabsContent>
           <TabsContent value="rules" className="flex flex-col gap-5">
             <RulesSection />
           </TabsContent>
           <TabsContent value="skills" className="flex flex-col gap-5">
+            <SettingsHeading title="技能系统" description="查看已安装技能、来源与可调用的工作流。" />
             <SkillsView />
           </TabsContent>
           <TabsContent value="advanced" className="flex flex-col gap-5">

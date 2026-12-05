@@ -299,15 +299,15 @@ export default function TodoBoard() {
       (!keyword || `${card.title} ${card.desc ?? ''}`.toLowerCase().includes(keyword)),
   );
   const activeCard = cards.find((card) => card.id === dragging);
-
   return (
-    <main className="flex h-dvh min-h-0 flex-col">
+    <main className="workspace-canvas flex h-dvh min-h-0 flex-col">
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-7 p-5 md:p-8">
           <header className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-semibold tracking-[-0.02em]">待办看板</h1>
-              <p className="mt-1 text-sm text-muted-foreground">任务进度与 Agent 执行同步。</p>
+              <p className="font-display text-[12px] italic tracking-[0.08em] text-muted-foreground">Board</p>
+              <h1 className="mt-1 text-[30px] leading-tight font-medium tracking-[-0.03em]">待办看板</h1>
+              <p className="mt-1.5 text-sm text-muted-foreground">任务进度与 Agent 执行同步。</p>
             </div>
             <Badge variant="outline">
               {cards.filter((card) => card.status === 'done').length}/{cards.length} 完成

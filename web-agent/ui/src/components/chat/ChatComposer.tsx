@@ -177,7 +177,7 @@ export default function ChatComposer({
               }}
             >
               <AttachmentControls composer={composer} />
-              <InputGroup>
+              <InputGroup className="surface-sheet rounded-2xl border-border/70">
                 <InputGroupTextarea
                   ref={composer.inputRef}
                   value={composer.input}

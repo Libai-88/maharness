@@ -9,9 +9,27 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* 展示衬线只用于品牌 lockup 与少量题眼；正文仍是 Geist，避免整页变成杂志。 */
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("/fonts/instrument-serif-regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("/fonts/instrument-serif-italic.ttf") format("truetype");
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+}
+
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: "Geist Variable", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-display: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", "Book Antiqua", "Songti SC", "STSong", serif;
+  --font-hand: "Kaiti SC", "STKaiti", "KaiTi", "LXGW WenKai", "Noto Serif SC", serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -93,6 +111,15 @@
   --brand-on-primary: #fbfbfa;
   --brand-highlight: #ececea;
   --brand-highlight-soft: #f3f3f0;
+  /* 品牌笔触：陶土、麦秆、苔绿、雨灰。只出现在品牌记号和极少数焦点，不参与正文。 */
+  --brand-coral: #c46f49;
+  --brand-gold: #c29a5e;
+  --brand-moss: #5f7d6a;
+  --brand-slate: #5c7d86;
+  --page-wash-gold: color-mix(in oklab, var(--brand-gold) 10%, transparent);
+  --page-wash-moss: color-mix(in oklab, var(--brand-moss) 9%, transparent);
+  /* 纸面颗粒：很轻，只在空白处被看见，不压字。 */
+  --paper-texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.035'/%3E%3C/svg%3E");
   /* 计划模式的状态色：低饱和蓝灰，保持区分度但不抢正文。 */
   --mode-plan: #5f7d8a;
 
@@ -134,6 +161,13 @@
   --brand-on-primary: #161616;
   --brand-highlight: #262629;
   --brand-highlight-soft: #1e1e21;
+  --brand-coral: #e0946e;
+  --brand-gold: #d6b078;
+  --brand-moss: #8fb8a2;
+  --brand-slate: #8eb0ba;
+  --page-wash-gold: color-mix(in oklab, var(--brand-gold) 6%, transparent);
+  --page-wash-moss: color-mix(in oklab, var(--brand-moss) 5%, transparent);
+  --paper-texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.045'/%3E%3C/svg%3E");
   --mode-plan: #8fb0bd;
 
   --elev-2xs: 0 1px 1px rgb(0 0 0 / 0.35);
@@ -197,9 +231,21 @@
   }
   body {
     @apply bg-background text-foreground;
+    background-image:
+      radial-gradient(64rem 38rem at 12% -12%, var(--page-wash-gold), transparent 68%),
+      radial-gradient(52rem 34rem at 96% 6%, var(--page-wash-moss), transparent 72%),
+      var(--paper-texture);
+    background-size: auto, auto, 160px 160px;
+    background-attachment: fixed;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+  }
+
+  @media (max-width: 640px) {
+    body {
+      background-attachment: scroll;
+    }
   }
   html {
     @apply font-sans;
@@ -232,4 +278,71 @@
   input[type="file"]::file-selector-button:hover {
     background: var(--secondary);
   }
+}
+
+/* ── 品牌与表面 ───────────────────────────────────────────────
+   扁平不是把一切都磨平：留白、字体对比、一个笔触记号和很轻的纸面层次，
+   比给每张卡都加阴影更接近 Freehand 的克制。 */
+.workspace-canvas {
+  background-color: transparent;
+  background-image:
+    radial-gradient(76rem 42rem at 6% -14%, var(--page-wash-gold), transparent 66%),
+    radial-gradient(56rem 34rem at 100% 0%, var(--page-wash-moss), transparent 72%);
+  background-attachment: fixed;
+}
+@media (max-width: 640px) {
+  .workspace-canvas {
+    background-attachment: scroll;
+  }
+}
+
+.sidebar-surface {
+  background-image: linear-gradient(180deg, color-mix(in oklab, var(--brand-gold) 3.5%, transparent), transparent 24%);
+}
+
+[data-sidebar="menu-button"][data-active="true"] {
+  background-image: linear-gradient(
+    92deg,
+    color-mix(in oklab, var(--brand-gold) 13%, var(--sidebar-accent)),
+    var(--sidebar-accent) 68%
+  );
+}
+
+[data-slot="tabs"][data-orientation="vertical"] [data-slot="tabs-trigger"]::after {
+  background: linear-gradient(180deg, var(--brand-gold), var(--brand-moss));
+}
+
+.hero-halo {
+  background:
+    radial-gradient(50% 58% at 34% 46%, color-mix(in oklab, var(--brand-gold) 10%, transparent), transparent 78%),
+    radial-gradient(42% 54% at 70% 56%, color-mix(in oklab, var(--brand-moss) 8%, transparent), transparent 80%);
+  filter: blur(26px);
+}
+.dark .hero-halo {
+  opacity: 0.62;
+}
+
+.surface-sheet {
+  background-image: linear-gradient(180deg, color-mix(in oklab, #ffffff 92%, var(--brand-gold) 2%), var(--card));
+  box-shadow:
+    0 24px 60px -46px rgb(35 28 20 / 0.42),
+    0 1px 0 rgb(255 255 255 / 0.8) inset;
+}
+.dark .surface-sheet {
+  background-image: linear-gradient(180deg, color-mix(in oklab, var(--card) 92%, #ffffff 2%), var(--card));
+  box-shadow:
+    0 24px 64px -42px rgb(0 0 0 / 0.8),
+    0 1px 0 rgb(255 255 255 / 0.045) inset;
+}
+
+/* 卡片仍以纸面为主，只留一层几乎看不见的托底，避免整页像贴纸拼平。 */
+[data-slot="card"] {
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.65) inset,
+    0 16px 40px -38px rgb(38 30 20 / 0.38);
+}
+.dark [data-slot="card"] {
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.035) inset,
+    0 16px 40px -34px rgb(0 0 0 / 0.9);
 }

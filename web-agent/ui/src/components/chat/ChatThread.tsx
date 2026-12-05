@@ -136,7 +136,7 @@ export default function ChatThread({
             })}
           </MessageScrollerContent>
         </MessageScrollerViewport>
-        <MessageScrollerButton aria-label="回到底部" />
+        {timeline.length > 0 && <MessageScrollerButton aria-label="回到底部" />}
       </MessageScroller>
     </MessageScrollerProvider>
   );
