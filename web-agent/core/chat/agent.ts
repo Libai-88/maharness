@@ -587,6 +587,11 @@ export class AgentRunner {
       const issuedTools = [...llmCtx.tools];
       const issuedAuthorizedTools = [...(opts.resolveTools?.() ?? opts.tools ?? issuedTools)];
       const schemas = issuedTools.map((tool) => ({ name: tool.name, description: tool.description, parameters: tool.parameters }));
+      // 最后一次可用调用不再给工具：终态由结构保证（必须给答复），不靠模型看见轮次数字自觉。
+      // 预算只有一次调用时除外——没有「前面的机会」，禁工具等于让这个 run 必然空转。
+      const finalTurn = turn + 1 >= maxTurns && turn > 0;
+      const schemasForCall = finalTurn ? [] : schemas;
+      const toolsForCall = finalTurn ? [] : llmCtx.tools;
       if (opts.runId) {
         const window = opts.contextWindow ?? this.kernel.config.get<number>('context.maxTokens', 60_000);
         const toolTokens = estimateTokens(JSON.stringify(schemas));
@@ -733,11 +738,11 @@ export class AgentRunner {
                 const outputBudget = modelOutputBudget(activeProvider, chainModel, window);
                 opts.onModelInput?.({
                   diagnostics: {
-                    ...describeModelInput(sendHistory, schemas, activeProvider.tokenizer),
+                    ...describeModelInput(sendHistory, schemasForCall, activeProvider.tokenizer),
                     capabilityRevision: opts.capabilityRevision?.(),
                   },
                   usage: {
-                    inputTokens: countMessageTokens(sendHistory, activeProvider.tokenizer) + estimateTokens(JSON.stringify(schemas)),
+                    inputTokens: countMessageTokens(sendHistory, activeProvider.tokenizer) + estimateTokens(JSON.stringify(schemasForCall)),
                     window,
                     outputReserve: outputBudget.limit,
                     outputLimitSource: outputBudget.source,
@@ -746,11 +751,11 @@ export class AgentRunner {
                   providerId: activeProvider.id,
                   model: chainModel,
                   messages: sendHistory,
-                  tools: schemas,
+                  tools: schemasForCall,
                 });
                 for await (const chunk of callModel(activeProvider, sendHistory, {
                   model: chainModel,
-                  tools: llmCtx.tools,
+                  tools: toolsForCall,
                   signal,
                   responseFormat: opts.responseFormat,
                   maxTokens: outputBudget.limit,
@@ -1005,6 +1010,9 @@ export class AgentRunner {
         toolCalls: collected,
       });
 
+      // 最后一轮没发工具目录：模型若仍返回工具调用，不执行（工具已不可用），只接受这轮的正文。
+      if (finalTurn && collected.length) collected = [];
+
       history.push({
         role: 'assistant',
         content: text || null,
@@ -1036,7 +1044,9 @@ export class AgentRunner {
         if (!text.trim()) {
           emptyResponses++;
           if (emptyResponses >= 2 || turn + 1 >= maxTurns) {
-            const error = '模型未返回正文或工具操作，任务未完成。';
+            const error = finalTurn
+              ? '最后一轮已禁用工具，模型仍未给出正文，任务未完成。'
+              : '模型未返回正文或工具操作，任务未完成。';
             this.kernel.budget.recordTask({ type: classifyTask(q), turns: turn + 1, cost: totalCost, failed: true, ts: Date.now() });
             emitFinish('failed', q, '', turn + 1);
             yield { type: 'error', error, kind: 'upstream', code: 'EMPTY_RESPONSE', stage: 'model' };
