@@ -1,0 +1,265 @@
+/**
+ * eval:loop 的执行装置：起 Kernel + RunService + AgentRunner，驱动一次真实工具循环。
+ * 题目住在 evals/tasks/，这里只负责「怎么跑」与「采哪些数」。
+ */
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { Kernel } from '../../kernel';
+import { AgentRunner } from '../../core/chat/agent';
+import { globalApprovalBoard } from '../../core/chat/approvals';
+import { createProvider } from '../../core/chat/provider';
+import { Store } from '../../server/db';
+import { RunService } from '../../server/run-service';
+import type { RunOptions } from '../../kernel/loop';
+import type { ToolDef } from '../../kernel/types';
+import type { Check, TaskPack } from '../tasks/types';
+
+export type Sample = {
+  model: string;
+  task: string;
+  passed: boolean;
+  status: string;
+  calls: number;
+  turns: number;
+  elapsedMs: number;
+  paused: boolean;
+  supplemented: boolean;
+  checks: Check[];
+  answer: string;
+  toolCalls: string[];
+  approvals: number;
+  costUsd: number;
+  tokensIn: number;
+  tokensOut: number;
+  forcedFinal: boolean;
+  /** 哪几次调用里模型看到了环境状态（用于判断状态是否真的送到模型眼前）。 */
+  notices?: number[];
+  error?: string;
+  runError?: string;
+};
+
+export type LoopConfig = {
+  root: string;
+  endpoint: string;
+  bearer: string;
+  requestTimeoutMs: number;
+  maxCalls: number;
+  caseTimeoutMs: number;
+};
+
+type Rig = { kernel: Kernel; store: Store; service: RunService; tools: ToolDef[] };
+
+export function newSample(model: string, task: TaskPack): Sample {
+  return {
+    model,
+    task: task.id,
+    passed: false,
+    status: 'not_started',
+    calls: 0,
+    turns: 0,
+    elapsedMs: 0,
+    paused: false,
+    supplemented: false,
+    checks: [],
+    answer: '',
+    toolCalls: [],
+    approvals: 0,
+    costUsd: 0,
+    tokensIn: 0,
+    tokensOut: 0,
+    forcedFinal: false,
+  };
+}
+
+/** 计次 + 记录状态可见性：超过 maxCalls 直接抛错，避免评分建立在超预算的调用上。 */
+function cappedProvider(base: ReturnType<typeof createProvider>, sample: Sample, callLimit: number) {
+  return {
+    ...base,
+    async *chat(messages: Parameters<typeof base.chat>[0], options: Parameters<typeof base.chat>[1]) {
+      const call = ++sample.calls;
+      if (call > callLimit) throw new Error('EVAL_CALL_LIMIT');
+      if (messages.some((message) => (message.content ?? '').includes('环境状态：'))) (sample.notices ??= []).push(call);
+      yield* base.chat(messages, { ...options, temperature: 0, maxTokens: 4096 });
+    },
+  };
+}
+
+function basePrompt(kernel: Kernel): string {
+  return [
+    '你在一个隔离的测试工作区里干活。看得到什么、能不能改，都以工具返回为准。',
+    '把用户要的结果落到文件里，最后用工具核对一遍再回答。不要编造没有发生的结果。',
+    kernel.plugins
+      .capabilities('persona')
+      .map((item) => item.persona.content)
+      .join('\n'),
+  ].join('\n\n');
+}
+
+async function buildRig(workspace: string, dir: string, model: string, sample: Sample, config: LoopConfig, task: TaskPack, callLimit: number): Promise<Rig> {
+  const kernel = new Kernel(config.root, { sandboxRoot: workspace }, { dataDir: join(dir, 'runtime'), userPluginsDir: join(dir, 'plugins') });
+  const plugins = [...new Set(['skills', 'tools-fs', 'powershell', ...(task.plugins ?? [])])];
+  for (const plugin of plugins) {
+    await kernel.plugins.register(join(config.root, 'core', plugin));
+    await kernel.plugins.enable(plugin);
+  }
+  const store = new Store(join(dir, 'runs.sqlite'));
+  const base = createProvider({
+    id: 'eval-loop',
+    baseUrl: config.endpoint,
+    apiKey: config.bearer,
+    model,
+    protocol: 'openai',
+    inputPrice: 0,
+    outputPrice: 0,
+    requestTimeoutMs: config.requestTimeoutMs,
+  });
+  const provider = cappedProvider(base, sample, callLimit);
+  const tools = kernel.plugins.tools();
+  const service = new RunService({
+    store,
+    tools: () => tools,
+    workspace: () => workspace,
+    projectRoot: config.root,
+    provider: () => ({ id: 'eval-loop', model }),
+    prepare: (): RunOptions => ({
+      provider,
+      model,
+      messages: [],
+      tools,
+      traceId: '',
+      maxTurns: callLimit,
+      contextWindow: 60000,
+      systemPrompt: basePrompt(kernel),
+    }),
+    runner: () => {
+      const runner = new AgentRunner(kernel, kernel.bus);
+      return {
+        approveApproval: runner.approveApproval.bind(runner),
+        async *run(opts: RunOptions) {
+          yield* runner.run({
+            ...opts,
+            onCheckpoint: (turn, history, evidence, step) => {
+              opts.onCheckpoint?.(turn, history, evidence, step);
+              if (step?.phase === 'turn_end') sample.turns = Math.max(sample.turns, turn + 1);
+            },
+          });
+        },
+      };
+    },
+  });
+  return { kernel, store, service, tools };
+}
+
+const LIVE_STATES = ['queued', 'running', 'waiting_approval', 'stopping', 'interrupted'];
+
+/** 到期就补一条消息；补不进去留证据，不掩盖。 */
+function maybeSupplement(rig: Rig, runId: string, task: TaskPack, sample: Sample, state: string): void {
+  const due = task.supplement;
+  if (!due || sample.supplemented || state !== 'running' || sample.turns < due.afterTurn) return;
+  try {
+    rig.service.supplement(runId, 'default', due.content);
+    sample.supplemented = true;
+  } catch {
+    /* 任务已收尾 */
+  }
+}
+
+/** 到期就暂停；暂停到位就恢复。 */
+function maybePauseResume(rig: Rig, runId: string, task: TaskPack, sample: Sample, state: string): void {
+  if (task.pauseAfterTurn && !sample.paused && state === 'running' && sample.turns >= task.pauseAfterTurn) {
+    rig.service.cancel(runId, 'default', true);
+    sample.paused = true;
+  }
+  if (sample.paused && state === 'interrupted') rig.service.resume(runId, 'default');
+}
+
+/** 审批：默认全批；deny-first 只拒绝第一次，用来验证「被拒绝后不绕过」。 */
+function settleApprovals(sessionId: string, task: TaskPack, sample: Sample, seen: Set<string>): void {
+  for (const approval of globalApprovalBoard.listPending(sessionId)) {
+    if (seen.has(approval.id)) continue;
+    seen.add(approval.id);
+    sample.approvals += 1;
+    globalApprovalBoard.approve(approval.id, !(task.approvalPolicy === 'deny-first' && sample.approvals === 1));
+  }
+}
+
+/** 轮询到终态，中途按任务声明补消息、暂停、恢复、审批。 */
+async function driveRun(rig: Rig, runId: string, sessionId: string, task: TaskPack, sample: Sample, started: number, timeoutMs: number): Promise<void> {
+  const seen = new Set<string>();
+  for (;;) {
+    const state = rig.service.get(runId, 'default').status;
+    if (!LIVE_STATES.includes(state)) return;
+    settleApprovals(sessionId, task, sample, seen);
+    maybeSupplement(rig, runId, task, sample, state);
+    maybePauseResume(rig, runId, task, sample, state);
+    if (Date.now() - started > timeoutMs + 20_000) rig.service.cancel(runId, 'default');
+    await new Promise((done) => setTimeout(done, 50));
+  }
+}
+
+/** 结构性断言：工具目录、指定工具、审批请求是否真的发生过。 */
+function structuralChecks(task: TaskPack, sample: Sample): Check[] {
+  const checks: Check[] = [];
+  if (task.expectDiscovery)
+    checks.push({
+      name: '调用了工具目录（discover/enable）',
+      passed: sample.toolCalls.includes('discover_tools') || sample.toolCalls.includes('enable_tools'),
+    });
+  for (const name of task.requiredTools ?? [])
+    checks.push({ name: `调用过 ${name}`, passed: sample.toolCalls.includes(name) });
+  if (task.expectApproval) checks.push({ name: '出现过审批请求', passed: sample.approvals >= 1 });
+  return checks;
+}
+
+export async function runCase(model: string, task: TaskPack, dir: string, config: LoopConfig): Promise<Sample> {
+  const workspace = join(dir, 'workspace');
+  mkdirSync(workspace, { recursive: true });
+  task.setup(workspace);
+  const sample = newSample(model, task);
+  const started = Date.now();
+  const callLimit = Math.max(4, task.maxCalls ?? config.maxCalls);
+  const timeoutMs = Math.max(30_000, task.timeoutMs ?? config.caseTimeoutMs);
+  let rig: Rig | undefined;
+  let unsubscribe: (() => void) | undefined;
+  try {
+    rig = await buildRig(workspace, dir, model, sample, config, task, callLimit);
+    const session = rig.store.createSession(model, 'eval-loop');
+    const record = rig.service.create(session, { message: task.prompt, principalRole: 'admin', deadlineAt: Date.now() + timeoutMs });
+    unsubscribe = rig.service.subscribe(record.id, (event) => {
+      if (event.type === 'tool_start' && typeof event.data.name === 'string') sample.toolCalls.push(event.data.name);
+    });
+    await driveRun(rig, record.id, session.id, task, sample, started, timeoutMs);
+    const final = rig.service.get(record.id, 'default');
+    sample.status = final.status;
+    sample.runError = final.error;
+    sample.forcedFinal = final.problem?.code === 'FORCED_FINAL';
+    sample.costUsd = final.cost;
+    sample.tokensIn = final.tokensIn;
+    sample.tokensOut = final.tokensOut;
+    sample.answer = (final.answer ?? '').slice(0, 4000);
+    try {
+      sample.checks = task.checks(workspace);
+    } catch (error) {
+      sample.checks = [{ name: '题面断言可执行', passed: false }];
+      sample.error = `CHECK_ERROR: ${error instanceof Error ? error.message : String(error)}`;
+    }
+    sample.checks.push(...structuralChecks(task, sample));
+    const artifactsPass = sample.checks.every((item) => item.passed);
+    // 「跑到终态」不再只认 completed：被迫收尾但产物全对，也是把活干完了；产物不对则照样失败。
+    sample.checks.unshift({
+      name: '任务跑到终态',
+      passed: final.status === 'completed' || (final.status === 'interrupted' && artifactsPass),
+    });
+    sample.passed = sample.checks.every((item) => item.passed);
+  } catch (error) {
+    sample.error = error instanceof Error ? error.message : String(error);
+    sample.checks.push({ name: '评测可执行', passed: false });
+  } finally {
+    unsubscribe?.();
+    await rig?.service.shutdown().catch(() => undefined);
+    rig?.store.close();
+    await rig?.kernel.stop?.().catch(() => undefined);
+    sample.elapsedMs = Date.now() - started;
+  }
+  return sample;
+}
