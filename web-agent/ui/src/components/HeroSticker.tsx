@@ -55,6 +55,8 @@ async function shrink(file: File, max = MAX_EDGE): Promise<string> {
   return imageCompression.getDataUrlFromFile(compressed);
 }
 
+const FRAME_CLASS = 'relative w-28 shrink-0 rotate-2 transition-transform hover:rotate-0 motion-reduce:transition-none motion-reduce:hover:rotate-2 sm:w-36';
+
 export default function HeroSticker({ className }: { className?: string }) {
   const [src, setSrc] = useState<string | null>(readStored);
   const [busy, setBusy] = useState(false);
@@ -86,10 +88,7 @@ export default function HeroSticker({ className }: { className?: string }) {
   return (
     <figure
       data-testid="hero-sticker"
-      className={cn(
-        'relative w-28 shrink-0 rotate-2 transition-transform hover:rotate-0 motion-reduce:transition-none motion-reduce:hover:rotate-2 sm:w-36',
-        className,
-      )}
+      className={cn(FRAME_CLASS, className)}
     >
       <Attachment orientation="vertical" className="w-full bg-card shadow-sm">
         <AttachmentMedia variant="icon" className="aspect-square w-full">

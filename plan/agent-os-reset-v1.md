@@ -427,3 +427,24 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 2. **「我先了解一下工作区结构和相关代码」不是坏行为。** 这是 AI 原生脚手架的正当反应，问题在于评测是单轮的、接不住它。所以要补的是**带工具循环的评测**，不是把模型按回单轮问答。
 3. **规则要收在运行时。** 现有审批、副作用账本、路径与 SSRF 边界符合；但散落在提示词里的「请先…」「不要…」要逐步收敛成工具契约与错误提示，避免堆成胎教。
 4. **不按模型分档调参。** 后续评测报告要按「任务完成率 / 证据充分性 / 恢复正确性」给同一口径，不设弱模型宽松线。
+
+### 工具循环评测 eval:loop 落地（2026-12-05）
+
+**线路切换**：magpie 网关已关，改用讯飞 MaaS（`https://maas-api.cn-huabei-1.xf-yun.com/v2`，模型 `spark-x2.6`，OpenAI 兼容）。注意它是推理模型：`max_tokens` 给小了会只出 `reasoning_content`、`content` 为空、`finish_reason=length`；provider 已把 reasoning 合并进正文，评测里给 4096 不受影响。该 key 目前只暴露 `spark-x2.6` 一个型号（`/v2/models` 确认），所以矩阵暂时只有一列，用重复次数看稳定性。
+
+**新脚本 `scripts/eval-loop.ts`（`npm run eval:loop`）**：真起 Kernel + RunService + AgentRunner，模型自己发现工具、自己调、自己核对；判分全是文件断言，没有 LLM judge。三题：`edit-verify`（读→改→自检 JSON）、`change-request`（做到一半补一条改需求）、`interrupt-resume`（暂停再 resume）。参数：`EVAL_MODELS`、`--repeat`、`--max-calls`、`--cases`。报告落 `evals/reports/loop-matrix/<时间戳>/`（已 gitignore），含逐条 checks 与 answer。
+
+**第一轮结果（spark-x2.6，`--max-calls 10`，repeat 3）**：7/9。
+
+- `edit-verify` 3/3、`change-request` 3/3。
+- `interrupt-resume` 1/3 失败，且**两种失败原因不同**：
+  - 两次 `status=failed`、`calls=10=turns=10` —— 但落盘产物是对的（log 五行、result=39）。这是**预算耗尽**，不是恢复出错。
+  - 一次 `completed` 但 `result.txt=40` —— 模型加错，真实错误。
+- 把 `--max-calls` 提到 16 重跑该题：**3/3 通过**，39 三次全对。说明前两次是量具太紧。
+
+**得到的两条真结论**：
+
+1. **恢复语义在真实模型循环里成立。** 中断再 resume 后，`log.txt` 恰好五行、没有重复写入——账本 + 回放确实防住了重放。这是之前只有单测覆盖的部分，第一次拿到真实证据。
+2. **模型不知道自己的预算剩多少。** `agent.ts` 只做成本熔断，不把「剩余轮数」作为状态给模型；于是它会在收尾阶段反复核对，把轮次烧光，最后被判失败——产物其实早就对了。这属于「环境该提供状态而没提供」，不是模型笨。候选修法：在剩余 ≤2 轮时注入一行中性状态（还剩 N 轮），不给建议、不劝告。
+
+默认 `--max-calls` 已从 12 提到 16，避免把「恢复后重新核对」这种正当行为判成失败。
