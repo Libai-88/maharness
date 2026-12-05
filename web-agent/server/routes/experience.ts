@@ -45,6 +45,12 @@ function experiencePorts(service: ExperiencePort | undefined) {
   };
 }
 
+function limitOf(req: Request, fallback = 100) {
+  const value = Number(req.query.limit ?? fallback);
+  if (!Number.isSafeInteger(value) || value < 1 || value > 500) throw new ExperienceError(400, 'INVALID_LIMIT', '读取数量必须为 1 至 500');
+  return value;
+}
+
 export function registerExperienceRoutes(app: Express, deps: RouteDeps): ExperiencePort {
   const { service, reviewRead, reviewWrite, findings } = experiencePorts(deps.experience);
   const wrap = (handler: (req: Request, res: Response) => unknown) => (req: Request, res: Response, next: NextFunction) => {
@@ -63,13 +69,6 @@ export function registerExperienceRoutes(app: Express, deps: RouteDeps): Experie
       throw new ExperienceError(403, 'USER_AUTHORIZATION_REQUIRED', 'AI 使用复盘需要用户写权限');
     }
   };
-  const limitOf = (req: Request, fallback = 100) => {
-    const value = Number(req.query.limit ?? fallback);
-    if (!Number.isSafeInteger(value) || value < 1 || value > 500)
-      throw new ExperienceError(400, 'INVALID_LIMIT', '读取数量必须为 1 至 500');
-    return value;
-  };
-
   app.post(
     '/api/experience/reviews/estimate',
     wrap((req, res) => {

@@ -43,7 +43,7 @@
 | 已下线领域引用 | 60（kernel 20 / core 11 / server 17 / ui 12） |
 | `organization_*` 表 | 17 |
 | 复杂度基线超标文件 | 170 |
-| `server/routes/index.ts` 意图正则 | 2（`documentPath`、`simpleObservation`） |
+| `server/routes/index.ts` 意图正则 | 0（修正前 2） |
 | 文档过时口径 | 0（修正前 7 处） |
 
 最大的 kernel 文件：
@@ -104,9 +104,9 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 本轮已拆成 `ChatRuntimePort`（6 个：providers、getPrompt、getUserContext、listApprovals、compactHistory、annotateToolDef）与 `ChatAdminPort`（2 个：setProviders、setPersonas）；`routeForTask`、`MODE_PROMPTS`、`ROLE_READONLY_TOOLS`、`validateCheckpointHistory` 不再出现在宿主端口里。  
 **结论：对话端口已从 13 收到 6 + 2；Experience 已拆成 3 / 7 / 5，Automation 已拆成 3 / 6 / 2，单口最大 7。**
 
-### 4. 路由层仍用中文正则猜任务意图，并给系统提示打补丁
+### 4. 路由层曾用中文正则猜任务意图，并给系统提示打补丁（已删除）
 
-`server/routes/index.ts` 第 103-117 行：
+审计时 `server/routes/index.ts` 第 103-117 行：
 
 - 用正则从用户 objective 里抓 `docx/xlsx/pptx/pdf/csv` 路径；
 - 用 `simpleObservation` 判断「是不是父任务、有没有材料/验收、是不是查看工作区/搜索文本、有没有写入/创建/删除/修改/执行/分工/并行」；
@@ -115,11 +115,12 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 
 这是 AI 原生脚手架最直接的反例：模型还没开始判断，运行时已经用关键词替它选了路。  
 它也是脆弱的：用户说「帮我看看这个 PDF」和「阅读 report.pdf」会走不同路径；英文、别名、附件路径都会漏。  
-**结论：P4 删除这两个正则与特殊提示；把路径作为材料上下文或工具输入，让模型自己决定。**
+本轮已删除两个正则、persona 过滤与特殊提示；路径作为运行事实/材料进入上下文，由模型判断。  
+**结论：路由层意图正则为 0；不再由路由替模型选工具。**
 
-### 5. 系统提示仍承担工具选择说明
+### 5. 系统提示曾承担工具选择说明（已迁移）
 
-`core/chat/index.ts` 的 `makeBasePrompt()` 当前包含：
+审计时 `core/chat/index.ts` 的 `makeBasePrompt()` 包含：
 
 - 身份与运行时说明；
 - 「优先使用原生 tool_call」；
@@ -129,8 +130,8 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - 恢复账本语义。
 
 恢复语义是必要的环境手册，测试也锁了它（`core/chat/tests/base-prompt.spec.ts`）。  
-但工具选择偏好应优先由工具描述、能力索引和运行时事实表达；否则每加一个工具就要改系统提示，提示词会继续膨胀。  
-**结论：P4 把工具选择说明迁到工具描述/能力索引；系统提示只保留身份、环境、审批、恢复、验收。**
+本轮已删除工具选择偏好（glob/grep、Office/PDF、角色委派），保留身份、执行纪律、计划、恢复与验收语义；工具选择回到工具描述与能力索引。  
+**结论：基础提示不再随工具数量膨胀。**
 
 ### 6. 已下线的 AI 劳动组织/社会层仍留在内核契约、Run 链路和 UI 类型里
 
@@ -231,12 +232,13 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - 评估 `skillsSync`、`rules`、`fssearch`、`history-tools`、`material` 的归属。
 - 验收：死领域引用 0；organization 表 0；kernel 文件数/行数下降；全量测试与迁移测试通过。
 
-### P4：AI 原生边界收口
+### P4：AI 原生边界收口（第一刀已落地）
 
-- 删除 `server/routes/index.ts` 的 `documentPath` / `simpleObservation` 正则与特殊提示。
-- 把工具选择说明从 `makeBasePrompt()` 移到工具描述/能力索引。
-- 建立「同一任务、不同模型」的统一验收回放。
-- 验收：路由层意图正则 0；基础提示只写环境手册；同一验收口径可复现。
+- 已删除 `server/routes/index.ts` 的 `documentPath` / `simpleObservation` 正则、persona 过滤与特殊提示。
+- 已把工具选择说明从 `makeBasePrompt()` 移除，工具选择回到工具描述/能力索引。
+- 待办：建立「同一任务、不同模型」的统一验收回放。
+- 验收：路由层意图正则 0（已达成）；基础提示只写环境手册（已达成）；同一验收口径可复现（待办）。
+- 验证时发现 `server/routes/experience.ts` 的 `registerExperienceRoutes` 实测 178 行，比基线 177 多 1 行（P2 收尾时未复跑复杂度）；已把纯函数 `limitOf` 提到模块级，函数降到 171 行，复杂度门禁恢复通过。
 
 ## 本轮改动清单
 

@@ -27,7 +27,7 @@
 
 | 概念 | 判定 | 已经成立的部分 | 尚未成立的部分 |
 | --- | --- | --- | --- |
-| AI 原生脚手架 | **骨架成立，边界未收口** | 工具契约、能力发现、审批、断点、副作用账本、机器验收 | 路由层仍用中文正则猜任务意图；系统提示仍替模型做工具选择；宿主端口仍暴露对话实现细节 |
+| AI 原生脚手架 | **骨架成立，边界第一刀已落地** | 工具契约、能力发现、审批、断点、副作用账本、机器验收；路由意图正则 0；系统提示不再替模型选工具 | 同一任务、不同模型的统一验收回放尚未建立 |
 | 插件化设计 | **运行时强，公共契约与宿主端口已分层** | manifest、权限、热加载、事务回滚、EffectScope、进程隔离；`plugin-api` 公共面 6 个模块，legacy importer 0；对话端口 6 + 2；Experience 3+7+5 / Automation 3+6+2，单口最大 7 | `core-sdk` 仍有 41 个第一方模块 |
 | 极简架构 | **目前不成立** | 依赖方向门禁、契约单一来源、复杂度只降不升；公共 SDK 已从 41 收到 6 | kernel 62 文件 / 13.7k 行；core-sdk 41 个第一方模块；17 张已下线领域表；60 处死领域引用；170 个复杂度超标文件 |
 
@@ -97,13 +97,12 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 - Trace、模型调用账本、工具执行记录、输入诊断都可观测。
 - `server/http/chat-service.ts` 只向路由暴露 `ChatRuntimePort`（6 个成员）与 `ChatAdminPort`（2 个成员）；`routeForTask`、`MODE_PROMPTS`、`ROLE_READONLY_TOOLS`、`validateCheckpointHistory` 等策略/校验细节不再出现在宿主端口里。
 - `server/host/ports.ts` 已把 Experience 拆成 review-read 3 / review-write 7 / findings 5，把 Automation 拆成 read 3 / write 6 / run 2；单个 host 端口最大 7，不再是 15 / 10 的宽 `Pick`。
+- `server/routes/index.ts` 已删除 `documentPath` / `simpleObservation` 两个意图正则与「先直接调用 read_document_content」的补丁提示；路径作为运行事实/材料进入上下文，由模型判断。
+- `core/chat/index.ts` 的 `makeBasePrompt()` 已删除 glob/grep、Office/PDF、角色委派的工具选择偏好；基础提示只保留身份、执行纪律、计划、恢复与验收语义。
 
 **不成立的部分**
 
-- `server/routes/index.ts` 用 `documentPath` / `simpleObservation` 两个中文正则判断「这是不是简单文档任务」，并据此过滤 persona、技能建议，追加一条「先直接调用 read_document_content」的系统提示。  
-  这是典型的「运行时猜意图 + 提示词打补丁」：模型还没开始判断，路由已经替它选了路。
-- `core/chat/index.ts` 的 `makeBasePrompt()` 仍承担工具选择说明（glob/grep、Office/PDF、角色委派）。  
-  其中恢复语义是必要的环境手册；但工具选择偏好应优先由工具描述、能力索引和运行时事实表达。
+- 还没有「同一任务、不同模型」的统一验收回放；模型换了，验收口径仍靠人工或单次运行判断。
 
 ### 1.4 判定标准
 
@@ -305,7 +304,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 | 已下线领域引用 | 60 | 清字段、清类型、清 UI 类型；目标 0 |
 | organization_* 表 | 17 | 追加迁移删除；保留期必须写 ADR |
 | 复杂度基线超标文件 | 170 | 只降不升；新增超标直接失败 |
-| 路由层意图正则 | 2 | 目标 0；改由模型或显式配置决定 |
+| 路由层意图正则 | 0 | 保持 0；路径/材料作为运行事实，不替模型选工具 |
 | 文档过时口径 | 0 | 保持 0；文档只描述当前代码 |
 
 门禁分工：
@@ -354,11 +353,11 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 - 评估 `kernel/skillsSync.ts`、`kernel/rules.ts`、`kernel/fssearch.ts`、`kernel/history-tools.ts`、`kernel/material.ts`：按 ADR 0006 逐项判定迁移到 core/host 或保留为跨插件机制。
 - 目标：kernel 文件数、SDK 模块数、死领域引用数三项同时下降。
 
-### P4：把 AI 原生边界收口
+### P4：把 AI 原生边界收口（第一刀已落地）
 
-- 删除 `server/routes/index.ts` 的 `simpleObservation` / `documentPath` 正则与特殊系统提示。
-- 把工具选择说明从 `makeBasePrompt()` 移到工具描述/能力索引；系统提示只保留身份、环境、审批、恢复、验收。
-- 为「同一任务、不同模型」建立统一验收回放；不以模型等级放宽标准。
+- 已删除 `server/routes/index.ts` 的 `simpleObservation` / `documentPath` 正则与特殊系统提示；路由层意图正则为 0。
+- 已把工具选择说明从 `makeBasePrompt()` 移除，工具选择回到工具描述/能力索引；基础提示只保留身份、执行纪律、计划、恢复与验收语义。
+- 下一步：为「同一任务、不同模型」建立统一验收回放；不以模型等级放宽标准。
 - 目标：路由层意图正则 0；基础提示只写环境手册；同一验收口径可复现。
 
 ---

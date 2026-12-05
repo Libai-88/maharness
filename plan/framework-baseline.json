@@ -21,6 +21,6 @@
   "staleDomain.total": 60,
   "schema.organizationTables": 17,
   "complexity.baselineFiles": 170,
-  "aiNative.routeIntentHeuristics": 2,
+  "aiNative.routeIntentHeuristics": 0,
   "docs.overclaims": 0
 }

@@ -9,7 +9,7 @@
 - 审计起点：`ChatService` 有 13 个成员，host ports 有 25 个方法；2026-12-05 已把对话端口拆成 `ChatRuntimePort` 6 + `ChatAdminPort` 2；
 - 已下线的 organization / workOrder / teamCycle 仍留下 60 处引用与 17 张表；
 - 复杂度基线仍有 170 个超标文件；
-- `server/routes/index.ts` 仍有 2 个中文意图正则。
+- `server/routes/index.ts` 曾有 2 个中文意图正则；2026-12-05 已删除，路由层意图正则为 0。
 
 这些数字说明：运行时机制是强项，但「公共面」和「概念边界」没有收口。继续加功能会把「插件化」变成「目录分离」，把「极简」变成「门禁冻结」。
 
