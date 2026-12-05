@@ -56,6 +56,7 @@ export async function startExecution(
   if (plugins) overlayPluginSession(runtime, repo, record, options, plugins);
   if (record.maxTurns === undefined) runtime.publish(repo.update(record, { maxTurns: options.maxTurns ?? 30 }));
   options.maxTurns = Math.max(0, record.maxTurns! - (cp.turn + 1));
+  if (resumed) options.resumeRemaining = true;
   const modelHistory = modelHistoryOf(options);
   const account = openAccount(runtime, repo, record, cp, attemptId, plugins, abort.signal);
   runtime.publish(repo.update(record, { status: 'running' }));

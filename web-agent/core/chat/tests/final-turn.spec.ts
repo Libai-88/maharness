@@ -78,7 +78,7 @@ function scriptedProvider(script: Array<'tool' | 'text'>, sentinel: Sentinel): P
   };
 }
 
-async function drive(opts: { script: Array<'tool' | 'text'>; maxTurns: number; sentinel: Sentinel; toolCalls: string[]; turnOffset?: number }): Promise<AgentEvent[]> {
+async function drive(opts: { script: Array<'tool' | 'text'>; maxTurns: number; sentinel: Sentinel; toolCalls: string[]; turnOffset?: number; resumeRemaining?: boolean }): Promise<AgentEvent[]> {
   const events: AgentEvent[] = [];
   for await (const event of new AgentRunner(kernel(), bus).run({
     provider: scriptedProvider(opts.script, opts.sentinel),
@@ -87,6 +87,7 @@ async function drive(opts: { script: Array<'tool' | 'text'>; maxTurns: number; s
     traceId: 'final-turn',
     maxTurns: opts.maxTurns,
     turnOffset: opts.turnOffset,
+    resumeRemaining: opts.resumeRemaining,
     tools: [tool(opts.toolCalls)],
   })) {
     events.push(event);
@@ -139,5 +140,14 @@ describe('最后一轮禁用工具', () => {
     await drive({ script: ['tool'], maxTurns: 1, sentinel, toolCalls });
     assert.ok(sentinel.toolsSeen[0]! > 0);
     assert.equal(toolCalls.length, 1);
+  });
+
+  test('恢复后只剩一轮时禁用工具并带 forcedFinal', async () => {
+    const sentinel: Sentinel = { toolsSeen: [] };
+    const events = await drive({ script: ['text'], maxTurns: 1, turnOffset: 4, resumeRemaining: true, sentinel, toolCalls: [] });
+    assert.equal(sentinel.toolsSeen[0], 0);
+    const answered = events.find((event) => event.type === 'assistant_done');
+    assert.ok(answered && answered.type === 'assistant_done');
+    assert.equal(answered.forcedFinal, true);
   });
 });

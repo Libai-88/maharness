@@ -12,7 +12,7 @@ import { classifyTask } from '../../kernel/plugin-sdk';
 import { validateAgainstSchema, validateToolArguments } from '../../kernel/plugin-sdk';
 import { resultStore, sessionKeyOf } from './result-store';
 import { withMeter } from './meter';
-import { withHistoryEdit } from './history-edit';import { estimateCost, pricesFor } from './provider';
+import { withHistoryEdit } from './history-edit'; import { isFinalTurn } from './final-turn';import { estimateCost, pricesFor } from './provider';
 import { noteProviderFailure, noteProviderSuccess, isAbortError, TaskStoppedError, isProviderCircuitOpen } from './provider-health';
 import { type ApprovalBoard, globalApprovalBoard } from './approvals';
 import type {
@@ -590,7 +590,7 @@ export class AgentRunner {
       const schemas = issuedTools.map((tool) => ({ name: tool.name, description: tool.description, parameters: tool.parameters }));
       // 最后一次可用调用不再给工具：终态由结构保证（必须给答复），不靠模型看见轮次数字自觉。
       // 预算只有一次调用时除外——没有「前面的机会」，禁工具等于让这个 run 必然空转。
-      const finalTurn = turn + 1 >= maxTurns && turn > 0;
+      const finalTurn = isFinalTurn(turn, maxTurns, opts.resumeRemaining);
       const schemasForCall = finalTurn ? [] : schemas;
       const toolsForCall = finalTurn ? [] : llmCtx.tools;
       if (opts.runId) {

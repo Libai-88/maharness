@@ -185,6 +185,8 @@ export interface RunOptions {
   sandboxRoot?: string;
   /** 恢复后延续逻辑轮数，避免同一轮副作用键发生漂移。 */
   turnOffset?: number;
+  /** 本次 run 是恢复执行，maxTurns 已是剩余轮数；只剩 1 轮时也要强制收尾。 */
+  resumeRemaining?: boolean;
   /** 持久化副作用账本；pending 表示执行结果未知，必须拒绝自动重放。 */
   effectJournal?: {
     peek?(key: string): { state: 'new' | 'done' | 'pending'; result?: ToolResult };
