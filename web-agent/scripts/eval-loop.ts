@@ -52,6 +52,7 @@ const caseTimeoutMs = Math.max(30_000, Number(arg('--timeout') ?? process.env.EV
 const requestTimeoutMs = Math.max(15_000, Number(process.env.EVAL_REQUEST_TIMEOUT_MS) || 180_000);
 const meter = (arg('--meter') ?? process.env.EVAL_METER ?? 'off').toLowerCase() === 'on';
 const historyEdit = (arg('--history-edit') ?? process.env.EVAL_HISTORY_EDIT ?? 'off').toLowerCase() === 'on';
+const maxTurns = Number(arg('--max-turns') ?? process.env.EVAL_MAX_TURNS) || undefined;
 if (!baseUrl || !apiKey || !models.length) {
   console.log('[eval:loop] 需要 EVAL_BASE_URL / EVAL_API_KEY / EVAL_MODELS；未发送任何模型请求。');
   process.exit(2);
@@ -72,6 +73,7 @@ const config = {
   caseTimeoutMs,
   agentMeter: meter,
   agentHistoryEdit: historyEdit,
+  ...(maxTurns === undefined ? {} : { maxTurns }),
 };
 const startedAt = new Date().toISOString();
 const samples: Sample[] = [];

@@ -550,9 +550,7 @@ export interface PersonaDef {
 export interface ToolDef {
   /** Discovery hints never grant execution permissions. */
   discovery?: {
-    initial?: boolean;
-    /** true = 不随「小目录」自动加载，必须经 discover_tools / enable_tools 显式启用。 */
-    onDemand?: boolean;
+    initial?: boolean; onDemand?: boolean;
     keywords?: string[];
     pluginId?: string;
     pluginVersion?: string;

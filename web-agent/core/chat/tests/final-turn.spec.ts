@@ -78,7 +78,7 @@ function scriptedProvider(script: Array<'tool' | 'text'>, sentinel: Sentinel): P
   };
 }
 
-async function drive(opts: { script: Array<'tool' | 'text'>; maxTurns: number; sentinel: Sentinel; toolCalls: string[] }): Promise<AgentEvent[]> {
+async function drive(opts: { script: Array<'tool' | 'text'>; maxTurns: number; sentinel: Sentinel; toolCalls: string[]; turnOffset?: number }): Promise<AgentEvent[]> {
   const events: AgentEvent[] = [];
   for await (const event of new AgentRunner(kernel(), bus).run({
     provider: scriptedProvider(opts.script, opts.sentinel),
@@ -86,6 +86,7 @@ async function drive(opts: { script: Array<'tool' | 'text'>; maxTurns: number; s
     messages: [{ role: 'user', content: 'do it' }],
     traceId: 'final-turn',
     maxTurns: opts.maxTurns,
+    turnOffset: opts.turnOffset,
     tools: [tool(opts.toolCalls)],
   })) {
     events.push(event);

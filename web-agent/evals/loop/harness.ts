@@ -49,6 +49,8 @@ export type LoopConfig = {
   agentMeter?: boolean;
   /** 是否挂载按需 history_edit；默认 false。 */
   agentHistoryEdit?: boolean;
+  /** 模型轮次上限；默认与调用上限相同。用于单独压测「被迫收尾」。 */
+  maxTurns?: number;
 };
 
 type Rig = { kernel: Kernel; store: Store; service: RunService; tools: ToolDef[] };
@@ -136,7 +138,7 @@ async function buildRig(workspace: string, dir: string, model: string, sample: S
       messages: [],
       tools,
       traceId: '',
-      maxTurns: callLimit,
+      maxTurns: config.maxTurns ?? callLimit,
       contextWindow: 60000,
       systemPrompt: basePrompt(kernel),
     }),
