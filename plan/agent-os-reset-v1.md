@@ -521,3 +521,74 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 1. **给「被迫收尾」打标**：这一轮没发工具、又给了正文，run 不该等同普通完成。最小实现是在 `assistant_done` 上带一个 `forcedFinal` 标记，server 侧据此把状态记为「轮次耗尽（可续跑）」。这条不做，紧预算下的 `completed` 会一直骗人。
 2. 定了上一条，`eval:loop` 的「任务跑到终态」判据也要跟着改：`completed` 但带 `forcedFinal` 且产物不全，应算「未完成」。
 
+
+---
+
+## 附：v2 迭代执行记录（2026-12-05）
+
+状态：P0–P4 代码全部落地并提交；真实模型矩阵、meter A/B、技能训练因当前环境缺少 spark-x2.6 的 `EVAL_API_KEY` 尚未执行。本记录只写已发生的事实，不把 mock 冒烟当成能力结论。
+
+### 提交
+
+| 提交 | 内容 |
+| --- | --- |
+| `ff9641d` | P0：被迫收尾不再伪装完成，终态记 `interrupted`，保留续跑 |
+| `088a182` | P1：评测任务包化（8 题）、失败归因、报告 schema 2 |
+| `eaeef02` | P2/P3：运行时 meter、按需 `history_edit` |
+| `81dddb5` | P4：SkillOpt-lite 种子技能训练闭环 |
+
+### P0 完成语义收口
+
+- `assistant_done` 增加可选 `forcedFinal`；`core/chat/agent.ts` 在最后一轮被强制收尾时置 true。
+- `server/run/executor-support.ts` 的 `finishRun` 接收 `forcedFinal`：被迫收尾时 `exhausted` 强制为 false，终态走 `interrupted`，可续跑；`settleAssistantDone` 以 `verification.type === 'task_verified'` 为真完成，`forcedFinal && !verified` 写 `problem.code='FORCED_FINAL'`。
+- 定向 31 项全过；全量 1,535 项（1,534 通过 / 0 失败 / 1 跳过）。
+- 未决：真实模型下「被迫收尾记 interrupted」是否符合预期，还需紧预算复跑确认。
+
+### P1 评测量具 v2
+
+- 新增 `web-agent/evals/tasks/`：`type` 契约、helpers、8 题、固定顺序索引、README（目录契约、归因规则、运行方式、题库表）。
+- 8 题：`edit-verify`、`change-request`、`interrupt-resume`、`tool-discovery`、`long-context`、`error-recovery`、`approval-boundary`、`ambiguity`。
+- 新增 `evals/loop/harness.ts`：起 Kernel + RunService + AgentRunner；计次 provider；deny-first 审批；收集 `toolCalls/approvals/costUsd/tokensIn/tokensOut/forcedFinal/runError`；产物断言之后追加 discovery / requiredTools / approval 结构性断言。
+- 新增 `evals/loop/report.ts`：`schema: 2`；`byModel` / `byTask` / `failures`；归因顺序 `case → gauge → model → gateway`；生成 `summary.md`。
+- `scripts/eval-loop.ts` 重写：`--list` 不发请求、`--repeat` 默认 5、`--cases` 过滤、报告落 `evals/reports/loop-matrix/<timestamp>/`。
+- 用本地 mock OpenAI 服务跑通 `edit-verify`：模型只回 `done`，结果 FAIL、归因 `model`，报告正常生成。这只证明调度、rig、报告链路可用，不构成能力结论。
+- 未决：8 题 × 5 次真实矩阵从未跑过，题目真实通过率与归因分布未知。
+
+### P2 Meter
+
+- 新增 `core/chat/meter.ts`：`meterMessage()` / `withMeter()`；配置键 `agent.meter` 默认 false；只追加到本次请求的 history 副本，不写回 `history`、不进 checkpoint。
+- 文本包含轮次、上下文 tokens、本 run 花费 / 预算、耗时、工具调用次数；`RunOptions.startedAt` 由 `record.createdAt` 传入。
+- `core/chat/tests/meter.spec.ts` 3 项全过：默认关闭返回原数组、开启含关键字段、副本不改原 history。
+- 未决：A/B 未跑；文本里的「预算」是 `costBudget`（剩余额度，不是总额），语义待定。
+
+### P3 模型自管记忆
+
+- 新增 `core/chat/history-edit.ts`：`list` / `pin` / `forget` / `summarize` 四动作。
+- `list` 返回 0 基索引、role、tokens、pinned、tool、preview；`pin` 设 `context.retention='required'`；`forget` 替换为占位文本并保留 `tool_call_id` 协议壳；`summarize` 对 >300 字内容机械截到 300 字。
+- 保护：index 0 system、已 pin、带 tool_calls 的 assistant、最后一条 user；每次最多 20 个索引。
+- `ToolDef.discovery.onDemand` 新增；onDemand 工具即使目录 schema 小也不自动进首轮工具面，必须 `discover_tools` / `enable_tools`。首轮工具面仍为 12 个（`probe:surface` 已确认）。
+- `history_edit` 用 `withHistoryEdit` 挂载；空工具面保持为空。
+- 测试 4 项全过：list、pin/forget、保护规则、onDemand 不进小目录。
+- 未决：`summarize` 是机械截断，不是计划里写的「调用模型生成摘要」；长上下文对照未跑，`long-context` 题只有约 600 行日志（约 1.4 万 tokens），未到「≥60k」加长版。
+
+### P4 SkillOpt-lite
+
+- 新增 `evals/skill-train/optimizer.ts`：优化器提示词、候选解析（JSON / 围栏）、变更行统计、校验（保留 frontmatter `name`、≤2000 tokens、≤6 变更行）。
+- 新增 `scripts/skill-train.ts`：baseline rollout → 一次优化器调用 → 校验 → 候选 rollout（训练题 + held-out）→ 严格提升且 held-out 不回退才接受；产物 `best_skill.md` / `candidate.md` / `diff.txt` / `report.md`。
+- 种子技能 `evals/skill-train/seeds/windows-file-edit-verify/SKILL.md`（先读、最小改、改完复核）。
+- `package.json` 增加 `skill:train`。
+- 单测 3 项全过；未做真实训练。
+
+### 质量门禁与纠错
+
+- P2/P3 首版 `history-edit.ts` 直接 import `../../kernel/tokens`，触发 `kernel/tests/dependency-boundary.spec.ts`：`core/chat/history-edit.ts bypasses plugin-sdk`。改为从 `../../kernel/plugin-sdk` 取 `estimateTokens` 与类型；`meter.ts` 同类问题一并改掉。
+- 修复后：typecheck 通过、复杂度门禁通过（`core/chat/agent.ts` 1,618 行函数 / 复杂度 340，未上调基线）、全量 **1,545 项（1,544 通过 / 0 失败 / 1 跳过）**。
+- `npm run probe:surface` 确认首轮工具面 12 个：`delete_file`、`discover_tools`、`edit_file`、`enable_tools`、`glob`、`grep`、`list_dir`、`powershell_execute`、`read_file`、`recall_tool_result`、`release_tools`、`write_file`。
+
+### 待真实模型回答的问题
+
+1. 8 题 × 5 次矩阵的通过率、平均调用/耗时、forcedFinal 次数与失败归因。
+2. `agent.meter` 开/关的 token、成本、可靠性差异；默认值是否维持 false。
+3. `history_edit` 在长上下文题上的收益；`summarize` 是否升级为模型摘要。
+4. 技能训练是否出现「训练题提升且 held-out 不回退」的候选；没有就保留种子技能，不强行合入。
+5. forced final 记 `interrupted` 的真实模型表现，是否需要额外的用户可见提示。
