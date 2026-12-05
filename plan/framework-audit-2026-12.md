@@ -263,6 +263,14 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 | `web-agent/core/**`、`web-agent/plugins/**` | 迁移到 `core-sdk` / `plugin-api`；legacy importer 0 |
 | `web-agent/server/http/chat-service.ts` | `ChatService` 13 成员拆为 `ChatRuntimePort` 6 + `ChatAdminPort` 2 |
 | `web-agent/server/routes/**`、`server/usecases/providers.ts` | 改用 `getChatRuntime`；`getPrompt()` 合并 system/runtime prompt |
+| `web-agent/kernel/loop.ts`、`run.ts`、`types.ts` | 删除 org/workOrder/teamCycle 字段与 `kind: 'society'`；删除 `ChildRunFallback` |
+| `web-agent/core/chat/agent.ts` | 删除 `taskTools` 关键词预选；删除死领域字段透传 |
+| `web-agent/core/parallel/index.ts`、`subagent/index.ts` | 删除派工 `contractId` 参数与 `assignmentContractId` 透传 |
+| `web-agent/server/run/**` | 删除 society 特判与死字段；上游错误保持可续跑，删除 `nonRecoverable` 分支 |
+| `web-agent/ui/src/workbench-api.ts` | 删除 600 行死组织/社会视图与 `/api/organization` 客户端方法 |
+| `web-agent/ui/src/run-api.ts`、`RunControls.tsx`、`RunDiagnostics.tsx` | 删除 society/workOrder UI 类型与展示；返工条件去掉死字段 |
+| `web-agent/server/tests/run-service.spec.ts`、`run-state.spec.ts` | 删除 society 专属测试；`terminalStatus` 去掉不可恢复参数 |
+| `web-agent/scripts/framework-audit.mjs` | 死领域统计排除 `db.ts` 的迁移 replay 兼容表，单独计 schema 债务 |
 
 ## 未决问题
 
