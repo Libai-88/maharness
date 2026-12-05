@@ -3,14 +3,14 @@
 直接处理文件、资料和轻量自动化任务，并通过插件持续扩展。底层保持 AI 原生 Agent 操作系统架构。
 
 > **模型自主决策 · 持久任务运行时 · 显式授权 · 可插拔工具与循环**
-> 只有内外之分：内部是唯一不变的 Agent 核心（kernel/）；其余一切能力均为可插拔组件——**现场写、现场加载、现场启停**。
+> 能力默认是插件，但内核、宿主服务与 UI 不是插件：内核只放契约、跨插件机制与进程级状态；持久 Run/租户事实由 host service 持有。边界见 [框架宪章](docs/FRAMEWORK-CHARTER.md)。
 
 ## 设计理念（详见 `docs/ARCHITECTURE.md`）
 
 | 信条 | 实现 |
 | --- | --- |
-| 内核只放机制与契约 | 6 个状态件（EventBus / Config / PluginLoader / Trace / Cache / Budget）+ 契约件（types / loop / service 等）+ 跨插件机制（快照、锁、沙箱、进程宿主、任务契约、重放、校验），当前 60 个源文件；判据见 [ADR 0006](../plan/adr/0006-kernel-scope.md)，具体能力全部在 core/ 与 plugins/，**连对话都是插件** |
-| 一切可插拔 | `plugins/` 目录现场写插件，保存即热加载，网页面板一键启停；能力、监听、服务、配置及已登记资源随卸载回收，外部副作用保留；**坏版本自动回滚**（事务性热重载，永不半加载） |
+| 内核只放机制与契约 | 契约件（types / loop / service / tool-contract / task-contract / model-schema）+ 机制件（bus / config / scope / trace / cache / budget / loader / snapshot / lock / sandbox / process host / replay / journal / validate）+ 进程级状态（Kernel / paths / secret-box / write-lock），当前 60 个源文件；判据见 [ADR 0006](../plan/adr/0006-kernel-scope.md) 与 [框架宪章](docs/FRAMEWORK-CHARTER.md)，具体能力在 core/ 与 plugins/，**连对话都是插件** |
+| 能力可插拔 | `plugins/` 目录现场写插件，保存即热加载，网页面板一键启停；能力、监听、服务、配置及已登记资源随卸载回收，外部副作用保留；**坏版本自动回滚**（事务性热重载，永不半加载）。core 是第一方能力，用户插件是第三方能力，两者走同一插件机制但信任等级不同 |
 | 全部自研 | Agent 循环、工具协议、插件机制、SSE 流式、缓存全部手写，零 agent 框架依赖 |
 | 分层有门禁 | `server/http`（传输）/ `server/usecases`（用例）/ `server/run`（执行器）/ `server/store`（端口+单写者）四层由 AST 边界测试固化；契约唯一来源 `contracts/api.ts` 生成 UI 类型并做字节比对；复杂度预算（文件 400 行 / 函数 60 行 / 圈复杂度 15）只降不升，见 [ADR 0007–0011](../plan/adr/index.md) |
 | 运行即轨迹 | 每次运行产生结构化 Trace：LLM 调用/工具调用/缓存命中，前端实时面板 + JSONL 审计 + 成本透明 |
@@ -49,7 +49,7 @@ npm run start:all  # 生产模式：构建前端后单端口启动 → http://lo
 - **工作台与事项**：用自然语言记录个人安排、新建或更新项目和笔记，关联资料，在专属会话执行并确认结果。工作台聚合今日事项、逾期提醒、待确认自动化、运行、产物、项目与笔记；完整工作台保留项目、笔记与复盘。见 [个人事项与工作台](docs/PERSONAL-ITEMS.md)。
 - **自动化**：用自然语言创建手动、单次、每日、工作日、每周、每月、文件变化或公开 URL 变化任务。一次性预约可立即生效；周期、文件和 URL 触发必须由用户确认。执行历史、下次运行和审批等待均在工作台与自动化页展示。
 - **AI 用户复盘**：在运行诊断或工作台主动选择已结束运行，由完成任务的同一模型读取精简事实和按需证据，评价能力发现、工具契约、状态反馈、错误恢复、效率与结果可用性。事实、AI 评分和人工校准分开保存；建议经人工采纳后进入体验问题池。
-- **已下线**：AI 劳动组织层与 AI 社会运行层（部门、制度版本、角色调度、组织账本）已于 2026-12 移除——它们偏离了「Agent 的工作环境」这个定位。历史验收记录留在 [AI 社会验收证据](docs/AI-SOCIETY-ACCEPTANCE.md)，仅供追溯。
+- **已下线**：AI 劳动组织层与 AI 社会运行层（部门、制度版本、角色调度、组织账本）已于 2026-12 移除——它们偏离了「Agent 的工作环境」这个定位。历史验收记录留在 [AI 社会验收证据](docs/AI-SOCIETY-ACCEPTANCE.md)，仅供追溯；数据库中的 17 张 `organization_*` 表仍作为已发布迁移的兼容层保留，领域代码已无读写者，删除需追加 v17 迁移（见 [框架审计](../plan/framework-audit-2026-12.md)）。
 - **对话**：输入消息，Enter 发送。Agent 会自动调用工具（读文件/写文件/列目录）并展示执行过程。
 - **模型切换**：右上角下拉切换已配置的 Provider 模型（DeepSeek/OpenAI/通义…）。
 - **会话模式**：普通模式自主执行；计划模式允许观察，变更操作等待批准；目标模式展示目标与进度，执行循环与普通模式相同。计划工具按需使用。
@@ -216,7 +216,7 @@ export default {
 
 ### Agent 自己写插件（自我扩展）
 
-**maharness 核心理念：万物都是插件，agent 可以自己定义自己。** 内置 `self-extend` 插件让 Agent 具备自我扩展能力：
+**能力默认是插件，agent 可以自己定义能力；但内核、宿主服务与 UI 不是插件。** 内置 `self-extend` 插件让 Agent 具备自我扩展能力：
 
 - `create_plugin` —— 由 Agent 调用：传入插件 id 与完整 `index.ts` 源码，自动生成 `plugin.json` 并写入 `plugins/`，热加载后回传状态；加载失败时回传错误信息供 Agent 修复迭代。
 - `plugin_status` —— 查看 `plugins/` 现场插件的加载状态 / 能力 / 错误。
@@ -304,7 +304,7 @@ Provider（`<NAME>_BASE_URL/API_KEY/MODEL` 自动发现，任意命名）之外�
 
 ```
 web-agent/
-├─ kernel/        # 薄内核（唯一不变）：bus / config / trace / cache / budget / plugin-loader / scope
+├─ kernel/        # 内核（只放契约、跨插件机制、进程级状态）：bus / config / trace / cache / budget / plugin-loader / scope
 │                 #   + shared（跨模块副本的共享单例）+ 三份契约：types / loop / service
 ├─ core/          # 核心插件（同样走插件机制；从内容快照目录加载，非用户插件目录）
 │  ├─ chat/       #   Agent 执行器（service:runner 默认实现）+ OpenAI/Anthropic/Ollama 三协议客户端

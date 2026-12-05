@@ -15,5 +15,6 @@
 | [0009](0009-contract-single-source.md) | 契约单一来源与前端类型生成 | accepted |
 | [0010](0010-routes-to-usecases.md) | 路由只做协议，编排下沉 usecases | accepted |
 | [0011](0011-complexity-budget.md) | 热点度量改用复杂度预算（基线只降不升） | accepted |
+| [0012](0012-framework-charter.md) | 框架宪章、插件 API 分层与公共面预算 | accepted |
 
 与本文关联的既有权威文档：威胁模型 [threat-model-v1.md](../threat-model-v1.md)、版本与兼容策略 [release-policy-v1.md](../release-policy-v1.md)、插件 manifest 兼容 [manifest-v1-compatibility.md](../manifest-v1-compatibility.md)、API 契约 [api-contract-v1.md](../api-contract-v1.md)、供应链策略 [supply-chain-policy-v1.md](../supply-chain-policy-v1.md)。

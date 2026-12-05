@@ -1,0 +1,14 @@
+{
+  "kernel.files": 60,
+  "kernel.lines": 13634,
+  "sdk.exportStatements": 43,
+  "sdk.exportModules": 41,
+  "coreSdkImporters": 48,
+  "chatService.members": 13,
+  "hostPorts.total": 25,
+  "staleDomain.total": 60,
+  "schema.organizationTables": 17,
+  "complexity.baselineFiles": 170,
+  "aiNative.routeIntentHeuristics": 2,
+  "docs.overclaims": 0
+}

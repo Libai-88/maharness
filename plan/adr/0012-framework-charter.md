@@ -1,0 +1,48 @@
+# ADR 0012：框架宪章与公共面预算
+
+## 背景
+
+`AI 原生脚手架`、`插件化设计`、`极简架构` 三个词在 README、ARCHITECTURE、HANDOFF 中反复出现，但此前没有可检查的定义，也没有预算：
+
+- `kernel/` 已有 60 个源文件、13,634 行；`plugin-loader.ts` 2,121 行；
+- `kernel/plugin-sdk.ts` 用 43 条导出语句摊开 41 个模块，48 个 core 文件依赖它；
+- `ChatService` 有 13 个成员，host ports 有 25 个方法；
+- 已下线的 organization / workOrder / teamCycle 仍留下 60 处引用与 17 张表；
+- 复杂度基线仍有 170 个超标文件；
+- `server/routes/index.ts` 仍有 2 个中文意图正则。
+
+这些数字说明：运行时机制是强项，但「公共面」和「概念边界」没有收口。继续加功能会把「插件化」变成「目录分离」，把「极简」变成「门禁冻结」。
+
+## 决策
+
+1. **采用 `web-agent/docs/FRAMEWORK-CHARTER.md` 作为三个概念的唯一规范定义。**  
+   AI 原生 = 模型判断、环境承担结构；插件化 = 窄契约 + 生命周期 + 权限 + 可逆效应；极简 = 内核不可约，不是功能少。
+
+2. **插件 API 分两层。**  
+   - `plugin-api`：稳定公共契约，只放类型、能力描述、工具/任务契约、服务键、错误/结果形状；用户插件只能依赖它。  
+   - `core-sdk` / `kernel/internal`：第一方 core 使用的运行时机制；不属于第三方插件契约。  
+   目标是把 `plugin-sdk` 的 41 个模块收成一个明确的公共清单；新增公共导出必须改 ADR。
+
+3. **host service 走按用例切分的窄端口。**  
+   `ChatService` 拆为 runtime / policy / admin 三个端口；`ExperiencePort` / `AutomationPort` 按用例拆分。server 不得通过「类型相同的对象」拿到 core 的内部函数。
+
+4. **内核新增文件必须登记身份。**  
+   每个 `kernel/*.ts` 必须属于 ADR 0006 的三类之一：契约、跨插件机制、进程级状态。提交说明写一句属于哪一类；不属于任何一类就先放 `core/` 或 `server/`。
+
+5. **公共面预算只降不升。**  
+   `plan/framework-baseline.json` 登记 kernel 文件/行数、SDK 导出、core importer、ChatService 成员、host port 方法、死领域引用、organization 表、复杂度基线、路由意图正则、文档过时口径。  
+   `npm run check:framework` 在 CI 中校验；新增必须显式更新基线并写 ADR，能删就下调。
+
+6. **文档只描述当前代码。**  
+   已下线能力必须标注「已下线/历史/兼容」，不能继续写成当前能力；死链必须删除；历史验收数字必须标注日期与失效条件。
+
+## 后果
+
+- 本轮新增 `FRAMEWORK-CHARTER.md`、`framework-audit.mjs`、`framework-baseline.json`，并把 `check:framework` 接入 `check:quality`。
+- P1/P2 迁移期间，`plugin-sdk` 仍可用；但新增 core 代码应优先使用未来的 `plugin-api`，不得继续扩大 barrel。
+- `check:framework` 只冻结当前边界，不代表当前边界正确；基线中的 60 处死领域引用、17 张表、170 个复杂度超标文件都是待偿还债务，不是目标。
+- 文档中的「薄内核」「万物都是插件」不再作为主口号；改用「只放机制与契约」「能力默认是插件，但内核/宿主/UI 不是插件」。
+
+## 回滚
+
+本 ADR 只新增规范、审计脚本与预算，不改变运行时行为；回滚即删除新文档/脚本/基线，并恢复旧文案。P1/P2 的具体代码迁移各自另立 ADR 或提交说明，不能借本 ADR 一次性重写。

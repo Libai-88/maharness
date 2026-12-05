@@ -1,4 +1,4 @@
-# maharness v3 架构
+# maharness 架构（v4）
 
 maharness 是面向办公、学习和轻量自动化的 AI 工作台，同时保持 AI 原生 Agent 操作系统内核。模型负责选择方法，运行时负责提供事实、能力、资源和授权边界。Agent 循环可替换；文件、命令、浏览器、搜索、记忆、技能、委派、自扩展、个人事项、自动化与产品入口均由插件或运行服务提供。
 
@@ -20,7 +20,7 @@ React 界面 / HTTP API
 
 内核不是"越薄越好"，而是**只放机制与契约**：契约（types / loop / service / tool-contract / task-contract / model-schema）、跨插件机制（bus、config、scope、trace、cache、budget、loader、snapshot、lock、sandbox、process host、replay、journal、validate）、进程级状态（内核实例、运行目录、密钥盒、写锁）。当前共 60 个源文件。任何描述具体业务的模块不进内核，判据与新增文件的登记要求见 [ADR 0006](../../plan/adr/0006-kernel-scope.md)。
 
-`core/chat/` 提供默认循环、工具执行器和组合调用代理；`core/self-extend/` 提供任务插件运行服务。`server/` 负责 HTTP、认证、SQLite、任务生命周期以及 AI 社会/劳动组织等宿主服务；`server/host/container.ts` 统一装配宿主服务，`server/host/ports.ts` 定义路由可见的窄接口，`server/host/adapters/` 是 server 访问 core 的唯一入口。v4 起 `server/` 内部再分四层：`server/http/`（传输工具：作用域、SSE、SSRF 与安全校验、命令执行、对话服务）、`server/usecases/`（用例编排，不碰 req/res，错误用 `UsecaseError` 表达 HTTP 语义）、`server/run/`（run 引擎：状态收敛、事件 journal、用量账本、断点恢复、执行器）、`server/store/`（仓储端口、SQLite 适配器与进程内单写者），`server/routes/` 只做协议与状态码映射，`server/routes/shared.ts` 是 18 行 barrel（判据见 [ADR 0008](../../plan/adr/0008-run-engine-layering.md) / [ADR 0010](../../plan/adr/0010-routes-to-usecases.md)）。领域实现位于 `server/services/society/`（`policy.ts` 制度策略、`selection.ts` 角色选择、`health.ts` 社会观察指标、`snapshot.ts` 只读投影、`experiments.ts` 配对实验、`institutions.ts` 制度与基础角色、`types.ts` 共享类型、`index.ts` 调度与生命周期）、`server/services/organization/`（`service.ts` 契约与交付、`projections.ts` 评分卡与福祉）和 `server/services/experience/`（`facts.ts` 事实账本、`shared.ts` 通用助手）。宿主服务不是可热插拔插件，必须通过显式服务接口访问 RunService、Store 与组织事实。`ui/` 展示持久状态与用户授权入口。
+`core/chat/` 提供默认循环、工具执行器和组合调用代理；`core/self-extend/` 提供任务插件运行服务。`server/` 负责 HTTP、认证、SQLite、任务生命周期与体验复盘等宿主服务；`server/host/container.ts` 统一装配宿主服务，`server/host/ports.ts` 定义路由可见的窄接口，`server/host/adapters/` 是 server 访问 core 的唯一入口。v4 起 `server/` 内部再分四层：`server/http/`（传输工具：作用域、SSE、SSRF 与安全校验、命令执行、对话服务）、`server/usecases/`（用例编排，不碰 req/res，错误用 `UsecaseError` 表达 HTTP 语义）、`server/run/`（run 引擎：状态收敛、事件 journal、用量账本、断点恢复、执行器）、`server/store/`（仓储端口、SQLite 适配器与进程内单写者），`server/routes/` 只做协议与状态码映射，`server/routes/shared.ts` 是 18 行 barrel（判据见 [ADR 0008](../../plan/adr/0008-run-engine-layering.md) / [ADR 0010](../../plan/adr/0010-routes-to-usecases.md)）。体验复盘实现位于 `server/services/experience/`（`facts.ts` 事实账本、`shared.ts` 通用助手）。AI 劳动组织层与 AI 社会运行层已于 2026-12 下线：`server/services/society/`、`server/services/organization/` 与 `?view=society` 入口均已移除；数据库中的 `organization_*` 历史表仅作为已发布迁移的兼容层保留，领域代码已无读写者，删除需追加新迁移（见 [框架审计](../../plan/framework-audit-2026-12.md)）。宿主服务不是可热插拔插件，必须通过显式服务接口访问 RunService、Store 与持久事实。`ui/` 展示持久状态与用户授权入口。
 
 服务端与 UI 的类型契约只有一个来源：`contracts/api.ts`（零 import 的纯类型文件），由 `scripts/check-contracts.mjs --write` 逐字生成 `ui/src/generated/contracts.ts`，CI 做字节比对；`ui/src/types.ts` 只 re-export 生成物并保留 UI 专有类型（[ADR 0009](../../plan/adr/0009-contract-single-source.md)）。存储侧以 `server/store/ports.ts` 的聚合根端口（`SessionPort` / `ProviderPort` / `ModelPort` / `RunPort` / `TenantPort`）作为服务层依赖面，`server/store/sqlite.ts` 是当前适配器；所有 run 写事务经 `server/store/write-queue.ts` 的进程内单写者串行，`SQLITE_BUSY` 只重试一次（[ADR 0007](../../plan/adr/0007-deployment-envelope.md)）。结构性预算由 `scripts/check-complexity.mjs`（文件 400 行 / 函数 60 行 / 圈复杂度 15 / 导出 12，基线只降不升）与 `kernel/tests/dependency-boundary.spec.ts`（`npm run check:boundaries`）共同守护（[ADR 0011](../../plan/adr/0011-complexity-budget.md)）。
 
@@ -110,23 +110,21 @@ AI 用户是实际完成任务的模型。人类在运行诊断或工作台主�
 
 复盘默认使用不超过 3,800 token 的快速路径。存在异常、冲突或证据不足时使用证据规划和结论两步的聚焦路径，单 Run 不超过 9,200 token，多 Run 不超过 11,500 token。Provider 报告的推理 token 一并计入总预算。服务端只读取调用方租户、当前工作区和所选 Run 的证据；超长内容使用引用定位，不把完整 Trace 默认送入模型。输出不合格或预算耗尽直接保留失败状态，不自动重试消耗费用。
 
-## AI 劳动组织
+## 已下线的 AI 劳动组织 / 社会运行层
 
-`OrganizationService` 把根 Run 接入 `WorkOrder`，默认建立单角色 `AssignmentContract`，并在任务结束时生成 `WorkReceipt`。团队不是默认执行方式：只有 2 至 5 个独立分支、互不重叠的产物与验收、同 Provider/模型、硬预算且费用合理时，`team_create` 才进入模型工具集合。人类明确要求组织执行时可以放宽自动成本比，但不能绕过结构、权限、审批或硬预算约束。
+AI 劳动组织层与 AI 社会运行层（部门、制度版本、角色调度、组织账本、社会任务）已于 2026-12 下线。它们曾把 Agent 的工作环境扩展成组织治理，偏离了「模型的工作环境」这个定位；当前架构不再包含 `OrganizationService`、`WorkOrder`、`AssignmentContract`、`WorkReceipt`、`?view=society` 入口或相关路由。
 
-持久角色、契约、工作账本、异常、回执与制度提案按项目保存，全部按租户隔离。角色履历从已完成契约和 Run 事实计算，少量样本只显示置信度，不产生高置信排名。子 Run 必须携带 `assignmentContractId`，工具权限只收窄；父任务预算使用达到 80% 后停止启动新分支，100% 后熔断新模型调用，连续失败或收益消失时回退单角色并保留已完成产物。
-
-工作台同时承载 AI 社会运行层：部门、持久角色、制度版本、六因子角色选择、福利退避、瓶颈、三级预算、排队与待批任务直接可经营。机构调度不要求主 Agent 参与，每个获批分工直接启动独立 Run；契约依赖完成后继续推进，全部交付后才进入人工验收。项目组织视图继续展示角色、契约、证据、异常、履历和交接；工作台中的社会视图负责制度与资源治理。AI 福祉仅表示并发负载、上下文压力、失败、等待、返工和恢复条件。详细边界见 [AI 社会运行层](AI-SOCIETY.md) 与 [AI 劳动组织](AI-ORGANIZATION.md)。
+历史验收记录保留在 [AI 社会验收证据](AI-SOCIETY-ACCEPTANCE.md)，仅供追溯；不再作为当前能力文档。数据库 schema 16 中的 17 张 `organization_*` 表仅用于兼容已发布迁移，领域代码已无读写者；删除需要追加 v17 迁移，不能直接改写已发布迁移。
 
 ## 数据与验证
 
-SQLite schema 16 保存既有会话、Run、文件、事项、插件授权、审批、自动化、Run 来源与 AI 复盘，并包含工作单、角色、团队周期、分工契约、账本、回执、异常、制度提案、部门制度、社会任务、机构调度、角色记忆、交流关系、制度/角色/评价标准版本审计、不可变的社会生命周期审计与 `schema_migrations` 迁移审计。系统社会任务的工作单直接绑定分工 Run，不要求伪造聊天根 Run。迁移前保留数据库、配置和插件清单备份；版本化迁移在事务内执行，失败不启动新执行。迁移由 `server/migrations/` 下的不可变 SQL 文件与 `manifest.json` 校验和驱动，`schema_migrations` 记录已应用版本；已发布迁移文件不可修改，修改旧迁移或 schema 必须追加新版本并说明原因。最低支持 v15，v14 及更低版本拒绝打开。
+SQLite schema 16 保存会话、Run、文件、事项、插件授权、审批、自动化、Run 来源、体验复盘与 `schema_migrations` 迁移审计。`organization_*` 历史表仍在 schema 中，仅用于兼容已发布迁移；领域代码已无读写者，删除需追加 v17 迁移并在 ADR 中说明。迁移前保留数据库、配置和插件清单备份；版本化迁移在事务内执行，失败不启动新执行。迁移由 `server/migrations/` 下的不可变 SQL 文件与 `manifest.json` 校验和驱动，`schema_migrations` 记录已应用版本；已发布迁移文件不可修改，修改旧迁移或 schema 必须追加新版本并说明原因。最低支持 v15，v14 及更低版本拒绝打开。
 
 接口见 [运行时与插件契约 v3](RUNTIME-V2.md)。确定性回归由 npm test、npm run test:security、npm run selftest、npm run eval:ci 与浏览器 E2E 执行。真实模型验收使用当前已配置的单一模型和既有预算，样本、调用回执、源码指纹与门禁结果分开保存。
 
 ## AI 原生脚手架（设计前提）
 
-这是判断「一个功能该不该加」的上位原则，优先于任何具体模块的便利性。
+完整定义、边界矩阵、预算与准入规则见 [框架宪章](FRAMEWORK-CHARTER.md)。以下是判断「一个功能该不该加」的上位原则，优先于任何具体模块的便利性。
 
 - **环境承担结构，模型承担判断。** 能靠工具、契约、账本、审批表达的，不靠提示词劝告；提示词不承担强制力。规则只写运行时能执行的部分（路径、审批、预算、副作用等级），不写「要仔细」「要认真」这类胎教。
 - **契约在调用点可读，不塞进系统提示。** 模型不需要背源码：工具目录提供简短检索 + 完整契约读取 + 加载/释放，需要时自己取。系统提示只放「怎么在这个环境里工作」，不放某个模块的实现细节。

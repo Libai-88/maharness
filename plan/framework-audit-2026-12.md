@@ -1,0 +1,257 @@
+# 框架审计与整改基线（2026-12-05）
+
+## 目的
+
+用户要求把重点从 UI 切回 `maharness` 框架本身，明确并落实三件事：
+
+- 何为 AI 原生脚手架；
+- 何为插件化设计；
+- 何为极简架构。
+
+本审计不复述愿景，只核对**代码与文档是否真的符合这三个概念**。  
+规范定义与准入规则见 [框架宪章](../web-agent/docs/FRAMEWORK-CHARTER.md)；本文件保留当前证据、整改顺序和未决事项。
+
+## 方法
+
+- 代码：`D:\DEEPSEEK\maharness\web-agent`，分支 `feat/agent-os-reset`，HEAD `92d8b32`。
+- 审计脚本：`cd web-agent && npm run audit:framework`（本次新增）。
+- 统计口径：生产源文件，排除 `tests/`、`@hash` 快照、`node_modules`、`dist`；行数为物理行。
+- 复杂度：`npm run check:complexity` 与 `plan/complexity-baseline.json`。
+- 边界：`kernel/tests/dependency-boundary.spec.ts`、`server/tests/boundary.spec.ts`、`server/tests/layering.spec.ts`。
+- 本轮验证：`npm test` 通过（1547 个用例，1546 通过、1 跳过、0 失败）；`npm run typecheck`、`check:boundaries`、`check:contracts`、`check:complexity`、`check:framework` 均通过。
+
+## 基线数字
+
+| 指标 | 当前值 |
+| --- | --- |
+| `kernel/` | 60 文件 / 13,634 行 |
+| `core/` | 59 文件 / 21,402 行 |
+| `server/` | 100 文件 / 17,944 行 |
+| `ui/src/` | 123 文件 / 25,560 行 |
+| `plugins/` | 3 文件 / 882 行（2 个用户插件） |
+| `kernel/plugin-sdk.ts` | 43 条导出语句 / 41 个模块 |
+| `core/` 中 import `plugin-sdk` | 48 文件 |
+| `ChatService` 成员 | 13 |
+| `server/host/ports.ts` | Experience 15 + Automation 10 = 25 方法 |
+| 已下线领域引用 | 60（kernel 20 / core 11 / server 17 / ui 12） |
+| `organization_*` 表 | 17 |
+| 复杂度基线超标文件 | 170 |
+| `server/routes/index.ts` 意图正则 | 2（`documentPath`、`simpleObservation`） |
+| 文档过时口径 | 0（修正前 7 处） |
+
+最大的 kernel 文件：
+
+| 行数 | 文件 |
+| --- | --- |
+| 2,121 | `kernel/plugin-loader.ts` |
+| 1,039 | `kernel/types.ts` |
+| 1,019 | `kernel/cache.ts` |
+| 817 | `kernel/skillsSync.ts` |
+| 693 | `kernel/trace.ts` |
+| 558 | `kernel/plugin-process.ts` |
+| 531 | `kernel/plugin-process-host.ts` |
+| 468 | `kernel/rules.ts` |
+| 460 | `kernel/fssearch.ts` |
+| 329 | `kernel/bus.ts` |
+
+## 关键发现
+
+### 1. 「薄内核」已经与事实不符，继续使用这个词会误导新代码
+
+根 `README.md` 仍写「薄内核 · 全插件化」，`web-agent/README.md` 仍写「6 个状态件 + 契约件 + 跨插件机制，当前 60 个源文件」。  
+ADR 0006 已经改为「内核不是越薄越好，而是只放机制与契约」，但 README 没有同步。
+
+现实是：kernel 60 文件、13.6k 行，最大的 `plugin-loader.ts` 2,121 行，`types.ts` 1,039 行，`cache.ts` 1,019 行。  
+**结论：保留「只放机制与契约」的判据，删除「薄」作为主口号。**
+
+### 2. `plugin-sdk` 是内核实现的总 barrel，不是窄契约
+
+`kernel/plugin-sdk.ts` 只有 54 行，却用 43 条 `export` 语句把 41 个模块全部摊开：
+
+- 契约类：`types`、`loop`、`tool-contract`、`task-contract`、`model-schema`、`run`；
+- 机制类：`cache`、`budget`、`trace`、`plugin-loader`、`plugin-process`、`plugin-snapshot`、`sandbox`、`write-lock`；
+- 业务/工具类：`skillsSync`、`fssearch`、`history-tools`、`material`、`rules`、`modelCatalog`、`provider-gateway`。
+
+48 个 core 文件 import 这个 barrel。  
+「插件只依赖公共契约」在形式上成立，在语义上仍是「插件可以依赖几乎整个内核」。  
+**结论：必须拆成稳定的 `plugin-api` 与第一方 core 使用的内部运行时 SDK；否则插件化只是目录分离。**
+
+### 3. `ChatService` 不是端口，是把对话插件的内部类型抄了一遍
+
+`server/http/chat-service.ts` 的 `ChatService` 有 13 个成员，其中：
+
+- `compactHistory`、`annotateToolDef`、`routeForTask` 是对话插件的实现函数；
+- `MODE_PROMPTS`、`ROLE_READONLY_TOOLS`、`validateCheckpointHistory` 是策略常量/校验；
+- `getRuntimePrompt`、`getUserContext`、`listApprovals` 是运行时状态。
+
+server 确实没有直接 import `core/chat`，但它在语义上依赖这些内部结构。  
+`server/host/ports.ts` 对 Experience/Automation 做了 `Pick<Service, ...>`，方向是对的，但 15 + 10 个方法仍偏宽。  
+**结论：host port 需要按用例切分；ChatService 需要拆成 runtime / policy / admin 三个窄端口。**
+
+### 4. 路由层仍用中文正则猜任务意图，并给系统提示打补丁
+
+`server/routes/index.ts` 第 103-117 行：
+
+- 用正则从用户 objective 里抓 `docx/xlsx/pptx/pdf/csv` 路径；
+- 用 `simpleObservation` 判断「是不是父任务、有没有材料/验收、是不是查看工作区/搜索文本、有没有写入/创建/删除/修改/执行/分工/并行」；
+- 据此过滤 persona 与技能建议；
+- 第 154 行再追加一条「这项任务已给出文档相对路径，先直接调用 read_document_content」的系统提示。
+
+这是 AI 原生脚手架最直接的反例：模型还没开始判断，运行时已经用关键词替它选了路。  
+它也是脆弱的：用户说「帮我看看这个 PDF」和「阅读 report.pdf」会走不同路径；英文、别名、附件路径都会漏。  
+**结论：P4 删除这两个正则与特殊提示；把路径作为材料上下文或工具输入，让模型自己决定。**
+
+### 5. 系统提示仍承担工具选择说明
+
+`core/chat/index.ts` 的 `makeBasePrompt()` 当前包含：
+
+- 身份与运行时说明；
+- 「优先使用原生 tool_call」；
+- 「文件定位用 glob，正文匹配用 grep」；
+- 「路径已知的 Office/PDF 直接用 read_document_content」；
+- 「用户指定多个角色分别交付时，先建分工契约」；
+- 恢复账本语义。
+
+恢复语义是必要的环境手册，测试也锁了它（`core/chat/tests/base-prompt.spec.ts`）。  
+但工具选择偏好应优先由工具描述、能力索引和运行时事实表达；否则每加一个工具就要改系统提示，提示词会继续膨胀。  
+**结论：P4 把工具选择说明迁到工具描述/能力索引；系统提示只保留身份、环境、审批、恢复、验收。**
+
+### 6. 已下线的 AI 劳动组织/社会层仍留在内核契约、Run 链路和 UI 类型里
+
+`kernel/loop.ts` 第 37-40、162-165 行仍有：
+
+- `workOrderId`
+- `assignmentContractId`
+- `organizationRoleId`
+- `teamCycleId`
+
+`kernel/run.ts` 仍有 `kind: 'society'`；`server/run/executor-flow.ts` 把这些字段传给 runner；`server/routes/runs.ts` 的 summary 仍返回 `workOrderId`；UI `run-api.ts` / `workbench-api.ts` 仍有对应类型。  
+**结论：这些不是「历史文档」，是活着的类型契约；必须按 P3 清理。**
+
+### 7. 17 张 organization 表仍在 schema 里，文档却说「已移除」
+
+`server/migrations/001_v15_baseline.sql` 有 17 张 `organization_*` 表；`server/db.ts` 第 188-199 行为迁移 replay 保留 `organization_society_tasks_v1`。  
+代码注释明确说「领域代码已无读写者，表删除留待后续迁移」，所以这是**已知兼容债务**，不是偷偷留下的代码。  
+但 README 写「已于 2026-12 移除」，ARCHITECTURE 仍把社会层写成当前能力，HANDOFF 仍把 `?view=society` 当入口。  
+**结论：文档必须区分「领域代码已移除」与「历史表待迁移删除」；P3 追加 v17 迁移。**
+
+### 8. ARCHITECTURE 文档包含已不存在目录与死链
+
+`web-agent/docs/ARCHITECTURE.md` 第 23 行仍写：
+
+- `server/services/society/`（不存在）
+- `server/services/organization/`（不存在）
+
+第 113-119 行仍用「AI 劳动组织」描述 `OrganizationService`、`WorkOrder`、`AssignmentContract`、`WorkReceipt`；第 119 行链接 `AI-SOCIETY.md`、`AI-ORGANIZATION.md`，两个文件都不存在（只剩 `AI-SOCIETY-ACCEPTANCE.md`）。  
+第 123 行仍说 schema 16 包含工作单、角色、团队周期、社会任务等表——表确实还在，但这是兼容债务，不是当前能力。  
+**结论：P0 修正文档；保留历史验收链接，但明确标注「已下线，仅供追溯」。**
+
+### 9. 版本口径漂移
+
+- `docs/AI-NATIVE-V2.md` 第 35 行仍写「数据库 schema 为 15」；实际 `Store.DB_SCHEMA_VERSION` 为 16。
+- `HANDOFF.md` 的验收数字是 2026-11-23 快照（1610 单测、133 E2E、186 复杂度基线）；当前审计是 170 个复杂度超标文件，不能把旧数字当现状。
+- `README.md` 仍写 `0.2.0`、插件 API `3.0.0`、schema 16；版本本身没错，但需要与 CHANGELOG/代码一致。
+
+**结论：文档只描述当前代码；历史数字保留但标注日期与失效条件。**
+
+### 10. 「极简」目前主要靠门禁冻结，不是架构收口
+
+复杂度门禁阈值：文件 400 行 / 函数 60 行 / 圈复杂度 15 / 导出 12；基线 170 个超标文件，只降不升。  
+这意味着：
+
+- 新文件超标会失败；
+- 老文件可以继续存在，只要不更糟；
+- 「170 个超标文件」本身就是架构债务，不是达标状态。
+
+**结论：极简需要一个「内核身份登记 + 公共面预算 + 死领域清零」的组合，而不只是复杂度门禁。**
+
+## 已经做对的部分
+
+审计不是全盘否定。以下资产应保留，不要在以「极简」为名的重构中拆掉：
+
+- `PluginLoader` 的生命周期状态机、超时、熔断、事务性热重载、EffectScope、快照、锁、进程宿主。
+- 工具结果契约：`ok/data`、`evidence`、`truncated/resultRef`、`failure.code/retryable/outcome`。
+- 检查点、副作用账本、未知副作用禁止自动重放、结果分页读取。
+- 审批、取消、预算、模型调用账本、Trace、运行诊断。
+- `contracts/api.ts` 单一契约源 + UI 类型字节比对。
+- `server/tests/boundary.spec.ts`、`layering.spec.ts`、`kernel/tests/dependency-boundary.spec.ts`。
+- core/plugins 不得深层 import kernel 的 AST 门禁。
+
+这些是「机制」层的真资产；问题在「契约面」与「边界定义」，不是机制本身。
+
+## 整改顺序
+
+### P0：文档真实性与审计基线（本轮）
+
+- 新增 `web-agent/docs/FRAMEWORK-CHARTER.md`。
+- 新增 `web-agent/scripts/framework-audit.mjs` 与 `plan/framework-baseline.json`。
+- 修正 README / ARCHITECTURE / AI-NATIVE / HANDOFF 的过时口径与死链。
+- 不修改 schema、不修改运行逻辑。
+- 验收：`npm run audit:framework` 输出基线；`npm run check:framework` 通过；文档过时口径为 0。
+
+### P1：插件 SDK 收窄
+
+- 新增 `kernel/plugin-api.ts`：稳定契约、能力描述、工具/任务契约、服务键、错误/结果形状。
+- 将运行时模块迁到 `kernel/core-sdk.ts` 或 `kernel/internal/*`；用户插件只允许 `plugin-api`。
+- 导出快照测试锁住 `plugin-api`；新增导出必须改 ADR。
+- 验收：`plugin-sdk` 导出模块从 41 降到一个明确清单；core 的 48 个 importer 分批迁移；typecheck + 全量测试通过。
+
+### P2：host 端口收窄
+
+- `ChatService` 拆成 `ChatRuntimePort` / `ChatPolicyPort` / `ChatAdminPort`。
+- `ExperiencePort` / `AutomationPort` 按用例拆分。
+- 验收：server 路由只依赖自己用例需要的端口；`ChatService` 成员从 13 降到 6 以内；boundary/layering 通过。
+
+### P3：死领域清理与内核减重
+
+- 从 `kernel/loop.ts`、`kernel/run.ts`、`kernel/types.ts` 删除 org/workOrder/teamCycle 字段与 `kind: 'society'`。
+- 同步清理 server/UI 类型与 run summary。
+- 追加 v17 迁移删除 17 张 `organization_*` 表；删除 `server/db.ts` 的 replay 兼容建表。
+- 评估 `skillsSync`、`rules`、`fssearch`、`history-tools`、`material` 的归属。
+- 验收：死领域引用 0；organization 表 0；kernel 文件数/行数下降；全量测试与迁移测试通过。
+
+### P4：AI 原生边界收口
+
+- 删除 `server/routes/index.ts` 的 `documentPath` / `simpleObservation` 正则与特殊提示。
+- 把工具选择说明从 `makeBasePrompt()` 移到工具描述/能力索引。
+- 建立「同一任务、不同模型」的统一验收回放。
+- 验收：路由层意图正则 0；基础提示只写环境手册；同一验收口径可复现。
+
+## 本轮改动清单
+
+| 文件 | 改动 |
+| --- | --- |
+| `web-agent/docs/FRAMEWORK-CHARTER.md` | 新增：三个概念的定义、边界矩阵、预算、准入问题 |
+| `web-agent/scripts/framework-audit.mjs` | 新增：可重复审计，支持 `--json` / `--check` / `--update-baseline` |
+| `plan/framework-baseline.json` | 新增：只降不升的框架预算基线 |
+| `README.md` | 修正「薄内核 / 万物都是插件」口径与死链 |
+| `web-agent/README.md` | 修正「6 个状态件」口径，指向宪章 |
+| `web-agent/docs/ARCHITECTURE.md` | 删除已下线社会/组织当前能力描述，修正 schema 说明 |
+| `web-agent/docs/AI-NATIVE-V2.md` | schema 15 → 16，标注社会层已下线 |
+| `HANDOFF.md` | 增加 2026-12-05 审计注记，标记历史口径 |
+| `web-agent/package.json` | 新增 `audit:framework` / `check:framework` |
+
+## 未决问题
+
+1. **core 插件是否允许热替换？**  
+   当前 core 也由 `PluginLoader` 加载，但 `chat` 是 `essential: true`。建议明确：core 是「随版本发布、可替换但不默认热写」的第一方能力；用户插件与 core 使用同一 API，但信任等级不同。
+
+2. **organization 表是删还是留？**  
+   代码已无读写者；建议追加 v17 迁移删除，保留历史验收文档。若担心旧库回滚，可先保留一版只读备份，再删表。
+
+3. **kernel 文件数目标是多少？**  
+   不建议拍一个拍脑袋的数字。先做「三类身份登记」，把不属于三类的迁出；文件数自然下降。预算先冻结在 60，只降不升。
+
+4. **是否保留 `server/services/experience/`？**  
+   它是宿主服务，拥有持久事实，不应做成插件；但端口需要按用例收窄。建议保留，归入 `server/host/` 边界。
+
+## 结论
+
+当前 maharness 不是「假插件化」，而是「真机制 + 宽契约 + 未收口的内核」。  
+最值得做的不是再写一份架构宣言，而是三件事：
+
+1. 把 `plugin-sdk` 从 41 个模块收成真正的公共契约；
+2. 把 host 端口从「实现类型抄写」收成按用例切分的窄端口；
+3. 把已下线领域从内核契约、Run 链路、schema 和文档里彻底清掉。
+
+这三件事做完，「AI 原生 / 插件化 / 极简」才不是三个形容词，而是三条能失败的门禁。
