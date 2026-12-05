@@ -24,6 +24,7 @@
     "plugin:lock:verify": "tsx scripts/plugin-lock.ts verify",
     "plugin:lock:sign": "tsx scripts/plugin-lock.ts sign",
     "skill:eval": "tsx scripts/skill-eval.ts",
+    "skill:train": "tsx scripts/skill-train.ts",
     "skill:lock:verify": "tsx scripts/skill-lock.ts verify",
     "skill:lock:sign": "tsx scripts/skill-lock.ts sign",
     "tenant:backup": "tsx scripts/tenant-workspace.ts backup",

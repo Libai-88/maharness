@@ -211,10 +211,11 @@ function structuralChecks(task: TaskPack, sample: Sample): Check[] {
   return checks;
 }
 
-export async function runCase(model: string, task: TaskPack, dir: string, config: LoopConfig): Promise<Sample> {
+export async function runCase(model: string, task: TaskPack, dir: string, config: LoopConfig, prepare?: (dir: string) => void): Promise<Sample> {
   const workspace = join(dir, 'workspace');
   mkdirSync(workspace, { recursive: true });
   task.setup(workspace);
+  prepare?.(dir);
   const sample = newSample(model, task);
   const started = Date.now();
   const callLimit = Math.max(4, task.maxCalls ?? config.maxCalls);
