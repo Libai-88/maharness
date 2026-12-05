@@ -344,7 +344,7 @@ export default memo(function Sidebar({
       <SidebarHeader className="h-14 flex-row items-center gap-2.5 px-4">
         <BrandStroke size={28} />
         <div className="min-w-0">
-          <div className="truncate"><BrandWordmark className="text-[25px]" /></div>
+          <div className="truncate"><BrandWordmark className="text-[27px]" /></div>
           <div className="mt-1 text-[9px] leading-none tracking-[0.16em] text-muted-foreground uppercase">Agent workspace</div>
         </div>
       </SidebarHeader>

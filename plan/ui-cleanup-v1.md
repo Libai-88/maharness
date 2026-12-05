@@ -190,23 +190,30 @@ FreeHand 的“克制”不是把所有东西磨平成灰底黑字，而是三�
 
 ## 第四轮：独立品牌手写字标（2026-12-05）
 
-触发：用户认为空状态页的 `maharness` 仍是规整的排版文字，要求像 FreeHand 一样有单独设计的品牌手写体。
+触发：用户认为空状态页的 `maharness` 仍是规整的排版文字，要求像 FreeHand 一样有单独设计的品牌手写体；第一版交付后补充“笔迹太规矩了”。
 
 ### 诊断
 
 - 第三轮的 Instrument Serif 解决了“像杂志刊头”的问题，但 wordmark 仍是被排版出来的文本，缺少手写笔迹的个性。
 - 品牌字标需要专用字形、可缩放的收笔记号，以及与 `BrandStroke` 的呼应；不能把正文或全站标题都换成手写体。
+- 第一版选 Kalam 400 后，清楚但字面仍接近字库，缺少笔势的倾斜、粗细对比和连笔；需要更接近签名而不是“手写字体样例”。
+
+### 反馈修正
+
+- 第一版 Kalam 400 的取舍是“先保证可读”，但用户要的是品牌个性，不是另一套正文字体。
+- 改为 Kaushan Script：笔画更斜、粗细对比更强、字与字之间有笔势呼应，仍能一眼读出 `maharness`。
+- 字标尺寸随字体的 x-height 上调：桌面 84px、移动 54px、侧栏 27px；`BrandStroke` 保持原尺寸，避免头重脚轻。
 
 ### 本轮落地
 
-- 新增自托管 Kalam Regular（OFL，`public/fonts/kalam-regular-latin.woff2`，22 KB），只用于 `maharness` 字标。
-- 新增 `brand/BrandWordmark.tsx`：Kalam 400 手写 `maharness` + 末尾品牌渐变圆点；圆点用 `em` 随字号缩放，浅/深色继承文字色。
-- 首页 lockup 改为桌面 76px、移动 50px；侧栏字标 25px；`BrandStroke` 尺寸不变。
+- 新增自托管 Kaushan Script（OFL，`public/fonts/kaushan-script-latin.woff2`，34 KB），只用于 `maharness` 字标。
+- 新增 `brand/BrandWordmark.tsx`：Kaushan Script 手写 `maharness` + 末尾品牌渐变圆点；圆点用 `em` 随字号缩放，浅/深色继承文字色。
+- 首页 lockup 改为桌面 84px、移动 54px；侧栏字标 27px。
 - 展示衬线 Instrument Serif 继续用于英文题眼，形成“手写品牌 / 衬线题眼 / Geist 正文”的三级对比。
 
 ### 取舍
 
-- 比较 Caveat 600/700、Kalam 700、Lugrasimo：Caveat 偏轻，Lugrasimo 仍像排印，Kalam 700 过重；Kalam 400 保留手写感又不压过页面。
+- 比较 Caveat 600/700、Caveat Brush、Kalam 400/700、Kaushan Script、Sriracha、Yellowtail、Permanent Marker、Lugrasimo：Caveat 偏轻，Caveat Brush 偏圆，Kalam 仍像字库，Sriracha 太圆，Yellowtail 太复古，Permanent Marker 太硬，Lugrasimo 仍偏排印；Kaushan 的笔势最接近“签字”，又不牺牲可读性。
 - 试过字标尾笔与下划线，都会变成游离笔画；最终只保留圆点，和 `BrandStroke` 的金色中心点形成呼应。
 - 字标不参与正文和页面标题，避免全站手账化。
 
@@ -215,4 +222,4 @@ FreeHand 的“克制”不是把所有东西磨平成灰底黑字，而是三�
 - UI typecheck / build、web-agent typecheck 通过。
 - UI E2E 125/125 通过（含 axe 首屏、浅/深三主题、390/900/1440、设置/看板/工作台）。
 - `check:complexity`、`check:contracts`、`check:boundaries` 通过。
-- 构建体积：`main` 248.88 KB / gzip 79.47 KB；CSS 207.33 KB / gzip 32.50 KB；新增字体 22 KB（不打包进 JS/CSS）。
+- 构建体积：`main` 248.88 KB / gzip 79.46 KB；CSS 207.41 KB / gzip 32.53 KB；新增字体 34 KB（不打包进 JS/CSS）。

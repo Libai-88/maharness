@@ -10,7 +10,7 @@ export default function BrandWordmark({ className }: { className?: string }) {
     <span
       role="img"
       aria-label={AGENT_NAME.toLowerCase()}
-      className={cn('inline-flex items-baseline whitespace-nowrap font-logo font-normal leading-none tracking-[-0.025em]', className)}
+      className={cn('inline-flex items-baseline whitespace-nowrap font-logo font-normal leading-none tracking-[-0.015em]', className)}
     >
       <span aria-hidden="true">{AGENT_NAME.toLowerCase()}</span>
       <span

@@ -98,7 +98,7 @@ function HeroBrand({ hasModels, capabilities }: { hasModels: boolean; capabiliti
       <div className="flex items-center justify-center gap-2.5 sm:gap-3">
         <BrandStroke size={44} className="sm:h-[54px] sm:w-[54px]" />
         <h1 className="text-foreground">
-          <BrandWordmark className="text-[50px] sm:text-[76px]" />
+          <BrandWordmark className="text-[54px] sm:text-[84px]" />
         </h1>
       </div>
       <p className="mt-4 font-hand text-[17px] leading-7 text-foreground/75 sm:mt-5 sm:text-[20px]">
