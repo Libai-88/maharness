@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import BrandStroke from '@/brand/BrandStroke';
+import BrandWordmark from '@/brand/BrandWordmark';
 import type { Session } from '../types';
 import { AGENT_NAME, APP_VERSION, chatTime, displayTitle, previewOf } from '../voice';
 import { Button } from '@/components/ui/button';
@@ -343,7 +344,7 @@ export default memo(function Sidebar({
       <SidebarHeader className="h-14 flex-row items-center gap-2.5 px-4">
         <BrandStroke size={28} />
         <div className="min-w-0">
-          <div className="truncate font-display text-[23px] leading-none tracking-[-0.025em]">{AGENT_NAME.toLowerCase()}</div>
+          <div className="truncate"><BrandWordmark className="text-[25px]" /></div>
           <div className="mt-1 text-[9px] leading-none tracking-[0.16em] text-muted-foreground uppercase">Agent workspace</div>
         </div>
       </SidebarHeader>

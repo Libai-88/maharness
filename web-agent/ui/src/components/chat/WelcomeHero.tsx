@@ -2,8 +2,8 @@
 // 先给品牌一个完整的呼吸位，再给能力与入口。贴纸仍可换图。
 import { ArrowUpRight } from 'lucide-react';
 import BrandStroke from '@/brand/BrandStroke';
+import BrandWordmark from '@/brand/BrandWordmark';
 import HeroSticker from '../HeroSticker';
-import { AGENT_NAME } from '../../voice';
 import type { MaterialCapabilities } from '../../material-api';
 import { Button } from '@/components/ui/button';
 
@@ -97,8 +97,8 @@ function HeroBrand({ hasModels, capabilities }: { hasModels: boolean; capabiliti
     <div className="relative flex flex-col items-center text-center">
       <div className="flex items-center justify-center gap-2.5 sm:gap-3">
         <BrandStroke size={44} className="sm:h-[54px] sm:w-[54px]" />
-        <h1 className="font-display text-[46px] leading-[0.82] tracking-[-0.045em] text-foreground sm:text-[68px]">
-          {AGENT_NAME.toLowerCase()}
+        <h1 className="text-foreground">
+          <BrandWordmark className="text-[50px] sm:text-[76px]" />
         </h1>
       </div>
       <p className="mt-4 font-hand text-[17px] leading-7 text-foreground/75 sm:mt-5 sm:text-[20px]">
