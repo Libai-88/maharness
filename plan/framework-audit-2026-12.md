@@ -18,20 +18,20 @@
 - 统计口径：生产源文件，排除 `tests/`、`@hash` 快照、`node_modules`、`dist`；行数为物理行。
 - 复杂度：`npm run check:complexity` 与 `plan/complexity-baseline.json`。
 - 边界：`kernel/tests/dependency-boundary.spec.ts`、`server/tests/boundary.spec.ts`、`server/tests/layering.spec.ts`。
-- 本轮验证：`npm test` 通过（1547 个用例，1546 通过、1 跳过、0 失败）；`npm run typecheck`、`check:boundaries`、`check:contracts`、`check:complexity`、`check:framework` 均通过。
+- 本轮验证：`npm test` 通过（1557 个用例，1556 通过、1 跳过、0 失败）；`npm run typecheck`、`check:boundaries`、`check:contracts`、`check:complexity`、`check:framework` 均通过。
 
 ## 基线数字
 
 | 指标 | 当前值 |
 | --- | --- |
-| `kernel/` | 62 文件 / 13,627 行 |
-| `core/` | 59 文件 / 21,369 行 |
+| `kernel/` | 61 文件 / 13,174 行 |
+| `core/` | 61 文件 / 21,844 行 |
 | `server/` | 100 文件 / 17,954 行 |
 | `ui/src/` | 123 文件 / 24,948 行 |
 | `plugins/` | 3 文件 / 882 行（2 个用户插件） |
 | `kernel/plugin-api.ts` | 8 条导出语句 / 6 个公共模块 |
-| `kernel/core-sdk.ts` | 41 条导出语句 / 41 个第一方模块 |
-| `core/` 中 import `core-sdk` | 47 文件 |
+| `kernel/core-sdk.ts` | 40 条导出语句 / 40 个第一方模块 |
+| `core/` 中 import `core-sdk` | 48 文件 |
 | `plugins/` 中 import `plugin-api` | 2 文件 |
 | legacy `plugin-sdk` importer | 0 |
 | `ChatRuntimePort` 成员 | 6 |
@@ -68,7 +68,7 @@
 审计时根 `README.md` 仍写「薄内核 · 全插件化」，`web-agent/README.md` 仍写「6 个状态件 + 契约件 + 跨插件机制，当前 60 个源文件」。  
 ADR 0006 已经改为「内核不是越薄越好，而是只放机制与契约」，但 README 没有同步。
 
-现实是：kernel 62 文件、13.7k 行（拆出 SDK 后），最大的 `plugin-loader.ts` 2,121 行，`types.ts` 1,039 行，`cache.ts` 1,019 行。  
+现实是：kernel 61 文件、13.2k 行（拆出 SDK 后），最大的 `plugin-loader.ts` 2,121 行，`types.ts` 1,035 行，`cache.ts` 1,019 行。
 本轮已把主口号改为「只放机制与契约」，并删掉「薄内核 / 万物都是插件」的绝对化表述。  
 **结论：保留「只放机制与契约」的判据，删除「薄」作为主口号。**
 
@@ -86,11 +86,11 @@ ADR 0006 已经改为「内核不是越薄越好，而是只放机制与契约�
 本轮已拆成：
 
 - `kernel/plugin-api.ts`：8 条导出语句 / 6 个公共契约模块；
-- `kernel/core-sdk.ts`：41 个第一方运行时模块，只允许 core 使用；
+- `kernel/core-sdk.ts`：40 个第一方运行时模块，只允许 core 使用；
 - `kernel/plugin-sdk.ts`：只剩兼容别名，core/plugins 的 importer 为 0；
-- `plugins/` 两个用户插件已改用 `plugin-api`；core 47 个文件改用 `core-sdk`。
+- `plugins/` 两个用户插件已改用 `plugin-api`；core 初始 47 个文件改用 `core-sdk`，P3 后为 48 个。
 
-**结论：第一刀已落地；剩余问题是 `core-sdk` 仍有 41 个模块，需要按机制域继续拆细。**
+**结论：第一刀已落地；剩余问题是 `core-sdk` 仍有 40 个模块，需要按机制域继续拆细。**
 
 ### 3. `ChatService` 曾把对话插件的内部类型抄了一遍（已拆）
 
@@ -211,11 +211,11 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 ### P1：插件 SDK 收窄（第一刀已落地）
 
 - 已新增 `kernel/plugin-api.ts`：8 条导出语句 / 6 个公共契约模块。
-- 已新增 `kernel/core-sdk.ts`：41 个第一方运行时模块；core 47 个文件迁移到它。
+- 已新增 `kernel/core-sdk.ts`：初始 41 个第一方运行时模块、core 47 个文件迁移到它；P3 后为 40 个模块 / 48 个 core importer。
 - `kernel/plugin-sdk.ts` 改为兼容别名；core/plugins 对它的 importer 为 0。
 - `plugins/reference-hello`、`plugins/workbench` 已迁移到 `plugin-api`。
 - `kernel/tests/dependency-boundary.spec.ts` 已锁住 core → core-sdk / plugin-api、plugins → plugin-api、plugin-api 不得 re-export 实现模块；并有公共导出面冻结快照。
-- 下一步：把 core-sdk 的 41 个模块按机制域拆细；新增公共导出必须改 ADR。
+- 下一步：把 core-sdk 的 40 个模块按机制域拆细；新增公共导出必须改 ADR。
 - 验收：typecheck、boundary 测试通过；公共 API 从 41 个模块降到 6 个。
 
 ### P2：host 端口收窄（已落地）
@@ -230,17 +230,22 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - 已从 `kernel/loop.ts`、`kernel/run.ts`、`kernel/types.ts` 删除 org/workOrder/teamCycle 字段与 `kind: 'society'`。
 - 已同步清理 server/UI 类型与 run summary；删除 `ChildRunFallback`、派工 `contractId` 参数和 600 行死组织/社会视图。
 - 17 张 `organization_*` 表按 `plan/agent-os-reset-v1.md` 的决定保留为惰性遗留，**不追加 v17 drop**；`server/db.ts` 只为迁移 replay 保留一张兼容表。
-- 待办：评估 `skillsSync`、`rules`、`fssearch`、`history-tools`、`material` 的归属。
-- 验收：死领域引用 0（已达成）；organization 表 17 为已接受 schema 债务；kernel 行数 13,662 → 13,627；全量测试与迁移测试通过。
+- 五个争议模块已按 ADR 0006 逐项判定：
+  - `fssearch`：`walkFiles` / `grepFiles` / `treeFingerprint` / `applyEdits` / EOL 与指纹实现只被 tools-fs 使用，迁 `core/tools-fs/fssearch.ts`；`matchesGlob` 被规则引擎使用，留在 `kernel/glob.ts`。
+  - `history-tools`：只服务 chat 与 skill-train，迁 `core/chat/history-tools.ts`。
+  - `material`：跨 run/server/todo/document 的纯类型契约，保留 kernel。
+  - `rules`：core/rules 的 before_tool 与 server 的 run 装配/规则路由共用，保留 kernel。
+  - `skillsSync`：core/skills 的备份/回滚与 server 的安装/锁校验、skill-lock 脚本共用；尝试迁 server 后发现 core/skills 的 import，已回滚，保留 kernel。结论以完整 importer 扫描为准。
+- 验收：死领域引用 0（已达成）；organization 表 17 为已接受 schema 债务；kernel 62 文件 / 13,627 行 → 61 文件 / 13,174 行；全量测试与迁移测试通过。
 
-### P4：AI 原生边界收口（第一刀已落地）
+### P4：AI 原生边界收口（已落地）
 
 - 已删除 `server/routes/index.ts` 的 `documentPath` / `simpleObservation` 正则、persona 过滤与特殊提示。
 - 已把工具选择说明从 `makeBasePrompt()` 移除，工具选择回到工具描述/能力索引。
 - 已删除 `core/chat/agent.ts` 的 `taskTools` 关键词预选；工具是否进入模型输入由 `createToolCatalog` 的能力发现与预算机制决定。
-- 待办：建立「同一任务、不同模型」的统一验收回放。
+- 已建立统一验收回放 `eval:acceptance`：`evals/targets.json` 只描述 Provider/模型连接信息，所有目标复用同一任务包与同一套机器断言；目标级 `maxCalls` / `timeoutMs` / `requestTimeoutMs` / `checks` / `acceptance` 会被拒绝。报告 schema 3 记录任务包指纹、目标矩阵和 `comparable` 状态；矩阵不完整或检查目录漂移即标为不可比并退出非零。
 - 验证时发现：把上游错误统一标成不可恢复会让 4 个恢复测试从 `interrupted` 变成 `failed`；已恢复「上游错误保持可续跑」，并删除只服务 society 的终止测试。`nonRecoverable` 分支随之删除。
-- 验收：路由层意图正则 0（已达成）；基础提示只写环境手册（已达成）；同一验收口径可复现（待办）。
+- 验收：路由层意图正则 0（已达成）；基础提示只写环境手册（已达成）；同一验收口径可复现（已达成）。
 - 验证时发现 `server/routes/experience.ts` 的 `registerExperienceRoutes` 实测 178 行，比基线 177 多 1 行（P2 收尾时未复跑复杂度）；已把纯函数 `limitOf` 提到模块级，函数降到 171 行，复杂度门禁恢复通过。
 
 ## 本轮改动清单
@@ -257,8 +262,15 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 | `HANDOFF.md` | 增加 2026-12-05 审计注记，标记历史口径 |
 | `web-agent/package.json` | 新增 `audit:framework` / `check:framework` |
 | `web-agent/kernel/plugin-api.ts` | 新增：稳定公共契约，8 条导出语句 / 6 个模块 |
-| `web-agent/kernel/core-sdk.ts` | 新增：第一方 core 运行时 SDK，41 个模块 |
+| `web-agent/kernel/core-sdk.ts` | 新增：第一方 core 运行时 SDK，当前 40 个模块 |
 | `web-agent/kernel/plugin-sdk.ts` | 改为 deprecated 兼容别名 |
+| `web-agent/kernel/glob.ts` | 新增：跨插件 glob 匹配，承接规则引擎与 tools-fs 的共同语义 |
+| `web-agent/core/tools-fs/fssearch.ts` | 从 kernel 迁入：文件遍历/检索/编辑与指纹实现；测试随迁 |
+| `web-agent/core/chat/history-tools.ts` | 从 kernel 迁入：仅 chat 使用的历史归档工具 |
+| `web-agent/evals/loop/targets.ts` | 新增：多 Provider/模型目标矩阵，拒绝目标级验收覆盖 |
+| `web-agent/evals/loop/report.ts` | 升级 schema 3：任务包指纹、目标矩阵、可比性问题 |
+| `web-agent/scripts/eval-loop.ts` | 支持 `--targets` / `EVAL_TARGETS`；旧 EVAL_* 单线路用法兼容 |
+| `web-agent/evals/loop/*.spec.ts` | 新增：目标矩阵校验、同构指纹、矩阵完整性与密钥不泄漏测试 |
 | `web-agent/kernel/tests/dependency-boundary.spec.ts` | 重写为三层 SDK 边界测试 |
 | `web-agent/core/**`、`web-agent/plugins/**` | 迁移到 `core-sdk` / `plugin-api`；legacy importer 0 |
 | `web-agent/server/http/chat-service.ts` | `ChatService` 13 成员拆为 `ChatRuntimePort` 6 + `ChatAdminPort` 2 |
@@ -281,7 +293,7 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
    已定：保留为惰性遗留，不执行 drop（见 `plan/agent-os-reset-v1.md`）。代码层引用清零；若要回收，先备份 `data/agent.db` 再手工执行 `DROP TABLE organization_*`。
 
 3. **kernel 文件数目标是多少？**  
-   不建议拍一个拍脑袋的数字。先做「三类身份登记」，把不属于三类的迁出；文件数自然下降。P1 新增 `plugin-api.ts`、`core-sdk.ts` 后，预算从 60 调到 62，并在 ADR 0012 中登记为「契约/机制文件」；后续只降不升。
+   不建议拍一个拍脑袋的数字。先做「三类身份登记」，把不属于三类的迁出；文件数自然下降。P1 新增 `plugin-api.ts`、`core-sdk.ts` 后，预算从 60 调到 62，并在 ADR 0012 中登记为「契约/机制文件」；P3 迁出 `fssearch`/`history-tools`、补入 `glob` 后为 61，后续只降不升。
 
 4. **是否保留 `server/services/experience/`？**  
    它是宿主服务，拥有持久事实，不应做成插件；但端口需要按用例收窄。建议保留，归入 `server/host/` 边界。

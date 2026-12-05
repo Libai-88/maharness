@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { TASKS } from '../evals/tasks';
 import type { TaskPack } from '../evals/tasks/types';
 import { runCase, type Sample } from '../evals/loop/harness';
+import { targetsFromLegacyEnv } from '../evals/loop/targets';
 import { buildOptimizerPrompt, parseCandidate, skillName, validateCandidate, type Trial } from '../evals/skill-train/optimizer';
 import { createProvider } from '../core/chat/provider';
 
@@ -52,12 +53,18 @@ function mustTask(id: string): TaskPack {
 
 const config = {
   root,
-  endpoint: baseUrl!,
-  bearer: apiKey!,
+  targets: targetsFromLegacyEnv({
+    baseUrl: baseUrl!,
+    apiKey: apiKey!,
+    models: [model!],
+    provider: 'skill-train',
+  }),
   requestTimeoutMs: Math.max(15_000, Number(process.env.EVAL_REQUEST_TIMEOUT_MS) || 180_000),
   maxCalls: 16,
   caseTimeoutMs: 240_000,
 };
+const trainingTarget = config.targets[0];
+if (!trainingTarget) throw new Error('skill-train 需要一个训练目标');
 
 function install(dir: string, markdown: string): void {
   const target = join(dir, 'runtime', 'skills', name);
@@ -70,9 +77,14 @@ async function rollout(markdown: string, pack: TaskPack, label: string): Promise
   let passed = 0;
   for (let round = 1; round <= rounds; round += 1) {
     const dir = join(output, 'rollouts', `${label}-${pack.id}-${round}`);
-    const sample: Sample = await runCase(model!, pack, dir, config, (caseDir) => install(caseDir, markdown));
+    const sample: Sample = await runCase(trainingTarget, pack, dir, config, (caseDir) => install(caseDir, markdown));
     if (sample.passed) passed += 1;
-    else failures.push(...sample.checks.filter((check) => !check.passed).map((check) => `${check.name}${sample.error ? `（${sample.error.slice(0, 80)}）` : ''}`));
+    else
+      failures.push(
+        ...sample.checks
+          .filter((check) => !check.passed)
+          .map((check) => `${check.name}${sample.error ? `（${sample.error.slice(0, 80)}）` : ''}`),
+      );
     console.log(`${sample.passed ? 'PASS' : 'FAIL'} ${label} · ${pack.id} #${round} calls=${sample.calls}`);
   }
   return { passed, total: rounds, failures: [...new Set(failures)] };
@@ -124,7 +136,14 @@ async function main(): Promise<void> {
   writeFileSync(join(output, 'candidate.md'), parsed.skill);
   const validation = validateCandidate({ before: seed, after: parsed.skill });
   if (!validation.ok) {
-    writeReport({ baselineTrain, baselineHold, candidateTrain: undefined, candidateHold: undefined, accepted: false, reason: validation.reason! });
+    writeReport({
+      baselineTrain,
+      baselineHold,
+      candidateTrain: undefined,
+      candidateHold: undefined,
+      accepted: false,
+      reason: validation.reason!,
+    });
     throw new Error(`候选被拒绝：${validation.reason}`);
   }
   const candidateTrain = await rollout(parsed.skill, task, 'candidate-train');

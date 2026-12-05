@@ -27,9 +27,9 @@
 
 | 概念 | 判定 | 已经成立的部分 | 尚未成立的部分 |
 | --- | --- | --- | --- |
-| AI 原生脚手架 | **骨架成立，边界第一刀已落地** | 工具契约、能力发现、审批、断点、副作用账本、机器验收；路由意图正则 0；系统提示不再替模型选工具 | 同一任务、不同模型的统一验收回放尚未建立 |
-| 插件化设计 | **运行时强，公共契约与宿主端口已分层** | manifest、权限、热加载、事务回滚、EffectScope、进程隔离；`plugin-api` 公共面 6 个模块，legacy importer 0；对话端口 6 + 2；Experience 3+7+5 / Automation 3+6+2，单口最大 7 | `core-sdk` 仍有 41 个第一方模块 |
-| 极简架构 | **方向成立，债务仍重** | 依赖方向门禁、契约单一来源、复杂度只降不升；公共 SDK 已从 41 收到 6 | kernel 62 文件 / 13.6k 行；core-sdk 41 个第一方模块；17 张已下线领域表（惰性遗留）；死领域代码引用 0；168 个复杂度超标文件 |
+| AI 原生脚手架 | **骨架成立，边界第一刀已落地** | 工具契约、能力发现、审批、断点、副作用账本、机器验收；路由意图正则 0；系统提示不再替模型选工具 | 统一验收回放已建立（多 Provider 目标矩阵 + 可比报告）；仍需用真实密钥跑完整矩阵 |
+| 插件化设计 | **运行时强，公共契约与宿主端口已分层** | manifest、权限、热加载、事务回滚、EffectScope、进程隔离；`plugin-api` 公共面 6 个模块，legacy importer 0；对话端口 6 + 2；Experience 3+7+5 / Automation 3+6+2，单口最大 7 | `core-sdk` 仍有 40 个第一方模块 |
+| 极简架构 | **方向成立，债务仍重** | 依赖方向门禁、契约单一来源、复杂度只降不升；公共 SDK 已从 41 收到 6 | kernel 61 文件 / 13.2k 行；core-sdk 40 个第一方模块；17 张已下线领域表（惰性遗留）；死领域代码引用 0；168 个复杂度超标文件 |
 
 这不是否定已有工作。恰恰相反，运行时机制是这套系统最强的地方；问题在于**机制强、边界弱**——机制越强，越容易把「什么都能接」误当成「什么都在正确的位置」。
 
@@ -102,7 +102,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 
 **不成立的部分**
 
-- 还没有「同一任务、不同模型」的统一验收回放；模型换了，验收口径仍靠人工或单次运行判断。
+- 统一验收回放已建立：`eval:acceptance` 用同一任务包、同一套机器断言跑多 Provider/模型目标，报告带任务包指纹与可比性检查；本轮未用真实模型跑完整矩阵，不能把实现当成已通过的真实模型证据。
 
 ### 1.4 判定标准
 
@@ -175,7 +175,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 
 **尚未收口的部分**
 
-- `kernel/core-sdk.ts` 仍是 41 个第一方模块的运行时 SDK；core 中仍有 47 个文件 import 它。它是“第一方实现层”，不是第三方契约，但体量仍大，后续需要按机制域拆细。
+- `kernel/core-sdk.ts` 仍是 40 个第一方模块的运行时 SDK；core 中仍有 48 个文件 import 它。它是“第一方实现层”，不是第三方契约，但体量仍大，后续需要按机制域拆细。
 - `core/` 有 21 个第一方能力，`plugins/` 只有 2 个用户插件。机制上「一切可插拔」成立，但绝大多数能力是随仓库发布的 core，不是现场插件；core 是否允许热替换、是否允许被用户插件覆盖，需要明确政策。
 
 ### 2.4 判定标准
@@ -198,7 +198,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 一个内核文件只有三种合法身份：
 
 1. **契约**：别人依赖的形状，例如 `types`、`loop`、`service`、`tool-contract`、`task-contract`、`model-schema`、`run`。
-2. **跨插件机制**：多个插件共同依赖的运行时机制，例如 `bus`、`config`、`scope`、`trace`、`cache`、`budget`、`plugin-loader`、`snapshot`、`lock`、`sandbox`、`process-host`、`replay`、`journal`、`validate`。
+2. **跨插件机制**：多个插件共同依赖的运行时机制，例如 `bus`、`config`、`scope`、`trace`、`cache`、`budget`、`plugin-loader`、`snapshot`、`lock`、`sandbox`、`process-host`、`replay`、`journal`、`validate`、`rules`、`glob`、`skillsSync`。
 3. **进程级状态**：宿主进程只能有一份的状态，例如 `Kernel`、`paths`、`secret-box`、`write-lock`。
 
 不在这三类里的，一律不进内核：
@@ -243,9 +243,9 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 
 **不成立的部分**
 
-- kernel 62 个源文件 / 13,627 行；`plugin-loader.ts` 2,121 行、`types.ts` 1,035 行、`cache.ts` 1,019 行、`skillsSync.ts` 817 行、`trace.ts` 693 行。  
+- kernel 61 个源文件 / 13,174 行；`plugin-loader.ts` 2,121 行、`types.ts` 1,035 行、`cache.ts` 1,019 行、`skillsSync.ts` 817 行、`trace.ts` 693 行。
   「薄内核」已经不能描述现实；ADR 0006 也承认内核不是越薄越好。继续用「薄」会掩盖真实边界。
-- `core-sdk` 仍有 41 个第一方模块；公共 `plugin-api` 已收到 6 个模块，这是进步，但内核机制面仍未按域拆细。
+- `core-sdk` 仍有 40 个第一方模块；公共 `plugin-api` 已收到 6 个模块，这是进步，但内核机制面仍未按域拆细。
 - `loop.ts` / `run.ts` / `types.ts` 的 `workOrderId`、`assignmentContractId`、`organizationRoleId`、`teamCycleId` 与 `kind: 'society'` 已清零；`server/run` 与 UI 的死字段同步移除。代码层死领域引用为 0。
 - `server/migrations/001_v15_baseline.sql` 仍有 17 张 `organization_*` 表。经审计（见 `plan/agent-os-reset-v1.md`）决定**保留为惰性遗留，不 drop**：表不占运行时成本，删除不可逆且收益为零；`server/db.ts` 只为已发布迁移 replay 保留 `organization_society_tasks_v1`，审计脚本把它单独计为 schema 债务，不计入领域引用。
 - 复杂度基线 168 个超标文件；`core/chat/agent.ts` 仍是一个 1,596 行的执行器。  
@@ -283,11 +283,11 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 
 | 指标 | 当前基线 | 收口方向 |
 | --- | --- | --- |
-| kernel 文件数 | 62 | 只登记三类身份；不属于三类的迁出 |
-| kernel 行数 | 13,627 | 先停止增长，再按模块拆分/迁出 |
+| kernel 文件数 | 61 | 只登记三类身份；不属于三类的迁出 |
+| kernel 行数 | 13,174 | 先停止增长，再按模块拆分/迁出 |
 | plugin-api 公共模块 | 6 | 只保留契约 + 注册面；新增必须改 ADR |
-| core-sdk 第一方模块 | 41 | 按机制域拆细；不得重新变成公共 API |
-| core 中 import core-sdk | 47 文件 | 随机制域拆分逐步下降 |
+| core-sdk 第一方模块 | 40 | 按机制域拆细；不得重新变成公共 API |
+| core 中 import core-sdk | 48 文件 | 随机制域拆分逐步下降 |
 | legacy plugin-sdk importer | 0 | 保持 0；旧入口只做兼容别名 |
 | ChatRuntimePort 成员 | 6 | 只保留运行时读取/执行面；策略与校验留在对话插件内部 |
 | ChatAdminPort 成员 | 2 | 只保留 setProviders / setPersonas；不进入请求路径 |
@@ -332,7 +332,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 - 已把运行时模块迁到 `kernel/core-sdk.ts`，只允许第一方 core 使用；用户插件只允许 import `plugin-api`。
 - 已把 `plugins/reference-hello`、`plugins/workbench` 迁移到 `plugin-api`；core/plugins 对 legacy `plugin-sdk` 的 importer 为 0。
 - `kernel/tests/dependency-boundary.spec.ts` 已锁住三层：core → core-sdk / plugin-api；plugins → plugin-api；plugin-api 不得 re-export 实现模块；公共导出面另有一条冻结快照测试，新增导出必须改 ADR。
-- 下一步：把 `core-sdk` 的 41 个第一方模块按机制域拆细。
+- 下一步：把 `core-sdk` 的 40 个第一方模块按机制域拆细。
 
 ### P2：把 host 端口收窄（已落地）
 
@@ -348,16 +348,16 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 - 已从 `kernel/loop.ts`、`kernel/run.ts`、`kernel/types.ts` 删除 `workOrderId`、`assignmentContractId`、`organizationRoleId`、`teamCycleId`、`kind: 'society'`。
 - 已同步删除 `server/run/executor-flow.ts`、`server/experience-store.ts`、`server/routes/runs.ts`、UI `run-api.ts` / `workbench-api.ts` 中的死字段；`ChildRunFallback`、派工 `contractId` 参数与 600 行死组织/社会视图一起移除。
 - 17 张 `organization_*` 表按审计决定保留为惰性遗留，**不追加 v17 drop**；文档明确「历史兼容表，无领域读写者」。
-- 待办：评估 `kernel/skillsSync.ts`、`kernel/rules.ts`、`kernel/fssearch.ts`、`kernel/history-tools.ts`、`kernel/material.ts`：按 ADR 0006 逐项判定迁移到 core/host 或保留为跨插件机制。
-- 目标：kernel 文件数、SDK 模块数、死领域引用数三项同时下降；死领域代码引用已为 0，kernel 行数 13,662 → 13,627。
+- 五个争议模块已按 ADR 0006 逐项判定：`fssearch` 的文件检索/编辑实现迁 `core/tools-fs`（glob 匹配器留 `kernel/glob.ts`），`history-tools` 迁 `core/chat`；`material`（契约）、`rules`（插件与宿主共用的规则/策略机制）、`skillsSync`（core/skills 与 server 共用的锁校验/安装/回滚机制）保留内核。`skillsSync` 曾按“只被 host 使用”尝试迁 server，发现 `core/skills` 的 import 后回滚，结论以完整 importer 扫描为准。
+- 目标：kernel 文件数、SDK 模块数、死领域引用数三项同时下降；死领域代码引用已为 0，kernel 62 文件 / 13,627 行 → 61 文件 / 13,174 行。
 
-### P4：把 AI 原生边界收口（第一刀已落地）
+### P4：把 AI 原生边界收口（已落地）
 
 - 已删除 `server/routes/index.ts` 的 `simpleObservation` / `documentPath` 正则与特殊系统提示；路由层意图正则为 0。
 - 已把工具选择说明从 `makeBasePrompt()` 移除，工具选择回到工具描述/能力索引；基础提示只保留身份、执行纪律、计划、恢复与验收语义。
 - 已删除 `core/chat/agent.ts` 里按 objective 关键词预选工具的 `taskTools`；工具进入模型输入统一由 `createToolCatalog` 的能力发现/预算机制决定。
-- 下一步：为「同一任务、不同模型」建立统一验收回放；不以模型等级放宽标准。
-- 目标：路由层意图正则 0；基础提示只写环境手册；同一验收口径可复现。
+- 已建立统一验收回放：`eval:acceptance` 从 `evals/targets.json` 读取多 Provider/模型目标，所有目标跑同一任务包与同一套机器断言；报告 schema 3 带 `acceptance.suiteFingerprint` 与 `acceptance.comparable`，目标文件出现 `maxCalls` / `timeoutMs` / `requestTimeoutMs` / `checks` 等验收覆盖字段会被拒绝。矩阵不完整或同一题检查目录漂移时报告标为不可比并退出非零。
+- 目标：路由层意图正则 0；基础提示只写环境手册；同一验收口径可复现（已达成）。
 
 ---
 

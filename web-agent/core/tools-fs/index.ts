@@ -32,8 +32,8 @@ import {
   isApprovalRequiredWritePath,
 } from '../../kernel/core-sdk';
 import type { ReadResult } from '../../kernel/core-sdk';
+import { matchesGlob } from '../../kernel/core-sdk';
 import {
-  matchesGlob,
   grepFiles,
   sliceLines,
   applyEdits,
@@ -42,8 +42,8 @@ import {
   directoryFingerprint,
   fileFingerprint,
   treeFingerprint,
-} from '../../kernel/core-sdk';
-import type { EditOp } from '../../kernel/core-sdk';
+} from './fssearch';
+import type { EditOp } from './fssearch';
 import { reviewPluginWrite } from '../../kernel/core-sdk';
 
 export { resolveInSandbox, isProtectedWritePath, isDeniedReadPath, readTextSmart };

@@ -1,12 +1,14 @@
 /**
- * kernel/fssearch.ts —— 仓库内检索引擎（纯函数，零依赖，可单测）
- * 提供 glob 匹配、目录遍历、正则/literal 逐行搜索。
+ * core/tools-fs/fssearch.ts —— 文件与检索工具的实现引擎（可单测；通过 core-sdk 复用 sandbox 读取）
+ * 按 ADR 0006 从 kernel 迁到 tools-fs：遍历、指纹、grep、编辑都只服务文件工具；
+ * 跨插件共用的 glob 语义留在 kernel/glob.ts。
+ * 提供目录遍历、正则/literal 逐行搜索、编辑与指纹。
  * 设计约束：不跟随符号链接、忽略目录内置、有文件数与时间双预算（防大仓库扫穿）。
  */
 import { createHash } from 'node:crypto';
 import { closeSync, openSync, readSync, readdirSync, statSync, type Dirent, type Stats } from 'node:fs';
 import { resolve, relative, sep, join } from 'node:path';
-import { readTextSmart } from './sandbox';
+import { matchesGlob, readTextSmart } from '../../kernel/core-sdk';
 
 /** 默认忽略目录：依赖产物与构建输出，检索几乎从不需要 */
 export const DEFAULT_IGNORES = [
@@ -36,55 +38,6 @@ export const DEFAULT_IGNORES = [
 /** 归一化为沙箱相对路径（小写不敏感比较用 lower，展示用原样正斜杠） */
 export function toRel(root: string, abs: string): string {
   return relative(resolve(root), resolve(abs)).split(sep).join('/');
-}
-
-/** glob → RegExp：支持 ** / * / ? / {a,b}；不含 / 的模式同时按 basename 匹配 */
-export function globToRegex(pattern: string): RegExp {
-  let re = '';
-  for (let i = 0; i < pattern.length; i++) {
-    const c = pattern[i];
-    if (c === '*') {
-      if (pattern[i + 1] === '*') {
-        if (pattern[i + 2] === '/') {
-          i += 2;
-          re += '(?:.*/)?';
-        } else {
-          i += 1;
-          re += '.*';
-        }
-      } else re += '[^/]*';
-    } else if (c === '?') re += '[^/]';
-    else if (c === '{') {
-      const end = pattern.indexOf('}', i);
-      if (end > i) {
-        re += `(?:${pattern
-          .slice(i + 1, end)
-          .split(',')
-          .map(escapeRe)
-          .join('|')})`;
-        i = end;
-      } else re += '\\{';
-    } else if (c === '.') re += '\\.';
-    else if (c === '/') re += '/';
-    else re += escapeRe(c);
-  }
-  return new RegExp(`^${re}$`);
-}
-
-function escapeRe(s: string): string {
-  return s.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
-}
-
-/** 路径是否命中 glob（无斜杠模式退化为 basename 匹配） */
-export function matchesGlob(rel: string, pattern: string): boolean {
-  const p = pattern.replace(/\\/g, '/');
-  const re = globToRegex(p);
-  if (re.test(rel)) return true;
-  if (!p.includes('/')) {
-    const base = rel.slice(rel.lastIndexOf('/') + 1);
-    return re.test(base);
-  }
-  return false;
 }
 
 export interface WalkOptions {

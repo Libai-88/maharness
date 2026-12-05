@@ -4,8 +4,6 @@ import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  globToRegex,
-  matchesGlob,
   walkFiles,
   grepFiles,
   sliceLines,
@@ -18,6 +16,7 @@ import {
   fileFingerprint,
   treeFingerprint,
 } from '../fssearch';
+import { globToRegex, matchesGlob } from '../../../kernel/core-sdk';
 
 let root = '';
 

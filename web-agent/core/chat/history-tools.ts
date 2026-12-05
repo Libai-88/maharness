@@ -1,5 +1,11 @@
-import type { RunOptions } from './loop';
-import type { ToolDef } from './types';
+/**
+ * core/chat/history-tools.ts —— 当前任务历史归档的检索/读取工具。
+ *
+ * ADR 0006 归属：只服务 chat 插件（以及 skill-train 现场脚本），属于
+ * 「单一插件使用 → 跟随插件」，所以从 kernel 迁到 core/chat。
+ */
+import type { RunOptions } from '../../kernel/plugin-api';
+import type { ToolDef } from '../../kernel/plugin-api';
 
 export function historyTools(archive: NonNullable<RunOptions['historyArchive']>): ToolDef[] {
   return [

@@ -49,7 +49,7 @@ import {
 } from '../../kernel/core-sdk';
 import { ToolExecutor, abortableDelay } from './tool-executor';
 import { assessToolApproval } from './tool-approval';
-import { historyTools } from '../../kernel/core-sdk';
+import { historyTools } from './history-tools';
 import { createResultTool, isResultTool } from './result-tool';
 import { describeModelInput } from '../../kernel/core-sdk';
 import { createToolBroker, forwardToolEvents } from './tool-broker';

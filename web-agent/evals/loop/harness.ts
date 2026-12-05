@@ -13,8 +13,12 @@ import { RunService } from '../../server/run-service';
 import type { RunOptions } from '../../kernel/loop';
 import type { ToolDef } from '../../kernel/types';
 import type { Check, TaskPack } from '../tasks/types';
+import type { EvalTarget } from './targets';
 
 export type Sample = {
+  /** 稳定目标 id（Provider + 模型的逻辑组合）。 */
+  target: string;
+  provider: string;
   model: string;
   task: string;
   passed: boolean;
@@ -40,14 +44,13 @@ export type Sample = {
 
 export type LoopConfig = {
   root: string;
-  endpoint: string;
-  bearer: string;
+  targets: EvalTarget[];
   requestTimeoutMs: number;
   maxCalls: number;
   caseTimeoutMs: number;
-  /** 是否在每轮 history 副本里追加运行时 meter；默认 false。 */
+  /** 每轮 history 副本里追加运行时 meter；默认 false。 */
   agentMeter?: boolean;
-  /** 是否挂载按需 history_edit；默认 false。 */
+  /** 挂载按需 history_edit；默认 false。 */
   agentHistoryEdit?: boolean;
   /** 模型轮次上限；默认与调用上限相同。用于单独压测「被迫收尾」。 */
   maxTurns?: number;
@@ -55,9 +58,11 @@ export type LoopConfig = {
 
 type Rig = { kernel: Kernel; store: Store; service: RunService; tools: ToolDef[] };
 
-export function newSample(model: string, task: TaskPack): Sample {
+export function newSample(target: EvalTarget, task: TaskPack): Sample {
   return {
-    model,
+    target: target.id,
+    provider: target.provider,
+    model: target.model,
     task: task.id,
     passed: false,
     status: 'not_started',
@@ -101,7 +106,15 @@ function basePrompt(kernel: Kernel): string {
   ].join('\n\n');
 }
 
-async function buildRig(workspace: string, dir: string, model: string, sample: Sample, config: LoopConfig, task: TaskPack, callLimit: number): Promise<Rig> {
+async function buildRig(
+  workspace: string,
+  dir: string,
+  target: EvalTarget,
+  sample: Sample,
+  config: LoopConfig,
+  task: TaskPack,
+  callLimit: number,
+): Promise<Rig> {
   const defaults = {
     sandboxRoot: workspace,
     ...(config.agentMeter ? { 'agent.meter': true } : {}),
@@ -115,13 +128,13 @@ async function buildRig(workspace: string, dir: string, model: string, sample: S
   }
   const store = new Store(join(dir, 'runs.sqlite'));
   const base = createProvider({
-    id: 'eval-loop',
-    baseUrl: config.endpoint,
-    apiKey: config.bearer,
-    model,
-    protocol: 'openai',
-    inputPrice: 0,
-    outputPrice: 0,
+    id: target.provider,
+    baseUrl: target.baseUrl,
+    apiKey: target.apiKey,
+    model: target.model,
+    protocol: target.protocol ?? 'openai',
+    inputPrice: target.inputPrice,
+    outputPrice: target.outputPrice,
     requestTimeoutMs: config.requestTimeoutMs,
   });
   const provider = cappedProvider(base, sample, callLimit);
@@ -131,10 +144,10 @@ async function buildRig(workspace: string, dir: string, model: string, sample: S
     tools: () => tools,
     workspace: () => workspace,
     projectRoot: config.root,
-    provider: () => ({ id: 'eval-loop', model }),
+    provider: () => ({ id: target.provider, model: target.model }),
     prepare: (): RunOptions => ({
       provider,
-      model,
+      model: target.model,
       messages: [],
       tools,
       traceId: '',
@@ -225,20 +238,26 @@ function structuralChecks(task: TaskPack, sample: Sample): Check[] {
   return checks;
 }
 
-export async function runCase(model: string, task: TaskPack, dir: string, config: LoopConfig, prepare?: (dir: string) => void): Promise<Sample> {
+export async function runCase(
+  target: EvalTarget,
+  task: TaskPack,
+  dir: string,
+  config: LoopConfig,
+  prepare?: (dir: string) => void,
+): Promise<Sample> {
   const workspace = join(dir, 'workspace');
   mkdirSync(workspace, { recursive: true });
   task.setup(workspace);
   prepare?.(dir);
-  const sample = newSample(model, task);
+  const sample = newSample(target, task);
   const started = Date.now();
   const callLimit = Math.max(4, task.maxCalls ?? config.maxCalls);
   const timeoutMs = Math.max(30_000, task.timeoutMs ?? config.caseTimeoutMs);
   let rig: Rig | undefined;
   let unsubscribe: (() => void) | undefined;
   try {
-    rig = await buildRig(workspace, dir, model, sample, config, task, callLimit);
-    const session = rig.store.createSession(model, 'eval-loop');
+    rig = await buildRig(workspace, dir, target, sample, config, task, callLimit);
+    const session = rig.store.createSession(target.model, 'eval-loop');
     const record = rig.service.create(session, { message: task.prompt, principalRole: 'admin', deadlineAt: Date.now() + timeoutMs });
     unsubscribe = rig.service.subscribe(record.id, (event) => {
       if (event.type === 'tool_start' && typeof event.data.name === 'string') sample.toolCalls.push(event.data.name);

@@ -41,13 +41,21 @@ export const task: TaskPack = {
 # 列题（不发送模型请求）
 node --import tsx scripts/eval-loop.ts --list
 
-# 跑全量，默认每题 5 次
+# 多 Provider / 多模型统一验收回放（推荐）
+# 复制 targets.example.json，填 provider、baseUrl、apiKeyEnv、model；
+# 密钥只从环境变量读取，不写进目标文件。
+Copy-Item evals\targets.example.json evals\targets.json
+$env:PRIMARY_API_KEY='...'
+$env:SECONDARY_API_KEY='...'
+node --import tsx scripts/eval-loop.ts --targets evals/targets.json --repeat 5
+
+# 旧用法：同一线路多模型（兼容）
 $env:EVAL_BASE_URL='https://maas-api.cn-huabei-1.xf-yun.com/v2'
 $env:EVAL_API_KEY='...'
 $env:EVAL_MODELS='spark-x2.6'
 node --import tsx scripts/eval-loop.ts --repeat 5
 
-# 只跑某题 / 覆盖预算
+# 只跑某题 / 覆盖全局预算
 node --import tsx scripts/eval-loop.ts --cases interrupt-resume --repeat 3 --max-calls 10
 
 # A/B：运行时 meter / 按需 history_edit（默认都关）
@@ -55,8 +63,13 @@ node --import tsx scripts/eval-loop.ts --cases long-context-stress --repeat 3 --
 node --import tsx scripts/eval-loop.ts --cases long-context-stress --repeat 3 --history-edit on
 ```
 
+目标文件只允许连接信息。`maxCalls`、`timeoutMs`、`requestTimeoutMs`、`checks`、`acceptance` 等验收字段一旦出现在 target 上，
+加载器会直接拒绝：任务包是唯一验收来源，不能因为模型等级不同放宽判据。报告为 schema 3，
+带 `acceptance.suiteFingerprint` 与 `acceptance.comparable`；只有每个 target × 题 × 轮次齐全、
+且同一题在各 target 上的检查目录一致，报告才标为可比。不可比时命令以非零码退出。
+
 报告落在 `evals/reports/loop-matrix/<timestamp>/`（已 gitignore）。失败现场在
-`cases/<model>-<task>-<round>/workspace`，`runtime/` 下有该次的 trace 与 runs.sqlite。
+`cases/<target>-<task>-<round>/workspace`，`runtime/` 下有该次的 trace 与 runs.sqlite。
 
 ## 当前题库
 

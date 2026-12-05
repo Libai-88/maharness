@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "targets": [
+    {
+      "id": "primary-fast",
+      "label": "主力线路 / 快速档",
+      "provider": "primary",
+      "baseUrl": "https://api.example.com/v1",
+      "apiKeyEnv": "PRIMARY_API_KEY",
+      "model": "replace-with-real-model"
+    },
+    {
+      "id": "secondary-deep",
+      "label": "备用线路 / 深度档",
+      "provider": "secondary",
+      "baseUrl": "https://api.example.net/v1",
+      "apiKeyEnv": "SECONDARY_API_KEY",
+      "model": "replace-with-real-model"
+    }
+  ]
+}

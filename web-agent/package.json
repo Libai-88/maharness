@@ -67,7 +67,8 @@
     "audit:framework": "node scripts/framework-audit.mjs",
     "check:contracts": "node scripts/check-contracts.mjs",
     "probe:surface": "tsx scripts/probe-surface.ts",
-    "eval:loop": "tsx scripts/eval-loop.ts"
+    "eval:loop": "tsx scripts/eval-loop.ts",
+    "eval:acceptance": "tsx scripts/eval-loop.ts"
   },
   "dependencies": {
     "@xmldom/xmldom": "^0.9.12",

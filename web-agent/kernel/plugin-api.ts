@@ -3,7 +3,7 @@
  *
  * 这里只放“插件作者需要知道的形状”：插件清单、生命周期上下文、工具/结果契约、
  * 循环钩子、任务契约、模型消息与能力描述。运行时实现（cache、budget、loader、
- * snapshot、sandbox、process host、skillsSync、fssearch 等）不属于公共契约，
+ * snapshot、sandbox、process host、rules、glob 等）不属于公共契约，
  * 由 core-sdk.ts 提供给第一方 core 插件。
  *
  * 判断新导出是否该进这里：如果删掉它，第三方插件还能不能正常编写和加载？

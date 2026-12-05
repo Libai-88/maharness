@@ -6,10 +6,10 @@
   "exports": 9
  },
  "kernel/core-sdk.ts": {
-  "lines": 50,
+  "lines": 49,
   "functionLines": 0,
   "complexity": 0,
-  "exports": 41
+  "exports": 40
  },
  "kernel/error-policy.ts": {
   "lines": 126,
@@ -22,12 +22,6 @@
   "functionLines": 71,
   "complexity": 31,
   "exports": 6
- },
- "kernel/fssearch.ts": {
-  "lines": 460,
-  "functionLines": 46,
-  "complexity": 21,
-  "exports": 23
  },
  "kernel/index.ts": {
   "lines": 164,
@@ -352,6 +346,12 @@
   "functionLines": 60,
   "complexity": 27,
   "exports": 6
+ },
+ "core/tools-fs/fssearch.ts": {
+  "lines": 413,
+  "functionLines": 46,
+  "complexity": 21,
+  "exports": 21
  },
  "core/tools-fs/index.ts": {
   "lines": 925,
