@@ -18,7 +18,7 @@
 import type { Express } from 'express';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { getChatService, type RouteDeps } from './shared';
+import { getChatRuntime, type RouteDeps } from './shared';
 import { registerPolicyRoutes } from './rules-policy';
 import { atomicWrite, concurrentRuleWrite, withinPath } from './rules-support';
 import { isBlanketAllow, isWildcardTool, personaRuleDescriptor, resolveRuleDescriptors, runtimeRuleDescriptor } from '../../kernel/rules';
@@ -114,7 +114,7 @@ export function registerRulesRoutes(app: Express, deps: RouteDeps): void {
   app.get('/api/rules/effective', (_req, res) => {
     const s = svc();
     const resolved = s?.resolution?.();
-    const contextRules = (getChatService(kernel)?.getUserContext?.() ?? []).map(personaRuleDescriptor);
+    const contextRules = (getChatRuntime(kernel)?.getUserContext?.() ?? []).map(personaRuleDescriptor);
     const effective = resolveRuleDescriptors([runtimeRuleDescriptor(), ...contextRules, ...(resolved?.applied ?? [])]);
     res.json({
       schemaVersion: 1,

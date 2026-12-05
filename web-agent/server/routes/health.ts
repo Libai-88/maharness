@@ -4,7 +4,7 @@ import type { Kernel } from '../../kernel';
 import type { Store } from '../db';
 import type { ClientTracker } from '../client-tracker';
 import pkg from '../../package.json';
-import { getChatService } from './shared';
+import { getChatRuntime } from './shared';
 import { activeWarmupCount } from './warmup';
 
 export interface ReadinessChecks {
@@ -124,7 +124,7 @@ export function registerHealthRoutes(
       database: true,
       storage: storage.status !== 'critical' && storage.status !== 'unknown',
     });
-    const chat = getChatService(kernel);
+    const chat = getChatRuntime(kernel);
     res.status(snapshot.ok ? 200 : 503).json({
       ...snapshot,
       resources: {

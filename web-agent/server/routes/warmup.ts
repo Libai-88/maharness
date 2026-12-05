@@ -9,7 +9,7 @@ import { callModel } from '../../kernel/model-call';
  */
 import type { Kernel } from '../../kernel';
 import type { LLMMessage, ProviderDef } from '../../kernel/types';
-import { getChatService } from './shared';
+import { getChatRuntime } from './shared';
 
 interface WarmupEntry {
   timer: NodeJS.Timeout | null;
@@ -91,7 +91,7 @@ export async function warmupOnce(sessionId: string, kernel: Kernel): Promise<voi
   if (!entry) return;
   if (entry.timer) clearTimeout(entry.timer);
   entry.timer = null;
-  const chat = getChatService(kernel);
+  const chat = getChatRuntime(kernel);
   if (!chat) {
     stopWarmup(entry);
     warmups.delete(sessionId);

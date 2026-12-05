@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { Express } from 'express';
 import { APPROVAL_TIMEOUT } from '../host/adapters/chat';
 import { approvalTokens } from './approvals';
-import { getChatService, SseConnectionLimiter, tenantIdOf, type RouteDeps } from './shared';
+import { getChatRuntime, SseConnectionLimiter, tenantIdOf, type RouteDeps } from './shared';
 import { auditSseLifecycle } from '../security-policy';
 
 // ---- M2 /api/events 事件类型白名单 ----
@@ -103,7 +103,7 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
     // 审批是唯一"服务端在等用户、用户却看不见"的状态（挂起最长 10 分钟），
     // 新连接必须立刻知道有哪些卡在等它点头。
     try {
-      for (const a of getChatService(kernel)?.listApprovals() ?? []) {
+      for (const a of getChatRuntime(kernel)?.listApprovals() ?? []) {
         if (!a.sessionId || !deps.store.getSession(a.sessionId, tenantId)) continue;
         writeEvent('approval.requested', {
           approvalId: a.id,
@@ -138,7 +138,7 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
       if (e.type === 'approval.requested') {
         const d = (e.data ?? {}) as { approvalId?: string; sessionId?: string };
         if (d.approvalId) {
-          const live = getChatService(kernel)
+          const live = getChatRuntime(kernel)
             ?.listApprovals()
             .find((a) => a.id === d.approvalId);
           writeEvent(

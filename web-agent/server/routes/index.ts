@@ -37,7 +37,7 @@ import { registerWorkbenchRoutes } from './workbench';
 import { registerExperienceRoutes } from './experience';
 import type { Scheduler } from '../scheduler';
 import { createHostServices } from '../host/container';
-import { getChatService, SseConnectionLimiter } from './shared';
+import { getChatRuntime, SseConnectionLimiter } from './shared';
 import { activeRunCount } from '../index';
 import { RunService } from '../run-service';
 import { registerItemRoutes } from './items';
@@ -82,14 +82,14 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
     executionSlots: kernel.config.get<number>('agent.executionSlots', 16),
     workspace: (tenant) => tenantSandboxRoot(kernel.config.get<string>('sandboxRoot', kernel.rootDir), tenant),
     provider: (session, selected) => {
-      const providers = getChatService(kernel)?.providers ?? [];
+      const providers = getChatRuntime(kernel)?.providers ?? [];
       const provider = selected
         ? providers.find((p) => p.id === selected)
         : (providers.find((p) => p.id === session.provider) ?? providers[0]);
       return provider ? { id: provider.id, model: provider.defaultModel } : undefined;
     },
     prepare: (record) => {
-      const chat = getChatService(kernel);
+      const chat = getChatRuntime(kernel);
       const provider = chat?.providers.find((p) => p.id === record.providerId);
       if (!chat || !provider) throw new Error('任务模型供应商不可用，请恢复配置后重试');
       const rulesEnabled = kernel.config.get<boolean>('rules.enabled', true);
@@ -151,7 +151,7 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
           kernel.config.get<number>('context.maxTokens', 60_000),
           provider.models?.find((model) => model.modelId === record.model)?.contextWindow ?? Number.POSITIVE_INFINITY,
         ),
-        systemPrompt: `${chat.getRuntimePrompt?.() ?? chat.getSystemPrompt()}${simpleObservation && documentPath ? '\n这项任务已给出文档相对路径，先直接调用 read_document_content，路径不存在时再定位。' : ''}`,
+        systemPrompt: `${chat.getPrompt()}${simpleObservation && documentPath ? '\n这项任务已给出文档相对路径，先直接调用 read_document_content，路径不存在时再定位。' : ''}`,
         contextMessages: [
           runtimeClockContext(),
           ...userContext,

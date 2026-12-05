@@ -28,7 +28,7 @@
 | 概念 | 判定 | 已经成立的部分 | 尚未成立的部分 |
 | --- | --- | --- | --- |
 | AI 原生脚手架 | **骨架成立，边界未收口** | 工具契约、能力发现、审批、断点、副作用账本、机器验收 | 路由层仍用中文正则猜任务意图；系统提示仍替模型做工具选择；宿主端口仍暴露对话实现细节 |
-| 插件化设计 | **运行时强，公共契约已拆出，宿主端口未收口** | manifest、权限、热加载、事务回滚、EffectScope、进程隔离；`plugin-api` 公共面 6 个模块，legacy importer 0 | `core-sdk` 仍有 41 个第一方模块；`ChatService` 13 个成员；host ports 25 个方法 |
+| 插件化设计 | **运行时强，公共契约与宿主端口已分层** | manifest、权限、热加载、事务回滚、EffectScope、进程隔离；`plugin-api` 公共面 6 个模块，legacy importer 0；对话端口 6 + 2；Experience 3+7+5 / Automation 3+6+2，单口最大 7 | `core-sdk` 仍有 41 个第一方模块 |
 | 极简架构 | **目前不成立** | 依赖方向门禁、契约单一来源、复杂度只降不升；公共 SDK 已从 41 收到 6 | kernel 62 文件 / 13.7k 行；core-sdk 41 个第一方模块；17 张已下线领域表；60 处死领域引用；170 个复杂度超标文件 |
 
 这不是否定已有工作。恰恰相反，运行时机制是这套系统最强的地方；问题在于**机制强、边界弱**——机制越强，越容易把「什么都能接」误当成「什么都在正确的位置」。
@@ -95,6 +95,8 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 - `TaskVerifier` 与运行状态分离；没有验收记录时不会伪装成已验证。
 - 失败结果有结构化错误码、可重试标记和副作用结果；未知副作用禁止自动重放。
 - Trace、模型调用账本、工具执行记录、输入诊断都可观测。
+- `server/http/chat-service.ts` 只向路由暴露 `ChatRuntimePort`（6 个成员）与 `ChatAdminPort`（2 个成员）；`routeForTask`、`MODE_PROMPTS`、`ROLE_READONLY_TOOLS`、`validateCheckpointHistory` 等策略/校验细节不再出现在宿主端口里。
+- `server/host/ports.ts` 已把 Experience 拆成 review-read 3 / review-write 7 / findings 5，把 Automation 拆成 read 3 / write 6 / run 2；单个 host 端口最大 7，不再是 15 / 10 的宽 `Pick`。
 
 **不成立的部分**
 
@@ -102,8 +104,6 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
   这是典型的「运行时猜意图 + 提示词打补丁」：模型还没开始判断，路由已经替它选了路。
 - `core/chat/index.ts` 的 `makeBasePrompt()` 仍承担工具选择说明（glob/grep、Office/PDF、角色委派）。  
   其中恢复语义是必要的环境手册；但工具选择偏好应优先由工具描述、能力索引和运行时事实表达。
-- `server/http/chat-service.ts` 的 `ChatService` 把 `compactHistory`、`annotateToolDef`、`routeForTask`、`MODE_PROMPTS`、`ROLE_READONLY_TOOLS`、`validateCheckpointHistory` 等实现细节暴露给 server。  
-  server 确实没有 import `core/chat`，但它在语义上仍然依赖对话插件的内部结构；这不是端口，是「把实现类型抄了一遍」。
 
 ### 1.4 判定标准
 
@@ -177,8 +177,6 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 **尚未收口的部分**
 
 - `kernel/core-sdk.ts` 仍是 41 个第一方模块的运行时 SDK；core 中仍有 47 个文件 import 它。它是“第一方实现层”，不是第三方契约，但体量仍大，后续需要按机制域拆细。
-- `ChatService` 13 个成员，其中多个是对话插件的内部策略函数；server 通过服务接口拿到它们，形成事实上的宽接口。
-- `server/host/ports.ts` 的 `ExperiencePort` 15 个方法、`AutomationPort` 10 个方法。它们比具体类窄，但仍不是按用例切分的最小端口。
 - `core/` 有 21 个第一方能力，`plugins/` 只有 2 个用户插件。机制上「一切可插拔」成立，但绝大多数能力是随仓库发布的 core，不是现场插件；core 是否允许热替换、是否允许被用户插件覆盖，需要明确政策。
 
 ### 2.4 判定标准
@@ -225,7 +223,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
    新增 `kernel/*.ts` 必须说明它属于契约、跨插件机制还是进程级状态；不能因为「放这里方便」就进内核。
 
 4. **公共面有预算，且只降不升。**  
-   kernel 文件数/行数、`plugin-sdk` 导出模块数、`ChatService` 成员数、host port 方法数、死领域引用数、复杂度基线，都是预算指标。  
+   kernel 文件数/行数、`plugin-api` 公共模块数、`core-sdk` 模块数、对话端口成员数、host port 方法数、死领域引用数、复杂度基线，都是预算指标。  
    新增必须改基线并写 ADR；能删就下调。
 
 5. **先删后加。**  
@@ -294,8 +292,16 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 | core-sdk 第一方模块 | 41 | 按机制域拆细；不得重新变成公共 API |
 | core 中 import core-sdk | 47 文件 | 随机制域拆分逐步下降 |
 | legacy plugin-sdk importer | 0 | 保持 0；旧入口只做兼容别名 |
-| ChatService 成员 | 13 | 拆成 runtime / policy / admin 三个窄端口 |
-| host ports 方法 | 25（15 + 10） | 按用例切分，单端口不超过一个用例所需 |
+| ChatRuntimePort 成员 | 6 | 只保留运行时读取/执行面；策略与校验留在对话插件内部 |
+| ChatAdminPort 成员 | 2 | 只保留 setProviders / setPersonas；不进入请求路径 |
+| 单个对话端口最大成员 | 6 | 只降不升 |
+| Experience review-read 方法 | 3 | 只读列表/详情/审计 |
+| Experience review-write 方法 | 7 | 估算/创建/取消/深化/审计/校准/采纳 |
+| Experience findings 方法 | 5 | 问题列表/更新/复现/回归/进化 |
+| Automation read 方法 | 3 | 列表/详情/发生记录 |
+| Automation write 方法 | 6 | 创建/更新/确认/暂停/恢复/取消 |
+| Automation run 方法 | 2 | 立即运行/取消运行 |
+| 单个 host 端口最大方法 | 7 | 只降不升 |
 | 已下线领域引用 | 60 | 清字段、清类型、清 UI 类型；目标 0 |
 | organization_* 表 | 17 | 追加迁移删除；保留期必须写 ADR |
 | 复杂度基线超标文件 | 170 | 只降不升；新增超标直接失败 |
@@ -331,13 +337,13 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 - `kernel/tests/dependency-boundary.spec.ts` 已锁住三层：core → core-sdk / plugin-api；plugins → plugin-api；plugin-api 不得 re-export 实现模块；公共导出面另有一条冻结快照测试，新增导出必须改 ADR。
 - 下一步：把 `core-sdk` 的 41 个第一方模块按机制域拆细。
 
-### P2：把 host 端口收窄
+### P2：把 host 端口收窄（已落地）
 
-- `ChatService` 拆成：
-  - `ChatRuntimePort`：providers、systemPrompt、userContext、approvals；
-  - `ChatPolicyPort`：annotate、route、checkpoint validation；
-  - `ChatAdminPort`：setProviders、setPersonas、compact。
-- `ExperiencePort` / `AutomationPort` 按用例拆分，路由只拿自己需要的端口。
+- 已把 `ChatService` 拆成：
+  - `ChatRuntimePort`：providers、getPrompt、getUserContext、approvals、compactHistory、annotateToolDef（6 个）；
+  - `ChatAdminPort`：setProviders、setPersonas（2 个）。
+- 已删除 `routeForTask`、`MODE_PROMPTS`、`ROLE_READONLY_TOOLS`、`validateCheckpointHistory` 等宿主不需要的策略/校验面；它们留在对话插件内部。
+- 已把 `ExperiencePort` 拆成 review-read 3 / review-write 7 / findings 5；`AutomationPort` 拆成 read 3 / write 6 / run 2；路由按用例使用窄端口。
 - server 不再通过「类型相同的对象」拿到 core 的内部函数。
 
 ### P3：清死领域与内核减重

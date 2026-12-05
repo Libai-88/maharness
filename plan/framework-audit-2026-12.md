@@ -34,8 +34,12 @@
 | `core/` 中 import `core-sdk` | 47 文件 |
 | `plugins/` 中 import `plugin-api` | 2 文件 |
 | legacy `plugin-sdk` importer | 0 |
-| `ChatService` 成员 | 13 |
-| `server/host/ports.ts` | Experience 15 + Automation 10 = 25 方法 |
+| `ChatRuntimePort` 成员 | 6 |
+| `ChatAdminPort` 成员 | 2 |
+| 单个对话端口最大成员 | 6 |
+| `ExperienceReviewReadPort` / `ExperienceReviewWritePort` / `ExperienceFindingPort` | 3 / 7 / 5 方法 |
+| `AutomationReadPort` / `AutomationWritePort` / `AutomationRunPort` | 3 / 6 / 2 方法 |
+| 单个 host 端口最大方法 | 7 |
 | 已下线领域引用 | 60（kernel 20 / core 11 / server 17 / ui 12） |
 | `organization_*` 表 | 17 |
 | 复杂度基线超标文件 | 170 |
@@ -88,17 +92,17 @@ ADR 0006 已经改为「内核不是越薄越好，而是只放机制与契约�
 
 **结论：第一刀已落地；剩余问题是 `core-sdk` 仍有 41 个模块，需要按机制域继续拆细。**
 
-### 3. `ChatService` 不是端口，是把对话插件的内部类型抄了一遍
+### 3. `ChatService` 曾把对话插件的内部类型抄了一遍（已拆）
 
-`server/http/chat-service.ts` 的 `ChatService` 有 13 个成员，其中：
+审计时 `server/http/chat-service.ts` 的 `ChatService` 有 13 个成员，其中：
 
 - `compactHistory`、`annotateToolDef`、`routeForTask` 是对话插件的实现函数；
 - `MODE_PROMPTS`、`ROLE_READONLY_TOOLS`、`validateCheckpointHistory` 是策略常量/校验；
 - `getRuntimePrompt`、`getUserContext`、`listApprovals` 是运行时状态。
 
 server 确实没有直接 import `core/chat`，但它在语义上依赖这些内部结构。  
-`server/host/ports.ts` 对 Experience/Automation 做了 `Pick<Service, ...>`，方向是对的，但 15 + 10 个方法仍偏宽。  
-**结论：host port 需要按用例切分；ChatService 需要拆成 runtime / policy / admin 三个窄端口。**
+本轮已拆成 `ChatRuntimePort`（6 个：providers、getPrompt、getUserContext、listApprovals、compactHistory、annotateToolDef）与 `ChatAdminPort`（2 个：setProviders、setPersonas）；`routeForTask`、`MODE_PROMPTS`、`ROLE_READONLY_TOOLS`、`validateCheckpointHistory` 不再出现在宿主端口里。  
+**结论：对话端口已从 13 收到 6 + 2；Experience 已拆成 3 / 7 / 5，Automation 已拆成 3 / 6 / 2，单口最大 7。**
 
 ### 4. 路由层仍用中文正则猜任务意图，并给系统提示打补丁
 
@@ -212,11 +216,12 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - 下一步：把 core-sdk 的 41 个模块按机制域拆细；新增公共导出必须改 ADR。
 - 验收：typecheck、boundary 测试通过；公共 API 从 41 个模块降到 6 个。
 
-### P2：host 端口收窄
+### P2：host 端口收窄（已落地）
 
-- `ChatService` 拆成 `ChatRuntimePort` / `ChatPolicyPort` / `ChatAdminPort`。
-- `ExperiencePort` / `AutomationPort` 按用例拆分。
-- 验收：server 路由只依赖自己用例需要的端口；`ChatService` 成员从 13 降到 6 以内；boundary/layering 通过。
+- 已把 `ChatService` 拆成 `ChatRuntimePort`（6 个）与 `ChatAdminPort`（2 个）；策略/校验成员不再暴露给 server。
+- 已把 `getChatService` 拆成 `getChatRuntime` / `getChatAdmin`，路由只拿运行时端口，启动/热刷新才拿管理端口。
+- 已把 `ExperiencePort` 拆成 review-read 3 / review-write 7 / findings 5；`AutomationPort` 拆成 read 3 / write 6 / run 2。
+- 验收：server 路由只依赖自己用例需要的端口；单个 host 端口最大方法从 15 降到 7；boundary/layering 通过。
 
 ### P3：死领域清理与内核减重
 
@@ -251,6 +256,8 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 | `web-agent/kernel/plugin-sdk.ts` | 改为 deprecated 兼容别名 |
 | `web-agent/kernel/tests/dependency-boundary.spec.ts` | 重写为三层 SDK 边界测试 |
 | `web-agent/core/**`、`web-agent/plugins/**` | 迁移到 `core-sdk` / `plugin-api`；legacy importer 0 |
+| `web-agent/server/http/chat-service.ts` | `ChatService` 13 成员拆为 `ChatRuntimePort` 6 + `ChatAdminPort` 2 |
+| `web-agent/server/routes/**`、`server/usecases/providers.ts` | 改用 `getChatRuntime`；`getPrompt()` 合并 system/runtime prompt |
 
 ## 未决问题
 

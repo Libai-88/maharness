@@ -102,7 +102,7 @@ function topLevelMembers(block) {
   for (const line of block.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (depth === 0 && parenDepth === 0 && trimmed && !trimmed.startsWith('//') && !trimmed.startsWith('*')) {
-      const name = trimmed.match(/^([A-Za-z_$][\w$]*)\??\s*[:(]/)?.[1];
+      const name = trimmed.match(/^(?:readonly\s+)?([A-Za-z_$][\w$]*)\??\s*[:(]/)?.[1];
       if (name) members.push(name);
     }
     depth += countMatches(line, /\{/g) - countMatches(line, /\}/g);
@@ -119,7 +119,7 @@ function typeAliasBody(file, name) {
 }
 
 function pickMembers(block) {
-  return uniqueMatches(block, /\|\s*'([^']+)'/g);
+  return uniqueMatches(block, /'([^']+)'/g);
 }
 
 const kernel = areaMetrics('kernel');
@@ -146,11 +146,17 @@ const coreSdkImporters = coreFiles.filter((file) => readFileSync(file, 'utf8').i
 const pluginApiImporters = pluginFiles.filter((file) => readFileSync(file, 'utf8').includes('kernel/plugin-api')).length;
 const legacySdkImporters = [...coreFiles, ...pluginFiles].filter((file) => readFileSync(file, 'utf8').includes('kernel/plugin-sdk')).length;
 
-const chatServiceBody = interfaceBody('server/http/chat-service.ts', 'ChatService');
-const chatServiceMembers = topLevelMembers(chatServiceBody);
+const chatRuntimeBody = interfaceBody('server/http/chat-service.ts', 'ChatRuntimePort');
+const chatRuntimeMembers = topLevelMembers(chatRuntimeBody);
+const chatAdminBody = interfaceBody('server/http/chat-service.ts', 'ChatAdminPort');
+const chatAdminMembers = topLevelMembers(chatAdminBody);
 
-const experiencePort = pickMembers(typeAliasBody('server/host/ports.ts', 'ExperiencePort'));
-const automationPort = pickMembers(typeAliasBody('server/host/ports.ts', 'AutomationPort'));
+const experienceReviewRead = pickMembers(typeAliasBody('server/host/ports.ts', 'ExperienceReviewReadPort'));
+const experienceReviewWrite = pickMembers(typeAliasBody('server/host/ports.ts', 'ExperienceReviewWritePort'));
+const experienceFindings = pickMembers(typeAliasBody('server/host/ports.ts', 'ExperienceFindingPort'));
+const automationRead = pickMembers(typeAliasBody('server/host/ports.ts', 'AutomationReadPort'));
+const automationWrite = pickMembers(typeAliasBody('server/host/ports.ts', 'AutomationWritePort'));
+const automationRun = pickMembers(typeAliasBody('server/host/ports.ts', 'AutomationRunPort'));
 
 const stalePattern = /\b(?:workOrderId|assignmentContractId|organizationRoleId|teamCycleId)\b|organization_[a-z0-9_]+/g;
 const staleDomain = {};
@@ -210,11 +216,34 @@ const report = {
   },
   pluginApi: { importers: pluginApiImporters },
   coreSdkImporters,
-  chatService: { members: chatServiceMembers.length, names: chatServiceMembers },
+  chatPorts: {
+    runtime: chatRuntimeMembers.length,
+    admin: chatAdminMembers.length,
+    total: chatRuntimeMembers.length + chatAdminMembers.length,
+    max: Math.max(chatRuntimeMembers.length, chatAdminMembers.length),
+    names: { runtime: chatRuntimeMembers, admin: chatAdminMembers },
+  },
   hostPorts: {
-    experience: experiencePort.length,
-    automation: automationPort.length,
-    total: experiencePort.length + automationPort.length,
+    experience: {
+      reviewRead: experienceReviewRead.length,
+      reviewWrite: experienceReviewWrite.length,
+      findings: experienceFindings.length,
+      max: Math.max(experienceReviewRead.length, experienceReviewWrite.length, experienceFindings.length),
+    },
+    automation: {
+      read: automationRead.length,
+      write: automationWrite.length,
+      run: automationRun.length,
+      max: Math.max(automationRead.length, automationWrite.length, automationRun.length),
+    },
+    max: Math.max(
+      experienceReviewRead.length,
+      experienceReviewWrite.length,
+      experienceFindings.length,
+      automationRead.length,
+      automationWrite.length,
+      automationRun.length,
+    ),
   },
   staleDomain: { total: staleDomainTotal, byArea: staleDomain },
   schema: { organizationTables },
@@ -232,8 +261,17 @@ const checks = [
   ['coreSdkImporters', 'core 中 import core-sdk 的文件数', report.coreSdkImporters],
   ['pluginApi.importers', 'plugins 中 import plugin-api 的文件数', report.pluginApi.importers],
   ['legacySdk.importers', 'legacy plugin-sdk 的 importer 数', report.legacySdk.importers],
-  ['chatService.members', 'ChatService 成员数', report.chatService.members],
-  ['hostPorts.total', 'host ports 方法数', report.hostPorts.total],
+  ['chatPorts.runtime', 'ChatRuntimePort 成员数', report.chatPorts.runtime],
+  ['chatPorts.admin', 'ChatAdminPort 成员数', report.chatPorts.admin],
+  ['chatPorts.total', '对话端口成员总数', report.chatPorts.total],
+  ['chatPorts.max', '单个对话端口最大成员数', report.chatPorts.max],
+  ['hostPorts.experience.reviewRead', 'ExperienceReviewReadPort 方法数', report.hostPorts.experience.reviewRead],
+  ['hostPorts.experience.reviewWrite', 'ExperienceReviewWritePort 方法数', report.hostPorts.experience.reviewWrite],
+  ['hostPorts.experience.findings', 'ExperienceFindingPort 方法数', report.hostPorts.experience.findings],
+  ['hostPorts.automation.read', 'AutomationReadPort 方法数', report.hostPorts.automation.read],
+  ['hostPorts.automation.write', 'AutomationWritePort 方法数', report.hostPorts.automation.write],
+  ['hostPorts.automation.run', 'AutomationRunPort 方法数', report.hostPorts.automation.run],
+  ['hostPorts.max', '单个 host 端口最大方法数', report.hostPorts.max],
   ['staleDomain.total', '已下线领域引用数', report.staleDomain.total],
   ['schema.organizationTables', 'organization_* 表数', report.schema.organizationTables],
   ['complexity.baselineFiles', '复杂度基线超标文件数', report.complexity.baselineFiles],
@@ -253,8 +291,14 @@ function plain(report) {
     ['core 中 import core-sdk', `${report.coreSdkImporters} 文件`],
     ['plugins 中 import plugin-api', `${report.pluginApi.importers} 文件`],
     ['legacy plugin-sdk importer', `${report.legacySdk.importers}`],
-    ['ChatService 成员', `${report.chatService.members}`],
-    ['host ports 方法', `experience ${report.hostPorts.experience} / automation ${report.hostPorts.automation}`],
+    ['ChatRuntimePort 成员', `${report.chatPorts.runtime}`],
+    ['ChatAdminPort 成员', `${report.chatPorts.admin}`],
+    ['对话端口总数 / 单口最大', `${report.chatPorts.total} / ${report.chatPorts.max}`],
+    [
+      'host ports 方法',
+      `experience ${report.hostPorts.experience.reviewRead}+${report.hostPorts.experience.reviewWrite}+${report.hostPorts.experience.findings} / automation ${report.hostPorts.automation.read}+${report.hostPorts.automation.write}+${report.hostPorts.automation.run}`,
+    ],
+    ['单个 host 端口最大方法', `${report.hostPorts.max}`],
     [
       '已下线领域引用',
       `${report.staleDomain.total}（kernel ${report.staleDomain.byArea.kernel} / core ${report.staleDomain.byArea.core} / server ${report.staleDomain.byArea.server} / ui ${report.staleDomain.byArea.ui}）`,

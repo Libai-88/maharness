@@ -12,7 +12,7 @@ import { getProviderHealth, isAuthError, LLMHttpError, noteProviderFailure, note
 import type { ProviderStore } from '../store/ports';
 import { buildModelToolCheck, modelCheckFingerprint } from '../model-tool-check';
 import { assertProviderBaseUrl, fetchWithPublicRedirects, maskKey } from '../http/security';
-import { getChatService, refreshChatProviders } from '../http/chat-service';
+import { getChatRuntime, refreshChatProviders } from '../http/chat-service';
 import { UsecaseError } from './error';
 import {
   buildPing,
@@ -293,7 +293,7 @@ export async function checkToolCall(deps: ProviderDeps, id: string, body: Record
 /** 前端模型选择器的数据源：每个 provider 的全部可用模型，key = provider@model */
 export function listChatModels(deps: ProviderDeps) {
   const { kernel, store } = deps;
-  const chat = getChatService(kernel);
+  const chat = getChatRuntime(kernel);
   if (!chat) return [];
   return chat.providers.flatMap((p) => {
     const list = p.models?.length

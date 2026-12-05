@@ -2,15 +2,15 @@
  * server/routes/personas.ts —— 人设管理（L1 用户人设）
  */
 import type { Express } from 'express';
-import { getChatService, refreshChatPersonas, type RouteDeps } from './shared';
+import { getChatRuntime, refreshChatPersonas, type RouteDeps } from './shared';
 
 export function registerPersonaRoutes(app: Express, deps: RouteDeps): void {
   const { kernel, store } = deps;
 
   /** 预览三层组装后的完整系统提示词（调试/审计） */
   app.get('/api/personas/preview', (_req, res) => {
-    const chat = getChatService(kernel);
-    res.json({ systemPrompt: chat?.getSystemPrompt() ?? '(chat 服务未加载)' });
+    const chat = getChatRuntime(kernel);
+    res.json({ systemPrompt: chat?.getPrompt() ?? '(chat 服务未加载)' });
   });
 
   app.get('/api/personas', (_req, res) => {

@@ -22,7 +22,7 @@
  */
 import type { Express, Request } from 'express';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { getChatService, getRunner, tenantIdOf, type RouteDeps } from './shared';
+import { getChatRuntime, getRunner, tenantIdOf, type RouteDeps } from './shared';
 import { auditAuthorizationDenial, auditAuthorizationGrant, decideCredentialAuthorization } from '../security-policy';
 
 /** 一次性审批凭据的请求头名（也可以放 body 的 approvalToken 字段） */
@@ -112,7 +112,7 @@ export function registerApprovalRoutes(app: Express, deps: RouteDeps): void {
   const { kernel } = deps;
 
   app.get('/api/approvals', (req, res) => {
-    const chat = getChatService(kernel);
+    const chat = getChatRuntime(kernel);
     if (!chat) return res.json({ pending: [] });
     const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
     const tenantSessions = new Set(deps.store.listSessions(tenantIdOf(req)).map((session) => session.id));
@@ -148,7 +148,7 @@ export function registerApprovalRoutes(app: Express, deps: RouteDeps): void {
     const approved = req.body?.approved === true;
     const id = req.params.id;
     const tenantSessions = new Set(deps.store.listSessions(tenantIdOf(req)).map((session) => session.id));
-    const target = getChatService(kernel)
+    const target = getChatRuntime(kernel)
       ?.listApprovals()
       .find((approval) => approval.id === id);
     if (target?.sessionId && !tenantSessions.has(target.sessionId)) {

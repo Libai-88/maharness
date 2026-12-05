@@ -10,29 +10,27 @@ import type { ExperienceService } from '../experience';
  * route code must extend a port here instead of importing a concrete service
  * implementation.
  */
-export type ExperiencePort = Pick<
+export type ExperienceReviewReadPort = Pick<ExperienceService, 'list' | 'review' | 'audits'>;
+
+export type ExperienceReviewWritePort = Pick<
   ExperienceService,
-  | 'estimate'
-  | 'create'
-  | 'list'
-  | 'review'
-  | 'audits'
-  | 'cancel'
-  | 'deepen'
-  | 'audit'
-  | 'calibrate'
-  | 'adoptSuggestion'
-  | 'findings'
-  | 'updateFinding'
-  | 'reproduceFinding'
-  | 'recordRegressionResult'
-  | 'evolveFinding'
+  'estimate' | 'create' | 'cancel' | 'deepen' | 'audit' | 'calibrate' | 'adoptSuggestion'
 >;
 
-export type AutomationPort = Pick<
-  AutomationService,
-  'list' | 'occurrences' | 'create' | 'get' | 'update' | 'confirm' | 'pause' | 'resume' | 'runNow' | 'cancelRun' | 'cancel'
+export type ExperienceFindingPort = Pick<
+  ExperienceService,
+  'findings' | 'updateFinding' | 'reproduceFinding' | 'recordRegressionResult' | 'evolveFinding'
 >;
+
+export type ExperiencePort = ExperienceReviewReadPort & ExperienceReviewWritePort & ExperienceFindingPort;
+
+export type AutomationReadPort = Pick<AutomationService, 'list' | 'occurrences' | 'get'>;
+
+export type AutomationWritePort = Pick<AutomationService, 'create' | 'update' | 'confirm' | 'pause' | 'resume' | 'cancel'>;
+
+export type AutomationRunPort = Pick<AutomationService, 'runNow' | 'cancelRun'>;
+
+export type AutomationPort = AutomationReadPort & AutomationWritePort & AutomationRunPort;
 
 export interface HostPorts {
   automations?: AutomationPort;
