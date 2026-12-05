@@ -14,7 +14,6 @@ export interface RuleDescriptor {
   active: boolean;
 }
 export interface RunInfo {
-  workOrderId?: string;
   reworkOfRunId?: string;
   supplements?: { queued: number; delivered: number };
   materials?: Material[];
@@ -61,8 +60,7 @@ export interface RunInfo {
   };
   origin?:
     | { kind: 'item'; itemId: string; revision: number }
-    | { kind: 'automation'; automationId: string; occurrenceId: string }
-    | { kind: 'society'; societyTaskId: string; scheduleId: string; assignmentContractId: string };
+    | { kind: 'automation'; automationId: string; occurrenceId: string };
 }
 export interface RunArtifact {
   id: string;
@@ -74,7 +72,7 @@ export interface RunArtifact {
   createdAt: number;
   metadata?: { status?: 'draft' | 'final'; format?: string; draftId?: string; draftVersion?: string; count?: number };
 }
-export type RunSummary = Pick<RunInfo, 'id' | 'sessionId' | 'parentId' | 'objective' | 'status' | 'origin' | 'workOrderId' | 'updatedAt'>;
+export type RunSummary = Pick<RunInfo, 'id' | 'sessionId' | 'parentId' | 'objective' | 'status' | 'origin' | 'updatedAt'>;
 export interface ModelCall {
   id: string;
   purpose: string;

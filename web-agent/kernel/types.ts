@@ -674,10 +674,6 @@ export interface ToolContext {
   results?: Pick<import('./tool-journal').ToolExecutionJournal, 'read'>;
   runId?: string;
   parentRunId?: string;
-  workOrderId?: string;
-  assignmentContractId?: string;
-  organizationRoleId?: string;
-  teamCycleId?: string;
   authorization?: import('./run').RunAuthorization;
   remainingBudget?: number;
   traceId?: string;

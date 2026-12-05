@@ -161,11 +161,6 @@ export default function RunDiagnostics({ run, onInspect }: { run: RunInfo; onIns
           来源：自动化 {run.origin.automationId} · 本次运行 {run.origin.occurrenceId}
         </p>
       )}
-      {run.origin?.kind === 'society' && (
-        <p className="break-all text-sm">
-          来源：AI 社会任务 {run.origin.societyTaskId} · 调度 {run.origin.scheduleId} · 分工 {run.origin.assignmentContractId}
-        </p>
-      )}
       <section aria-label="能力选择" className="flex flex-col gap-2">
         <h3 className="font-medium">能力选择</h3>
         {!run.capabilityResolution ? (

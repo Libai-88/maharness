@@ -2,7 +2,7 @@
 
 更新日期：2026-11-22（v4 架构提案五期迁移落地）。
 
-> **2026-12-05 架构审计注记**：AI 劳动组织层与 AI 社会运行层已下线，`?view=society` 入口与 `server/services/society|organization` 已移除；数据库中的 `organization_*` 表仅作为已发布迁移的兼容层保留，领域代码已无读写者，删除需追加 v17 迁移。本文件 2026-11-23 的验收数字是历史快照，不代表当前全量状态。当前框架边界、预算与整改顺序见 [框架宪章](web-agent/docs/FRAMEWORK-CHARTER.md) 与 [框架审计](plan/framework-audit-2026-12.md)。
+> **2026-12-05 架构审计注记**：AI 劳动组织层与 AI 社会运行层已下线，`?view=society` 入口与 `server/services/society|organization` 已移除；数据库中的 `organization_*` 表仅作为已发布迁移的兼容层保留，领域代码已无读写者，经审计决定不执行 drop（见 `plan/agent-os-reset-v1.md`）。本文件 2026-11-23 的验收数字是历史快照，不代表当前全量状态。当前框架边界、预算与整改顺序见 [框架宪章](web-agent/docs/FRAMEWORK-CHARTER.md) 与 [框架审计](plan/framework-audit-2026-12.md)。
 
 ## 本地版本与启动
 

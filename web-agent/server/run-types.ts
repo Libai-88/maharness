@@ -1,6 +1,5 @@
 // server/run-types.ts —— 运行服务的绑定、错误与环境契约（从 run-service.ts 拆出）
 import type { AgentLoop, RunOptions } from '../kernel/loop';
-import type { ChildRunFallback } from '../kernel/run';
 import type { RunRecord } from '../kernel/run';
 import type { Session } from '../kernel/types';
 import type { ToolDef } from '../kernel/types';
@@ -31,5 +30,3 @@ export interface RunEnvironment {
   maxDepth?: number;
   executionSlots?: number;
 }
-
-export type { ChildRunFallback };

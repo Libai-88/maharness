@@ -90,18 +90,6 @@ export interface FactRun {
   invalidArtifacts: number;
   capabilities: string[];
   conflicts: number;
-  team?: {
-    workOrderId: string;
-    teamCycleId?: string;
-    roleId?: string;
-    contractId?: string;
-    contractStatus?: string;
-    expectedArtifacts: string[];
-    unfinished: string[];
-    evidenceRefs: string[];
-    cachePrefixHash?: string;
-    fallbackReason?: string;
-  };
 }
 
 export interface FactLedger {

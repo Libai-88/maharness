@@ -54,7 +54,7 @@ export default function RunControls({
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const canRework = !activeRun(run) && !run.parentId && run.origin?.kind !== 'society' && !!run.workOrderId;
+  const canRework = !activeRun(run) && !run.parentId;
   const submit = async (replace: boolean) => {
     if (!message.trim()) return;
     setBusy(true);

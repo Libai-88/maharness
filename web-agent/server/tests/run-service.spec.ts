@@ -1032,29 +1032,3 @@ test('resume keeps original total turns and structured timeout reason across dat
     fixture.store.close();
   }
 });
-
-test('an exhausted upstream provider error terminates the society run instead of leaving it resumable', async () => {
-  const fixture = setup({
-    approveApproval: () => false,
-    async *run() {
-      yield { type: 'error', error: 'Provider returned HTTP 500', kind: 'upstream', code: 'HTTP_500', stage: 'model' };
-    },
-  });
-  try {
-    const run = fixture.service.create(fixture.session, {
-      message: 'society branch',
-      origin: { kind: 'society', societyTaskId: 'task-1', scheduleId: 'schedule-1', assignmentContractId: 'contract-1' },
-    });
-    await terminal(fixture.service, run.id);
-    const failed = fixture.service.get(run.id, 'default');
-    assert.equal(failed.status, 'failed');
-    assert.equal(failed.problem?.code, 'HTTP_500');
-    assert.throws(
-      () => fixture.service.resume(run.id, 'default'),
-      (error: unknown) => error instanceof RunError && error.code === 'RUN_NOT_RESUMABLE',
-    );
-  } finally {
-    await fixture.service.shutdown();
-    fixture.store.close();
-  }
-});

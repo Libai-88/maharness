@@ -161,11 +161,11 @@ function buildAuthorization(args: RecordArgs): RunRecord['authorization'] {
   };
 }
 
-/** 可选字段：返工沿袭、来源、委派指令、工具白名单、组织绑定、资料清单。 */
+/** 可选字段：返工沿袭、来源、委派指令、工具白名单、资料清单。 */
 function optionalRecordFields(args: RecordArgs): Partial<RunRecord> {
   const { input, rework, materials } = args;
   return {
-    ...(rework ? { reworkOfRunId: rework.id, workOrderId: rework.workOrderId, toolNames: rework.toolNames } : {}),
+    ...(rework ? { reworkOfRunId: rework.id, toolNames: rework.toolNames } : {}),
     ...(input.origin ? { origin: input.origin } : {}),
     ...(input.instructions ? { instructions: input.instructions } : {}),
     ...(input.toolNames?.length ? { toolNames: [...new Set(input.toolNames)] } : {}),
@@ -175,13 +175,10 @@ function optionalRecordFields(args: RecordArgs): Partial<RunRecord> {
 
 /** 初始历史是任务快照：只带可复用的对话与资料引用，不重建临时上下文。 */
 function buildHistory(host: Host, session: Session, input: CreateRunInput, record: RunRecord, materials: Materials): LLMMessage[] {
-  const history: LLMMessage[] =
-    input.origin?.kind === 'society'
-      ? []
-      : host.env.store
-          .listMessages(session.id)
-          .filter((message) => message.role === 'user' || (message.role === 'assistant' && !message.toolCalls?.length))
-          .map((message) => ({ role: message.role, content: message.content }));
+  const history: LLMMessage[] = host.env.store
+    .listMessages(session.id)
+    .filter((message) => message.role === 'user' || (message.role === 'assistant' && !message.toolCalls?.length))
+    .map((message) => ({ role: message.role, content: message.content }));
   history.push({
     role: 'user',
     content: input.message,

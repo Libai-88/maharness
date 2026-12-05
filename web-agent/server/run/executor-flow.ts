@@ -12,7 +12,6 @@ import type { ExecutionContext, ExecutorRuntime, RunsRepo } from './executor-sta
 export interface RunLoopState {
   reasoning: string;
   completed: boolean;
-  nonRecoverable: boolean;
   /** 最后一轮被强制收尾且未通过验收：终态按 interrupted 保留续跑语义，而不是 failed/completed。 */
   forcedFinal: boolean;
 }
@@ -37,10 +36,6 @@ export function buildRunnerInput(
     sessionId: record.sessionId,
     tenantId: record.tenantId,
     principalRole: record.principalRole,
-    workOrderId: record.workOrderId,
-    assignmentContractId: record.assignmentContractId,
-    organizationRoleId: record.organizationRoleId,
-    teamCycleId: record.teamCycleId,
     parentRunId: record.parentId,
     parentStepId: record.parentStepId,
     authorization: record.authorization,
@@ -110,7 +105,7 @@ export function consumeEvent(
       state.forcedFinal = settled.forcedFinal === true;
     }
   } else if (event.type === 'error') {
-    if (applyErrorEvent(record, event)) state.nonRecoverable = true;
+    applyErrorEvent(record, event);
   } else if (event.type === 'task_verified' || event.type === 'task_partial' || event.type === 'task_failed') {
     record.verification = event;
   }

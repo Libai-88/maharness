@@ -219,27 +219,10 @@ export class AgentRunner {
       if (availableTools.some((existing) => existing.name === tool.name)) throw new Error('TOOL_DEFINITION_CONFLICT: ' + tool.name);
       availableTools.push(tool);
     }
-    const taskTools = (tools: ToolDef[]) =>
-      tools
-        .filter((tool) => {
-          const objective =
-            opts.task?.objective ??
-            opts.messages.findLast((message) => message.role === 'user' && message.context?.source === 'user')?.content ??
-            '';
-          if (/^(?:run_parallel|run_subagent)$/.test(tool.name)) return true; if (/^(?:team_create|role_directory|role_assume)$/.test(tool.name)) return /团队|分工|协作|角色|组队|组织/i.test(objective);
-          if (/^item_/.test(tool.name)) return /待办|日程|日历|提醒|\btodo\b|\bcalendar\b/i.test(objective);
-          if (['create_document', 'patch_document'].includes(tool.name))
-            return /\b(?:docx|xlsx|pptx|csv|word|excel|powerpoint|office)\b|幻灯片|工作簿|电子表格|文档编辑/i.test(objective);
-          return (
-            (opts.authorization?.artifactWritePaths?.length || /交付|写入|落盘|保存|生成.*文件/.test(objective)) &&
-            ['write_file', 'edit_file'].includes(tool.name)
-          );
-        })
-        .map((tool) => tool.name);
     const toolDefs = opts.runId
       ? createToolCatalog(
           availableTools.map(annotateToolDef),
-          [...(opts.restoredEnabledTools ?? []), ...taskTools(availableTools)],
+          opts.restoredEnabledTools ?? [],
           toolCatalogBudget(opts.contextWindow ?? this.kernel.config.get<number>('context.maxTokens', 60_000)),
           opts.restoredReleasedTools,
         )
@@ -372,7 +355,6 @@ export class AgentRunner {
           toolDefs,
           [...fresh, ...staticTools.filter((tool) => !fresh.some((item) => item.name === tool.name))].map(annotateToolDef),
           toolCatalogBudget(opts.contextWindow ?? this.kernel.config.get<number>('context.maxTokens', 60_000)),
-          taskTools(fresh),
         );
       }
       setModelCallTurn((opts.turnOffset ?? 0) + turn);
@@ -1357,10 +1339,6 @@ export class AgentRunner {
           runId: opts.runId,
           parentRunId: opts.parentRunId,
           authorization: opts.authorization,
-          workOrderId: opts.workOrderId,
-          assignmentContractId: opts.assignmentContractId,
-          organizationRoleId: opts.organizationRoleId,
-          teamCycleId: opts.teamCycleId,
           traceId,
           turn,
           sessionId: opts.sessionId,

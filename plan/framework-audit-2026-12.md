@@ -24,10 +24,10 @@
 
 | 指标 | 当前值 |
 | --- | --- |
-| `kernel/` | 62 文件 / 13,662 行 |
-| `core/` | 59 文件 / 21,402 行 |
-| `server/` | 100 文件 / 17,945 行 |
-| `ui/src/` | 123 文件 / 25,560 行 |
+| `kernel/` | 62 文件 / 13,627 行 |
+| `core/` | 59 文件 / 21,369 行 |
+| `server/` | 100 文件 / 17,954 行 |
+| `ui/src/` | 123 文件 / 24,948 行 |
 | `plugins/` | 3 文件 / 882 行（2 个用户插件） |
 | `kernel/plugin-api.ts` | 8 条导出语句 / 6 个公共模块 |
 | `kernel/core-sdk.ts` | 41 条导出语句 / 41 个第一方模块 |
@@ -40,9 +40,9 @@
 | `ExperienceReviewReadPort` / `ExperienceReviewWritePort` / `ExperienceFindingPort` | 3 / 7 / 5 方法 |
 | `AutomationReadPort` / `AutomationWritePort` / `AutomationRunPort` | 3 / 6 / 2 方法 |
 | 单个 host 端口最大方法 | 7 |
-| 已下线领域引用 | 60（kernel 20 / core 11 / server 17 / ui 12） |
-| `organization_*` 表 | 17 |
-| 复杂度基线超标文件 | 170 |
+| 已下线领域引用 | 0（修正前 60） |
+| `organization_*` 表 | 17（惰性遗留，不 drop） |
+| 复杂度基线超标文件 | 168 |
 | `server/routes/index.ts` 意图正则 | 0（修正前 2） |
 | 文档过时口径 | 0（修正前 7 处） |
 
@@ -133,9 +133,9 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 本轮已删除工具选择偏好（glob/grep、Office/PDF、角色委派），保留身份、执行纪律、计划、恢复与验收语义；工具选择回到工具描述与能力索引。  
 **结论：基础提示不再随工具数量膨胀。**
 
-### 6. 已下线的 AI 劳动组织/社会层仍留在内核契约、Run 链路和 UI 类型里
+### 6. 已下线的 AI 劳动组织/社会层曾留在内核契约、Run 链路和 UI 类型里（已清理）
 
-`kernel/loop.ts` 第 37-40、162-165 行仍有：
+审计时 `kernel/loop.ts` 第 37-40、162-165 行仍有：
 
 - `workOrderId`
 - `assignmentContractId`
@@ -143,14 +143,15 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - `teamCycleId`
 
 `kernel/run.ts` 仍有 `kind: 'society'`；`server/run/executor-flow.ts` 把这些字段传给 runner；`server/routes/runs.ts` 的 summary 仍返回 `workOrderId`；UI `run-api.ts` / `workbench-api.ts` 仍有对应类型。  
-**结论：这些不是「历史文档」，是活着的类型契约；必须按 P3 清理。**
 
-### 7. 17 张 organization 表仍在 schema 里，文档已改成「历史兼容」（表未删）
+本轮已删除上述字段、`ChildRunFallback`、派工 `contractId` 参数与 UI 中的 600 行死组织/社会视图；`server/run/create.ts` 不再为 society 特判空历史，`applyErrorEvent` 不再把上游错误标成不可恢复，普通运行的续跑语义保持不变。
+**结论：代码层死领域引用 0；17 张 schema 表按审计决定保留为惰性遗留。**
+
+### 7. 17 张 organization 表仍在 schema 里，决定保留为惰性遗留
 
 `server/migrations/001_v15_baseline.sql` 有 17 张 `organization_*` 表；`server/db.ts` 第 188-199 行为迁移 replay 保留 `organization_society_tasks_v1`。  
-代码注释明确说「领域代码已无读写者，表删除留待后续迁移」，所以这是**已知兼容债务**，不是偷偷留下的代码。  
-审计时 README 写「已于 2026-12 移除」，ARCHITECTURE 仍把社会层写成当前能力，HANDOFF 仍把 `?view=society` 当入口；本轮已改成「领域代码已移除，历史表仅作迁移兼容」。  
-**结论：文档口径已修正；P3 仍需追加 v17 迁移删除表。**
+代码注释明确说「领域代码已无读写者」。`plan/agent-os-reset-v1.md` 的审计结论是：**保留为惰性遗留，不执行 drop**——drop 不可逆、收益为零（表不占运行时成本），还要连带改迁移链。  
+**结论：代码层死领域引用已清零；17 张表继续作为 schema 兼容债务保留，审计单独计数，不计入领域引用。**
 
 ### 8. ARCHITECTURE 文档包含已不存在目录与死链（已修正）
 
@@ -174,12 +175,12 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 
 ### 10. 「极简」目前主要靠门禁冻结，不是架构收口
 
-复杂度门禁阈值：文件 400 行 / 函数 60 行 / 圈复杂度 15 / 导出 12；基线 170 个超标文件，只降不升。  
+复杂度门禁阈值：文件 400 行 / 函数 60 行 / 圈复杂度 15 / 导出 12；基线 168 个超标文件，只降不升。  
 这意味着：
 
 - 新文件超标会失败；
 - 老文件可以继续存在，只要不更糟；
-- 「170 个超标文件」本身就是架构债务，不是达标状态。
+- 「168 个超标文件」本身就是架构债务，不是达标状态。
 
 **结论：极简需要一个「内核身份登记 + 公共面预算 + 死领域清零」的组合，而不只是复杂度门禁。**
 
@@ -224,19 +225,21 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - 已把 `ExperiencePort` 拆成 review-read 3 / review-write 7 / findings 5；`AutomationPort` 拆成 read 3 / write 6 / run 2。
 - 验收：server 路由只依赖自己用例需要的端口；单个 host 端口最大方法从 15 降到 7；boundary/layering 通过。
 
-### P3：死领域清理与内核减重
+### P3：死领域清理与内核减重（已落地）
 
-- 从 `kernel/loop.ts`、`kernel/run.ts`、`kernel/types.ts` 删除 org/workOrder/teamCycle 字段与 `kind: 'society'`。
-- 同步清理 server/UI 类型与 run summary。
-- 追加 v17 迁移删除 17 张 `organization_*` 表；删除 `server/db.ts` 的 replay 兼容建表。
-- 评估 `skillsSync`、`rules`、`fssearch`、`history-tools`、`material` 的归属。
-- 验收：死领域引用 0；organization 表 0；kernel 文件数/行数下降；全量测试与迁移测试通过。
+- 已从 `kernel/loop.ts`、`kernel/run.ts`、`kernel/types.ts` 删除 org/workOrder/teamCycle 字段与 `kind: 'society'`。
+- 已同步清理 server/UI 类型与 run summary；删除 `ChildRunFallback`、派工 `contractId` 参数和 600 行死组织/社会视图。
+- 17 张 `organization_*` 表按 `plan/agent-os-reset-v1.md` 的决定保留为惰性遗留，**不追加 v17 drop**；`server/db.ts` 只为迁移 replay 保留一张兼容表。
+- 待办：评估 `skillsSync`、`rules`、`fssearch`、`history-tools`、`material` 的归属。
+- 验收：死领域引用 0（已达成）；organization 表 17 为已接受 schema 债务；kernel 行数 13,662 → 13,627；全量测试与迁移测试通过。
 
 ### P4：AI 原生边界收口（第一刀已落地）
 
 - 已删除 `server/routes/index.ts` 的 `documentPath` / `simpleObservation` 正则、persona 过滤与特殊提示。
 - 已把工具选择说明从 `makeBasePrompt()` 移除，工具选择回到工具描述/能力索引。
+- 已删除 `core/chat/agent.ts` 的 `taskTools` 关键词预选；工具是否进入模型输入由 `createToolCatalog` 的能力发现与预算机制决定。
 - 待办：建立「同一任务、不同模型」的统一验收回放。
+- 验证时发现：把上游错误统一标成不可恢复会让 4 个恢复测试从 `interrupted` 变成 `failed`；已恢复「上游错误保持可续跑」，并删除只服务 society 的终止测试。`nonRecoverable` 分支随之删除。
 - 验收：路由层意图正则 0（已达成）；基础提示只写环境手册（已达成）；同一验收口径可复现（待办）。
 - 验证时发现 `server/routes/experience.ts` 的 `registerExperienceRoutes` 实测 178 行，比基线 177 多 1 行（P2 收尾时未复跑复杂度）；已把纯函数 `limitOf` 提到模块级，函数降到 171 行，复杂度门禁恢复通过。
 
@@ -267,7 +270,7 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
    当前 core 也由 `PluginLoader` 加载，但 `chat` 是 `essential: true`。建议明确：core 是「随版本发布、可替换但不默认热写」的第一方能力；用户插件与 core 使用同一 API，但信任等级不同。
 
 2. **organization 表是删还是留？**  
-   代码已无读写者；建议追加 v17 迁移删除，保留历史验收文档。若担心旧库回滚，可先保留一版只读备份，再删表。
+   已定：保留为惰性遗留，不执行 drop（见 `plan/agent-os-reset-v1.md`）。代码层引用清零；若要回收，先备份 `data/agent.db` 再手工执行 `DROP TABLE organization_*`。
 
 3. **kernel 文件数目标是多少？**  
    不建议拍一个拍脑袋的数字。先做「三类身份登记」，把不属于三类的迁出；文件数自然下降。P1 新增 `plugin-api.ts`、`core-sdk.ts` 后，预算从 60 调到 62，并在 ADR 0012 中登记为「契约/机制文件」；后续只降不升。

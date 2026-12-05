@@ -29,7 +29,7 @@
 | --- | --- | --- | --- |
 | AI 原生脚手架 | **骨架成立，边界第一刀已落地** | 工具契约、能力发现、审批、断点、副作用账本、机器验收；路由意图正则 0；系统提示不再替模型选工具 | 同一任务、不同模型的统一验收回放尚未建立 |
 | 插件化设计 | **运行时强，公共契约与宿主端口已分层** | manifest、权限、热加载、事务回滚、EffectScope、进程隔离；`plugin-api` 公共面 6 个模块，legacy importer 0；对话端口 6 + 2；Experience 3+7+5 / Automation 3+6+2，单口最大 7 | `core-sdk` 仍有 41 个第一方模块 |
-| 极简架构 | **目前不成立** | 依赖方向门禁、契约单一来源、复杂度只降不升；公共 SDK 已从 41 收到 6 | kernel 62 文件 / 13.7k 行；core-sdk 41 个第一方模块；17 张已下线领域表；60 处死领域引用；170 个复杂度超标文件 |
+| 极简架构 | **方向成立，债务仍重** | 依赖方向门禁、契约单一来源、复杂度只降不升；公共 SDK 已从 41 收到 6 | kernel 62 文件 / 13.6k 行；core-sdk 41 个第一方模块；17 张已下线领域表（惰性遗留）；死领域代码引用 0；168 个复杂度超标文件 |
 
 这不是否定已有工作。恰恰相反，运行时机制是这套系统最强的地方；问题在于**机制强、边界弱**——机制越强，越容易把「什么都能接」误当成「什么都在正确的位置」。
 
@@ -243,14 +243,12 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 
 **不成立的部分**
 
-- kernel 62 个源文件 / 13,662 行；`plugin-loader.ts` 2,121 行、`types.ts` 1,039 行、`cache.ts` 1,019 行、`skillsSync.ts` 817 行、`trace.ts` 693 行。  
+- kernel 62 个源文件 / 13,627 行；`plugin-loader.ts` 2,121 行、`types.ts` 1,035 行、`cache.ts` 1,019 行、`skillsSync.ts` 817 行、`trace.ts` 693 行。  
   「薄内核」已经不能描述现实；ADR 0006 也承认内核不是越薄越好。继续用「薄」会掩盖真实边界。
 - `core-sdk` 仍有 41 个第一方模块；公共 `plugin-api` 已收到 6 个模块，这是进步，但内核机制面仍未按域拆细。
-- `loop.ts` 的 `AgentHookCtx` / `RunOptions` 仍带 `workOrderId`、`assignmentContractId`、`organizationRoleId`、`teamCycleId`；`kernel/run.ts` 仍有 `kind: 'society'`。  
-  这些字段属于已下线的 AI 劳动组织/社会运行层，却仍留在内核契约里。
-- `server/migrations/001_v15_baseline.sql` 仍有 17 张 `organization_*` 表；`server/db.ts` 为迁移 replay 保留 `organization_society_tasks_v1`。  
-  这是**已知的兼容债务**，不是隐藏代码；文档已改成「历史兼容表，无领域读写者」，删除需要 v17 迁移。
-- 复杂度基线 170 个超标文件；`core/chat/agent.ts` 仍是一个 1,600+ 行的执行器。  
+- `loop.ts` / `run.ts` / `types.ts` 的 `workOrderId`、`assignmentContractId`、`organizationRoleId`、`teamCycleId` 与 `kind: 'society'` 已清零；`server/run` 与 UI 的死字段同步移除。代码层死领域引用为 0。
+- `server/migrations/001_v15_baseline.sql` 仍有 17 张 `organization_*` 表。经审计（见 `plan/agent-os-reset-v1.md`）决定**保留为惰性遗留，不 drop**：表不占运行时成本，删除不可逆且收益为零；`server/db.ts` 只为已发布迁移 replay 保留 `organization_society_tasks_v1`，审计脚本把它单独计为 schema 债务，不计入领域引用。
+- 复杂度基线 168 个超标文件；`core/chat/agent.ts` 仍是一个 1,596 行的执行器。  
   「极简」目前主要靠门禁冻结，不是架构已经收口。
 
 ### 3.4 判定标准
@@ -286,7 +284,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 | 指标 | 当前基线 | 收口方向 |
 | --- | --- | --- |
 | kernel 文件数 | 62 | 只登记三类身份；不属于三类的迁出 |
-| kernel 行数 | 13,662 | 先停止增长，再按模块拆分/迁出 |
+| kernel 行数 | 13,627 | 先停止增长，再按模块拆分/迁出 |
 | plugin-api 公共模块 | 6 | 只保留契约 + 注册面；新增必须改 ADR |
 | core-sdk 第一方模块 | 41 | 按机制域拆细；不得重新变成公共 API |
 | core 中 import core-sdk | 47 文件 | 随机制域拆分逐步下降 |
@@ -301,9 +299,9 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 | Automation write 方法 | 6 | 创建/更新/确认/暂停/恢复/取消 |
 | Automation run 方法 | 2 | 立即运行/取消运行 |
 | 单个 host 端口最大方法 | 7 | 只降不升 |
-| 已下线领域引用 | 60 | 清字段、清类型、清 UI 类型；目标 0 |
-| organization_* 表 | 17 | 追加迁移删除；保留期必须写 ADR |
-| 复杂度基线超标文件 | 170 | 只降不升；新增超标直接失败 |
+| 已下线领域引用 | 0（修正前 60） | 保持 0；代码里不得再出现死字段 |
+| organization_* 表 | 17 | 保留为惰性遗留，不 drop；审计单独计 schema 债务 |
+| 复杂度基线超标文件 | 168 | 只降不升；新增超标直接失败 |
 | 路由层意图正则 | 0 | 保持 0；路径/材料作为运行事实，不替模型选工具 |
 | 文档过时口径 | 0 | 保持 0；文档只描述当前代码 |
 
@@ -345,18 +343,19 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 - 已把 `ExperiencePort` 拆成 review-read 3 / review-write 7 / findings 5；`AutomationPort` 拆成 read 3 / write 6 / run 2；路由按用例使用窄端口。
 - server 不再通过「类型相同的对象」拿到 core 的内部函数。
 
-### P3：清死领域与内核减重
+### P3：清死领域与内核减重（已落地）
 
-- 从 `kernel/loop.ts`、`kernel/run.ts`、`kernel/types.ts` 删除 `workOrderId`、`assignmentContractId`、`organizationRoleId`、`teamCycleId`、`kind: 'society'`。
-- 同步删除 `server/run/executor-flow.ts`、`server/experience-store.ts`、`server/routes/runs.ts`、UI `run-api.ts` / `workbench-api.ts` 中的死字段。
-- 追加 v17 迁移删除 17 张 `organization_*` 表；在此之前，文档必须明确「历史兼容表，无领域读写者」。
-- 评估 `kernel/skillsSync.ts`、`kernel/rules.ts`、`kernel/fssearch.ts`、`kernel/history-tools.ts`、`kernel/material.ts`：按 ADR 0006 逐项判定迁移到 core/host 或保留为跨插件机制。
-- 目标：kernel 文件数、SDK 模块数、死领域引用数三项同时下降。
+- 已从 `kernel/loop.ts`、`kernel/run.ts`、`kernel/types.ts` 删除 `workOrderId`、`assignmentContractId`、`organizationRoleId`、`teamCycleId`、`kind: 'society'`。
+- 已同步删除 `server/run/executor-flow.ts`、`server/experience-store.ts`、`server/routes/runs.ts`、UI `run-api.ts` / `workbench-api.ts` 中的死字段；`ChildRunFallback`、派工 `contractId` 参数与 600 行死组织/社会视图一起移除。
+- 17 张 `organization_*` 表按审计决定保留为惰性遗留，**不追加 v17 drop**；文档明确「历史兼容表，无领域读写者」。
+- 待办：评估 `kernel/skillsSync.ts`、`kernel/rules.ts`、`kernel/fssearch.ts`、`kernel/history-tools.ts`、`kernel/material.ts`：按 ADR 0006 逐项判定迁移到 core/host 或保留为跨插件机制。
+- 目标：kernel 文件数、SDK 模块数、死领域引用数三项同时下降；死领域代码引用已为 0，kernel 行数 13,662 → 13,627。
 
 ### P4：把 AI 原生边界收口（第一刀已落地）
 
 - 已删除 `server/routes/index.ts` 的 `simpleObservation` / `documentPath` 正则与特殊系统提示；路由层意图正则为 0。
 - 已把工具选择说明从 `makeBasePrompt()` 移除，工具选择回到工具描述/能力索引；基础提示只保留身份、执行纪律、计划、恢复与验收语义。
+- 已删除 `core/chat/agent.ts` 里按 objective 关键词预选工具的 `taskTools`；工具进入模型输入统一由 `createToolCatalog` 的能力发现/预算机制决定。
 - 下一步：为「同一任务、不同模型」建立统一验收回放；不以模型等级放宽标准。
 - 目标：路由层意图正则 0；基础提示只写环境手册；同一验收口径可复现。
 

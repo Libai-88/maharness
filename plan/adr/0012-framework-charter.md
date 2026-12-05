@@ -7,7 +7,7 @@
 - 审计起点：`kernel/` 60 个源文件、13,634 行；`plugin-loader.ts` 2,121 行；
 - 审计起点：`kernel/plugin-sdk.ts` 用 43 条导出语句摊开 41 个模块，48 个 core 文件依赖它；2026-12-05 已拆成 `plugin-api`（8 条 / 6 模块）与 `core-sdk`（41 模块 / 47 个 core importer）；
 - 审计起点：`ChatService` 有 13 个成员，host ports 有 25 个方法；2026-12-05 已把对话端口拆成 `ChatRuntimePort` 6 + `ChatAdminPort` 2；
-- 已下线的 organization / workOrder / teamCycle 仍留下 60 处引用与 17 张表；
+- 审计起点：已下线的 organization / workOrder / teamCycle 留下 60 处引用与 17 张表；代码引用已在 P3 清零，表保留为惰性遗留；
 - 复杂度基线仍有 170 个超标文件；
 - `server/routes/index.ts` 曾有 2 个中文意图正则；2026-12-05 已删除，路由层意图正则为 0。
 
@@ -42,7 +42,7 @@
 - P1 第一刀已完成：`plugin-api` 是用户插件唯一入口，`core-sdk` 是第一方 core 运行时；`plugin-sdk` 只保留 deprecated 兼容别名，core/plugins importer 为 0；`plugin-api` 的公共导出面已有冻结快照。
 - P2 第一刀已完成：对话宿主端口从 13 收到 6 + 2；`routeForTask` 等策略/校验成员不再出现在 server 端口。
 - P2 第二刀已完成：Experience / Automation 拆成 3+7+5 与 3+6+2，单个 host 端口最大 7（原为 15）。
-- `check:framework` 只冻结当前边界，不代表当前边界正确；基线中的 60 处死领域引用、17 张表、170 个复杂度超标文件都是待偿还债务，不是目标。
+- `check:framework` 只冻结当前边界，不代表当前边界正确；基线中的 17 张惰性表、168 个复杂度超标文件仍是待偿还债务，不是目标。死领域代码引用已在 P3 清零。
 - 复杂度基线中的 `kernel/plugin-sdk.ts`（43 导出）已替换为 `kernel/core-sdk.ts`（41 导出），这是同一 barrel 债务的迁移，不是新增债务；core-sdk 仍需按机制域拆细。
 - 文档中的「薄内核」「万物都是插件」不再作为主口号；改用「只放机制与契约」「能力默认是插件，但内核/宿主/UI 不是插件」。
 

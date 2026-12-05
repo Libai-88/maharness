@@ -23,7 +23,6 @@ export function mergeChildReceipts(options: RunOptions, children: RunRecord[], r
       content: `恢复时已存在的分工回执，请沿用已交付结果：\n${JSON.stringify(
         children.map((child) => ({
           runId: child.id,
-          contractId: child.assignmentContractId,
           objective: child.objective,
           status: child.status,
           answer: child.answer?.slice(0, 4000),
@@ -167,13 +166,12 @@ export function finishRun(
   record: RunRecord,
   options: RunOptions,
   completed: boolean,
-  nonRecoverable: boolean,
   forcedFinal = false,
 ): void {
   // 被迫收尾不是「轮数耗尽失败」：它仍有可续跑的答复与检查点，按 interrupted 保留恢复语义。
   const exhausted = !forcedFinal && (repo.checkpoint(record.id)?.turn ?? -1) + 1 >= (record.maxTurns ?? options.maxTurns ?? 30);
   const terminal = repo.transaction(() => {
-    const state = repo.update(record, { status: terminalStatus({ completed, nonRecoverable, exhausted }) });
+    const state = repo.update(record, { status: terminalStatus({ completed, exhausted }) });
     return state;
   });
   runtime.publish(terminal);
@@ -226,7 +224,7 @@ export function settleAssistantDone(
     ? { cost: record.cost, tokensIn: record.tokensIn, tokensOut: record.tokensOut }
     : account.patch(event.cost, event.usage.input, event.usage.output);
   const persisted = repo.transaction(() => {
-    if (!record.parentId && record.origin?.kind !== 'society')
+    if (!record.parentId)
       runtime.env.store.addMessage({
         sessionId: record.sessionId,
         role: 'assistant',
@@ -247,13 +245,12 @@ export function settleAssistantDone(
   return { completed, forcedFinal };
 }
 
-/** error 事件：记录问题描述，并判断是否属于不可恢复的上游错误。 */
-export function applyErrorEvent(record: RunRecord, event: Extract<AgentEvent, { type: 'error' }>): boolean {
+/** error 事件：记录问题描述；上游错误保留续跑语义，由用户决定是否重试。 */
+export function applyErrorEvent(record: RunRecord, event: Extract<AgentEvent, { type: 'error' }>): void {
   record.error = event.error;
   record.problem = {
     code: event.code ?? (event.kind ?? 'upstream').toUpperCase(),
     stage: event.stage ?? 'execution',
     hint: '已保存的草稿可检查和下载；继续任务前会检查版本、权限、截止时间和剩余额度。',
   };
-  return event.kind === 'upstream' && record.origin?.kind === 'society';
 }

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { ChildRunFallback, ChildRunRequest, ChildRunResult, RunEvent, RunRecord } from '../../kernel/run';
+import type { ChildRunRequest, ChildRunResult, RunEvent, RunRecord } from '../../kernel/run';
 import { RunError } from '../run-types';
 import type { RunService } from '../run-service';
 
@@ -148,7 +148,6 @@ async function awaitChild(
     host.env.store.runs.releaseChild(child.id);
   }
   const finished = host.get(child.id, parent.tenantId);
-  const fallback: ChildRunFallback | undefined = undefined;
 
   return {
     runId: child.id,
@@ -160,7 +159,6 @@ async function awaitChild(
     toolCalls: host.env.store.runs.toolCalls(child.id).length,
     error: finished.error ?? (finished.status === 'completed' ? undefined : `子任务状态: ${finished.status}`),
     cancelled: finished.status === 'cancelled',
-    ...(fallback ? { fallback } : {}),
   };
 }
 

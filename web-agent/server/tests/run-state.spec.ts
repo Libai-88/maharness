@@ -15,11 +15,10 @@ test('statusAfterAbort 覆盖关停、暂停、超时与取消四种来源', () 
   assert.equal(statusAfterAbort(undefined, false), 'cancelled');
 });
 
-test('terminalStatus 完成优先，不可恢复与轮数耗尽算失败，其余保持可恢复', () => {
-  assert.equal(terminalStatus({ completed: true, nonRecoverable: true, exhausted: true }), 'completed');
-  assert.equal(terminalStatus({ completed: false, nonRecoverable: true, exhausted: false }), 'failed');
-  assert.equal(terminalStatus({ completed: false, nonRecoverable: false, exhausted: true }), 'failed');
-  assert.equal(terminalStatus({ completed: false, nonRecoverable: false, exhausted: false }), 'interrupted');
+test('terminalStatus 完成优先，轮数耗尽算失败，其余保持可恢复', () => {
+  assert.equal(terminalStatus({ completed: true, exhausted: true }), 'completed');
+  assert.equal(terminalStatus({ completed: false, exhausted: true }), 'failed');
+  assert.equal(terminalStatus({ completed: false, exhausted: false }), 'interrupted');
 });
 
 test('statusOnEvent 只改审批边界，其它事件把等待态拉回运行态', () => {

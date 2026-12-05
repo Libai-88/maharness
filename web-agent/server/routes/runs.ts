@@ -94,14 +94,13 @@ export function registerRunRoutes(app: Express, deps: RouteDeps, service: RunSer
         return;
       }
       res.json(
-        runs.map(({ id, sessionId, parentId, objective, status, origin, workOrderId, updatedAt }) => ({
+        runs.map(({ id, sessionId, parentId, objective, status, origin, updatedAt }) => ({
           id,
           sessionId,
           parentId,
           objective,
           status,
           origin,
-          workOrderId,
           updatedAt,
         })),
       );
