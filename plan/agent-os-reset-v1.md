@@ -546,7 +546,7 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 - `assistant_done` 增加可选 `forcedFinal`；`core/chat/agent.ts` 在最后一轮被强制收尾时置 true。
 - `server/run/executor-support.ts` 的 `finishRun` 接收 `forcedFinal`：被迫收尾时 `exhausted` 强制为 false，终态走 `interrupted`，可续跑；`settleAssistantDone` 以 `verification.type === 'task_verified'` 为真完成，`forcedFinal && !verified` 写 `problem.code='FORCED_FINAL'`。
 - 定向 31 项全过；全量 1,535 项（1,534 通过 / 0 失败 / 1 跳过）。
-- 未决：真实模型下「被迫收尾记 interrupted」是否符合预期，还需紧预算复跑确认。
+- 真实模型 `edit-verify` 紧预算 3/3 走 `interrupted` + `forcedFinal`；恢复后只剩 1 轮也已修复为强制收尾。
 
 ### P1 评测量具 v2
 
@@ -556,14 +556,14 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 - 新增 `evals/loop/report.ts`：`schema: 2`；`byModel` / `byTask` / `failures`；归因顺序 `case → gauge → model → gateway`；生成 `summary.md`。
 - `scripts/eval-loop.ts` 重写：`--list` 不发请求、`--repeat` 默认 5、`--cases` 过滤、报告落 `evals/reports/loop-matrix/<timestamp>/`。
 - 用本地 mock OpenAI 服务跑通 `edit-verify`：模型只回 `done`，结果 FAIL、归因 `model`，报告正常生成。这只证明调度、rig、报告链路可用，不构成能力结论。
-- 未决：8 题 × 5 次真实矩阵从未跑过，题目真实通过率与归因分布未知。
+- 实测 8 题 × 5 次：修复 write_file 后 40/40；详见文末「实测结果」。
 
 ### P2 Meter
 
 - 新增 `core/chat/meter.ts`：`meterMessage()` / `withMeter()`；配置键 `agent.meter` 默认 false；只追加到本次请求的 history 副本，不写回 `history`、不进 checkpoint。
 - 文本包含轮次、上下文 tokens、本 run 花费 / 预算、耗时、工具调用次数；`RunOptions.startedAt` 由 `record.createdAt` 传入。
 - `core/chat/tests/meter.spec.ts` 3 项全过：默认关闭返回原数组、开启含关键字段、副本不改原 history。
-- 未决：A/B 未跑；文本里的「预算」是 `costBudget`（剩余额度，不是总额），语义待定。
+- A/B：开 3 次 / 关 5 次均全过，未见 token 或可靠性收益；`agent.meter` 维持默认 false。
 
 ### P3 模型自管记忆
 
@@ -573,7 +573,7 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 - `ToolDef.discovery.onDemand` 新增；onDemand 工具即使目录 schema 小也不自动进首轮工具面，必须 `discover_tools` / `enable_tools`。首轮工具面仍为 12 个（`probe:surface` 已确认）。
 - `history_edit` 用 `withHistoryEdit` 挂载；空工具面保持为空。
 - 测试 4 项全过：list、pin/forget、保护规则、onDemand 不进小目录。
-- 未决：`summarize` 是机械截断，不是计划里写的「调用模型生成摘要」；长上下文对照未跑，`long-context` 题只有约 600 行日志（约 1.4 万 tokens），未到「≥60k」加长版。
+- 长上下文 A/B 已跑：模型未主动使用 `history_edit`，无收益证据；`agent.historyEdit` 维持默认 false。`summarize` 仍是机械截断，未升级模型摘要。
 
 ### P4 SkillOpt-lite
 
@@ -581,7 +581,7 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 - 新增 `scripts/skill-train.ts`：baseline rollout → 一次优化器调用 → 校验 → 候选 rollout（训练题 + held-out）→ 严格提升且 held-out 不回退才接受；产物 `best_skill.md` / `candidate.md` / `diff.txt` / `report.md`。
 - 种子技能 `evals/skill-train/seeds/windows-file-edit-verify/SKILL.md`（先读、最小改、改完复核）。
 - `package.json` 增加 `skill:train`。
-- 单测 3 项全过；未做真实训练。
+- 单测 3 项全过；真实训练一次：训练题未提升且 held-out 回退，REJECTED，未生成 `best_skill.md`。
 
 ### 质量门禁与纠错
 
