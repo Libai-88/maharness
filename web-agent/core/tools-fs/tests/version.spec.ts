@@ -46,6 +46,12 @@ test('file writes and edits reject stale versions and preserve concurrent conten
     const created = await tools.get('write_file')!.handler({ path: 'new.txt', expectedVersion: null, content: 'created' }, context);
     assert.equal(created.ok, true);
     assert.equal(readFileSync(join(root, 'new.txt'), 'utf8'), 'created');
+    writeFileSync(join(root, 'out'), 'not-a-directory');
+    const blocked = await tools.get('write_file')!.handler({ path: 'out/result.txt', content: 'blocked' }, context);
+    assert.equal(blocked.ok, false);
+    assert.equal(blocked.failure?.code, 'WRITE_TARGET_INVALID');
+    assert.equal(blocked.failure?.outcome, 'not_started');
+    assert.equal(readFileSync(join(root, 'out'), 'utf8'), 'not-a-directory');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
