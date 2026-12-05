@@ -535,7 +535,11 @@ Provider 已切到本机 `magpie` 网关的免费路由组：`http://127.0.0.1:3
 | `ff9641d` | P0：被迫收尾不再伪装完成，终态记 `interrupted`，保留续跑 |
 | `088a182` | P1：评测任务包化（8 题）、失败归因、报告 schema 2 |
 | `eaeef02` | P2/P3：运行时 meter、按需 `history_edit` |
-| `81dddb5` | P4：SkillOpt-lite 种子技能训练闭环 |`n| `1531ebd` | 修复 write_file 父路径是文件时中断 run |`n| `51ca223` | 超长上下文题与 meter/history_edit A/B 开关 |`n| `3a32e43` | 分离轮次上限，恢复复杂度基线 |`n| `71b20d7` | 恢复后只剩一轮时强制收尾 |
+| `81dddb5` | P4：SkillOpt-lite 种子技能训练闭环 |
+| `1531ebd` | 修复 write_file 父路径是文件时中断 run |
+| `51ca223` | 超长上下文题与 meter/history_edit A/B 开关 |
+| `3a32e43` | 分离轮次上限，恢复复杂度基线 |
+| `71b20d7` | 恢复后只剩一轮时强制收尾 |
 
 ### P0 完成语义收口
 
