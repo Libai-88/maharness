@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHistoryEditTool } from '../history-edit';
+import { createHistoryEditTool, withHistoryEdit } from '../history-edit';
 import { createToolCatalog } from '../../../kernel/tool-discovery';
 import type { LLMMessage, ToolDef } from '../../../kernel/types';
 
@@ -58,5 +58,19 @@ describe('history_edit', () => {
     const active = createToolCatalog([tiny, createHistoryEditTool(history())], [], 100_000);
     assert.equal(active.some((tool) => tool.name === 'history_edit'), false);
     assert.equal(active.some((tool) => tool.name === 'read_file'), true);
+  });
+
+  test('开关关闭时完全不挂载', () => {
+    const tiny = {
+      version: '1',
+      permissions: [],
+      sideEffect: 'read',
+      outputSchema: {},
+      name: 'read_file',
+      description: 'read',
+      parameters: {},
+      handler: () => ({ ok: true }),
+    } as unknown as ToolDef;
+    assert.deepEqual(withHistoryEdit([tiny], history(), false).map((tool) => tool.name), ['read_file']);
   });
 });

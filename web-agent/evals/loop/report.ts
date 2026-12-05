@@ -21,6 +21,10 @@ export type Report = {
   models: string[];
   repeat: number;
   maxCalls: number;
+  /** 该轮是否开启运行时 meter；缺省视为 false。 */
+  meter?: boolean;
+  /** 该轮是否挂载按需 history_edit；缺省视为 false。 */
+  historyEdit?: boolean;
   startedAt: string;
   finishedAt: string;
   samples: Sample[];
@@ -63,6 +67,8 @@ export function buildReport(input: {
   maxCalls: number;
   startedAt: string;
   samples: Sample[];
+  meter?: boolean;
+  historyEdit?: boolean;
 }): Report {
   const byModel = input.models.map((model) => bucket(input.samples.filter((row) => row.model === model), model, '*'));
   const tasks = [...new Set(input.samples.map((row) => row.task))];
@@ -78,6 +84,8 @@ export function buildReport(input: {
     models: input.models,
     repeat: input.repeat,
     maxCalls: input.maxCalls,
+    ...(input.meter === undefined ? {} : { meter: input.meter }),
+    ...(input.historyEdit === undefined ? {} : { historyEdit: input.historyEdit }),
     startedAt: input.startedAt,
     finishedAt: new Date().toISOString(),
     samples: input.samples,
@@ -95,6 +103,8 @@ export function writeSummary(report: Report, output: string): string {
     `- 线路：${report.baseUrl}`,
     `- 模型：${report.models.join(', ')}`,
     `- 轮次：每题 ${report.repeat} 次；调用上限 ${report.maxCalls}`,
+    `- Meter：${report.meter ? '开' : '关'}`,
+    `- History edit：${report.historyEdit ? '开' : '关'}`,
     `- 时间：${report.startedAt} → ${report.finishedAt}`,
     '',
     '## 完成率',

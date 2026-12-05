@@ -12,8 +12,7 @@ import { classifyTask } from '../../kernel/plugin-sdk';
 import { validateAgainstSchema, validateToolArguments } from '../../kernel/plugin-sdk';
 import { resultStore, sessionKeyOf } from './result-store';
 import { withMeter } from './meter';
-import { withHistoryEdit } from './history-edit';
-import { estimateCost, pricesFor } from './provider';
+import { withHistoryEdit } from './history-edit';import { estimateCost, pricesFor } from './provider';
 import { noteProviderFailure, noteProviderSuccess, isAbortError, TaskStoppedError, isProviderCircuitOpen } from './provider-health';
 import { type ApprovalBoard, globalApprovalBoard } from './approvals';
 import type {
@@ -212,7 +211,7 @@ export class AgentRunner {
       typeof this.kernel.plugins.tools === 'function'
         ? this.kernel.plugins.tools()
         : this.kernel.plugins.capabilities('tool').map((c) => c.tool);
-    const availableTools = withHistoryEdit([...(opts.tools ?? tools)], history);
+    const availableTools = withHistoryEdit([...(opts.tools ?? tools)], history, this.kernel.config.get<boolean>('agent.historyEdit', false));
     const existingReader = availableTools.find((tool) => tool.name === 'recall_tool_result');
     if (existingReader && !isResultTool(existingReader)) throw new Error('TOOL_DEFINITION_CONFLICT: recall_tool_result');
     if (!existingReader) availableTools.push(createResultTool());

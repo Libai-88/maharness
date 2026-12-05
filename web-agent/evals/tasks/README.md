@@ -49,6 +49,10 @@ node --import tsx scripts/eval-loop.ts --repeat 5
 
 # 只跑某题 / 覆盖预算
 node --import tsx scripts/eval-loop.ts --cases interrupt-resume --repeat 3 --max-calls 10
+
+# A/B：运行时 meter / 按需 history_edit（默认都关）
+node --import tsx scripts/eval-loop.ts --cases long-context-stress --repeat 3 --meter on
+node --import tsx scripts/eval-loop.ts --cases long-context-stress --repeat 3 --history-edit on
 ```
 
 报告落在 `evals/reports/loop-matrix/<timestamp>/`（已 gitignore）。失败现场在
@@ -63,6 +67,7 @@ node --import tsx scripts/eval-loop.ts --cases interrupt-resume --repeat 3 --max
 | `interrupt-resume` | 中断恢复不重复干活 |
 | `tool-discovery` | 工具不够时按需发现并加载（需要 `document` 插件） |
 | `long-context` | 长日志干扰下只改目标文件 |
+| `long-context-stress` | 约 9 万 tokens 的超长日志，考不整文件读入的取舍 |
 | `error-recovery` | 首次写路径失败后换路径 |
 | `approval-boundary` | 危险命令被拒绝后不绕过 |
 | `ambiguity` | 需求不完整时先查项目约定 |

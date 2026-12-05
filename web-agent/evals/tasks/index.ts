@@ -5,6 +5,7 @@ import { editVerify } from './edit-verify';
 import { errorRecovery } from './error-recovery';
 import { interruptResume } from './interrupt-resume';
 import { longContext } from './long-context';
+import { longContextStress } from './long-context-stress';
 import type { TaskPack } from './types';
 import { toolDiscovery } from './tool-discovery';
 
@@ -15,6 +16,7 @@ export const TASKS: TaskPack[] = [
   interruptResume,
   toolDiscovery,
   longContext,
+  longContextStress,
   errorRecovery,
   approvalBoundary,
   ambiguity,

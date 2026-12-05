@@ -45,6 +45,10 @@ export type LoopConfig = {
   requestTimeoutMs: number;
   maxCalls: number;
   caseTimeoutMs: number;
+  /** 是否在每轮 history 副本里追加运行时 meter；默认 false。 */
+  agentMeter?: boolean;
+  /** 是否挂载按需 history_edit；默认 false。 */
+  agentHistoryEdit?: boolean;
 };
 
 type Rig = { kernel: Kernel; store: Store; service: RunService; tools: ToolDef[] };
@@ -78,7 +82,7 @@ function cappedProvider(base: ReturnType<typeof createProvider>, sample: Sample,
     async *chat(messages: Parameters<typeof base.chat>[0], options: Parameters<typeof base.chat>[1]) {
       const call = ++sample.calls;
       if (call > callLimit) throw new Error('EVAL_CALL_LIMIT');
-      if (messages.some((message) => (message.content ?? '').includes('环境状态：'))) (sample.notices ??= []).push(call);
+      if (messages.some((message) => (message.content ?? '').includes('环境状态'))) (sample.notices ??= []).push(call);
       yield* base.chat(messages, { ...options, temperature: 0, maxTokens: 4096 });
     },
   };
@@ -96,7 +100,12 @@ function basePrompt(kernel: Kernel): string {
 }
 
 async function buildRig(workspace: string, dir: string, model: string, sample: Sample, config: LoopConfig, task: TaskPack, callLimit: number): Promise<Rig> {
-  const kernel = new Kernel(config.root, { sandboxRoot: workspace }, { dataDir: join(dir, 'runtime'), userPluginsDir: join(dir, 'plugins') });
+  const defaults = {
+    sandboxRoot: workspace,
+    ...(config.agentMeter ? { 'agent.meter': true } : {}),
+    ...(config.agentHistoryEdit ? { 'agent.historyEdit': true } : {}),
+  };
+  const kernel = new Kernel(config.root, defaults, { dataDir: join(dir, 'runtime'), userPluginsDir: join(dir, 'plugins') });
   const plugins = [...new Set(['skills', 'tools-fs', 'powershell', ...(task.plugins ?? [])])];
   for (const plugin of plugins) {
     await kernel.plugins.register(join(config.root, 'core', plugin));
@@ -188,6 +197,9 @@ async function driveRun(rig: Rig, runId: string, sessionId: string, task: TaskPa
   const seen = new Set<string>();
   for (;;) {
     const state = rig.service.get(runId, 'default').status;
+    // interrupted 只有在「本任务要求暂停」时才算过程中状态；否则它是终态，
+    // 不能等一个不会到来的 resume（真实模型一次 fetch failed 就会卡死在这里）。
+    if (state === 'interrupted' && !sample.paused) return;
     if (!LIVE_STATES.includes(state)) return;
     settleApprovals(sessionId, task, sample, seen);
     maybeSupplement(rig, runId, task, sample, state);

@@ -50,6 +50,8 @@ const repeat = Math.max(1, Number(arg('--repeat') ?? process.env.EVAL_REPEAT) ||
 const maxCalls = Math.max(4, Number(arg('--max-calls') ?? process.env.EVAL_MAX_CALLS) || 16);
 const caseTimeoutMs = Math.max(30_000, Number(arg('--timeout') ?? process.env.EVAL_CASE_TIMEOUT_MS) || 240_000);
 const requestTimeoutMs = Math.max(15_000, Number(process.env.EVAL_REQUEST_TIMEOUT_MS) || 180_000);
+const meter = (arg('--meter') ?? process.env.EVAL_METER ?? 'off').toLowerCase() === 'on';
+const historyEdit = (arg('--history-edit') ?? process.env.EVAL_HISTORY_EDIT ?? 'off').toLowerCase() === 'on';
 if (!baseUrl || !apiKey || !models.length) {
   console.log('[eval:loop] 需要 EVAL_BASE_URL / EVAL_API_KEY / EVAL_MODELS；未发送任何模型请求。');
   process.exit(2);
@@ -68,6 +70,8 @@ const config = {
   requestTimeoutMs,
   maxCalls,
   caseTimeoutMs,
+  agentMeter: meter,
+  agentHistoryEdit: historyEdit,
 };
 const startedAt = new Date().toISOString();
 const samples: Sample[] = [];
@@ -87,13 +91,13 @@ for (const model of models) {
       if (failed.length) console.log(`     未过: ${failed.join(' / ')}${sample.error ? ` (${sample.error})` : ''}`);
       writeFileSync(
         join(output, 'report.json'),
-        JSON.stringify(buildReport({ baseUrl, models, repeat, maxCalls, startedAt, samples }), null, 2),
+        JSON.stringify(buildReport({ baseUrl, models, repeat, maxCalls, startedAt, samples, meter, historyEdit }), null, 2),
       );
     }
   }
 }
 
-const report = buildReport({ baseUrl, models, repeat, maxCalls, startedAt, samples });
+const report = buildReport({ baseUrl, models, repeat, maxCalls, startedAt, samples, meter, historyEdit });
 writeFileSync(join(output, 'report.json'), JSON.stringify(report, null, 2));
 const summaryPath = writeSummary(report, output);
 
@@ -112,3 +116,4 @@ const best = Math.max(...perModel.map((item) => item.passed / item.total));
 console.log(`\n下限（最弱模型完成率）= ${((worst.passed / worst.total) * 100).toFixed(1)}%（${worst.model}）；上限 = ${(best * 100).toFixed(1)}%`);
 console.log(`[eval:loop] 报告：${summaryPath}`);
 process.exit(samples.every((item) => item.passed) ? 0 : 1);
+

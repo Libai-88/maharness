@@ -122,6 +122,7 @@ export function createHistoryEditTool(history: LLMMessage[]): ToolDef {
 }
 
 /** 空工具面（计划模式/受限子代理）保持为空；否则把 history_edit 作为按需工具挂上。 */
-export function withHistoryEdit(tools: ToolDef[], history: LLMMessage[]): ToolDef[] {
+export function withHistoryEdit(tools: ToolDef[], history: LLMMessage[], enabled = true): ToolDef[] {
+  if (!enabled) return tools;
   return tools.length && !tools.some((tool) => tool.name === 'history_edit') ? [...tools, createHistoryEditTool(history)] : tools;
 }
