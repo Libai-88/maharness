@@ -68,7 +68,7 @@ function ItemRow({
     }
   };
   return (
-    <div className="flex flex-col gap-3 rounded-lg border p-3">
+    <div className="flex flex-col gap-3 rounded-lg border p-4">
       <div className="flex flex-wrap items-start gap-3">
         <ListTodo className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">
@@ -213,7 +213,7 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
 
   if (!summary && !error) {
     return (
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 p-5 md:p-8">
         <Skeleton className="h-28" />
         <Skeleton className="h-60" />
         <Skeleton className="h-44" />
@@ -242,7 +242,7 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
   return (
     <Container className="min-h-0 flex-1">
       <main
-        className="mx-auto flex w-full max-w-6xl flex-col gap-5 p-4 md:p-6"
+        className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-5 md:p-8"
       data-testid="workbench-home"
       >
           <header className="flex flex-wrap items-start justify-between gap-3">

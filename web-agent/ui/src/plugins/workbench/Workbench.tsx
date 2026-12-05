@@ -294,9 +294,9 @@ export default function Workbench() {
         >
           <Navigation view={view} navigate={setView} search={() => setSearch(true)} />
           <SidebarInset className="h-dvh min-w-0 overflow-hidden">
-            <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
+            <header className="flex h-14 shrink-0 items-center gap-2 border-b px-5">
               <SidebarTrigger aria-label={L('切换导航', 'Toggle navigation')} />
-              <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{page.title}</h1>
+              <h1 className="min-w-0 flex-1 truncate text-[15px] font-medium">{page.title}</h1>
               <Button variant="ghost" size="sm" onClick={() => setPomoOpen(true)}>
                 {clock ? time : L('专注', 'Focus')}
                 <span className="sr-only">{L('番茄钟', 'Pomodoro timer')}</span>
@@ -334,7 +334,7 @@ export default function Workbench() {
               </Button>
             </header>
             <ScrollArea className="min-h-0 flex-1">
-              <main className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-6 p-4 md:p-6" data-testid="workbench-view">
+              <main className="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-7 p-5 md:p-8" data-testid="workbench-view">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex flex-col gap-1">
                     <h2 className="text-2xl font-semibold tracking-tight">{page.title}</h2>

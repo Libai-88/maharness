@@ -87,8 +87,8 @@ function TreeNode({
       <Button
         variant={selected === rel ? 'secondary' : 'ghost'}
         size="sm"
-        className="h-8 w-full justify-start rounded-lg font-normal text-[13px]"
-        style={{ paddingLeft: depth * 14 + 24 }}
+        className="h-9 w-full justify-start rounded-lg font-normal text-sm"
+        style={{ paddingLeft: depth * 14 + 28 }}
         aria-pressed={selected === rel}
         title={rel}
         onClick={() => onOpen(rel)}
@@ -101,7 +101,7 @@ function TreeNode({
   return (
     <Collapsible open={open} onOpenChange={(next) => void changeOpen(next)}>
       <CollapsibleTrigger asChild>
-        <Button variant="ghost" size="sm" className="h-8 w-full justify-start rounded-lg font-normal text-[13px]" style={{ paddingLeft: depth * 14 + 8 }}>
+        <Button variant="ghost" size="sm" className="h-9 w-full justify-start rounded-lg font-normal text-sm" style={{ paddingLeft: depth * 14 + 12 }}>
           <ChevronRight data-icon="inline-start" className={open ? 'rotate-90' : undefined} />
           <Folder data-icon="inline-start" />
           <span className="truncate">{entry.name}</span>
@@ -371,7 +371,7 @@ export default function FilesView({
   };
   const explorer = (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      <div className="px-3 pt-3">
+      <div className="px-4 pt-4">
         <Popover open={wsOpen} onOpenChange={setWsOpen}>
           <PopoverTrigger asChild>
             <Button
@@ -445,7 +445,7 @@ export default function FilesView({
         </p>
       </div>
       <Tabs defaultValue="files" className="min-h-0 flex-1 gap-3">
-        <TabsList className="mx-3">
+        <TabsList className="mx-4">
           <TabsTrigger value="files">
             <Folder />
             文件
@@ -456,14 +456,14 @@ export default function FilesView({
           </TabsTrigger>
         </TabsList>
         <TabsContent value="files" className="flex min-h-0 flex-1 flex-col gap-2">
-          <div className="flex items-center gap-1 px-3">
+          <div className="flex items-center gap-1.5 px-4">
             <Input aria-label="搜索文件" placeholder="搜索文件名…" value={search} onChange={(event) => setSearch(event.target.value)} />
             <Button variant="ghost" size="icon-sm" aria-label="刷新文件树" onClick={() => void loadRoot()}>
               <RefreshCw />
             </Button>
           </div>
           <ScrollArea className="min-h-0 flex-1">
-            <div className="px-2 pb-3">
+            <div className="px-2.5 pb-4">
               {search.trim() ? (
                 results === null ? (
                   <Skeleton className="h-20" />

@@ -68,7 +68,7 @@ export default function ChatThread({
     <MessageScrollerProvider defaultScrollPosition="end">
       <MessageScroller className="min-h-0 flex-1">
         <MessageScrollerViewport aria-label="对话消息">
-          <MessageScrollerContent aria-busy={streaming} className="mx-auto w-full max-w-3xl min-w-0 gap-7 px-4 py-6 sm:px-6 sm:py-8">
+          <MessageScrollerContent aria-busy={streaming} className="mx-auto w-full max-w-3xl min-w-0 gap-8 px-5 py-5 sm:px-8 sm:py-9">
             {timeline.length === 0 && (
               <MessageScrollerItem messageId="hero">
                 <WelcomeHero

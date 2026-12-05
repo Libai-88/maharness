@@ -241,13 +241,13 @@ export default function AppView(props: Props) {
         />
 
         <SidebarInset className="min-h-0 overflow-hidden min-w-0">
-          <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background px-4">
+          <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background px-5">
             <div className="flex min-w-0 items-center gap-3">
               <SidebarTrigger className="size-8 shrink-0" />
               {activeTab === 'chat' && !settingsOpen ? (
                 <div className="min-w-0">
-                  <div className="truncate text-[14px] font-medium tracking-[-0.01em]">{currentSession?.title ?? '新会话'}</div>
-                  <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <div className="truncate text-[15px] leading-tight font-medium tracking-[-0.01em]">{currentSession?.title ?? '新会话'}</div>
+                  <div className="mt-1 flex items-center gap-1.5 text-[12px] leading-4 text-muted-foreground">
                     <span className={cn('size-1.5 rounded-full', liveState === 'down' ? 'bg-destructive' : 'bg-[var(--brand-secondary)]')} />
                     <span className="truncate" data-testid="connection-status" data-state={liveState}>
                       {liveState === 'down'
@@ -261,7 +261,7 @@ export default function AppView(props: Props) {
                   </div>
                 </div>
               ) : (
-                <span className="truncate text-[14px] font-medium tracking-[-0.01em]">{tabTitle}</span>
+                <span className="truncate text-[15px] font-medium tracking-[-0.01em]">{tabTitle}</span>
               )}
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
@@ -286,7 +286,7 @@ export default function AppView(props: Props) {
                         {modeItems.map((item) => (
                           <SelectItem key={item.key} value={item.key}>
                             {item.label}
-                            {item.sub && <span className="ml-auto font-mono text-[10px] text-muted-foreground">{item.sub}</span>}
+                            {item.sub && <span className="ml-auto font-mono text-[11px] text-muted-foreground">{item.sub}</span>}
                           </SelectItem>
                         ))}
                       </SelectGroup>
@@ -308,7 +308,7 @@ export default function AppView(props: Props) {
               ) : (
                 <>
                   <span
-                    className="hidden items-center gap-1.5 text-[11px] text-muted-foreground sm:inline-flex"
+                    className="hidden items-center gap-1.5 text-[12px] text-muted-foreground sm:inline-flex"
                     title={liveState === 'down' ? sys.offline : '与后端的实时事件通道正常'}
                   >
                     <span className={cn('size-1.5 rounded-full', liveState === 'down' ? 'bg-destructive' : 'bg-[var(--brand-secondary)]')} />

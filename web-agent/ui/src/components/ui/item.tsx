@@ -35,9 +35,9 @@ const itemVariants = cva(
         muted: 'border-transparent bg-muted/50',
       },
       size: {
-        default: 'gap-2.5 px-3 py-2.5',
-        sm: 'gap-2.5 px-3 py-2.5',
-        xs: 'gap-2 px-2.5 py-2 in-data-[slot=dropdown-menu-content]:p-0',
+        default: 'gap-3 px-4 py-3',
+        sm: 'gap-3 px-4 py-3',
+        xs: 'gap-2 px-3 py-2.5 in-data-[slot=dropdown-menu-content]:p-0',
       },
     },
     defaultVariants: {

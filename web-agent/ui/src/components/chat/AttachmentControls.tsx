@@ -58,7 +58,7 @@ function WorkspacePicker({ disabled, onPick }: { disabled: boolean; onPick: (mat
               <ArrowUp />
             </Button>
           )}
-          <p className="min-w-0 truncate text-[11px] text-muted-foreground">{directory === '.' ? '工作区根目录' : directory}</p>
+          <p className="min-w-0 truncate text-[12px] text-muted-foreground">{directory === '.' ? '工作区根目录' : directory}</p>
         </div>
         {busy && (
           <div className="flex justify-center py-3">
@@ -71,7 +71,7 @@ function WorkspacePicker({ disabled, onPick }: { disabled: boolean; onPick: (mat
             type="button"
             variant="ghost"
             size="sm"
-            className="h-8 justify-start gap-2 rounded-lg px-2 text-[13px] font-normal"
+            className="h-9 justify-start gap-2 rounded-lg px-3 text-sm font-normal"
             onClick={() => {
               const path = directory === '.' ? entry.name : `${directory}/${entry.name}`;
               if (entry.type === 'dir') {
@@ -95,7 +95,7 @@ function WorkspacePicker({ disabled, onPick }: { disabled: boolean; onPick: (mat
             <span className="min-w-0 flex-1 truncate text-left">{entry.name}</span>
           </Button>
         ))}
-        {!entries.length && !busy && <p className="px-2 py-6 text-center text-[13px] text-muted-foreground">此目录没有文件</p>}
+        {!entries.length && !busy && <p className="px-3 py-6 text-center text-sm text-muted-foreground">此目录没有文件</p>}
       </PopoverContent>
     </Popover>
   );
@@ -154,7 +154,7 @@ export default function AttachmentControls({ composer }: { composer: ChatCompose
           添加文件
         </Button>
         <WorkspacePicker disabled={full} onPick={composer.addMaterial} />
-        <span className="pl-1 text-[11px] text-muted-foreground">可拖入文件 · 单个 ≤20 MB · 最多 10 个</span>
+        <span className="pl-1.5 text-[12px] text-muted-foreground">可拖入文件 · 单个 ≤20 MB · 最多 10 个</span>
       </div>
       {composer.materials.length > 0 && (
         <div className="flex flex-wrap gap-1.5">

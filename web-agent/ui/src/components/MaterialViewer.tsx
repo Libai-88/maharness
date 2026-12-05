@@ -95,7 +95,7 @@ export default function MaterialViewer({
         </p>
       ))}
       {content?.blocks.map((block) => (
-        <section key={block.id} data-block={block.id} className="flex flex-col gap-2 rounded border p-3">
+        <section key={block.id} data-block={block.id} className="flex flex-col gap-2 rounded border p-4">
           <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
             {block.anchor.page && <span>第 {block.anchor.page} 页</span>}
             {block.anchor.slide && <span>幻灯片 {block.anchor.slide}</span>}

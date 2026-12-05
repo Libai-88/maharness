@@ -103,3 +103,50 @@
 - 插件管理与缓存页保留 1200px 宽内容布局：成本页五张指标卡需要横向空间，插件卡也保持同一宽度；不再强行收窄。
 - `server/model-cost-estimator.ts` 等“仅测试引用”的模块尚未删除，避免误删未来能力。
 - `ui/package-lock.json` 为手工移除依赖，当前 npm 的 `./cache/policy.js` 缺失导致无法重新生成锁；已用 Node 校验 JSON。
+
+## 第二轮：排版尺度与留白精修（2026-12-05）
+
+触发：用户反馈“前端还是差很多，字体字号、边距不到位，很多地方字体贴边”。这一轮不改颜色、信息结构和交互，只统一排版尺度与控件内留白。
+
+### 统一尺度
+
+- 对话正文 15px / 行高 1.65；Markdown 15px / 1.75；移动端欢迎正文 14.5px / 24px 行高。
+- 欢迎标题桌面 34px、移动 28px；眉题、能力状态、建议编号统一到 11–12px，建议正文 14px。
+- 侧栏会话标题 14px、预览 12px、时间 11px；分组标题 11px；会话行最小高度 56px，横向内边距 12px。
+- 顶栏标题 15px、连接状态 12px；设置分区标题 15px、说明 13px。
+- 控件：Button 默认 `px-4`，`sm` 为 `h-8 px-3`，`xs` 为 `h-7 px-2.5`；Input / Select 高 40px、横向 14px；Textarea `px-3.5 py-2.5`；Badge 高 24px、横向 10px。
+- 容器：Card 默认内边距 24px、小卡 20px；Item 16px / 12px；页面统一 `p-5 md:p-8`（20 / 32px）；设置导航 192px、内边距 16px，内容列保持 `max-w-3xl`。
+- 对话列与输入区统一 `px-5 sm:px-8`；用户气泡 `px-4 py-2.5`；欢迎区桌面间距 40px、移动 28px。
+- 插件页同步：待办看板与工作台页改为 20 / 32px 页面留白、24px 页标题，看板列内边距 16px。
+
+### 被本轮审计抓到的真实缺陷
+
+- `DialogContent` 内边距 20px，但 `DialogFooter` 仍用 `-mx-4 -mb-4`，页脚比内容多缩进 4px；`AlertDialog` 同样存在。已改为内容 24px、页脚 `-mx-6 -mb-6 p-5`，并修正关闭按钮位置与标题行高。
+- `Input` 已升到 40px，但 `InputGroup` 基础高度仍是 36px，搜索框会出现内外高度不一致；已统一为 40px。
+- 命令面板搜索区仅 4px 外边距、输入高 32px、分组标题与条目左缘不对齐；已改为 10px 外边距、40px 输入、统一 16px 文本左缘。
+- 侧栏重命名输入行仍是旧的最小高度 52px / 10px 内边距，已与会话行统一为 56px / 12px。
+
+### 取舍
+
+- 设置内容列保持 `max-w-3xl`，不通过拉宽掩盖密度问题；本轮靠字号、行高和 24px 卡片内边距解决。
+- 移动端欢迎页优先保证建议项 41px 点击高度，因此第 6 条建议落在输入区上方的滚动渐隐区，需要轻滑查看；没有为了“一屏全见”把点击目标压到 36px 以下。
+
+### 验证
+
+- `web-agent/ui`：`npm run typecheck`、`npm run build` 通过。
+- `web-agent`：`npm run typecheck` 通过。
+- 后端：1547 项 / 1546 通过 / 1 跳过 / 0 失败。
+- UI E2E：125/125 通过（含 390 / 900 / 1440 布局、axe、设置、看板、工作台）。
+- `check:complexity`、`check:boundaries` 2/2、`check:contracts` 均通过。
+- 体积：`main` 245.28 KB / gzip 78.19 KB；CSS 198.48 KB / gzip 30.73 KB（字号与留白调整带来的小幅增长）。
+
+最终截图：
+
+- `web-agent/ui/test-results/chat-layout-light-doodle-主题与首页贴纸布局/desktop.png`
+- `web-agent/ui/test-results/chat-layout-light-doodle-主题与首页贴纸布局/mobile.png`
+- `web-agent/ui/test-results/chat-layout-dark-doodle-主题与首页贴纸布局/desktop.png`
+- `web-agent/ui/test-results/chat-layout-1440px-多项审批、目标与任务状态并存时保留阅读和输入空间/context-layout.png`
+- `web-agent/ui/test-results/settings-layout-1440px-页面布局、表单与详情可访问/settings.png`
+- `web-agent/ui/test-results/settings-layout-390px-页面布局、表单与详情可访问/settings.png`
+- `web-agent/ui/test-results/todo-board-light-1440px-看板布局与可访问性/board.png`
+- `web-agent/ui/test-results/workbench-light-工作台布局与可访问性/light.png`

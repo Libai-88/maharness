@@ -184,7 +184,7 @@ export default function ChatView({
   return (
     <section aria-label="聊天" className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {(providerAuthFailed || role || (checkpoint?.exists && !streaming) || budgetHit) && (
-        <div className="mx-auto flex w-full max-w-3xl min-w-0 max-h-[min(18dvh,10rem)] shrink-0 flex-col gap-2 overflow-y-auto px-4 pt-3 sm:px-6">
+        <div className="mx-auto flex w-full max-w-3xl min-w-0 max-h-[min(18dvh,10rem)] shrink-0 flex-col gap-2 overflow-y-auto px-5 pt-3 sm:px-8">
           {providerAuthFailed && (
             <Alert title={providerAuthFailed.lastError}>
               <IconLock />

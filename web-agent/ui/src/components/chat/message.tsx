@@ -590,12 +590,12 @@ export const AssistantRun = memo(function AssistantRun({
           </Avatar>
         </MessageAvatar>
         <MessageContent className="min-w-0">
-          <MessageHeader className="gap-1.5">
-            <span className="text-[12px] font-medium text-foreground">{AGENT_NAME}</span>
-            <span className="font-mono text-[10px] font-normal text-muted-foreground">{modelTag || 'AI'}</span>
+          <MessageHeader className="gap-2">
+            <span className="text-[13px] font-medium text-foreground">{AGENT_NAME}</span>
+            <span className="font-mono text-[11px] font-normal text-muted-foreground">{modelTag || 'AI'}</span>
             {!run.streaming && run.cached && (
-              <span className="inline-flex items-center gap-0.5 text-[10px] font-normal text-muted-foreground">
-                <IconBolt size={10} />
+              <span className="inline-flex items-center gap-0.5 text-[11px] font-normal text-muted-foreground">
+                <IconBolt size={11} />
                 秒回
               </span>
             )}
