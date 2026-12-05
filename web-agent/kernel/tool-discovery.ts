@@ -35,6 +35,12 @@ export const selectedCapabilityNames = (active: ToolDef[]) => [...(states.get(ac
 export const capabilityConflicts = (active: ToolDef[]) => [...(states.get(active)?.conflicts ?? [])];
 const schemaTokens = (tool: ToolDef) =>
   estimateTokens(JSON.stringify({ name: tool.name, description: tool.description, parameters: tool.parameters }));
+const isOnDemand = (tool: ToolDef) => tool.discovery?.onDemand === true;
+/** 首轮/恢复时是否直接激活：onDemand 工具只能经 discover/enable 进入。 */
+function initiallyActive(tool: ToolDef, small: boolean, restored: Set<string>, released: Set<string>): boolean {
+  if (isOnDemand(tool)) return false;
+  return !released.has(tool.name) && (OBSERVATION_TOOLS.has(tool.name) || small || restored.has(tool.name));
+}
 
 /** The catalog only contains capabilities already authorized for this run. */
 export function createToolCatalog(
@@ -61,8 +67,7 @@ export function createToolCatalog(
   const restored = new Set(restoredEnabled);
   const released = new Set(restoredReleased.filter((name) => !REQUIRED_TOOLS.has(name) && !MANAGERS.has(name)));
   const active = authorized.filter(
-    (tool) =>
-      REQUIRED_TOOLS.has(tool.name) || (!released.has(tool.name) && (OBSERVATION_TOOLS.has(tool.name) || small || restored.has(tool.name))),
+    (tool) => REQUIRED_TOOLS.has(tool.name) || initiallyActive(tool, small, restored, released),
   );
   states.set(active, { released, selectedCapabilities: new Set(), conflicts: [] });
   if (small && active.length === authorized.length) return active;

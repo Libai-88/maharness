@@ -11,6 +11,8 @@ import { ContextCapacityError } from '../../kernel/plugin-sdk';
 import { classifyTask } from '../../kernel/plugin-sdk';
 import { validateAgainstSchema, validateToolArguments } from '../../kernel/plugin-sdk';
 import { resultStore, sessionKeyOf } from './result-store';
+import { withMeter } from './meter';
+import { withHistoryEdit } from './history-edit';
 import { estimateCost, pricesFor } from './provider';
 import { noteProviderFailure, noteProviderSuccess, isAbortError, TaskStoppedError, isProviderCircuitOpen } from './provider-health';
 import { type ApprovalBoard, globalApprovalBoard } from './approvals';
@@ -210,7 +212,7 @@ export class AgentRunner {
       typeof this.kernel.plugins.tools === 'function'
         ? this.kernel.plugins.tools()
         : this.kernel.plugins.capabilities('tool').map((c) => c.tool);
-    const availableTools = [...(opts.tools ?? tools)];
+    const availableTools = withHistoryEdit([...(opts.tools ?? tools)], history);
     const existingReader = availableTools.find((tool) => tool.name === 'recall_tool_result');
     if (existingReader && !isResultTool(existingReader)) throw new Error('TOOL_DEFINITION_CONFLICT: recall_tool_result');
     if (!existingReader) availableTools.push(createResultTool());
@@ -684,7 +686,7 @@ export class AgentRunner {
       try {
         // 发送序列保留 OpenAI 工具协议：assistant.tool_calls 与 tool.tool_call_id 原样传递，
         // 让模型能看见真实工具结果；跨 run 组装侧同样不做二次转换。
-        const sendHistory = llmCtx.history;
+        const sendHistory = withMeter(llmCtx.history, { turn: turn + 1, turnOffset: opts.turnOffset, maxTurns, history: llmCtx.history, schemas: schemasForCall, provider, costUsd: restoredCost + totalCost, budgetUsd: costBudget, toolCalls: runStats.toolResults.length, startedAt: opts.startedAt }, this.kernel);
         // L3 前缀复用统计：与上一轮调用共享的公共前缀 token（provider KV cache 直接命中）
         if (lastHistory) {
           const shared = sharedPrefixTokens(lastHistory, sendHistory);

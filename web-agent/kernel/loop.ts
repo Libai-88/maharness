@@ -152,6 +152,8 @@ export interface RunOptions {
   systemPrompt?: string;
   tools?: ToolDef[]; // 覆盖可用工具（如 plan 模式出计划阶段传 []，强制只输出计划）
   traceId: string;
+  /** 本次 run 的起点（毫秒时间戳）；meter 用它算已用时间，缺省不显示。 */
+  startedAt?: number;
   /** L1 会话级缓存作用域（如 session.id）：跨多次 run 的同一会话共享"会话自产答案"；
    *  缺省用 traceId——子代理/独立循环天然隔离（每次 traceId 唯一）。 */
   scope?: string;

@@ -32,6 +32,7 @@ export function buildRunnerInput(
     modelCallsManaged: true,
     messages: modelHistory(cp.history),
     traceId: record.id,
+    startedAt: record.createdAt,
     runId: record.id,
     executionId: record.id,
     sessionId: record.sessionId,
