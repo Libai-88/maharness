@@ -158,8 +158,28 @@ type Sample = {
   supplemented: boolean;
   checks: Check[];
   answer: string;
+  /** 哪几次调用里模型看到了「剩余轮次」状态（用于判断状态是否真的送到模型眼前）。 */
+  notices?: number[];
   error?: string;
 };
+
+/** 计次 + 记录状态可见性：超过 maxCalls 直接抛错，避免评分建立在超预算的调用上。 */
+function cappedProvider(base: ReturnType<typeof createProvider>, sample: Sample) {
+  return {
+    ...base,
+    async *chat(messages: Parameters<typeof base.chat>[0], options: Parameters<typeof base.chat>[1]) {
+      const call = ++sample.calls;
+      if (call > maxCalls) throw new Error('EVAL_CALL_LIMIT');
+      trackNotice(sample, messages, call);
+      yield* base.chat(messages, { ...options, temperature: 0, maxTokens: 4096 });
+    },
+  };
+}
+
+/** 记录「剩余轮次」状态出现在第几次调用里——状态没送到模型眼前时，A/B 结论无效。 */
+function trackNotice(sample: Sample, messages: { content?: string | null }[], call: number) {
+  if (messages.some((message) => (message.content ?? '').includes('环境状态：本任务最多'))) (sample.notices ??= []).push(call);
+}
 
 function basePrompt(kernel: Kernel): string {
   return [
@@ -191,13 +211,7 @@ async function buildRig(workspace: string, dir: string, model: string, sample: S
     outputPrice: 0,
     requestTimeoutMs,
   });
-  const provider = {
-    ...base,
-    async *chat(messages: Parameters<typeof base.chat>[0], options: Parameters<typeof base.chat>[1]) {
-      if (++sample.calls > maxCalls) throw new Error('EVAL_CALL_LIMIT');
-      yield* base.chat(messages, { ...options, temperature: 0, maxTokens: 4096 });
-    },
-  };
+  const provider = cappedProvider(base, sample);
   const tools = kernel.plugins.tools();
   const service = new RunService({
     store,
@@ -321,7 +335,9 @@ for (const model of models) {
       samples.push(sample);
       const mark = sample.passed ? 'PASS' : 'FAIL';
       const failed = sample.checks.filter((item) => !item.passed).map((item) => item.name);
-      console.log(`${mark} ${model} · ${task.id} #${round}  ${sample.elapsedMs}ms calls=${sample.calls} turns=${sample.turns} status=${sample.status}`);
+      console.log(
+        `${mark} ${model} · ${task.id} #${round}  ${sample.elapsedMs}ms calls=${sample.calls} turns=${sample.turns} status=${sample.status} notices=${sample.notices?.join('/') ?? '-'}`,
+      );
       if (failed.length) console.log(`     未过: ${failed.join(' / ')}${sample.error ? ` (${sample.error})` : ''}`);
       writeFileSync(join(output, 'report.json'), JSON.stringify({ baseUrl, models, repeat, maxCalls, samples }, null, 2));
     }
