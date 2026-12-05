@@ -223,3 +223,16 @@ FreeHand 的“克制”不是把所有东西磨平成灰底黑字，而是三�
 - UI E2E 125/125 通过（含 axe 首屏、浅/深三主题、390/900/1440、设置/看板/工作台）。
 - `check:complexity`、`check:contracts`、`check:boundaries` 通过。
 - 构建体积：`main` 248.88 KB / gzip 79.46 KB；CSS 207.41 KB / gzip 32.53 KB；新增字体 34 KB（不打包进 JS/CSS）。
+
+### 路径化（同日第二轮）
+
+用户确认后，把 9 个字母从 Kaushan Script 的轮廓转成 SVG 路径，不再让字标依赖字体文件。
+
+- 用 `fontTools` + `uharfbuzz` 按 `maharness` 的 advance 导出 9 个 glyph 的 path；HarfBuzz shaping 与逐字符取 glyph 的结果一致，没有额外的 contextual alternates 或 kerning。
+- 试过三种“更不规矩”的做法：逐字随机位移/旋转、从最后一个 s 接一条锥形尾笔、基线波浪 + 整体倾斜。前两种会撞字母或断连笔，第三种在 84px 下几乎看不出来；均未采用。
+- 最终采用整体定制切：字面压窄 6%（`0.94`）、抬高 4%（`1.04`）、前倾 3°；`m`/`h` 各加 6 单位描边配重；最后一个 `s` 自带的回锋直接作为收笔，不再额外加尾笔或句点。金色只留在 `BrandStroke` 的旋涡中心，避免字标读成“maharness.”。
+- 逐字强改骨架（尤其是 `m` 起笔、`h` 上升部、`s` 尾部）在 230px 下会拉出尖刺、断开连笔，因此这一版保留了原骨架的连笔关系，只改字面比例、重心和配重；这是“定制切”，不是完全重画。若继续往真正手绘骨架走，需要重新设计单线骨架，而不是继续扭 Kaushan 的控制点。
+- `BrandWordmark.tsx` 改为内联 SVG：`role="img"` + `aria-label` 保留可访问名称，内部 SVG `aria-hidden`；浅/深色继续继承 `currentColor`。路径数据在 `brand/wordmarkPaths.ts`，首页/移动/侧栏字号仍为 84/54/27px。
+- 删除 `public/fonts/kaushan-script-latin.woff2`、`OFL-KaushanScript.txt`、`index.css` 的 Kaushan `@font-face` 和 `--font-logo` token；仓库不再保留这个字体的运行时依赖。
+
+验证：UI typecheck / build 通过；UI E2E 125/125 通过（含 axe 首屏、浅/深三主题、390/900/1440）；`check:complexity`、`check:contracts`、`check:boundaries` 通过。构建体积：`main` 258.33 KB / gzip 84.58 KB；CSS 206.75 KB / gzip 32.36 KB；字体资产减少 34 KB，主包因内联路径增加约 9.4 KB，首屏总下载净减少约 24.5 KB。

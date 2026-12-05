@@ -1,22 +1,42 @@
 import { AGENT_NAME } from '@/voice';
 import { cn } from '@/lib/utils';
+import { WORDMARK_PATHS, WORDMARK_TRANSFORM, WORDMARK_VIEWBOX } from './wordmarkPaths';
 
 /**
- * 品牌字标：手写体只用于 maharness 本身，末尾一颗品牌色圆点作为收笔。
- * 其余标题继续用展示衬线，避免整页变成手账。
+ * 品牌字标：9 个字母已经转成矢量路径，不再依赖手写字体。
+ * 整体压窄、抬高并前倾，m/h 略加配重；收笔交给最后一个 s 自己的回锋，不再额外加句点。
  */
 export default function BrandWordmark({ className }: { className?: string }) {
   return (
     <span
       role="img"
       aria-label={AGENT_NAME.toLowerCase()}
-      className={cn('inline-flex items-baseline whitespace-nowrap font-logo font-normal leading-none tracking-[-0.015em]', className)}
+      className={cn('inline-flex items-center whitespace-nowrap leading-none', className)}
     >
-      <span aria-hidden="true">{AGENT_NAME.toLowerCase()}</span>
-      <span
+      <svg
         aria-hidden="true"
-        className="ml-[0.06em] inline-block size-[0.105em] rounded-full bg-[linear-gradient(135deg,var(--brand-coral),var(--brand-gold)_42%,var(--brand-moss)_74%,var(--brand-slate))]"
-      />
+        focusable="false"
+        viewBox={WORDMARK_VIEWBOX}
+        fill="currentColor"
+        className="block h-[1em] w-auto overflow-visible"
+      >
+        <g transform={WORDMARK_TRANSFORM}>
+          {WORDMARK_PATHS.map(({ d, weighted }) => (
+            <path
+              key={d.slice(0, 32)}
+              d={d}
+              {...(weighted
+                ? {
+                    stroke: 'currentColor',
+                    strokeWidth: 6,
+                    strokeLinejoin: 'round',
+                    style: { paintOrder: 'stroke fill' },
+                  }
+                : {})}
+            />
+          ))}
+        </g>
+      </svg>
     </span>
   );
 }
