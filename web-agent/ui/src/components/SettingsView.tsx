@@ -631,7 +631,7 @@ function readAutoScroll(): boolean {
 }
 
 const BRANDS: { key: Brand; label: string }[] = [
-  { key: 'doodle', label: '暖砂' },
+  { key: 'doodle', label: '素白' },
   { key: 'ink', label: '墨灰' },
   { key: 'moss', label: '苔绿' },
 ];
@@ -673,7 +673,7 @@ function GeneralSection({
             <Field orientation="responsive">
               <FieldContent>
                 <FieldTitle id="brand-label">品牌色板</FieldTitle>
-                <FieldDescription>暖砂、墨灰与苔绿。</FieldDescription>
+                <FieldDescription>素白、墨灰与苔绿。</FieldDescription>
               </FieldContent>
               <ToggleGroup
                 type="single"
@@ -954,7 +954,7 @@ export default function SettingsView({
       className="min-h-0 min-w-0 flex-1 gap-0"
     >
       <nav aria-label="设置分类" className="shrink-0 overflow-x-auto border-b p-3 md:w-44 md:overflow-y-auto md:border-r md:border-b-0">
-        <TabsList aria-label="设置分类" className="md:w-full">
+        <TabsList variant="line" aria-label="设置分类" className="md:w-full">
           {navs.map((nav) => (
             <TabsTrigger key={nav.key} value={nav.key} className="md:min-h-9">
               <span>{nav.label}</span>
@@ -964,7 +964,7 @@ export default function SettingsView({
         </TabsList>
       </nav>
       <ScrollArea className="min-h-0 min-w-0 flex-1">
-        <div className="mx-auto w-full max-w-4xl p-4 md:p-6">
+        <div className="mx-auto w-full max-w-3xl p-4 md:p-6">
           <TabsContent value="general" className="flex flex-col gap-3">
             <GettingStarted providers={providers} onModels={() => setTab('providers')} onChanged={onChanged} onStart={onStartTask} />
             <DocumentSettings />

@@ -19,23 +19,29 @@ import type {
 } from '../types';
 import type { Brand, Theme } from '../app-shell';
 import type { MainTab } from './Sidebar';
-import { AGENT_ID, AGENT_NAME, APP_VERSION, sys } from '../voice';
+import { AGENT_NAME, APP_VERSION, sys } from '../voice';
 import { Toaster } from '@/components/ui/sonner';
 import { MessageCircle, PanelRight, X } from 'lucide-react';
-import BrandMark from '@/brand/BrandMark';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Spinner } from '@/components/ui/spinner';
-import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import Sidebar from './Sidebar';
 import ChatView from './ChatView';
 import TracePanel from './TracePanel';
 import PluginTabView from './PluginTabView';
+
+const TAB_TITLES: Record<string, string> = {
+  runs: '运行记录',
+  files: '文件工作区',
+  workbench: '工作台',
+  automations: '自动化',
+  plugins: '插件管理',
+  stats: '缓存与成本',
+};
 
 const MaterialViewer = lazy(() => import('./MaterialViewer'));
 const RunsView = lazy(() => import('./RunsView'));
@@ -205,13 +211,14 @@ export default function AppView(props: Props) {
       <span>加载中…</span>
     </div>
   );
+  const tabTitle = settingsOpen ? '设置' : (activePluginNav?.pluginName ?? TAB_TITLES[activeTab] ?? '缓存与成本');
 
   return (
     <TooltipProvider>
       <SidebarProvider
         defaultOpen
         className="h-[100dvh] w-full min-h-0"
-        style={{ '--sidebar-width': '272px', '--sidebar-width-icon': '48px' } as React.CSSProperties}
+        style={{ '--sidebar-width': '264px', '--sidebar-width-icon': '48px' } as React.CSSProperties}
       >
         <Sidebar
           sessions={sessions}
@@ -234,32 +241,14 @@ export default function AppView(props: Props) {
         />
 
         <SidebarInset className="min-h-0 overflow-hidden min-w-0">
-          <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-background/70 px-4 backdrop-blur-xl backdrop-saturate-150">
-            {settingsOpen ? (
-              <div className="flex min-w-0 items-center gap-2 text-[13px]">
-                <SidebarTrigger className="size-8 shrink-0" />
-                <Breadcrumb>
-                  <BreadcrumbList>
-                    <BreadcrumbItem className="font-mono text-[11px] text-muted-foreground">{AGENT_ID}</BreadcrumbItem>
-                    <BreadcrumbSeparator />
-                    <BreadcrumbItem>
-                      <BreadcrumbPage>设置</BreadcrumbPage>
-                    </BreadcrumbItem>
-                  </BreadcrumbList>
-                </Breadcrumb>
-              </div>
-            ) : activeTab === 'chat' ? (
-              <div className="flex min-w-0 items-center gap-3">
-                <SidebarTrigger className="size-8 shrink-0" />
-                <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#fff8ed] ring-1 ring-black/5">
-                  <BrandMark size={26} />
-                </div>
+          <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background px-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <SidebarTrigger className="size-8 shrink-0" />
+              {activeTab === 'chat' && !settingsOpen ? (
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-[14px] font-semibold tracking-[-0.015em]">{currentSession?.title ?? '新会话'}</span>
-                  </div>
+                  <div className="truncate text-[14px] font-medium tracking-[-0.01em]">{currentSession?.title ?? '新会话'}</div>
                   <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                    <span className={cn('size-1.5 rounded-full', liveState === 'down' ? 'bg-destructive' : 'bg-primary')} />
+                    <span className={cn('size-1.5 rounded-full', liveState === 'down' ? 'bg-destructive' : 'bg-[var(--brand-secondary)]')} />
                     <span className="truncate" data-testid="connection-status" data-state={liveState}>
                       {liveState === 'down'
                         ? sys.offline
@@ -271,35 +260,10 @@ export default function AppView(props: Props) {
                     </span>
                   </div>
                 </div>
-              </div>
-            ) : (
-              <div className="flex min-w-0 items-center gap-2 text-[13px]">
-                <SidebarTrigger className="size-8 shrink-0" />
-                <Breadcrumb>
-                  <BreadcrumbList>
-                    <BreadcrumbItem className="font-mono text-[11px] text-muted-foreground">{AGENT_ID}</BreadcrumbItem>
-                    <BreadcrumbSeparator />
-                    <BreadcrumbItem>
-                      <BreadcrumbPage>
-                        {activeTab === 'runs'
-                          ? '运行记录'
-                          : activeTab === 'files'
-                            ? '文件工作区'
-                              : activeTab === 'workbench'
-                                ? '工作台'
-                                : activeTab === 'automations'
-                                  ? '自动化'
-                                  : activePluginNav
-                                    ? activePluginNav.pluginName
-                                    : activeTab === 'plugins'
-                                      ? '插件管理'
-                                      : '缓存与成本'}
-                      </BreadcrumbPage>
-                    </BreadcrumbItem>
-                  </BreadcrumbList>
-                </Breadcrumb>
-              </div>
-            )}
+              ) : (
+                <span className="truncate text-[14px] font-medium tracking-[-0.01em]">{tabTitle}</span>
+              )}
+            </div>
             <div className="flex shrink-0 items-center gap-1.5">
               {settingsOpen ? (
                 <Button variant="ghost" size="icon-sm" onClick={() => props.onTab('chat')} title="关闭设置" aria-label="关闭设置">
@@ -308,7 +272,12 @@ export default function AppView(props: Props) {
               ) : activeTab === 'chat' ? (
                 <>
                   <Select value={currentSession?.mode ?? 'normal'} onValueChange={(key) => void props.onSetSessionMode(key)}>
-                    <SelectTrigger size="sm" className="h-8 max-w-[220px]" aria-label="会话模式" title={modeLabel}>
+                    <SelectTrigger
+                      size="sm"
+                      className="h-8 max-w-[220px] border-transparent bg-transparent shadow-none hover:bg-secondary"
+                      aria-label="会话模式"
+                      title={modeLabel}
+                    >
                       <MessageCircle className="md:hidden" />
                       <SelectValue>{modeLabel}</SelectValue>
                     </SelectTrigger>
@@ -338,10 +307,13 @@ export default function AppView(props: Props) {
                 </>
               ) : (
                 <>
-                  <Badge variant="outline" title={liveState === 'down' ? sys.offline : '与后端的实时事件通道正常'}>
-                    <span className={cn('size-1.5 rounded-full', liveState === 'down' ? 'bg-destructive' : 'bg-primary')} />
+                  <span
+                    className="hidden items-center gap-1.5 text-[11px] text-muted-foreground sm:inline-flex"
+                    title={liveState === 'down' ? sys.offline : '与后端的实时事件通道正常'}
+                  >
+                    <span className={cn('size-1.5 rounded-full', liveState === 'down' ? 'bg-destructive' : 'bg-[var(--brand-secondary)]')} />
                     {liveState === 'down' ? '重连中' : '实时'}
-                  </Badge>
+                  </span>
                   <Button
                     variant="ghost"
                     size="icon-sm"

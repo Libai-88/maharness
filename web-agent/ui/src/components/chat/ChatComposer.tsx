@@ -193,7 +193,7 @@ export default function ChatComposer({
                   }}
                   onKeyDown={composer.onKeyDown}
                   disabled={!hasModels}
-                  className="max-h-[min(24dvh,12rem)] min-h-16"
+                  className="max-h-[min(14dvh,7rem)] min-h-14"
                 />
                 <InputGroupAddon align="block-end" className="justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
@@ -208,7 +208,7 @@ export default function ChatComposer({
                           aria-label={`切换模型，当前${modelLabel || '未选择模型'}`}
                           title="切换模型"
                           disabled={!hasModels || models.length === 0}
-                          className="max-w-[min(50vw,16rem)] rounded-full text-[12px] text-muted-foreground hover:bg-muted/70 hover:text-foreground data-[state=open]:bg-muted/70 data-[state=open]:text-foreground"
+                          className="max-w-[min(50vw,16rem)] rounded-md text-[12px] text-muted-foreground hover:bg-secondary hover:text-foreground data-[state=open]:bg-secondary data-[state=open]:text-foreground"
                         >
                           <IconBrain data-icon="inline-start" />
                           <span className="truncate">{modelLabel || '未选择模型'}</span>
@@ -244,7 +244,7 @@ export default function ChatComposer({
                     </Popover>
                     {sessionCost > 0 && (
                       <span
-                        className="hidden items-center gap-1 rounded-full bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground sm:inline-flex"
+                        className="hidden items-center gap-1 text-[11px] text-muted-foreground sm:inline-flex"
                         title={`本会话累计花费 ${money(sessionCost)}`}
                       >
                         <IconCoin size={11} />

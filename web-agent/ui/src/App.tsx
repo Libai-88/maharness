@@ -1052,9 +1052,9 @@ export default function App() {
     ? { label: activeProvider.label, lastError: activeProvider.health.lastError }
     : null;
   const modeItems = [
-    { key: 'normal', label: '普通模式', sub: '自由对话', dot: 'var(--text-3)' },
-    { key: 'plan', label: '计划模式', sub: '先出计划再执行', dot: 'var(--purple)' },
-    { key: 'goal', label: '目标模式', sub: '以目标驱动多轮', dot: 'var(--orange)' },
+    { key: 'normal', label: '普通模式', sub: '自由对话', dot: 'var(--muted-foreground)' },
+    { key: 'plan', label: '计划模式', sub: '先出计划再执行', dot: 'var(--mode-plan)' },
+    { key: 'goal', label: '目标模式', sub: '以目标驱动多轮', dot: 'var(--brand-accent)' },
   ];
 
   // ---- 插件贡献的标签页（声明式）：遍历 /api/nav 生成导航 ----

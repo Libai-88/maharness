@@ -62,7 +62,7 @@ function EmptyContent({ className, ...props }: React.ComponentProps<'div'>) {
 /** 列表为空时的统一占位：圆角卡片 + 图标 + 一句话。 */
 function EmptyHint({ text }: { text: string }) {
   return (
-    <Empty className="rounded-2xl border border-border/70 bg-card/50 py-10">
+    <Empty className="rounded-xl border border-border bg-card/50 py-10">
       <EmptyMedia variant="icon">
         <Inbox />
       </EmptyMedia>

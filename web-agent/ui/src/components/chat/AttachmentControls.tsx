@@ -154,7 +154,7 @@ export default function AttachmentControls({ composer }: { composer: ChatCompose
           添加文件
         </Button>
         <WorkspacePicker disabled={full} onPick={composer.addMaterial} />
-        <span className="pl-1 text-[11px] text-muted-foreground/80">可拖入文件 · 单个 ≤20 MB · 最多 10 个</span>
+        <span className="pl-1 text-[11px] text-muted-foreground">可拖入文件 · 单个 ≤20 MB · 最多 10 个</span>
       </div>
       {composer.materials.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
