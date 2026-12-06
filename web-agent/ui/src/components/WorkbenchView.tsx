@@ -380,10 +380,10 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
                         size="sm"
                         variant="ghost"
                         onClick={() =>
-                          void workbenchApi
-                            .artifact(artifact.runId, artifact)
+                          void materialApi
+                            .artifact(artifact.runId, artifact.id)
                             .then(materialApi.download)
-                            .catch((error) => toast.error(String(error)))
+                            .catch((error: unknown) => toast.error(String(error)))
                         }
                       >
                         下载

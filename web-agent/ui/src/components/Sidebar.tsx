@@ -290,7 +290,13 @@ export default memo(function Sidebar({
           <span className="flex min-w-0 flex-1 flex-col gap-1 text-left">
             <span className="flex items-center gap-2">
               <span className="min-w-0 flex-1 truncate text-[14px] font-medium tracking-[-0.01em]">{displayTitle(s.title)}</span>
-              {unread && <span className="size-1.5 shrink-0 rounded-full bg-[var(--brand-secondary)]" aria-label="未读" />}
+              {unread && (
+                <span
+                  className="size-1.5 shrink-0 rounded-full bg-[var(--brand-secondary)]"
+                  role="img"
+                  aria-label="未读"
+                />
+              )}
               <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{chatTime(s.updatedAt)}</span>
             </span>
             <span className="min-h-4 truncate text-[12px] leading-5 text-muted-foreground">

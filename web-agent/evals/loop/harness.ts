@@ -89,7 +89,10 @@ function cappedProvider(base: ReturnType<typeof createProvider>, sample: Sample,
     async *chat(messages: Parameters<typeof base.chat>[0], options: Parameters<typeof base.chat>[1]) {
       const call = ++sample.calls;
       if (call > callLimit) throw new Error('EVAL_CALL_LIMIT');
-      if (messages.some((message) => (message.content ?? '').includes('环境状态'))) (sample.notices ??= []).push(call);
+      if (messages.some((message) => (message.content ?? '').includes('环境状态'))) {
+        sample.notices ??= [];
+        sample.notices.push(call);
+      }
       yield* base.chat(messages, { ...options, temperature: 0, maxTokens: 4096 });
     },
   };
