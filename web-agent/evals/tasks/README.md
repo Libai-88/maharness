@@ -33,7 +33,7 @@ export const task: TaskPack = {
   - `gauge`：量具或状态语义问题（调用上限、终态判定），产物的对错还没轮到模型。
   - `gateway`：线路超时、连接失败、429/5xx、上游错误。
   - `model`：题面与线路都正常，产物不对。
-- 报告写 `report.json`（schema 2）与 `summary.md`；`forcedFinal` 单列，不混进完成率。
+- 报告写 `report.json`（schema 3）与 `summary.md`；`forcedFinal` 单列，不混进完成率。
 
 ## 运行
 
@@ -67,6 +67,8 @@ node --import tsx scripts/eval-loop.ts --cases long-context-stress --repeat 3 --
 加载器会直接拒绝：任务包是唯一验收来源，不能因为模型等级不同放宽判据。报告为 schema 3，
 带 `acceptance.suiteFingerprint` 与 `acceptance.comparable`；只有每个 target × 题 × 轮次齐全、
 且同一题在各 target 上的检查目录一致，报告才标为可比。不可比时命令以非零码退出。
+矩阵至少要有 2 个目标，单目标报告一定不可比。报告同时写 `acceptance.providers`；
+只有一个 Provider 时，摘要会明确标注“只比较模型，不外推跨 Provider 差异”。
 
 报告落在 `evals/reports/loop-matrix/<timestamp>/`（已 gitignore）。失败现场在
 `cases/<target>-<task>-<round>/workspace`，`runtime/` 下有该次的 trace 与 runs.sqlite。

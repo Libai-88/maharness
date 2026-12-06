@@ -243,7 +243,7 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - 已删除 `server/routes/index.ts` 的 `documentPath` / `simpleObservation` 正则、persona 过滤与特殊提示。
 - 已把工具选择说明从 `makeBasePrompt()` 移除，工具选择回到工具描述/能力索引。
 - 已删除 `core/chat/agent.ts` 的 `taskTools` 关键词预选；工具是否进入模型输入由 `createToolCatalog` 的能力发现与预算机制决定。
-- 已建立统一验收回放 `eval:acceptance`：`evals/targets.json` 只描述 Provider/模型连接信息，所有目标复用同一任务包与同一套机器断言；目标级 `maxCalls` / `timeoutMs` / `requestTimeoutMs` / `checks` / `acceptance` 会被拒绝。报告 schema 3 记录任务包指纹、目标矩阵和 `comparable` 状态；矩阵不完整或检查目录漂移即标为不可比并退出非零。
+- 已建立统一验收回放 `eval:acceptance`：`evals/targets.json` 只描述 Provider/模型连接信息，所有目标复用同一任务包与同一套机器断言；目标级 `maxCalls` / `timeoutMs` / `requestTimeoutMs` / `checks` / `acceptance` 会被拒绝。报告 schema 3 记录任务包指纹、目标矩阵和 `comparable` 状态；矩阵不完整、只有单目标或检查目录漂移即标为不可比并退出非零。报告同时写 `acceptance.providers`，单 Provider 矩阵会在摘要里明确标注只比较模型、不外推跨 Provider 差异。
 - 2026-12-05 真实 Provider 冒烟（`edit-verify` × 2 目标 × 1 轮）：MAGPIE `group/never-stuck` 通过（5 次调用 / 39.1s）；NEWAPI `claude-sonnet-4-5:free` 在 TCP 连接阶段失败（`fetch failed`），报告归因为 `gateway` 而非模型，`comparable=true`。该目标从本机 `Test-NetConnection newapi.qwqtao.one:443` 也不可达，不能据此评价模型能力。报告在本机 `evals/reports/loop-matrix/2026-12-05T17-30-55-087Z/`（运行产物不入库）。
 - 2026-12-05 真实双模型矩阵（9 题 × 2 目标 × 1 轮）：MAGPIE `group/never-stuck` 与 `auto/deepseek-v4.1-flash` 全部 18/18 通过，`comparable=true`，任务包指纹 `ee68faeb68fd3398`，失败归因 0。`never-stuck` 平均 6.0 次调用 / 57.4s；`deepseek-v4.1-flash` 平均 7.4 次 / 19.5s。报告在本机 `evals/reports/loop-matrix/2026-12-05T17-35-24-220Z/`（运行产物不入库）。该矩阵是同一 Provider 的不同模型，跨 Provider 结论仍受 NEWAPI 网络不可达限制。
 - 验证时发现：把上游错误统一标成不可恢复会让 4 个恢复测试从 `interrupted` 变成 `failed`；已恢复「上游错误保持可续跑」，并删除只服务 society 的终止测试。`nonRecoverable` 分支随之删除。

@@ -86,6 +86,7 @@ test('builds a comparable target matrix when every target has every round', () =
   assert.equal(result.acceptance.comparable, true);
   assert.deepEqual(result.acceptance.issues, []);
   assert.deepEqual(result.acceptance.taskOrder, ['edit-verify']);
+  assert.deepEqual(result.acceptance.providers, ['provider-a', 'provider-b']);
   assert.equal(result.summary.byTarget.length, 2);
   assert.deepEqual(
     result.summary.byTarget.map((row) => [row.target, row.total, row.passed]),
@@ -110,6 +111,20 @@ test('marks incomplete matrices and per-target check drift as non-comparable', (
   ]);
   assert.equal(drifted.acceptance.comparable, false);
   assert.match(drifted.acceptance.issues.join('\n'), /检查目录在不同目标间不一致/);
+});
+
+test('a single-target matrix is never comparable', () => {
+  const result = report([sample(targets[0]), sample(targets[0])], [targets[0]]);
+  assert.equal(result.acceptance.comparable, false);
+  assert.match(result.acceptance.issues.join('\n'), /只有 1 个目标/);
+  const dir = mkdtempSync(join(tmpdir(), 'eval-replay-report-'));
+  try {
+    const summaryPath = writeSummary(result, dir);
+    const text = readFileSync(summaryPath, 'utf8');
+    assert.match(text, /单 Provider 矩阵只比较模型/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('the fingerprint locks task source, checks and budget', () => {

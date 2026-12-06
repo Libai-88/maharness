@@ -35,6 +35,8 @@ export type Acceptance = {
   suiteFingerprint: string;
   taskOrder: string[];
   tasks: AcceptanceTask[];
+  /** 本矩阵覆盖的 Provider；只有一个时只能比较模型，不能外推跨 Provider 差异。 */
+  providers: string[];
   /** 只有目标 × 任务 × 轮次齐全、且同一任务各目标的检查目录一致时才为 true。 */
   comparable: boolean;
   issues: string[];
@@ -142,6 +144,7 @@ function acceptanceOf(input: {
   samples: Sample[];
 }): Acceptance {
   const issues: string[] = [];
+  if (input.targets.length < 2) issues.push('矩阵只有 1 个目标，不能做比较');
   const targetIds = new Set(input.targets.map((target) => target.id));
   const taskIds = new Set(input.tasks.map((task) => task.id));
   const taskChecks: Record<string, string[]> = {};
@@ -189,6 +192,7 @@ function acceptanceOf(input: {
     suiteFingerprint: suite,
     taskOrder: input.tasks.map((task) => task.id),
     tasks,
+    providers: [...new Set(input.targets.map((target) => target.provider))].sort(),
     comparable: issues.length === 0,
     issues: [...new Set(issues)],
     machineChecksOnly: true,
@@ -255,6 +259,7 @@ const pct = (passed: number, total: number) => (total ? `${((passed / total) * 1
 const num = (value: number) => value.toFixed(1);
 
 export function writeSummary(report: Report, output: string): string {
+  const providers = report.acceptance.providers ?? [];
   const lines = [
     '# eval 验收回放报告（schema 3）',
     '',
@@ -262,6 +267,7 @@ export function writeSummary(report: Report, output: string): string {
     `- 可比性：${report.acceptance.comparable ? '可比' : `不可比（${report.acceptance.issues.length} 个问题）`}`,
     `- 验收口径：任务包机器断言；不按模型等级放宽`,
     `- 目标：${report.targets.map((target) => `${target.id}（${target.provider}/${target.model}）`).join('、')}`,
+    `- Provider 覆盖：${providers.join('、') || '-'}${providers.length === 1 ? '（单 Provider 矩阵只比较模型，不外推跨 Provider 差异）' : ''}`,
     `- 轮次：每个目标 × 每题 ${report.repeat} 次；调用上限 ${report.maxCalls}`,
     `- Meter：${report.meter ? '开' : '关'}`,
     `- History edit：${report.historyEdit ? '开' : '关'}`,

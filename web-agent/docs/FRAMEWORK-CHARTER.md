@@ -356,7 +356,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 - 已删除 `server/routes/index.ts` 的 `simpleObservation` / `documentPath` 正则与特殊系统提示；路由层意图正则为 0。
 - 已把工具选择说明从 `makeBasePrompt()` 移除，工具选择回到工具描述/能力索引；基础提示只保留身份、执行纪律、计划、恢复与验收语义。
 - 已删除 `core/chat/agent.ts` 里按 objective 关键词预选工具的 `taskTools`；工具进入模型输入统一由 `createToolCatalog` 的能力发现/预算机制决定。
-- 已建立统一验收回放：`eval:acceptance` 从 `evals/targets.json` 读取多 Provider/模型目标，所有目标跑同一任务包与同一套机器断言；报告 schema 3 带 `acceptance.suiteFingerprint` 与 `acceptance.comparable`，目标文件出现 `maxCalls` / `timeoutMs` / `requestTimeoutMs` / `checks` 等验收覆盖字段会被拒绝。矩阵不完整或同一题检查目录漂移时报告标为不可比并退出非零。
+- 已建立统一验收回放：`eval:acceptance` 从 `evals/targets.json` 读取多 Provider/模型目标，所有目标跑同一任务包与同一套机器断言；报告 schema 3 带 `acceptance.suiteFingerprint` 与 `acceptance.comparable`，目标文件出现 `maxCalls` / `timeoutMs` / `requestTimeoutMs` / `checks` 等验收覆盖字段会被拒绝。矩阵不完整、只有单目标或同一题检查目录漂移时报告标为不可比并退出非零；`acceptance.providers` 只有一个 Provider 时，摘要明确标注只比较模型、不外推跨 Provider 差异。
 - 真实 Provider 冒烟（2026-12-05）：`edit-verify` × 2 目标 × 1 轮，MAGPIE 通过；NEWAPI 本机到 `newapi.qwqtao.one:443` 不可达，报告归因 `gateway`。这不是模型失败，也不能拿来评价模型能力。
 - 真实双模型矩阵（2026-12-05）：9 题 × 2 目标 × 1 轮，`group/never-stuck` 与 `auto/deepseek-v4.1-flash` 全部 18/18 通过，`comparable=true`，失败归因 0；前者平均 6.0 次调用 / 57.4s，后者 7.4 次 / 19.5s。该矩阵是同一 Provider 的不同模型，跨 Provider 结论仍受 NEWAPI 网络不可达限制。
 - 目标：路由层意图正则 0；基础提示只写环境手册；同一验收口径可复现（已达成）。
