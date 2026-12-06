@@ -38,11 +38,11 @@ export default function RunInspectorSummary({ run, summary }: { run: RunInfo; su
         {run.budgetUsd === undefined ? '未设置' : `$${run.budgetUsd}`} · 截止时间：
         {run.deadlineAt === undefined ? '未设置' : new Date(run.deadlineAt).toLocaleString()}
       </p>
-      <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <dl className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
         {metric(
           '工具',
           summary.ready
-            ? `${summary.tools.total} 次 · 成功 ${summary.tools.succeeded} · 失败 ${summary.tools.failed} · 进行中 ${summary.tools.running}`
+            ? `${summary.tools.total}次 · 成功${summary.tools.succeeded} · 失败${summary.tools.failed} · 进行中${summary.tools.running} · 未知${summary.tools.unknown}`
             : '正在读取…',
         )}
         {metric(
