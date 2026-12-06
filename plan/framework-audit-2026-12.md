@@ -210,7 +210,7 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 | `npm run e2e` | 125 通过 / 0 失败 | Playwright UI 全量，含 a11y、SSE 重连、插件错误恢复 |
 | `check:boundaries` / `check:complexity` / `check:framework` / `check:contracts` / `check:coverage` | 全通过 | 边界 4/4；复杂度未超基线；覆盖率 21/21 |
 | `npm run lint` | 当日晚些时候已收口：0 error / 1,023 warning / 132 info | 51 个格式错误已清零；warning/info 不阻断，详见下节 |
-| `interrupt-resume` × 2 目标 × 3 轮 | **5/6** | `never-stuck` 第 3 轮在 240s deadline 失败；状态未写坏，报告归因应为 `gauge`，不是 `model` |
+| `interrupt-resume` × 2 目标 × 3 轮 | **5/6** | `never-stuck` 第 3 轮在 240s deadline 失败；状态未写坏，报告归因应为 `gauge`，不是 `model`；2026-12-07 单点复核已回到 3/3 |
 
 结论：**“当前功能回归”是过关的，“长期稳定性”还没有完全过关。** 单轮 18/18 只能证明功能可用；重复 3 轮已经暴露出预算边界问题，且当时 `check:quality` 不是全绿（当日晚些时候已收口，见下节）。下一步应先做稳定性工程，而不是继续加功能。
 
@@ -234,21 +234,19 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - `plan/framework-baseline.json` 的 `kernel.lines` 从 13,174 调到 13,193，原因是同一轮格式化把 kernel 内的长行拆开；`coreSdkImporters` 保持 48（新增的 `repeat-breaker.ts` 只声明最小结构类型，不 import `kernel/core-sdk`）。
 - 此后仍执行“只降不升”；下一次若再引入格式化器或改行宽，必须单独提交基线刷新，并附上同样的前后对照。
 
-### 2026-12-06 重复回放基准（首轮）
+### 2026-12-07 重复回放基准（单 Provider，两条线路）
 
-用 `npm run eval:stability` 的固定 8 题 × 3 轮口径，先在 `magpie/auto/deepseek-v4.1-flash` 上跑完 24 次：
+用 `npm run eval:stability` 的固定 8 题 × 3 轮口径，分别跑完两条线路；每条都是独立矩阵，不拼成跨 Provider 结论：
 
-| 指标 | 结果 |
-| --- | --- |
-| 总通过 | 24/24（100.0%） |
-| 每题 | 8 题全部 3/3 |
-| 调用 σ | 2.2 |
-| 耗时 σ | 12.2s |
-| 平均调用 / 平均耗时 | 6.7 次 / 19.2s |
-| 熔断停止 / 被迫收尾 | 0 / 0 |
-| 报告 | `web-agent/evals/reports/stability-flash-2026-12-06/summary.md` |
+| 目标 | 通过 | 调用 σ | 耗时 σ | 平均调用 / 平均耗时 | 熔断 / 被迫收尾 |
+| --- | --- | --- | --- | --- | --- |
+| `magpie/auto/deepseek-v4.1-flash` | 24/24（100.0%） | 2.2 | 12.2s | 6.7 次 / 19.2s | 0 / 0 |
+| `magpie/group/never-stuck` | 24/24（100.0%） | 1.3 | 31.7s | 5.4 次 / 51.0s | 0 / 0 |
 
-口径限制：矩阵只有 1 个目标，报告显式标为“不可比”，不能外推跨模型差异；`group/never-stuck` 目标的首题实测约 4.5 分钟，未在本轮窗口内跑完两目标矩阵。下一轮若要双模型对比，应把 never-stuck 的用例超时和轮次单独预算，而不是拿 24/24 直接下结论。
+- 报告：`web-agent/evals/reports/stability-flash-2026-12-06/summary.md`、`web-agent/evals/reports/stability-never-stuck-2026-12-07/summary.md`。
+- 之前 `interrupt-resume` 的 5/6 没有复现：`never-stuck` 上该题 3/3，单题耗时 37s / 70s / 123s，差异主要来自线路排队与轮次，不是状态写坏。
+- 两条都是单目标矩阵，报告显式标为“不可比”；不能拿 24/24 外推跨 Provider 差异，也不再把第二 Provider 当作近期主线。
+- 这轮只证明“同一 Provider 下重复回放稳定”；下一步的人才面工作仍是设置页 freehand 开关、运行检查器与 persona 基线。
 
 ### 2026-12-06 治理口径修订
 
