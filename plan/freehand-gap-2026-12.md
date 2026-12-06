@@ -273,6 +273,13 @@ P0 的决策规则：
 - 仍未达标：工具面已到 2 个，但首轮总 tokens 仍高；deepseek-flash 1,743–1,794，未到 ≤800。剩余固定开销主要在 shell schema 之外的 system/服务端上下文与运行时 meter，需要下一轮拆账，不能把 424 tokens 的 schema 当成全部。
 - 尚未完成：9 题同口径 A/B（`tool-discovery` 依赖任务插件，freehand 不挂）、重复调用熔断、`history_edit` v2、外部基准；当前不能据 8 题结果宣布追平。
 
+### P0.2：生产接线（已完成，2026-12-06）
+
+- `RunRecord.harnessProfile` 与 `POST /api/v2/sessions/:id/runs` 的 `harnessProfile` 已接；缺省仍是 `guided`。
+- freehand 落库带 `maxTurns=200` 和工具白名单 `powershell_execute`；`prepare` 使用最小运行时提示，跳过 persona、工作区规则、任务插件与历史归档，但保留审批、沙箱、断点和多 Provider。
+- `server/tests/run-harness-profile.spec.ts` 验证 API 落库与非法档位拒绝；`server/tests/run-profile.spec.ts` 锁定单 shell 解析。
+- 设置页尚未暴露 freehand；生产调用目前走 API。`history_edit` 的 lazy 阈值按 run 起始历史计算，长会话恢复时才可能挂载。
+
 ### P1：上下文所有权与能力 persona（3–5 天）
 
 1. `history_edit` v2：`replace` / `delete` / `insert` / `rewrite`，带 tool-call 配对校验、last-good 回退、审计副本。

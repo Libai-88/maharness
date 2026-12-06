@@ -10,6 +10,7 @@ import type { TaskPluginSession } from '../../kernel/task-plugins';
 import type { RecoveryRuntime } from './recovery';
 import { RunAccount } from './usage';
 import { mergeChildReceipts, modelHistoryOf, overlayPluginSession, resolveToolsFor } from './executor-support';
+import { resolveHarnessProfile } from '../host/adapters/chat';
 
 export interface ExecutorRuntime extends RecoveryRuntime {
   readonly modelPool: ExecutionPool;
@@ -51,10 +52,11 @@ export async function startExecution(
   options.tools = resolveTools();
   options.resolveTools = resolveTools;
   publishRuleResolution(repo, record, options);
-  const plugins = await runtime.env.plugins?.open(record);
+  const plugins = record.harnessProfile === 'freehand' ? undefined : await runtime.env.plugins?.open(record);
   attachInstructions(options, record);
   if (plugins) overlayPluginSession(runtime, repo, record, options, plugins);
-  if (record.maxTurns === undefined) runtime.publish(repo.update(record, { maxTurns: options.maxTurns ?? 30 }));
+  if (record.maxTurns === undefined)
+    runtime.publish(repo.update(record, { maxTurns: options.maxTurns ?? resolveHarnessProfile(record.harnessProfile).maxTurns }));
   options.maxTurns = Math.max(0, record.maxTurns! - (cp.turn + 1));
   if (resumed) options.resumeRemaining = true;
   const modelHistory = modelHistoryOf(options);

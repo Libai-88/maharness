@@ -31,6 +31,16 @@ export const HARNESS_PROFILES: Record<HarnessProfileId, HarnessProfile> = {
   freehand: { id: 'freehand', maxTurns: 200, toolCatalog: 'none', historyEdit: 'lazy', meter: true },
 };
 
+/** Freehand 的最小运行时说明：只讲循环、shell 和交付边界，不注入 persona/规则。 */
+export function freehandSystemPrompt(shell = 'powershell_execute'): string {
+  return [
+    '你是一个编码 agent。运行在一个最小框架里：一个循环把对话发给你，执行你调用的工具，并把结果追加回来。其他决策由你负责。',
+    `可用工具：${shell}。工作目录是沙箱根；命令可设置 timeoutSec（默认 120 秒，最大 3600 秒）。`,
+    '工具调用必须走原生 tool_call 协议；不要把 tool_calls 写进正文 JSON。',
+    '任务完成后不要调用工具，直接回复产物位置和验证结果；不要声称没有实际发生的执行或检查。',
+  ].join('\n');
+}
+
 /** 未知/缺省一律回落到 guided，避免配置拼写错误把生产切到实验档。 */
 export function resolveHarnessProfile(id?: string | null): HarnessProfile {
   return id === 'freehand' ? HARNESS_PROFILES.freehand : HARNESS_PROFILES.guided;

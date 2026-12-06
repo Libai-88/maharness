@@ -21,6 +21,11 @@ function explicitNumber(value: unknown, label: string): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new RunError(400, 'INVALID_INPUT', `${label}必须是非负数`);
   return value;
 }
+function harnessProfile(value: unknown): 'guided' | 'freehand' | undefined {
+  if (value === undefined) return undefined;
+  if (value !== 'guided' && value !== 'freehand') throw new RunError(400, 'INVALID_INPUT', '模型面档位只能是 guided 或 freehand');
+  return value;
+}
 export function registerRunRoutes(app: Express, deps: RouteDeps, service: RunService): void {
   const changes = new FrameworkChanges(deps.kernel.rootDir);
   const wrap = (fn: (req: Request, res: Response) => unknown) => (req: Request, res: Response, next: NextFunction) => {
@@ -79,8 +84,8 @@ export function registerRunRoutes(app: Express, deps: RouteDeps, service: RunSer
         deadlineAt: explicitNumber(body.deadlineAt, '截止时间'),
         acceptance,
         principalRole: (req as Request & { apiRole?: 'admin' | 'member' | 'readonly' }).apiRole,
-        frameworkChange,
-        projectId: body.projectId === undefined ? undefined : text(body.projectId, '项目'),
+        frameworkChange, projectId: body.projectId === undefined ? undefined : text(body.projectId, '项目'),
+        harnessProfile: harnessProfile(body.harnessProfile),
       });
       res.status(202).json({ runId: record.id, run: record });
     }),

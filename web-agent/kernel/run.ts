@@ -50,6 +50,8 @@ export interface RunRecord {
   toolNames?: string[];
   instructions?: string;
   maxTurns?: number;
+  /** 模型面档位：freehand 是显式实验档，不改变审批/沙箱/工作区边界。 */
+  harnessProfile?: 'guided' | 'freehand';
   budgetPolicy?: 'advisory' | 'enforce';
   billingAcknowledgedAt?: number;
   billingNotice?: string;

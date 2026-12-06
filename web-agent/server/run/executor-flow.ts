@@ -53,7 +53,9 @@ export function buildRunnerInput(
     onModelInput: (input) => {
       account.setTurn(input.turn);
     },
-    ...(runtime.env.historyArchive === false ? {} : { historyArchive: historyArchiveOf(repo, record, modelHistory) }),
+    ...(record.harnessProfile === 'freehand' || runtime.env.historyArchive === false
+      ? {}
+      : { historyArchive: historyArchiveOf(repo, record, modelHistory) }),
     toolJournal: {
       start: (id, name, args, meta) => repo.startTool(record.id, id, name, args, meta),
       finish: (id, result) => repo.finishTool(record.id, id, result),

@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Kernel } from '../../kernel';
 import { AgentRunner } from '../../core/chat/agent';
+import { freehandSystemPrompt } from '../../core/chat/profile';
 import { globalApprovalBoard } from '../../core/chat/approvals';
 import { createProvider } from '../../core/chat/provider';
 import { Store } from '../../server/db';
@@ -114,12 +115,7 @@ function basePrompt(kernel: Kernel): string {
 /** Freehand 档的最小运行时说明：不注入插件 persona，只留工作方式与工具事实。 */
 function freehandPrompt(): string {
   const shell = process.platform === 'win32' ? 'powershell_execute' : 'bash';
-  return [
-    '你是一个编码 agent。运行在一个最小框架里：一个循环把对话发给你，执行你调用的工具，并把结果追加回来。其他决策由你负责。',
-    `可用工具：${shell}。工作目录是沙箱根；命令可设置 timeoutSec（默认 120 秒，最大 3600 秒）。`,
-    '工具调用必须走原生 tool_call 协议；不要把 tool_calls 写进正文 JSON。',
-    '任务完成后不要调用工具，直接回复产物位置和验证结果；不要声称没有实际发生的执行或检查。',
-  ].join('\n');
+  return freehandSystemPrompt(shell);
 }
 
 async function buildRig(

@@ -9,6 +9,7 @@ import express from 'express';
 import { createHash } from 'node:crypto';
 import type { Express } from 'express';
 import type { Kernel } from '../../kernel';
+import type { RunRecord } from '../../kernel/run';
 import type { Store } from '../db';
 import type { ClientTracker } from '../client-tracker';
 import { registerHealthRoutes } from './health';
@@ -38,6 +39,7 @@ import { registerExperienceRoutes } from './experience';
 import type { Scheduler } from '../scheduler';
 import { createHostServices } from '../host/container';
 import { getChatRuntime, SseConnectionLimiter } from './shared';
+import { freehandSystemPrompt, HARNESS_PROFILES } from '../host/adapters/chat';
 import { activeRunCount } from '../index';
 import { RunService } from '../run-service';
 import { registerItemRoutes } from './items';
@@ -92,15 +94,15 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
       const chat = getChatRuntime(kernel);
       const provider = chat?.providers.find((p) => p.id === record.providerId);
       if (!chat || !provider) throw new Error('任务模型供应商不可用，请恢复配置后重试');
-      const rulesEnabled = kernel.config.get<boolean>('rules.enabled', true);
-      const rules = rulesEnabled
+      const freehand = record.harnessProfile === 'freehand'; const rulesEnabled = kernel.config.get<boolean>('rules.enabled', true);
+      const rules = rulesEnabled && !freehand
         ? loadPromptRules({
             dataDir: kernel.paths.data,
             projectRoot: record.authorization.workspace,
             maxChars: Math.max(1000, kernel.config.get<number>('rules.maxChars', 12_000)),
           })
         : { text: '', segments: [], sources: [], resolution: { schemaVersion: 1 as const, applied: [], ignored: [], conflicts: [] } };
-      const userContext = chat.getUserContext?.() ?? [];
+      const userContext = freehand ? [] : (chat.getUserContext?.() ?? []);
       const instructionDescriptor = {
         id: `user-instruction:${record.id}`,
         label: '当前用户指令',
@@ -126,39 +128,39 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
         ],
         conflicts: [...rules.resolution.conflicts, ...resolvedRules.conflicts],
       };
+      const authorizationContext = authorizationContextOf(record);
       return {
         provider,
         model: record.model,
         messages: [],
         traceId: record.id,
-        ruleResolution,
+        ...(freehand ? {} : { ruleResolution }),
+        harnessProfile: record.harnessProfile ?? 'guided',
         tools: runTools(),
         contextWindow: Math.min(
           kernel.config.get<number>('context.maxTokens', 60_000),
           provider.models?.find((model) => model.modelId === record.model)?.contextWindow ?? Number.POSITIVE_INFINITY,
         ),
-        systemPrompt: chat.getPrompt(),
-        contextMessages: [
-          runtimeClockContext(),
-          ...userContext,
-          ...rules.segments.map((segment) => ({
-            role: 'user' as const,
-            content: segment.text,
-            context: {
-              id: segment.descriptor.id,
-              source: segment.descriptor.label,
-              scope: 'workspace' as const,
-              trust: 'user' as const,
-              retention: 'required' as const,
-            },
-          })),
-          {
-            role: 'system',
-            content: `工作区: ${record.authorization.workspace}\n授权: ${record.authorization.profile}${record.authorization.readOnly ? '；变更需要审批' : ''}`,
-            context: { id: 'authorization', source: 'runtime-authorization', scope: 'runtime', trust: 'core', retention: 'required' },
-          },
-        ],
-        maxTurns: kernel.config.get<number>('agent.maxTurns', 30),
+        systemPrompt: freehand ? freehandSystemPrompt() : chat.getPrompt(),
+        contextMessages: freehand
+          ? [authorizationContext]
+          : [
+              runtimeClockContext(),
+              ...userContext,
+              ...rules.segments.map((segment) => ({
+                role: 'user' as const,
+                content: segment.text,
+                context: {
+                  id: segment.descriptor.id,
+                  source: segment.descriptor.label,
+                  scope: 'workspace' as const,
+                  trust: 'user' as const,
+                  retention: 'required' as const,
+                },
+              })),
+              authorizationContext,
+            ],
+        maxTurns: record.maxTurns ?? (freehand ? HARNESS_PROFILES.freehand.maxTurns : kernel.config.get<number>('agent.maxTurns', 30)),
         fallbackProviders: kernel.config
           .get<string[]>('agent.fallbackProviders', [])
           .flatMap((id) => chat.providers.filter((p) => p.id === id && p.id !== provider.id)),
@@ -217,4 +219,19 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
   registerEventRoutes(app, deps); // 全局事件流（SSE）
   registerCommandRoutes(app, deps); // 斜杠命令
   return runs;
+}
+
+/** 授权上下文是模型必须知道的运行事实；freehand 也只保留这一条系统消息。 */
+function authorizationContextOf(record: RunRecord) {
+  return {
+    role: 'system' as const,
+    content: `工作区: ${record.authorization.workspace}\n授权: ${record.authorization.profile}${record.authorization.readOnly ? '；变更需要审批' : ''}`,
+    context: {
+      id: 'authorization',
+      source: 'runtime-authorization',
+      scope: 'runtime' as const,
+      trust: 'core' as const,
+      retention: 'required' as const,
+    },
+  };
 }

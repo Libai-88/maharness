@@ -24,6 +24,8 @@ export type CreateRunInput = {
   projectId?: string;
   instructions?: string;
   toolNames?: string[];
+  /** 模型面档位：缺省 guided；freehand 是显式实验档。 */
+  harnessProfile?: 'guided' | 'freehand';
   authorization?: { workspace: string; readOnly: boolean; profile: 'standard' | 'developer' };
 };
 
@@ -53,6 +55,7 @@ function fingerprintOf(input: CreateRunInput): string {
     input.deadlineAt ?? null,
     input.acceptance ?? null,
     input.frameworkChange?.id ?? null,
+    input.harnessProfile ?? null,
   ];
   if (input.materials?.length) parts.push(input.materials.map(({ id, version }) => ({ id, version })));
   if (input.origin) parts.push(input.origin);
@@ -164,11 +167,19 @@ function buildAuthorization(args: RecordArgs): RunRecord['authorization'] {
 /** 可选字段：返工沿袭、来源、委派指令、工具白名单、资料清单。 */
 function optionalRecordFields(args: RecordArgs): Partial<RunRecord> {
   const { input, rework, materials } = args;
+  const harnessProfile = input.harnessProfile ?? rework?.harnessProfile;
+  const toolNames =
+    harnessProfile === 'freehand'
+      ? ['powershell_execute']
+      : input.toolNames?.length
+        ? [...new Set(input.toolNames)]
+        : rework?.toolNames;
   return {
-    ...(rework ? { reworkOfRunId: rework.id, toolNames: rework.toolNames } : {}),
+    ...(rework ? { reworkOfRunId: rework.id } : {}),
+    ...(harnessProfile ? { harnessProfile } : {}),
+    ...(toolNames?.length ? { toolNames } : {}),
     ...(input.origin ? { origin: input.origin } : {}),
     ...(input.instructions ? { instructions: input.instructions } : {}),
-    ...(input.toolNames?.length ? { toolNames: [...new Set(input.toolNames)] } : {}),
     ...(materials.length ? { materials } : {}),
   };
 }

@@ -103,6 +103,7 @@ export class RunService {
       projectId?: string;
       instructions?: string;
       toolNames?: string[];
+      harnessProfile?: 'guided' | 'freehand';
       authorization?: { workspace: string; readOnly: boolean; profile: 'standard' | 'developer' };
         },
   ): RunRecord {

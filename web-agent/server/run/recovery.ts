@@ -7,6 +7,7 @@ import type { RunCheckpoint, RunEvent, RunRecord } from '../../kernel/run';
 import type { ToolCall, ToolResult } from '../../kernel/types';
 import type { RunEnvironment } from '../run-types';
 import { RunError } from '../run-types';
+import { resolveHarnessProfile } from '../host/adapters/chat';
 
 export interface RecoveryRuntime {
   readonly env: RunEnvironment;
@@ -95,7 +96,10 @@ export async function resumeChildren(runtime: RecoveryRuntime, parent: RunRecord
         if (child.authorization.readOnly || child.authorization.profile !== 'developer' || !parent.authorization.pluginDevelopment?.enabled)
           child.authorization.pluginDevelopment = undefined;
         recoverCheckpoint(runtime, child, checkpoint);
-        if ((repo.checkpoint(child.id)?.turn ?? -1) + 1 >= (child.maxTurns ?? runtime.env.prepare(child).maxTurns ?? 30))
+        if (
+          (repo.checkpoint(child.id)?.turn ?? -1) + 1 >=
+          (child.maxTurns ?? runtime.env.prepare(child).maxTurns ?? resolveHarnessProfile(child.harnessProfile).maxTurns)
+        )
           throw new Error('分支轮数已耗尽');
         const queued = repo.transaction(() => {
           const costRemaining = child.budgetUsd === undefined ? undefined : Math.max(0, child.budgetUsd - child.cost);
