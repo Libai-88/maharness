@@ -198,6 +198,22 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 
 这些是「机制」层的真资产；问题在「契约面」与「边界定义」，不是机制本身。
 
+## 2026-12-06 稳定性复核
+
+本轮不是只跑单测，而是把运行时、线路、UI 和重复回放分开看：
+
+| 项目 | 结果 | 说明 |
+| --- | --- | --- |
+| `npm test` | 1,558 通过 / 1 跳过 / 0 失败 | 全量单测与集成测试 |
+| `npm run selftest` | 90 通过 / 0 失败 | 非 LLM 运行时冒烟，含 failover、超时停止不重放、事务性热重载回滚、断点续跑 |
+| `npm run test:security` | 402 通过 / 0 失败 | 审批绕过、沙箱、SSRF、MCP、token、密钥存储 |
+| `npm run e2e` | 125 通过 / 0 失败 | Playwright UI 全量，含 a11y、SSE 重连、插件错误恢复 |
+| `check:boundaries` / `check:complexity` / `check:framework` / `check:contracts` / `check:coverage` | 全通过 | 边界 4/4；复杂度未超基线；覆盖率 21/21 |
+| `npm run lint` | **未通过：53 errors / 1022 warnings** | 组合门禁 `check:quality` 仍被 lint 挡住 |
+| `interrupt-resume` × 2 目标 × 3 轮 | **5/6** | `never-stuck` 第 3 轮在 240s deadline 失败；状态未写坏，报告归因应为 `gauge`，不是 `model` |
+
+结论：**“当前功能回归”是过关的，“长期稳定性”还没有完全过关。** 单轮 18/18 只能证明功能可用；重复 3 轮已经暴露出预算边界问题，且 `check:quality` 不是全绿。下一步应先做稳定性工程，而不是继续加功能。
+
 ## 整改顺序
 
 ### P0：文档真实性与审计基线（本轮）
@@ -246,6 +262,7 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - 已建立统一验收回放 `eval:acceptance`：`evals/targets.json` 只描述 Provider/模型连接信息，所有目标复用同一任务包与同一套机器断言；目标级 `maxCalls` / `timeoutMs` / `requestTimeoutMs` / `checks` / `acceptance` 会被拒绝。报告 schema 3 记录任务包指纹、目标矩阵和 `comparable` 状态；矩阵不完整、只有单目标或检查目录漂移即标为不可比并退出非零。报告同时写 `acceptance.providers`，单 Provider 矩阵会在摘要里明确标注只比较模型、不外推跨 Provider 差异。
 - 2026-12-05 真实 Provider 冒烟（`edit-verify` × 2 目标 × 1 轮）：MAGPIE `group/never-stuck` 通过（5 次调用 / 39.1s）；NEWAPI `claude-sonnet-4-5:free` 在 TCP 连接阶段失败（`fetch failed`），报告归因为 `gateway` 而非模型，`comparable=true`。该目标从本机 `Test-NetConnection newapi.qwqtao.one:443` 也不可达，不能据此评价模型能力。报告在本机 `evals/reports/loop-matrix/2026-12-05T17-30-55-087Z/`（运行产物不入库）。
 - 2026-12-05 真实双模型矩阵（9 题 × 2 目标 × 1 轮）：MAGPIE `group/never-stuck` 与 `auto/deepseek-v4.1-flash` 全部 18/18 通过，`comparable=true`，任务包指纹 `ee68faeb68fd3398`，失败归因 0。`never-stuck` 平均 6.0 次调用 / 57.4s；`deepseek-v4.1-flash` 平均 7.4 次 / 19.5s。报告在本机 `evals/reports/loop-matrix/2026-12-05T17-35-24-220Z/`（运行产物不入库）。该矩阵是同一 Provider 的不同模型，跨 Provider 结论仍受 NEWAPI 网络不可达限制。
+- 2026-12-06 恢复类重复回放（`interrupt-resume` × 2 目标 × 3 轮）：5/6 通过；`never-stuck` 第 3 轮在 240s 用户 deadline 处失败（9 次调用 / 8 轮），trace 显示 `log.txt` 五行已写齐且无重复，只差 `result.txt`。这是预算耗尽，不是模型把产物写错，也不是恢复重复副作用；原始报告误归因 `model`，已修正为 `gauge` 并补回归测试。稳定性结论因此不能写成“已完全通过”，需要先校准任务预算并继续重复验证。
 - 验证时发现：把上游错误统一标成不可恢复会让 4 个恢复测试从 `interrupted` 变成 `failed`；已恢复「上游错误保持可续跑」，并删除只服务 society 的终止测试。`nonRecoverable` 分支随之删除。
 - 验收：路由层意图正则 0（已达成）；基础提示只写环境手册（已达成）；同一验收口径可复现（已达成）。
 - 验证时发现 `server/routes/experience.ts` 的 `registerExperienceRoutes` 实测 178 行，比基线 177 多 1 行（P2 收尾时未复跑复杂度）；已把纯函数 `limitOf` 提到模块级，函数降到 171 行，复杂度门禁恢复通过。

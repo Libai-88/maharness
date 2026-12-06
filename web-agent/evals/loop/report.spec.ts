@@ -174,3 +174,26 @@ test('summary surfaces gateway runError when error is empty', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a run deadline is attributed to gauge, not model', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'eval-replay-report-'));
+  try {
+    const failed = sample(targets[0], {
+      passed: false,
+      status: 'failed',
+      runError: '任务已超过用户设置的截止时间',
+      checks: [
+        { name: '任务跑到终态', passed: false },
+        { name: '产物正确', passed: false },
+      ],
+    });
+    const result = report([failed, sample(targets[0]), sample(targets[1]), sample(targets[1])]);
+    const summaryPath = writeSummary(result, dir);
+    const text = readFileSync(summaryPath, 'utf8');
+    assert.match(text, /题面\/量具（case\+gauge）：1/);
+    assert.match(text, /模型（model）：0/);
+    assert.match(text, /截止时间/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -69,7 +69,7 @@ export type Report = {
 export function attribute(sample: Sample): FailureKind | undefined {
   if (sample.passed) return undefined;
   if (sample.error?.startsWith('CHECK_ERROR')) return 'case';
-  if (/EVAL_CALL_LIMIT/.test(sample.error ?? '')) return 'gauge';
+  if (/EVAL_CALL_LIMIT|任务已超过.*截止时间|用户设置的截止时间/.test(`${sample.error ?? ''} ${sample.runError ?? ''}`)) return 'gauge';
   if (
     /timeout|ETIMEDOUT|ECONN|fetch failed|429|rate limit|upstream|50[234]|deadline/i.test(`${sample.error ?? ''} ${sample.runError ?? ''}`)
   )
