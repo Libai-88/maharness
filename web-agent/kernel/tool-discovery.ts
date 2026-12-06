@@ -66,9 +66,7 @@ export function createToolCatalog(
   const small = authorized.reduce((sum, tool) => sum + schemaTokens(tool), 0) <= tokenBudget;
   const restored = new Set(restoredEnabled);
   const released = new Set(restoredReleased.filter((name) => !REQUIRED_TOOLS.has(name) && !MANAGERS.has(name)));
-  const active = authorized.filter(
-    (tool) => REQUIRED_TOOLS.has(tool.name) || initiallyActive(tool, small, restored, released),
-  );
+  const active = authorized.filter((tool) => REQUIRED_TOOLS.has(tool.name) || initiallyActive(tool, small, restored, released));
   states.set(active, { released, selectedCapabilities: new Set(), conflicts: [] });
   if (small && active.length === authorized.length) return active;
   // Reserve space for discovery schemas; required/restored tools are never silently dropped.

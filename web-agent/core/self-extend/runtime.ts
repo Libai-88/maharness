@@ -651,7 +651,8 @@ class Session implements TaskPluginSession {
                 specifier = node.arguments[0].text;
               }
               if (specifier?.startsWith('.') || specifier?.startsWith('/') || specifier?.includes('\\')) {
-                const sdkType = typeOnly && /^\.\.\/\.\.\/kernel\/(plugin-api|plugin-sdk|types|loop|run|task-plugins)(\.ts)?$/.test(specifier!);
+                const sdkType =
+                  typeOnly && /^\.\.\/\.\.\/kernel\/(plugin-api|plugin-sdk|types|loop|run|task-plugins)(\.ts)?$/.test(specifier!);
                 const local = relative(resolve('/plugin'), resolve('/plugin', dirname(name), specifier!)).replaceAll('\\', '/');
                 if (
                   !sdkType &&

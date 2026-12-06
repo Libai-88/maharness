@@ -94,14 +94,16 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
       const chat = getChatRuntime(kernel);
       const provider = chat?.providers.find((p) => p.id === record.providerId);
       if (!chat || !provider) throw new Error('任务模型供应商不可用，请恢复配置后重试');
-      const freehand = record.harnessProfile === 'freehand'; const rulesEnabled = kernel.config.get<boolean>('rules.enabled', true);
-      const rules = rulesEnabled && !freehand
-        ? loadPromptRules({
-            dataDir: kernel.paths.data,
-            projectRoot: record.authorization.workspace,
-            maxChars: Math.max(1000, kernel.config.get<number>('rules.maxChars', 12_000)),
-          })
-        : { text: '', segments: [], sources: [], resolution: { schemaVersion: 1 as const, applied: [], ignored: [], conflicts: [] } };
+      const freehand = record.harnessProfile === 'freehand';
+      const rulesEnabled = kernel.config.get<boolean>('rules.enabled', true);
+      const rules =
+        rulesEnabled && !freehand
+          ? loadPromptRules({
+              dataDir: kernel.paths.data,
+              projectRoot: record.authorization.workspace,
+              maxChars: Math.max(1000, kernel.config.get<number>('rules.maxChars', 12_000)),
+            })
+          : { text: '', segments: [], sources: [], resolution: { schemaVersion: 1 as const, applied: [], ignored: [], conflicts: [] } };
       const userContext = freehand ? [] : (chat.getUserContext?.() ?? []);
       const instructionDescriptor = {
         id: `user-instruction:${record.id}`,

@@ -55,7 +55,11 @@ describe('真实模型 live 评测', () => {
           messages?: { role?: string; content?: string }[];
         };
         const isJudge = body.messages?.[0]?.content?.includes('评测员') === true;
-        const content = isJudge ? '{"score":5,"pass":true,"reason":"覆盖了关键点"}' : candidateCalls++ === 0 ? '' : '这是候选回答，覆盖关键点。';
+        const content = isJudge
+          ? '{"score":5,"pass":true,"reason":"覆盖了关键点"}'
+          : candidateCalls++ === 0
+            ? ''
+            : '这是候选回答，覆盖关键点。';
         res.setHeader('Content-Type', 'application/json');
         res.end(
           JSON.stringify({

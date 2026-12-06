@@ -40,7 +40,10 @@ describe('history_edit', () => {
     const tool = createHistoryEditTool(messages);
     const result = await tool.handler({ action: 'forget', indices: [0, 2, 5] }, {} as never);
     const skipped = (result.data as { skipped: { index: number }[] }).skipped;
-    assert.deepEqual(skipped.map((item) => item.index), [0, 2, 5]);
+    assert.deepEqual(
+      skipped.map((item) => item.index),
+      [0, 2, 5],
+    );
     assert.equal(messages[5]!.content, '最后一问');
   });
 
@@ -56,8 +59,14 @@ describe('history_edit', () => {
       handler: () => ({ ok: true }),
     } as unknown as ToolDef;
     const active = createToolCatalog([tiny, createHistoryEditTool(history())], [], 100_000);
-    assert.equal(active.some((tool) => tool.name === 'history_edit'), false);
-    assert.equal(active.some((tool) => tool.name === 'read_file'), true);
+    assert.equal(
+      active.some((tool) => tool.name === 'history_edit'),
+      false,
+    );
+    assert.equal(
+      active.some((tool) => tool.name === 'read_file'),
+      true,
+    );
   });
 
   test('开关关闭时完全不挂载', () => {
@@ -71,6 +80,9 @@ describe('history_edit', () => {
       parameters: {},
       handler: () => ({ ok: true }),
     } as unknown as ToolDef;
-    assert.deepEqual(withHistoryEdit([tiny], history(), false).map((tool) => tool.name), ['read_file']);
+    assert.deepEqual(
+      withHistoryEdit([tiny], history(), false).map((tool) => tool.name),
+      ['read_file'],
+    );
   });
 });

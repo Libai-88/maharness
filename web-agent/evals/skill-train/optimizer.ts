@@ -54,12 +54,12 @@ export function countChangedLines(before: string, after: string): number {
   return added + removed;
 }
 
-export function validateCandidate(input: {
-  before: string;
-  after: string;
-  maxTokens?: number;
-  maxChangedLines?: number;
-}): { ok: boolean; reason?: string; changedLines: number; tokens: number } {
+export function validateCandidate(input: { before: string; after: string; maxTokens?: number; maxChangedLines?: number }): {
+  ok: boolean;
+  reason?: string;
+  changedLines: number;
+  tokens: number;
+} {
   const maxTokens = input.maxTokens ?? 2000;
   const maxChangedLines = input.maxChangedLines ?? 6;
   const tokens = estimateTokens(input.after);

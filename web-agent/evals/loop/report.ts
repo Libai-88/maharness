@@ -14,6 +14,10 @@ type Bucket = {
   task: string;
   passed: number;
   total: number;
+  /** 通过率 + 调用/耗时标准差：重复回放看稳定性，不只看单轮均值。 */
+  passRate: number;
+  callsStdev: number;
+  elapsedStdev: number;
   avgCalls: number;
   avgElapsedMs: number;
   forcedFinal: number;
@@ -125,14 +129,24 @@ export function suiteFingerprint(
     .slice(0, 16);
 }
 
+function stdev(values: number[]): number {
+  if (values.length < 2) return 0;
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  return Math.sqrt(values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length);
+}
+
 function bucket(rows: Sample[], target: string, model: string, task: string): Bucket {
   const total = rows.length;
+  const passed = rows.filter((row) => row.passed).length;
   return {
     target,
     model,
     task,
-    passed: rows.filter((row) => row.passed).length,
+    passed,
     total,
+    passRate: total ? passed / total : 0,
+    callsStdev: stdev(rows.map((row) => row.calls)),
+    elapsedStdev: stdev(rows.map((row) => row.elapsedMs)),
     avgCalls: total ? rows.reduce((sum, row) => sum + row.calls, 0) / total : 0,
     avgElapsedMs: total ? rows.reduce((sum, row) => sum + row.elapsedMs, 0) / total : 0,
     forcedFinal: rows.filter((row) => row.forcedFinal).length,
@@ -302,27 +316,29 @@ export function writeSummary(report: Report, output: string): string {
   lines.push(
     '## 目标 × 任务',
     '',
-    '| 目标 | Provider / 模型 | 任务 | 通过 | 平均调用 | 平均耗时 | 被迫收尾 |',
-    '| --- | --- | --- | --- | --- | --- | --- |',
+    '| 目标 | Provider / 模型 | 任务 | 通过 | 调用σ | 耗时σ | 平均调用 | 平均耗时 | 被迫收尾 |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...report.summary.byTarget.flatMap((target) => {
       const rows = report.summary.byTask.map((task) => {
         const rows = report.samples.filter((sample) => sample.target === target.target && sample.task === task.task);
         const passed = rows.filter((sample) => sample.passed).length;
         const avgCalls = rows.length ? rows.reduce((sum, row) => sum + row.calls, 0) / rows.length : 0;
         const avgElapsed = rows.length ? rows.reduce((sum, row) => sum + row.elapsedMs, 0) / rows.length : 0;
+        const callsStdev = stdev(rows.map((row) => row.calls));
+        const elapsedStdev = stdev(rows.map((row) => row.elapsedMs));
         const forced = rows.filter((row) => row.forcedFinal).length;
-        return `| ${target.target} | ${target.model} | ${task.task} | ${passed}/${rows.length}（${pct(passed, rows.length)}） | ${num(avgCalls)} | ${num(avgElapsed / 1000)}s | ${forced} |`;
+        return `| ${target.target} | ${target.model} | ${task.task} | ${passed}/${rows.length}（${pct(passed, rows.length)}） | ${num(callsStdev)} | ${num(elapsedStdev / 1000)}s | ${num(avgCalls)} | ${num(avgElapsed / 1000)}s | ${forced} |`;
       });
       return rows;
     }),
     '',
     '## 模型汇总',
     '',
-    '| 模型 | 通过 | 平均调用 | 平均耗时 |',
-    '| --- | --- | --- | --- |',
+    '| 模型 | 通过 | 调用σ | 耗时σ | 平均调用 | 平均耗时 |',
+    '| --- | --- | --- | --- | --- | --- |',
     ...report.summary.byModel.map(
       (row) =>
-        `| ${row.model} | ${row.passed}/${row.total}（${pct(row.passed, row.total)}） | ${num(row.avgCalls)} | ${num(row.avgElapsedMs / 1000)}s |`,
+        `| ${row.model} | ${row.passed}/${row.total}（${pct(row.passed, row.total)}） | ${num(row.callsStdev)} | ${num(row.elapsedStdev / 1000)}s | ${num(row.avgCalls)} | ${num(row.avgElapsedMs / 1000)}s |`,
     ),
     '',
     '## 失败归因',

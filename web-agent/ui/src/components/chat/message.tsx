@@ -2,16 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { ChatMessage, ToolStep } from '../../types';
 import { isSubagentTool, subagentLabel } from '../../types';
-import {
-  AGENT_NAME,
-  describeToolOutcome,
-  money,
-  stepLine,
-  sys,
-  tidySentence,
-  toolDisplayName,
-  toolOutcomeText,
-} from '../../voice';
+import { AGENT_NAME, describeToolOutcome, money, stepLine, sys, tidySentence, toolDisplayName, toolOutcomeText } from '../../voice';
 import type { ChatPart, ChatRun } from '../../chat/model';
 import Markdown from '../Markdown';
 import BrandMark, { BRAND_MARK_SRC } from '@/brand/BrandMark';

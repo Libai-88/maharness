@@ -40,6 +40,11 @@
 
 生产面已接一个显式入口：`POST /api/v2/sessions/:id/runs` 的 `harnessProfile` 可为 `guided`（缺省）或 `freehand`。freehand 任务落库时带 `maxTurns=200`、工具白名单 `powershell_execute`；`prepare` 使用最小运行时提示，跳过 persona、工作区规则、任务插件与历史归档，但仍保留审批、沙箱、断点和多 Provider。设置页尚未暴露该选项，当前只供 API/实验调用。
 
+## 稳定性边界
+
+- `agent.maxRepeatedToolCalls` 默认 3，0 关闭。只拦「同工具 + 同参数 + 同结果」的连续调用；结果变化或调用变化立即重置，不压缩正常轮询，也不是任务级 token/时间预算。
+- `npm run eval:stability` 固定 8 题 × 3 轮，目标文件由 `EVAL_TARGETS` 提供；报告同时输出每题通过率与调用/耗时标准差（σ）。单轮全绿不再当作稳定性结论。
+
 ## 新增工具的门槛
 
 新增常驻工具（进 `DEFAULT_TOOLS`）必须同时满足：

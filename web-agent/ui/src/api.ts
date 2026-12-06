@@ -185,6 +185,7 @@ export type ErrorKind =
   | 'deadline'
   | 'max-turns'
   | 'policy'
+  | 'tool-loop'
   | 'upstream'
   | 'network'
   | 'busy'
@@ -207,7 +208,6 @@ export function subscribeEvents(onEvent: (e: BusEvent) => void, onState?: (s: 'o
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let retryMs = 1_000;
-
   const clearRetry = (): void => {
     if (retryTimer !== undefined) {
       clearTimeout(retryTimer);

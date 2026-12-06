@@ -12,8 +12,11 @@ import { classifyTask } from '../../kernel/core-sdk';
 import { validateAgainstSchema, validateToolArguments } from '../../kernel/core-sdk';
 import { resultStore, sessionKeyOf } from './result-store';
 import { withMeter } from './meter';
-import { withHistoryEdit } from './history-edit'; import { isFinalTurn } from './final-turn';import { estimateCost, pricesFor } from './provider';
+import { withHistoryEdit } from './history-edit';
+import { isFinalTurn } from './final-turn';
+import { estimateCost, pricesFor } from './provider';
 import { profileSettings } from './profile';
+import { ToolLoopBreaker } from './repeat-breaker';
 import { noteProviderFailure, noteProviderSuccess, isAbortError, TaskStoppedError, isProviderCircuitOpen } from './provider-health';
 import { type ApprovalBoard, globalApprovalBoard } from './approvals';
 import type {
@@ -342,6 +345,7 @@ export class AgentRunner {
 
     let truncationsWithoutSave = 0;
     let emptyResponses = 0;
+    const toolLoopBreaker = new ToolLoopBreaker(this.kernel.config.get<number>('agent.maxRepeatedToolCalls', 3));
     let continuedAnswer = '';
     for (let i = history.length - 1; i >= 0 && history[i]!.role !== 'tool'; i--) {
       if (history[i]!.context?.source === 'response-fragment') continuedAnswer = (history[i]!.content ?? '') + continuedAnswer;
@@ -667,7 +671,23 @@ export class AgentRunner {
       try {
         // 发送序列保留 OpenAI 工具协议：assistant.tool_calls 与 tool.tool_call_id 原样传递，
         // 让模型能看见真实工具结果；跨 run 组装侧同样不做二次转换。
-        const sendHistory = withMeter(llmCtx.history, { turn: turn + 1, turnOffset: opts.turnOffset, maxTurns, history: llmCtx.history, schemas: schemasForCall, provider, costUsd: restoredCost + totalCost, budgetUsd: costBudget, toolCalls: runStats.toolResults.length, startedAt: opts.startedAt }, this.kernel, meterForce);
+        const sendHistory = withMeter(
+          llmCtx.history,
+          {
+            turn: turn + 1,
+            turnOffset: opts.turnOffset,
+            maxTurns,
+            history: llmCtx.history,
+            schemas: schemasForCall,
+            provider,
+            costUsd: restoredCost + totalCost,
+            budgetUsd: costBudget,
+            toolCalls: runStats.toolResults.length,
+            startedAt: opts.startedAt,
+          },
+          this.kernel,
+          meterForce,
+        );
         // L3 前缀复用统计：与上一轮调用共享的公共前缀 token（provider KV cache 直接命中）
         if (lastHistory) {
           const shared = sharedPrefixTokens(lastHistory, sendHistory);
@@ -1027,9 +1047,7 @@ export class AgentRunner {
         if (!text.trim()) {
           emptyResponses++;
           if (emptyResponses >= 2 || turn + 1 >= maxTurns) {
-            const error = finalTurn
-              ? '最后一轮已禁用工具，模型仍未给出正文，任务未完成。'
-              : '模型未返回正文或工具操作，任务未完成。';
+            const error = finalTurn ? '最后一轮已禁用工具，模型仍未给出正文，任务未完成。' : '模型未返回正文或工具操作，任务未完成。';
             this.kernel.budget.recordTask({ type: classifyTask(q), turns: turn + 1, cost: totalCost, failed: true, ts: Date.now() });
             emitFinish('failed', q, '', turn + 1);
             yield { type: 'error', error, kind: 'upstream', code: 'EMPTY_RESPONSE', stage: 'model' };
@@ -1089,7 +1107,9 @@ export class AgentRunner {
           type: 'assistant_done',
           content: finalText,
           reasoning: runReasoning,
-          usage: { input: totalIn, output: totalOut }, cost: totalCost, forcedFinal: finalTurn,
+          usage: { input: totalIn, output: totalOut },
+          cost: totalCost,
+          forcedFinal: finalTurn,
         };
         emitFinish('answered', q, text, turn + 1);
         return;
@@ -1540,6 +1560,7 @@ export class AgentRunner {
         let finalResult = afterTCtx.result ?? result;
         if (result.failure?.outcome === 'unknown')
           finalResult = { ...finalResult, ok: false, error: result.error, failure: result.failure };
+        toolLoopBreaker.observe(tool.name, toolArgs, finalResult);
         let safetyNote = '';
         if (finalResult.ok && shouldScanToolContent(tool)) {
           const warnings = scanValueForWarnings(finalResult.data);
@@ -1657,8 +1678,13 @@ export class AgentRunner {
           ...(finalResult.evidence?.length ? { evidence: finalResult.evidence } : {}),
           ...(finalResult.warnings?.length ? { warnings: finalResult.warnings } : {}),
         };
-        if (finalResult.failure?.outcome === 'unknown') {
-          yield { type: 'error', error: finalResult.error ?? '操作结果未知，请核对外部状态后再继续', kind: 'policy' };
+        if (toolLoopBreaker.shouldStop(finalResult)) {
+          yield {
+            type: 'error',
+            error: toolLoopBreaker.errorText(finalResult),
+            kind: toolLoopBreaker.stopKind,
+            code: toolLoopBreaker.stopCode,
+          };
           return;
         }
       }

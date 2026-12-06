@@ -41,11 +41,7 @@ export function resolveToolsFor(runtime: ExecutorRuntime, repo: RunRepo, record:
   return () => {
     const current = repo.get(record.id, record.tenantId) ?? record;
     const allowed =
-      current.harnessProfile === 'freehand'
-        ? new Set(['powershell_execute'])
-        : current.toolNames
-          ? new Set(current.toolNames)
-          : undefined;
+      current.harnessProfile === 'freehand' ? new Set(['powershell_execute']) : current.toolNames ? new Set(current.toolNames) : undefined;
     const tools = (runtime.env.tools?.() ?? options.tools ?? []).filter((tool) => !allowed || allowed.has(tool.name));
     return tools;
   };
@@ -65,11 +61,7 @@ export function overlayPluginSession(
   options.resolveTools = () => {
     const current = repo.get(record.id, record.tenantId) ?? record;
     const allowed =
-      current.harnessProfile === 'freehand'
-        ? new Set(['powershell_execute'])
-        : current.toolNames
-          ? new Set(current.toolNames)
-          : undefined;
+      current.harnessProfile === 'freehand' ? new Set(['powershell_execute']) : current.toolNames ? new Set(current.toolNames) : undefined;
     return [
       ...resolveBase().filter((tool) => !['create_plugin', 'plugin_status', 'enable_plugin', 'disable_plugin'].includes(tool.name)),
       ...session.tools().filter((tool) => !allowed || allowed.has(tool.name)),

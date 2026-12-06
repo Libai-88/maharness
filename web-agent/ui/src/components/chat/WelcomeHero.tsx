@@ -101,9 +101,7 @@ function HeroBrand({ hasModels, capabilities }: { hasModels: boolean; capabiliti
           <BrandWordmark className="text-[54px] sm:text-[84px]" />
         </h1>
       </div>
-      <p className="mt-4 font-hand text-[17px] leading-7 text-foreground/75 sm:mt-5 sm:text-[20px]">
-        把事交给我，剩下的时间留给自己。
-      </p>
+      <p className="mt-4 font-hand text-[17px] leading-7 text-foreground/75 sm:mt-5 sm:text-[20px]">把事交给我，剩下的时间留给自己。</p>
       <BrushUnderline />
       <div className="mt-5 sm:mt-6">
         <CapabilityStates hasModels={hasModels} capabilities={capabilities} />
@@ -130,12 +128,13 @@ export default function WelcomeHero({
       data-testid="chat-welcome"
       className="relative isolate flex min-h-[min(62dvh,36rem)] w-full flex-col justify-center gap-7 overflow-hidden py-7 sm:gap-9 sm:py-10"
     >
-      <div aria-hidden className="hero-halo pointer-events-none absolute left-1/2 top-[42%] -z-10 h-80 w-[min(44rem,115%)] -translate-x-1/2 -translate-y-1/2" />
+      <div
+        aria-hidden
+        className="hero-halo pointer-events-none absolute left-1/2 top-[42%] -z-10 h-80 w-[min(44rem,115%)] -translate-x-1/2 -translate-y-1/2"
+      />
 
       <div className="relative flex items-start justify-between gap-5">
-        <p className="pt-1 font-hand text-[14px] leading-6 text-muted-foreground sm:text-[15px]">
-          {greet}，今天想做点什么？
-        </p>
+        <p className="pt-1 font-hand text-[14px] leading-6 text-muted-foreground sm:text-[15px]">{greet}，今天想做点什么？</p>
         <HeroSticker />
       </div>
 

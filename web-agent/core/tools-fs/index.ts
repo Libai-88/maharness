@@ -735,8 +735,16 @@ export default {
           } catch (error) {
             return { ok: false, error: error instanceof Error ? error.message : String(error) };
           }
-          try { mkdirSync(resolve(file, '..'), { recursive: true }); atomicWrite(file, args.content); }
-          catch (error) { return { ok: false, error: `写入失败（${relative(tctx.sandboxRoot, file)}）：${error instanceof Error ? error.message : String(error)}`, failure: { code: 'WRITE_TARGET_INVALID', retryable: false, outcome: 'not_started' } }; }
+          try {
+            mkdirSync(resolve(file, '..'), { recursive: true });
+            atomicWrite(file, args.content);
+          } catch (error) {
+            return {
+              ok: false,
+              error: `写入失败（${relative(tctx.sandboxRoot, file)}）：${error instanceof Error ? error.message : String(error)}`,
+              failure: { code: 'WRITE_TARGET_INVALID', retryable: false, outcome: 'not_started' },
+            };
+          }
           tctx.quota?.invalidate?.();
           invalidateFileCaches(tctx);
           const relPath = relative(tctx.sandboxRoot, file);

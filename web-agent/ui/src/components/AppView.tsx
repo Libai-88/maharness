@@ -246,9 +246,13 @@ export default function AppView(props: Props) {
               <SidebarTrigger className="size-8 shrink-0" />
               {activeTab === 'chat' && !settingsOpen ? (
                 <div className="min-w-0">
-                  <div className="truncate text-[15px] leading-tight font-medium tracking-[-0.01em]">{currentSession?.title ?? '新会话'}</div>
+                  <div className="truncate text-[15px] leading-tight font-medium tracking-[-0.01em]">
+                    {currentSession?.title ?? '新会话'}
+                  </div>
                   <div className="mt-1 flex items-center gap-1.5 text-[12px] leading-4 text-muted-foreground">
-                    <span className={cn('size-1.5 rounded-full', liveState === 'down' ? 'bg-destructive' : 'bg-[var(--brand-secondary)]')} />
+                    <span
+                      className={cn('size-1.5 rounded-full', liveState === 'down' ? 'bg-destructive' : 'bg-[var(--brand-secondary)]')}
+                    />
                     <span className="truncate" data-testid="connection-status" data-state={liveState}>
                       {liveState === 'down'
                         ? sys.offline
@@ -311,7 +315,9 @@ export default function AppView(props: Props) {
                     className="hidden items-center gap-1.5 text-[12px] text-muted-foreground sm:inline-flex"
                     title={liveState === 'down' ? sys.offline : '与后端的实时事件通道正常'}
                   >
-                    <span className={cn('size-1.5 rounded-full', liveState === 'down' ? 'bg-destructive' : 'bg-[var(--brand-secondary)]')} />
+                    <span
+                      className={cn('size-1.5 rounded-full', liveState === 'down' ? 'bg-destructive' : 'bg-[var(--brand-secondary)]')}
+                    />
                     {liveState === 'down' ? '重连中' : '实时'}
                   </span>
                   <Button

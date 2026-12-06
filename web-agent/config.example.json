@@ -18,6 +18,7 @@
     "maxTurns": 12,
     "maxTurnsPlan": 24,
     "maxTurnsGoal": 48,
+    "maxRepeatedToolCalls": 3,
     "toolTimeoutMs": 30000,
     "thinkInEnglish": false,
     "fallbackProviders": []

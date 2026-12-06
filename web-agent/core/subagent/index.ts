@@ -166,10 +166,7 @@ export default {
           },
           required: ['objective'],
         },
-        async handler(
-          args: { objective?: string; tools?: string; maxTurns?: number; plugins?: string[] },
-          tctx: ToolContext,
-        ) {
+        async handler(args: { objective?: string; tools?: string; maxTurns?: number; plugins?: string[] }, tctx: ToolContext) {
           const objective = String(args.objective ?? '').trim();
           if (!objective) return { ok: false, error: '缺少 objective' };
           if (objective.length > 800) return { ok: false, error: 'objective 过长（≤800 字符）' };

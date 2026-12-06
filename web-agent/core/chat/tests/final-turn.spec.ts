@@ -1,7 +1,16 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AgentRunner } from '../agent';
-import type { AgentEvent, EventBusLike, KernelLike, LLMChunk, ProviderDef, StepHandle, ToolDef, TraceStepInit } from '../../../kernel/types';
+import type {
+  AgentEvent,
+  EventBusLike,
+  KernelLike,
+  LLMChunk,
+  ProviderDef,
+  StepHandle,
+  ToolDef,
+  TraceStepInit,
+} from '../../../kernel/types';
 
 const bus: EventBusLike = {
   on: () => () => {},
@@ -26,7 +35,9 @@ function kernel(): KernelLike {
   return {
     rootDir: process.cwd(),
     paths: { root: process.cwd(), data: process.cwd(), traces: process.cwd(), configFile: '', dbFile: '', cacheFile: '' },
-    config: { get: <T>(key: string, def?: T): T => (config.has(key) ? (config.get(key) as T) : (def as T)) } as unknown as KernelLike['config'],
+    config: {
+      get: <T>(key: string, def?: T): T => (config.has(key) ? (config.get(key) as T) : (def as T)),
+    } as unknown as KernelLike['config'],
     trace: {
       startStep: (_init: TraceStepInit): StepHandle => ({ id: 'final-turn', finish: () => {}, fail: () => {}, cancel: () => {} }),
     } as unknown as KernelLike['trace'],
@@ -78,7 +89,14 @@ function scriptedProvider(script: Array<'tool' | 'text'>, sentinel: Sentinel): P
   };
 }
 
-async function drive(opts: { script: Array<'tool' | 'text'>; maxTurns: number; sentinel: Sentinel; toolCalls: string[]; turnOffset?: number; resumeRemaining?: boolean }): Promise<AgentEvent[]> {
+async function drive(opts: {
+  script: Array<'tool' | 'text'>;
+  maxTurns: number;
+  sentinel: Sentinel;
+  toolCalls: string[];
+  turnOffset?: number;
+  resumeRemaining?: boolean;
+}): Promise<AgentEvent[]> {
   const events: AgentEvent[] = [];
   for await (const event of new AgentRunner(kernel(), bus).run({
     provider: scriptedProvider(opts.script, opts.sentinel),
@@ -130,7 +148,10 @@ describe('最后一轮禁用工具', () => {
   test('预算充足时最后一轮以外仍带工具', async () => {
     const sentinel: Sentinel = { toolsSeen: [] };
     const events = await drive({ script: ['tool', 'tool', 'text'], maxTurns: 3, sentinel, toolCalls: [] });
-    assert.deepEqual(sentinel.toolsSeen.map((count) => count > 0), [true, true, false]);
+    assert.deepEqual(
+      sentinel.toolsSeen.map((count) => count > 0),
+      [true, true, false],
+    );
     assert.ok(events.some((event) => event.type === 'assistant_done'));
   });
 

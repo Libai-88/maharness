@@ -68,6 +68,7 @@
     "check:contracts": "node scripts/check-contracts.mjs",
     "probe:surface": "tsx scripts/probe-surface.ts",
     "eval:loop": "tsx scripts/eval-loop.ts",
+    "eval:stability": "tsx scripts/eval-loop.ts --cases ambiguity,approval-boundary,change-request,edit-verify,error-recovery,interrupt-resume,long-context,long-context-stress --repeat 3 --max-calls 16 --timeout 240000",
     "eval:acceptance": "tsx scripts/eval-loop.ts"
   },
   "dependencies": {

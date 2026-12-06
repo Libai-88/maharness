@@ -84,7 +84,8 @@ export function registerRunRoutes(app: Express, deps: RouteDeps, service: RunSer
         deadlineAt: explicitNumber(body.deadlineAt, '截止时间'),
         acceptance,
         principalRole: (req as Request & { apiRole?: 'admin' | 'member' | 'readonly' }).apiRole,
-        frameworkChange, projectId: body.projectId === undefined ? undefined : text(body.projectId, '项目'),
+        frameworkChange,
+        projectId: body.projectId === undefined ? undefined : text(body.projectId, '项目'),
         harnessProfile: harnessProfile(body.harnessProfile),
       });
       res.status(202).json({ runId: record.id, run: record });

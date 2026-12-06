@@ -40,10 +40,7 @@
       "passes": 0,
       "samples": 2,
       "meanScore": 1.5,
-      "answerChars": [
-        252,
-        246
-      ],
+      "answerChars": [252, 246],
       "errors": []
     },
     {
@@ -51,10 +48,7 @@
       "passes": 2,
       "samples": 2,
       "meanScore": 5,
-      "answerChars": [
-        1341,
-        1941
-      ],
+      "answerChars": [1341, 1941],
       "errors": []
     },
     {
@@ -62,10 +56,7 @@
       "passes": 2,
       "samples": 2,
       "meanScore": 5,
-      "answerChars": [
-        1852,
-        1220
-      ],
+      "answerChars": [1852, 1220],
       "errors": []
     },
     {
@@ -73,10 +64,7 @@
       "passes": 2,
       "samples": 2,
       "meanScore": 5,
-      "answerChars": [
-        2266,
-        1936
-      ],
+      "answerChars": [2266, 1936],
       "errors": []
     },
     {
@@ -84,10 +72,7 @@
       "passes": 2,
       "samples": 2,
       "meanScore": 5,
-      "answerChars": [
-        2837,
-        1475
-      ],
+      "answerChars": [2837, 1475],
       "errors": []
     }
   ],

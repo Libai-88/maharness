@@ -41,9 +41,6 @@ export function createHostServices(kernel: Kernel, store: Store): HostServices {
     emit: (type, data, traceId) => kernel.bus.emit({ type, data, ...(traceId ? { traceId } : {}), ts: Date.now() }),
     now: Date.now,
   });
-  const runTools = (): ToolDef[] => [
-    ...kernel.plugins.capabilities('tool').map((capability) => capability.tool),
-    ...automationTools,
-  ];
+  const runTools = (): ToolDef[] => [...kernel.plugins.capabilities('tool').map((capability) => capability.tool), ...automationTools];
   return { automations, experience, automationTools, runTools };
 }

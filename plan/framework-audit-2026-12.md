@@ -209,10 +209,46 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 | `npm run test:security` | 402 通过 / 0 失败 | 审批绕过、沙箱、SSRF、MCP、token、密钥存储 |
 | `npm run e2e` | 125 通过 / 0 失败 | Playwright UI 全量，含 a11y、SSE 重连、插件错误恢复 |
 | `check:boundaries` / `check:complexity` / `check:framework` / `check:contracts` / `check:coverage` | 全通过 | 边界 4/4；复杂度未超基线；覆盖率 21/21 |
-| `npm run lint` | **未通过：51 format errors / 0 lint-rule errors / 1022 warnings** | 组合门禁 `check:quality` 仍被格式债务挡住；实际 lint 规则错误已清零 |
+| `npm run lint` | 当日晚些时候已收口：0 error / 1,023 warning / 132 info | 51 个格式错误已清零；warning/info 不阻断，详见下节 |
 | `interrupt-resume` × 2 目标 × 3 轮 | **5/6** | `never-stuck` 第 3 轮在 240s deadline 失败；状态未写坏，报告归因应为 `gauge`，不是 `model` |
 
-结论：**“当前功能回归”是过关的，“长期稳定性”还没有完全过关。** 单轮 18/18 只能证明功能可用；重复 3 轮已经暴露出预算边界问题，且 `check:quality` 不是全绿。下一步应先做稳定性工程，而不是继续加功能。
+结论：**“当前功能回归”是过关的，“长期稳定性”还没有完全过关。** 单轮 18/18 只能证明功能可用；重复 3 轮已经暴露出预算边界问题，且当时 `check:quality` 不是全绿（当日晚些时候已收口，见下节）。下一步应先做稳定性工程，而不是继续加功能。
+
+### 2026-12-06 质量门禁收口与基线刷新
+
+本轮把格式债务和复杂度门禁一起收口，口径如下：
+
+| 项目 | 结果 | 说明 |
+| --- | --- | --- |
+| `npm run lint` | 通过：0 error / 1,023 warning / 132 info | `biome check --write` 修复 52 个文件的格式错误；warning/info 不阻断 |
+| `npm run typecheck` | 通过 | 熔断器与评测报告改动均通过 |
+| `npm run check:complexity` | 通过 | 基线 168 个超标文件；详见下方刷新说明 |
+| `npm run check:framework` | 通过 | `kernel.lines` 按格式化后的物理行刷新为 13,193 |
+| `npm run check:quality` | 通过 | lint + typecheck + boundaries + complexity + framework + contracts + coverage 全绿 |
+| `npm test` | 1,584 tests / 1,583 pass / 1 skip / 0 fail | 全量单测与集成测试 |
+
+**基线刷新是一次性的“格式化记账”，不是架构增长：**
+
+- 复杂度基线原为 168 个文件；Biome 格式化后 13 个文件出现物理行数膨胀（长行被拆开），其中 `core/chat/agent.ts` 从 1,892 行 / 函数 1,596 行变为 1,918 行 / 函数 1,618 行，但圈复杂度从 339 降到 337。仅因换行导致的函数行数增加，不应被误读为逻辑复杂度上升。
+- 已用 `node scripts/check-complexity.mjs --update-baseline` 重算一次：仍然保留 168 个超标文件，多数文件的预算被实测值收窄；`ui/src/components/ExperienceFindingsPanel.tsx` 通过把 `eligibleForEvolution` 提为模块级纯函数，重新回到 60 行阈值内，没有新增基线文件。
+- `plan/framework-baseline.json` 的 `kernel.lines` 从 13,174 调到 13,193，原因是同一轮格式化把 kernel 内的长行拆开；`coreSdkImporters` 保持 48（新增的 `repeat-breaker.ts` 只声明最小结构类型，不 import `kernel/core-sdk`）。
+- 此后仍执行“只降不升”；下一次若再引入格式化器或改行宽，必须单独提交基线刷新，并附上同样的前后对照。
+
+### 2026-12-06 重复回放基准（首轮）
+
+用 `npm run eval:stability` 的固定 8 题 × 3 轮口径，先在 `magpie/auto/deepseek-v4.1-flash` 上跑完 24 次：
+
+| 指标 | 结果 |
+| --- | --- |
+| 总通过 | 24/24（100.0%） |
+| 每题 | 8 题全部 3/3 |
+| 调用 σ | 2.2 |
+| 耗时 σ | 12.2s |
+| 平均调用 / 平均耗时 | 6.7 次 / 19.2s |
+| 熔断停止 / 被迫收尾 | 0 / 0 |
+| 报告 | `web-agent/evals/reports/stability-flash-2026-12-06/summary.md` |
+
+口径限制：矩阵只有 1 个目标，报告显式标为“不可比”，不能外推跨模型差异；`group/never-stuck` 目标的首题实测约 4.5 分钟，未在本轮窗口内跑完两目标矩阵。下一轮若要双模型对比，应把 never-stuck 的用例超时和轮次单独预算，而不是拿 24/24 直接下结论。
 
 ### 2026-12-06 治理口径修订
 

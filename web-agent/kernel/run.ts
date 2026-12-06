@@ -58,9 +58,7 @@ export interface RunRecord {
   usageStatus?: 'reported' | 'estimated' | 'unknown';
   capabilityResolution?: import('./types').CapabilityResolution;
   ruleResolution?: import('./types').RuleResolution;
-  origin?:
-    | { kind: 'item'; itemId: string; revision: number }
-    | { kind: 'automation'; automationId: string; occurrenceId: string };
+  origin?: { kind: 'item'; itemId: string; revision: number } | { kind: 'automation'; automationId: string; occurrenceId: string };
   cachePrefixHash?: string;
   fallbackReason?: string;
 }

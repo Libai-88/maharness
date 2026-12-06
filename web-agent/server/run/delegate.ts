@@ -98,13 +98,7 @@ function inheritPlugins(host: Host, parent: RunRecord, child: RunRecord, request
 }
 
 /** 子任务在一个事务里落库：组织挂接、预算预留、插件继承、初始检查点。 */
-function persistChild(
-  host: Host,
-  parent: RunRecord,
-  child: RunRecord,
-  request: ChildRunRequest,
-  readOnly: boolean,
-): RunEvent {
+function persistChild(host: Host, parent: RunRecord, child: RunRecord, request: ChildRunRequest, readOnly: boolean): RunEvent {
   return host.env.store.runs.transaction(() => {
     reserveBudgets(host, parent, child, request);
     const event = host.env.store.runs.create(child);
@@ -177,13 +171,7 @@ export async function delegateRun(
     .filter((tool) => !readOnly || tool.delegates || tool.sideEffect === 'none' || tool.sideEffect === 'read')
     .map((tool) => tool.name);
   const child = buildChild(parent, tenant, request, readOnly, toolNames);
-  const event = persistChild(
-    host,
-    parent,
-    child,
-    request,
-    readOnly,
-  );
+  const event = persistChild(host, parent, child, request, readOnly);
   host.publish(event);
   host.publish(host.env.store.runs.append(parent.id, 'child_created', { runId: child.id, objective: child.objective }));
   host.launch(child);

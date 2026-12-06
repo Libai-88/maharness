@@ -232,9 +232,11 @@
     @apply bg-background text-foreground;
     background-image:
       radial-gradient(64rem 38rem at 12% -12%, var(--page-wash-gold), transparent 68%),
-      radial-gradient(52rem 34rem at 96% 6%, var(--page-wash-moss), transparent 72%),
-      var(--paper-texture);
-    background-size: auto, auto, 160px 160px;
+      radial-gradient(52rem 34rem at 96% 6%, var(--page-wash-moss), transparent 72%), var(--paper-texture);
+    background-size:
+      auto,
+      auto,
+      160px 160px;
     background-attachment: fixed;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -300,11 +302,7 @@
 }
 
 [data-sidebar="menu-button"][data-active="true"] {
-  background-image: linear-gradient(
-    92deg,
-    color-mix(in oklab, var(--brand-gold) 13%, var(--sidebar-accent)),
-    var(--sidebar-accent) 68%
-  );
+  background-image: linear-gradient(92deg, color-mix(in oklab, var(--brand-gold) 13%, var(--sidebar-accent)), var(--sidebar-accent) 68%);
 }
 
 [data-slot="tabs"][data-orientation="vertical"] [data-slot="tabs-trigger"]::after {

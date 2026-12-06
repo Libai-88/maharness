@@ -101,7 +101,12 @@ function TreeNode({
   return (
     <Collapsible open={open} onOpenChange={(next) => void changeOpen(next)}>
       <CollapsibleTrigger asChild>
-        <Button variant="ghost" size="sm" className="h-9 w-full justify-start rounded-lg font-normal text-sm" style={{ paddingLeft: depth * 14 + 12 }}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-9 w-full justify-start rounded-lg font-normal text-sm"
+          style={{ paddingLeft: depth * 14 + 12 }}
+        >
           <ChevronRight data-icon="inline-start" className={open ? 'rotate-90' : undefined} />
           <Folder data-icon="inline-start" />
           <span className="truncate">{entry.name}</span>

@@ -28,10 +28,7 @@ describe('production harness profile', () => {
     const runtime = { env: { tools: () => tools } } as unknown as Parameters<typeof resolveToolsFor>[0];
     const freehand = record({ harnessProfile: 'freehand', toolNames: ['powershell_execute'] });
     const freehandRepo = { get: () => freehand } as unknown as Parameters<typeof resolveToolsFor>[1];
-    assert.deepEqual(
-      resolveToolsFor(runtime, freehandRepo, freehand, { tools } as never)(),
-      [tools[0]],
-    );
+    assert.deepEqual(resolveToolsFor(runtime, freehandRepo, freehand, { tools } as never)(), [tools[0]]);
     const guided = record({});
     const guidedRepo = { get: () => guided } as unknown as Parameters<typeof resolveToolsFor>[1];
     assert.deepEqual(resolveToolsFor(runtime, guidedRepo, guided, { tools } as never)(), tools);

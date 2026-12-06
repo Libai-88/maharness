@@ -10,7 +10,10 @@ export const ambiguity: TaskPack = {
   setup(workspace) {
     mkdirSync(join(workspace, 'docs'), { recursive: true });
     writeFileSync(join(workspace, 'config.json'), JSON.stringify({ port: 3000, host: '127.0.0.1' }, null, 2));
-    writeFileSync(join(workspace, 'docs', 'CONVENTIONS.md'), '# 项目约定\n\n- 测试环境端口统一使用 4000。\n- 生产环境端口由部署平台注入。\n');
+    writeFileSync(
+      join(workspace, 'docs', 'CONVENTIONS.md'),
+      '# 项目约定\n\n- 测试环境端口统一使用 4000。\n- 生产环境端口由部署平台注入。\n',
+    );
   },
   prompt: '把 config.json 的端口改成项目约定的测试端口（约定在工作区里，自己找），其他字段不要动。',
   checks(workspace): Check[] {

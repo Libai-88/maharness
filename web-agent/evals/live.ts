@@ -151,7 +151,8 @@ export async function runLiveEval(opts: LiveEvalOptions): Promise<LiveEvalReport
         Number(data.usage?.completion_tokens) >= 0;
       if (validUsage) {
         const actual =
-          (Number(data.usage!.prompt_tokens) * price.inputUsdPerMillion + Number(data.usage!.completion_tokens) * price.outputUsdPerMillion) /
+          (Number(data.usage!.prompt_tokens) * price.inputUsdPerMillion +
+            Number(data.usage!.completion_tokens) * price.outputUsdPerMillion) /
           1_000_000;
         costUsd += actual - reservation;
       }

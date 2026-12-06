@@ -30,7 +30,8 @@ export function buildRunnerInput(
     ...options,
     modelCallsManaged: true,
     messages: modelHistory(cp.history),
-    traceId: record.id, startedAt: record.createdAt,
+    traceId: record.id,
+    startedAt: record.createdAt,
     runId: record.id,
     executionId: record.id,
     sessionId: record.sessionId,
@@ -135,7 +136,7 @@ export async function shutdownRun(
     RUN_TERMINAL.has(terminal.status) &&
     (terminal.status === 'cancelled' || abort.signal.aborted || terminal.status === 'failed')
   )
-  runtime.env.store.touchSession(record.sessionId);
+    runtime.env.store.touchSession(record.sessionId);
   if (!abort.signal.aborted) abort.abort('run_finished');
 }
 

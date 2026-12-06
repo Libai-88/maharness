@@ -105,7 +105,7 @@ export class RunService {
       toolNames?: string[];
       harnessProfile?: 'guided' | 'freehand';
       authorization?: { workspace: string; readOnly: boolean; profile: 'standard' | 'developer' };
-        },
+    },
   ): RunRecord {
     return createRun(this, session, input);
   }

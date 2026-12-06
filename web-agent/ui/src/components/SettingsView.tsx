@@ -952,7 +952,10 @@ export default function SettingsView({
       orientation={mobile ? 'horizontal' : 'vertical'}
       className="min-h-0 min-w-0 flex-1 gap-0"
     >
-      <nav aria-label="设置分类" className="shrink-0 overflow-x-auto border-b p-3 md:w-48 md:overflow-y-auto md:border-r md:border-b-0 md:p-4">
+      <nav
+        aria-label="设置分类"
+        className="shrink-0 overflow-x-auto border-b p-3 md:w-48 md:overflow-y-auto md:border-r md:border-b-0 md:p-4"
+      >
         <TabsList variant="line" aria-label="设置分类" className="md:w-full">
           {navs.map((nav) => (
             <TabsTrigger key={nav.key} value={nav.key} className="md:min-h-10">
@@ -970,7 +973,9 @@ export default function SettingsView({
             <DocumentSettings />
             <GeneralSection theme={theme} onThemeChange={onThemeChange} brand={brand} onBrandChange={onBrandChange} />
           </TabsContent>
-          <TabsContent value="providers" className="flex flex-col gap-5"><ProvidersSection providers={providers} onChanged={onChanged} /></TabsContent>
+          <TabsContent value="providers" className="flex flex-col gap-5">
+            <ProvidersSection providers={providers} onChanged={onChanged} />
+          </TabsContent>
           <TabsContent value="context" className="flex flex-col gap-5">
             <ContextSection />
           </TabsContent>

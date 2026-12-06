@@ -339,7 +339,9 @@ export default function Workbench() {
                   <div className="flex flex-col gap-1">
                     <p className="font-display text-[12px] italic tracking-[0.08em] text-muted-foreground">Workbench</p>
                     <h2 className="text-[30px] leading-tight font-medium tracking-[-0.03em]">{page.title}</h2>
-                    <p className="text-sm text-muted-foreground">{new Date().toLocaleDateString(english ? 'en-US' : 'zh-CN', { weekday: 'long', month: 'long', day: 'numeric' })}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {new Date().toLocaleDateString(english ? 'en-US' : 'zh-CN', { weekday: 'long', month: 'long', day: 'numeric' })}
+                    </p>
                   </div>
                   {data.meta.sample && (
                     <Badge variant="outline" aria-hidden>

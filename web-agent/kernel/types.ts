@@ -550,7 +550,8 @@ export interface PersonaDef {
 export interface ToolDef {
   /** Discovery hints never grant execution permissions. */
   discovery?: {
-    initial?: boolean; onDemand?: boolean;
+    initial?: boolean;
+    onDemand?: boolean;
     keywords?: string[];
     pluginId?: string;
     pluginVersion?: string;

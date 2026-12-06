@@ -5,7 +5,14 @@ import { fileApi } from '../../api';
 import { toast } from 'sonner';
 import { ArrowUp, FileText, Folder, FolderOpen, Paperclip, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Attachment, AttachmentActions, AttachmentAction, AttachmentContent, AttachmentMedia, AttachmentTitle } from '@/components/ui/attachment';
+import {
+  Attachment,
+  AttachmentActions,
+  AttachmentAction,
+  AttachmentContent,
+  AttachmentMedia,
+  AttachmentTitle,
+} from '@/components/ui/attachment';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Spinner } from '@/components/ui/spinner';

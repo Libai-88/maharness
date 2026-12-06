@@ -208,7 +208,6 @@ describe('AI 用户复盘', () => {
     }
   });
 
-
   test('事实账本压缩长结果、聚合同类异常并拦截虚假成功与未知副作用', () => {
     const store = new Store(':memory:');
     try {

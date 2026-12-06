@@ -73,7 +73,15 @@ export type AgentEvent =
       evidence?: { kind: string; label: string; ref?: string; value?: unknown }[];
     }
   | { type: 'approval_required'; approvalId: string; name: string; summary: string; args: unknown }
-  | { type: 'assistant_done'; content: string; reasoning: string; usage: { input: number; output: number }; cost: number; cached?: boolean; /** 该答复来自最后一轮（工具已禁用）：未通过验收时不得算 completed */ forcedFinal?: boolean }
+  | {
+      type: 'assistant_done';
+      content: string;
+      reasoning: string;
+      usage: { input: number; output: number };
+      cost: number;
+      cached?: boolean /** 该答复来自最后一轮（工具已禁用）：未通过验收时不得算 completed */;
+      forcedFinal?: boolean;
+    }
   | {
       type: 'task_verified' | 'task_partial' | 'task_failed';
       objective: string;
@@ -92,7 +100,18 @@ export type AgentEvent =
       error: string;
       code?: string;
       stage?: string;
-      kind?: 'aborted' | 'budget' | 'deadline' | 'max-turns' | 'policy' | 'upstream' | 'auth' | 'parameter' | 'business' | 'transient';
+      kind?:
+        | 'aborted'
+        | 'budget'
+        | 'deadline'
+        | 'max-turns'
+        | 'policy'
+        | 'tool-loop'
+        | 'upstream'
+        | 'auth'
+        | 'parameter'
+        | 'business'
+        | 'transient';
     };
 
 /** 一次 run 的全部输入（循环实现的入参契约） */
@@ -160,7 +179,8 @@ export interface RunOptions {
   /** 当前 principal 角色：DB token 的 admin/member/readonly；缺省视为本机管理员。 */
   principalRole?: 'admin' | 'member' | 'readonly';
   signal?: AbortSignal;
-  maxTurns?: number; harnessProfile?: 'guided' | 'freehand'; // 模型面档位：缺省 guided；freehand 只收敛工具面/提示，不改变审批与沙箱。
+  maxTurns?: number;
+  harnessProfile?: 'guided' | 'freehand'; // 模型面档位：缺省 guided；freehand 只收敛工具面/提示，不改变审批与沙箱。
   /** 备用 provider（失败恢复）：主 provider 重试后仍失败时依次尝试，LLM 不必面对 error 500 */
   fallbackProviders?: ProviderDef[];
   /** 父 Trace 步骤 id（span 树）：子代理/并行等子任务的全部步骤挂到调用方工具步骤下，

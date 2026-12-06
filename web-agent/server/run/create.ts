@@ -169,11 +169,7 @@ function optionalRecordFields(args: RecordArgs): Partial<RunRecord> {
   const { input, rework, materials } = args;
   const harnessProfile = input.harnessProfile ?? rework?.harnessProfile;
   const toolNames =
-    harnessProfile === 'freehand'
-      ? ['powershell_execute']
-      : input.toolNames?.length
-        ? [...new Set(input.toolNames)]
-        : rework?.toolNames;
+    harnessProfile === 'freehand' ? ['powershell_execute'] : input.toolNames?.length ? [...new Set(input.toolNames)] : rework?.toolNames;
   return {
     ...(rework ? { reworkOfRunId: rework.id } : {}),
     ...(harnessProfile ? { harnessProfile } : {}),

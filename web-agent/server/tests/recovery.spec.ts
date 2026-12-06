@@ -245,7 +245,6 @@ function childRuntime(f: ChildFixture = {}) {
 }
 
 describe('resumeChildren', () => {
-
   test('分支工作区与父任务不一致 → 不拉起', async () => {
     const { runtime, launched, updated } = childRuntime({ child: { authorization: { workspace: '/other', revision: 1 } } });
     await resumeChildren(runtime, record(), new AbortController().signal);

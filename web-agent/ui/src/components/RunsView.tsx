@@ -142,7 +142,10 @@ export default function RunsView({ onSession }: { onSession: (id: string) => voi
                     !!reviewModel && run.providerId === selectedReviewRuns[0]?.providerId && run.model === selectedReviewRuns[0]?.model;
                   const checked = reviewIds.includes(run.id);
                   return (
-                    <label key={run.id} className={`flex items-start gap-2 rounded-xl p-2 text-sm transition-colors hover:bg-muted/50 ${checked ? 'bg-muted/70 ring-1 ring-border/60' : ''}`}>
+                    <label
+                      key={run.id}
+                      className={`flex items-start gap-2 rounded-xl p-2 text-sm transition-colors hover:bg-muted/50 ${checked ? 'bg-muted/70 ring-1 ring-border/60' : ''}`}
+                    >
                       <input
                         type="checkbox"
                         className="mt-1"

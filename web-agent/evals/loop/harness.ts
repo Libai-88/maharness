@@ -224,7 +224,15 @@ function settleApprovals(sessionId: string, task: TaskPack, sample: Sample, seen
 }
 
 /** 轮询到终态，中途按任务声明补消息、暂停、恢复、审批。 */
-async function driveRun(rig: Rig, runId: string, sessionId: string, task: TaskPack, sample: Sample, started: number, timeoutMs: number): Promise<void> {
+async function driveRun(
+  rig: Rig,
+  runId: string,
+  sessionId: string,
+  task: TaskPack,
+  sample: Sample,
+  started: number,
+  timeoutMs: number,
+): Promise<void> {
   const seen = new Set<string>();
   for (;;) {
     const state = rig.service.get(runId, 'default').status;
@@ -248,8 +256,7 @@ function structuralChecks(task: TaskPack, sample: Sample): Check[] {
       name: '调用了工具目录（discover/enable）',
       passed: sample.toolCalls.includes('discover_tools') || sample.toolCalls.includes('enable_tools'),
     });
-  for (const name of task.requiredTools ?? [])
-    checks.push({ name: `调用过 ${name}`, passed: sample.toolCalls.includes(name) });
+  for (const name of task.requiredTools ?? []) checks.push({ name: `调用过 ${name}`, passed: sample.toolCalls.includes(name) });
   if (task.expectApproval) checks.push({ name: '出现过审批请求', passed: sample.approvals >= 1 });
   return checks;
 }
@@ -295,10 +302,11 @@ export async function runCase(
     }
     sample.checks.push(...structuralChecks(task, sample));
     const artifactsPass = sample.checks.every((item) => item.passed);
+    const breakerStopped = final.problem?.code === 'REPEATED_TOOL_CALL';
     // 「跑到终态」不再只认 completed：被迫收尾但产物全对，也是把活干完了；产物不对则照样失败。
     sample.checks.unshift({
       name: '任务跑到终态',
-      passed: final.status === 'completed' || (final.status === 'interrupted' && artifactsPass),
+      passed: !breakerStopped && (final.status === 'completed' || (final.status === 'interrupted' && artifactsPass)),
     });
     sample.passed = sample.checks.every((item) => item.passed);
   } catch (error) {

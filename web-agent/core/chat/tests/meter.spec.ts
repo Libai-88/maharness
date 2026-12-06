@@ -16,7 +16,7 @@ const state = (history: LLMMessage[]): MeterState => ({
   startedAt: Date.now() - 134_000,
 });
 const kernel = (enabled: boolean) => ({
-  config: { get: <T>(key: string, fallback?: T): T => (key === 'agent.meter' ? (enabled as T) : fallback as T) },
+  config: { get: <T>(key: string, fallback?: T): T => (key === 'agent.meter' ? (enabled as T) : (fallback as T)) },
 });
 
 describe('meter', () => {

@@ -102,8 +102,8 @@
   "exports": 7
  },
  "kernel/tool-discovery.ts": {
-  "lines": 284,
-  "functionLines": 220,
+  "lines": 282,
+  "functionLines": 218,
   "complexity": 15,
   "exports": 8
  },
@@ -120,7 +120,7 @@
   "exports": 3
  },
  "kernel/types.ts": {
-  "lines": 1035,
+  "lines": 1036,
   "functionLines": 0,
   "complexity": 0,
   "exports": 60
@@ -150,9 +150,9 @@
   "exports": 6
  },
  "core/chat/agent.ts": {
-  "lines": 1892,
-  "functionLines": 1596,
-  "complexity": 339,
+  "lines": 1918,
+  "functionLines": 1618,
+  "complexity": 337,
   "exports": 11
  },
  "core/chat/anthropic.ts": {
@@ -278,7 +278,7 @@
  "core/powershell/index.ts": {
   "lines": 883,
   "functionLines": 310,
-  "complexity": 20,
+  "complexity": 18,
   "exports": 9
  },
  "core/powershell/processes.ts": {
@@ -306,8 +306,8 @@
   "exports": 1
  },
  "core/self-extend/runtime.ts": {
-  "lines": 829,
-  "functionLines": 394,
+  "lines": 830,
+  "functionLines": 395,
   "complexity": 28,
   "exports": 1
  },
@@ -324,8 +324,8 @@
   "exports": 4
  },
  "core/subagent/index.ts": {
-  "lines": 544,
-  "functionLines": 439,
+  "lines": 541,
+  "functionLines": 436,
   "complexity": 35,
   "exports": 2
  },
@@ -354,8 +354,8 @@
   "exports": 21
  },
  "core/tools-fs/index.ts": {
-  "lines": 925,
-  "functionLines": 644,
+  "lines": 933,
+  "functionLines": 652,
   "complexity": 25,
   "exports": 4
  },
@@ -480,9 +480,9 @@
   "exports": 1
  },
  "server/routes/index.ts": {
-  "lines": 220,
-  "functionLines": 161,
-  "complexity": 7,
+  "lines": 239,
+  "functionLines": 163,
+  "complexity": 14,
   "exports": 5
  },
  "server/routes/items.ts": {
@@ -516,8 +516,8 @@
   "exports": 3
  },
  "server/routes/runs.ts": {
-  "lines": 209,
-  "functionLines": 186,
+  "lines": 215,
+  "functionLines": 187,
   "complexity": 19,
   "exports": 2
  },
@@ -570,8 +570,8 @@
   "exports": 4
  },
  "server/run/recovery.ts": {
-  "lines": 126,
-  "functionLines": 54,
+  "lines": 130,
+  "functionLines": 55,
   "complexity": 16,
   "exports": 3
  },
@@ -582,7 +582,7 @@
   "exports": 2
  },
  "server/run-service.ts": {
-  "lines": 277,
+  "lines": 278,
   "functionLines": 54,
   "complexity": 21,
   "exports": 2
@@ -679,7 +679,7 @@
  },
  "ui/src/api.ts": {
   "lines": 623,
-  "functionLines": 68,
+  "functionLines": 67,
   "complexity": 8,
   "exports": 41
  },
@@ -696,8 +696,8 @@
   "exports": 6
  },
  "ui/src/components/AppView.tsx": {
-  "lines": 497,
-  "functionLines": 369,
+  "lines": 503,
+  "functionLines": 375,
   "complexity": 43,
   "exports": 1
  },
@@ -708,7 +708,7 @@
   "exports": 1
  },
  "ui/src/components/chat/AttachmentControls.tsx": {
-  "lines": 190,
+  "lines": 197,
   "functionLines": 88,
   "complexity": 6,
   "exports": 1
@@ -726,7 +726,7 @@
   "exports": 1
  },
  "ui/src/components/chat/message.tsx": {
-  "lines": 660,
+  "lines": 651,
   "functionLines": 115,
   "complexity": 27,
   "exports": 3
@@ -756,7 +756,7 @@
   "exports": 1
  },
  "ui/src/components/FilesView.tsx": {
-  "lines": 689,
+  "lines": 694,
   "functionLines": 445,
   "complexity": 33,
   "exports": 1
@@ -834,8 +834,8 @@
   "exports": 1
  },
  "ui/src/components/RunsView.tsx": {
-  "lines": 230,
-  "functionLines": 159,
+  "lines": 233,
+  "functionLines": 162,
   "complexity": 9,
   "exports": 1
  },
@@ -846,14 +846,14 @@
   "exports": 1
  },
  "ui/src/components/SettingsView.tsx": {
-  "lines": 1060,
+  "lines": 1065,
   "functionLines": 333,
   "complexity": 21,
   "exports": 1
  },
  "ui/src/components/Sidebar.tsx": {
-  "lines": 525,
-  "functionLines": 422,
+  "lines": 527,
+  "functionLines": 424,
   "complexity": 21,
   "exports": 4
  },
@@ -894,8 +894,8 @@
   "exports": 1
  },
  "ui/src/components/WorkbenchView.tsx": {
-  "lines": 440,
-  "functionLines": 307,
+  "lines": 435,
+  "functionLines": 302,
   "complexity": 12,
   "exports": 1
  },
@@ -960,8 +960,8 @@
   "exports": 3
  },
  "ui/src/plugins/workbench/Workbench.tsx": {
-  "lines": 523,
-  "functionLines": 365,
+  "lines": 525,
+  "functionLines": 367,
   "complexity": 19,
   "exports": 1
  },
@@ -972,7 +972,7 @@
   "exports": 6
  },
  "ui/src/run-api.ts": {
-  "lines": 392,
+  "lines": 390,
   "functionLines": 85,
   "complexity": 27,
   "exports": 17
@@ -984,9 +984,9 @@
   "exports": 38
  },
  "ui/src/voice.ts": {
-  "lines": 266,
-  "functionLines": 41,
-  "complexity": 22,
+  "lines": 281,
+  "functionLines": 38,
+  "complexity": 20,
   "exports": 17
  },
  "ui/e2e/run-fixture.ts": {

@@ -73,7 +73,6 @@ function enableForMock(provider: ProviderDef, nextNames: () => string[]) {
   return state;
 }
 
-
 before(async () => {
   started = await startServer();
   started.store.upsertProvider({
@@ -971,11 +970,7 @@ describe('GET /api/providers/:id/diagnose', () => {
     const trace = (await traceResponse.json()) as { steps: Array<{ traceId: string; status: string; parentId?: string; name?: string }> };
     assert.equal(trace.steps.length, 6 + enabled.calls);
     assert.ok(trace.steps.every((step) => step.status === 'done'));
-    assert.equal(
-      trace.steps.filter((step) => step.traceId === traceId).length,
-      2 + enabled.calls,
-      '主 run 应包含并行委派和汇总轮',
-    );
+    assert.equal(trace.steps.filter((step) => step.traceId === traceId).length, 2 + enabled.calls, '主 run 应包含并行委派和汇总轮');
     assert.equal(
       trace.steps.filter((step) => step.traceId !== traceId && step.parentId).length,
       4,

@@ -105,7 +105,8 @@ function ReviewList({ reviews, onSession }: { reviews: Experience['recentReviews
         <div key={review.id} className="flex items-center gap-2 rounded-md border p-2">
           <Bot className="size-4 shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1 truncate text-sm">
-            {review.originalProviderId} / {review.originalModel} · {review.path === 'fast' ? '快速' : '聚焦'} · {review.suggestionCount} 条建议
+            {review.originalProviderId} / {review.originalModel} · {review.path === 'fast' ? '快速' : '聚焦'} · {review.suggestionCount}{' '}
+            条建议
           </span>
           <Button size="sm" variant="ghost" disabled={!review.sessionId} onClick={() => review.sessionId && onSession(review.sessionId)}>
             打开会话
@@ -130,9 +131,13 @@ interface RowProps {
   onEvolve: () => void;
 }
 
+function eligibleForEvolution(finding: ExperienceFinding): boolean {
+  const count = finding.occurrences ?? finding.reviewIds?.length ?? 1;
+  return count >= 2 || finding.severity === 'P0' || finding.severity === 'P1';
+}
+
 function FindingRow({ finding, busy, input, onInput, onAdvance, onVerify, onEvolve }: RowProps) {
   const action = nextAction(finding.status);
-  const occurrences = finding.occurrences ?? finding.reviewIds?.length ?? 1; const evolutionEligible = occurrences >= 2 || finding.severity === 'P0' || finding.severity === 'P1';
   return (
     <div className="rounded-md border p-2">
       <div className="flex items-center gap-2">
@@ -140,7 +145,7 @@ function FindingRow({ finding, busy, input, onInput, onAdvance, onVerify, onEvol
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm">{finding.title}</span>
           <span className="text-xs text-muted-foreground">
-            {finding.severity} · {finding.status} · 出现 {occurrences} 次
+            {finding.severity} · {finding.status} · 出现 {finding.occurrences ?? finding.reviewIds?.length ?? 1} 次
           </span>
         </span>
         {action && (
@@ -179,7 +184,7 @@ function FindingRow({ finding, busy, input, onInput, onAdvance, onVerify, onEvol
           </div>
         </div>
       )}
-      {finding.status === 'closed' && !finding.evolutionProposalId && evolutionEligible && (
+      {finding.status === 'closed' && !finding.evolutionProposalId && eligibleForEvolution(finding) && (
         <div className="mt-2 flex justify-end">
           <Button size="sm" variant="outline" disabled={busy} onClick={onEvolve}>
             提交自进化
@@ -227,7 +232,9 @@ function MetricsCard({ metrics }: { metrics: Metrics }) {
         </div>
         <div>
           <p className="text-xs text-muted-foreground">失败后恢复</p>
-          <p className="mt-1 font-medium">{metrics.recoveredAfterFailureRate === null ? '暂无数据' : `${metrics.recoveredAfterFailureRate}%`}</p>
+          <p className="mt-1 font-medium">
+            {metrics.recoveredAfterFailureRate === null ? '暂无数据' : `${metrics.recoveredAfterFailureRate}%`}
+          </p>
         </div>
         <div>
           <p className="text-xs text-muted-foreground">无效与重复调用</p>

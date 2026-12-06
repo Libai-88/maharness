@@ -58,9 +58,7 @@ export interface RunInfo {
     ignored: RuleDescriptor[];
     conflicts: { left: string; right: string; reason: string; winner: string }[];
   };
-  origin?:
-    | { kind: 'item'; itemId: string; revision: number }
-    | { kind: 'automation'; automationId: string; occurrenceId: string };
+  origin?: { kind: 'item'; itemId: string; revision: number } | { kind: 'automation'; automationId: string; occurrenceId: string };
 }
 export interface RunArtifact {
   id: string;

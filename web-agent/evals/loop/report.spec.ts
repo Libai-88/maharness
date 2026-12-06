@@ -98,6 +98,14 @@ test('builds a comparable target matrix when every target has every round', () =
   assert.equal(result.summary.byModel.length, 2);
 });
 
+test('repeated replay exposes pass rate and call variance', () => {
+  const result = report([sample(targets[0], { calls: 2 }), sample(targets[0], { calls: 4 }), sample(targets[1]), sample(targets[1])]);
+  const first = result.summary.byTarget[0];
+  assert.equal(first?.passRate, 1);
+  assert.equal(first?.callsStdev, 1);
+  assert.equal(first?.elapsedStdev, 0);
+});
+
 test('marks incomplete matrices and per-target check drift as non-comparable', () => {
   const incomplete = report([sample(targets[0]), sample(targets[0]), sample(targets[1])]);
   assert.equal(incomplete.acceptance.comparable, false);
