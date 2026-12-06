@@ -13,12 +13,12 @@
 
 ## 方法
 
-- 代码：`D:\DEEPSEEK\maharness\web-agent`，分支 `feat/agent-os-reset`，HEAD `92d8b32`。
+- 代码：`D:\DEEPSEEK\maharness\web-agent`，分支 `feat/agent-os-reset`；HEAD 以当前 `git log -1` 为准。
 - 审计脚本：`cd web-agent && npm run audit:framework`（本次新增）。
 - 统计口径：生产源文件，排除 `tests/`、`@hash` 快照、`node_modules`、`dist`；行数为物理行。
 - 复杂度：`npm run check:complexity` 与 `plan/complexity-baseline.json`。
 - 边界：`kernel/tests/dependency-boundary.spec.ts`、`server/tests/boundary.spec.ts`、`server/tests/layering.spec.ts`。
-- 本轮验证：`npm test` 通过（1557 个用例，1556 通过、1 跳过、0 失败）；`npm run typecheck`、`check:boundaries`、`check:contracts`、`check:complexity`、`check:framework` 均通过。
+- 2026-12-05 基线验证：`npm test` 通过（1557 个用例，1556 通过、1 跳过、0 失败）；`npm run typecheck`、`check:boundaries`、`check:contracts`、`check:complexity`、`check:framework` 均通过。2026-12-06 的最新复核数字见下方“稳定性复核”。
 
 ## 基线数字
 
@@ -204,12 +204,12 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 
 | 项目 | 结果 | 说明 |
 | --- | --- | --- |
-| `npm test` | 1,558 通过 / 1 跳过 / 0 失败 | 全量单测与集成测试 |
+| `npm test` | 1,559 通过 / 1 跳过 / 0 失败 | 全量单测与集成测试 |
 | `npm run selftest` | 90 通过 / 0 失败 | 非 LLM 运行时冒烟，含 failover、超时停止不重放、事务性热重载回滚、断点续跑 |
 | `npm run test:security` | 402 通过 / 0 失败 | 审批绕过、沙箱、SSRF、MCP、token、密钥存储 |
 | `npm run e2e` | 125 通过 / 0 失败 | Playwright UI 全量，含 a11y、SSE 重连、插件错误恢复 |
 | `check:boundaries` / `check:complexity` / `check:framework` / `check:contracts` / `check:coverage` | 全通过 | 边界 4/4；复杂度未超基线；覆盖率 21/21 |
-| `npm run lint` | **未通过：53 errors / 1022 warnings** | 组合门禁 `check:quality` 仍被 lint 挡住 |
+| `npm run lint` | **未通过：51 format errors / 0 lint-rule errors / 1022 warnings** | 组合门禁 `check:quality` 仍被格式债务挡住；实际 lint 规则错误已清零 |
 | `interrupt-resume` × 2 目标 × 3 轮 | **5/6** | `never-stuck` 第 3 轮在 240s deadline 失败；状态未写坏，报告归因应为 `gauge`，不是 `model` |
 
 结论：**“当前功能回归”是过关的，“长期稳定性”还没有完全过关。** 单轮 18/18 只能证明功能可用；重复 3 轮已经暴露出预算边界问题，且 `check:quality` 不是全绿。下一步应先做稳定性工程，而不是继续加功能。
