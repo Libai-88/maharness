@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { activeRun, subscribeRun, type RunInfo } from '../run-api';
+import type { ChatHandlers } from '../api';
+import { activeRun, streamChat, subscribeRun, type RunInfo } from '../run-api';
 
 const run = (patch: Partial<RunInfo> = {}): RunInfo =>
   ({
@@ -32,6 +33,54 @@ const frame = (id: number, event: string, data: unknown) => `id: ${id}\nevent: $
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+function stubCreate(bodies: Record<string, unknown>[]) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('/runs') && init?.method === 'POST') {
+        bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({ runId: 'r1', run: run({ status: 'running' }) }), {
+          status: 202,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (String(url).endsWith('/api/v2/runs/r1')) {
+        return new Response(JSON.stringify(run({ status: 'completed' })), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return sse(frame(1, 'done', { content: 'ok', usage: { input: 1, output: 1 }, cost: 0 }));
+    }),
+  );
+}
+
+describe('streamChat harness profile', () => {
+  it('默认以 guided 创建新任务', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    stubCreate(bodies);
+    await streamChat('s1', { message: '默认任务' }, {} as ChatHandlers);
+    expect(bodies[0].harnessProfile).toBe('guided');
+  });
+
+  it('设置 freehand 后由新任务透传，不需要调用方逐处传参', async () => {
+    localStorage.setItem('maharness-harness-profile', 'freehand');
+    const bodies: Record<string, unknown>[] = [];
+    stubCreate(bodies);
+    await streamChat('s1', { message: '自由任务' }, {} as ChatHandlers);
+    expect(bodies[0].harnessProfile).toBe('freehand');
+  });
+
+  it('返工任务沿用原任务档位，不被当前设置覆盖', async () => {
+    localStorage.setItem('maharness-harness-profile', 'freehand');
+    const bodies: Record<string, unknown>[] = [];
+    stubCreate(bodies);
+    await streamChat('s1', { message: '返工', reworkOfRunId: 'old-run' }, {} as ChatHandlers);
+    expect(bodies[0].harnessProfile).toBeUndefined();
+  });
 });
 
 describe('activeRun', () => {

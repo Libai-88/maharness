@@ -1,5 +1,6 @@
 import type { Material, MaterialRef } from './material-api';
 import { api, authHeaders, type ChatHandlers, type ErrorKind } from './api';
+import { readHarnessProfile, type HarnessProfile } from './harness-profile';
 
 export type RunStatus = 'queued' | 'running' | 'waiting_approval' | 'stopping' | 'interrupted' | 'completed' | 'failed' | 'cancelled';
 export type RuleSource = 'runtime' | 'user' | 'project' | 'skill' | 'plugin' | 'example';
@@ -24,6 +25,7 @@ export interface RunInfo {
   status: RunStatus;
   providerId: string;
   model: string;
+  harnessProfile?: HarnessProfile;
   cost: number;
   tokensIn: number;
   tokensOut: number;
@@ -174,6 +176,7 @@ export const runsApi = {
     frameworkChangeId?: string,
     materials?: MaterialRef[],
     reworkOfRunId?: string,
+    harnessProfile?: HarnessProfile,
   ) =>
     api<{ runId: string; run: RunInfo }>(`/api/v2/sessions/${session}/runs`, {
       method: 'POST',
@@ -185,6 +188,7 @@ export const runsApi = {
         frameworkChangeId,
         materials,
         reworkOfRunId,
+        harnessProfile,
       }),
     }),
   supplement: (id: string, message: string) =>
@@ -364,11 +368,13 @@ export async function streamChat(
     frameworkChangeId?: string;
     materials?: MaterialRef[];
     reworkOfRunId?: string;
+    harnessProfile?: HarnessProfile;
   },
   h: ChatHandlers,
   signal?: AbortSignal,
 ) {
   try {
+    const harnessProfile = body.reworkOfRunId ? undefined : (body.harnessProfile ?? readHarnessProfile());
     const record = body.resume
       ? await runsApi.resume((await runsApi.list(session)).find((run) => !run.parentId && run.status === 'interrupted')?.id ?? '')
       : (
@@ -380,6 +386,7 @@ export async function streamChat(
             body.frameworkChangeId,
             body.materials,
             body.reworkOfRunId,
+            harnessProfile,
           )
         ).run;
     h.onRun?.(record);

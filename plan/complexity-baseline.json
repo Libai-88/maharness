@@ -749,12 +749,6 @@
   "complexity": 38,
   "exports": 1
  },
- "ui/src/components/ExperienceSettings.tsx": {
-  "lines": 89,
-  "functionLines": 73,
-  "complexity": 5,
-  "exports": 1
- },
  "ui/src/components/FilesView.tsx": {
   "lines": 694,
   "functionLines": 445,

@@ -38,7 +38,7 @@
 
 `eval:loop` 用 `--profile freehand` 复现该模型面；`npm run probe:surface -- --profile freehand` 实测首轮 2 个工具、schema 424 tokens、persona 0 条。2026-12-06 8 题 A/B（2 个本地模型 × 1 轮，修复后复跑）中，guided 16/16、freehand 16/16；freehand 输入 tokens 少 7.4%，但耗时多 41.6%、输出 tokens 多 32.5%。初跑的两个失败已定位为“正文 JSON 工具调用”和“已批准命令失败被当成结果未知终止 run”，均已修复。首轮总 tokens 仍高于 800 的实验目标，说明剩余开销不只在工具 schema；详见 `plan/freehand-gap-2026-12.md`。
 
-生产面已接一个显式入口：`POST /api/v2/sessions/:id/runs` 的 `harnessProfile` 可为 `guided`（缺省）或 `freehand`。freehand 任务落库时带 `maxTurns=200`、工具白名单 `powershell_execute`；`prepare` 使用最小运行时提示，跳过 persona、工作区规则、任务插件与历史归档，但仍保留审批、沙箱、断点和多 Provider。设置页尚未暴露该选项，当前只供 API/实验调用。
+生产面已接一个显式入口：`POST /api/v2/sessions/:id/runs` 的 `harnessProfile` 可为 `guided`（缺省）或 `freehand`。freehand 任务落库时带 `maxTurns=200`、工具白名单 `powershell_execute`；`prepare` 使用最小运行时提示，跳过 persona、工作区规则、任务插件与历史归档，但仍保留审批、沙箱、断点和多 Provider。设置 → 高级 →「实验模式」已提供本机开关：只影响之后新建的任务，返工任务沿用原 run 的档位；开关状态存在浏览器 localStorage，不写入服务端配置。
 
 ## 稳定性边界
 

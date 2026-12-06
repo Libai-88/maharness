@@ -260,6 +260,18 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - 新增 `ui/e2e/run-inspector.spec.ts` 做浏览器级验收：mock 一条失败 run（部分验收、5 个工具、副作用 1/2/1/1、恢复点第 3 轮），断言摘要文案并输出 `test-results/run-inspector.png`、`run-inspector-summary.png`。
 - 截图验收发现两个问题并已修正：E2E 第一次跑的是旧 `dist`，摘要看不到 `usageStatus` 提示，重建后确认正常；4 列指标会把“未知 1”拆成两行，改成桌面 2×2 布局，并补上工具 `unknown` 计数（原先只显示总数/成功/失败/进行中）。
 
+### 2026-12-07 Freehand 设置开关
+
+把已存在但只在 API 层的 `harnessProfile` 接到设置页，仍保持“实验档、非默认”：
+
+- 新增 `ui/src/harness-profile.ts`：`guided | freehand` 的本机持久化，存 `localStorage`，默认 guided。
+- `设置 → 高级 → 实验模式` 新增开关与当前档位展示；文案明确只影响之后新建的任务，已有任务保持创建时档位。
+- `streamChat` 创建新任务时自动带 `harnessProfile`；返工（`reworkOfRunId`）不覆盖原任务档位，继续沿用后端 `create.ts` 的 `input.harnessProfile ?? rework?.harnessProfile` 逻辑。
+- 新增 3 个单测：默认 guided、设置 freehand 后透传、返工不覆盖；新增 `ui/e2e/freehand-toggle.spec.ts`，验证设置页开关后实际创建请求带 `harnessProfile: 'freehand'`。
+- 截图验收顺带发现全局 `Switch` 仍用 `data-checked/data-unchecked`，而 Radix 实际输出 `data-state=checked/unchecked`，导致开关视觉一直像关闭。已改为 `data-[state=checked]` / `data-[state=unchecked]`，开关勾选后显示深色轨道；这不是 Freehand 专属问题，主题等所有开关一起修正。
+- 为容纳新卡片，`ExperienceSettings` 把 AI 复盘的预算指标抽成 `ReviewBudgetGrid`，主函数回到阈值内；复杂度基线从 168 个文件降到 167，`ExperienceSettings` 已从基线移除。
+- 验证：UI 单测 16/16；`freehand-toggle` 与 `run-inspector` E2E 2/2；`settings-layout` E2E 25/25；`npm test` 1,584 / 1,583 pass / 1 skip / 0 fail；`check:quality` 全绿；`ui:build` 通过。
+
 ### 2026-12-06 治理口径修订
 
 - **不引入任务预算/超时治理**：不再用 p50/p95 校准 task deadline，也不给正常任务加 token/时间硬预算；这类限制会压缩工作空间。
