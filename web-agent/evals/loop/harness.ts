@@ -52,7 +52,7 @@ export type LoopConfig = {
   profile?: 'guided' | 'freehand';
   /** 每轮 history 副本里追加运行时 meter；缺省跟随 profile。 */
   agentMeter?: boolean;
-  /** 挂载按需 history_edit；缺省跟随 profile。 */
+  /** 显式 true/false 覆盖 profile；缺省跟随 profile（freehand 为 lazy）。 */
   agentHistoryEdit?: boolean;
   /** 模型轮次上限；缺省 guided=调用上限，freehand=200。 */
   maxTurns?: number;
@@ -117,6 +117,7 @@ function freehandPrompt(): string {
   return [
     '你是一个编码 agent。运行在一个最小框架里：一个循环把对话发给你，执行你调用的工具，并把结果追加回来。其他决策由你负责。',
     `可用工具：${shell}。工作目录是沙箱根；命令可设置 timeoutSec（默认 120 秒，最大 3600 秒）。`,
+    '工具调用必须走原生 tool_call 协议；不要把 tool_calls 写进正文 JSON。',
     '任务完成后不要调用工具，直接回复产物位置和验证结果；不要声称没有实际发生的执行或检查。',
   ].join('\n');
 }
@@ -132,11 +133,10 @@ async function buildRig(
 ): Promise<Rig> {
   const profile = config.profile ?? 'guided';
   const meter = config.agentMeter ?? profile === 'freehand';
-  const historyEdit = config.agentHistoryEdit ?? profile === 'freehand';
   const defaults = {
     sandboxRoot: workspace,
     ...(meter ? { 'agent.meter': true } : {}),
-    ...(historyEdit ? { 'agent.historyEdit': true } : {}),
+    ...(config.agentHistoryEdit === undefined ? {} : { 'agent.historyEdit': config.agentHistoryEdit }),
   };
   const kernel = new Kernel(config.root, defaults, { dataDir: join(dir, 'runtime'), userPluginsDir: join(dir, 'plugins') });
   // freehand 只挂 shell：技能、文件原语、任务插件都不注入，保持「一个 shell」的模型面。

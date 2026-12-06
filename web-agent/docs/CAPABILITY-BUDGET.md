@@ -30,13 +30,13 @@
 | --- | --- | --- |
 | 最大轮数 | 30 | 200 |
 | 工具目录 | `discover_tools` / `enable_tools` / `release_tools` 按需 | 不注入目录，直接暴露已挂载工具 |
-| 已挂载工具 | 8 原语 + 4 固定项 | shell + `recall_tool_result` + `history_edit` |
+| 已挂载工具 | 8 原语 + 4 固定项 | 首轮 shell + `recall_tool_result`；长会话（≥6 条）才加 `history_edit` |
 | 插件 persona | 全量 19 条 | 0 条，改用约 150 字运行时说明 |
-| meter / history_edit | 默认关 | 默认开 |
+| meter / history_edit | 默认关 | meter 开；history_edit 懒加载 |
 
 单条 PowerShell 命令的超时同时从 15s 默认 / 60s 上限，放宽为 **120s 默认 / 3600s 上限**；它是单次工具调用边界，不是任务 deadline。审批、沙箱、插件、断点、恢复语义都不因 profile 改变。
 
-`eval:loop` 用 `--profile freehand` 复现该模型面；2026-12-06 首轮 `edit-verify` 在本地双模型上 2/2 通过，首个请求 `tokensIn=1,717 / 1,921`（guided 18 个 case 的首轮均值是 7,314），说明固定开销明显下降。但工具面实际是 3 个（shell + recall + history_edit），首轮总 tokens 仍高于 800 的实验目标；该结果只覆盖 1 道题 × 1 轮，不能替代全量矩阵。
+`eval:loop` 用 `--profile freehand` 复现该模型面；`npm run probe:surface -- --profile freehand` 实测首轮 2 个工具、schema 424 tokens、persona 0 条。2026-12-06 8 题 A/B（2 个本地模型 × 1 轮，修复后复跑）中，guided 16/16、freehand 16/16；freehand 输入 tokens 少 7.4%，但耗时多 41.6%、输出 tokens 多 32.5%。初跑的两个失败已定位为“正文 JSON 工具调用”和“已批准命令失败被当成结果未知终止 run”，均已修复。首轮总 tokens 仍高于 800 的实验目标，说明剩余开销不只在工具 schema；详见 `plan/freehand-gap-2026-12.md`。
 
 ## 新增工具的门槛
 

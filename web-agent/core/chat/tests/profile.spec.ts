@@ -18,17 +18,17 @@ describe('harness profile', () => {
       id: 'guided',
       maxTurns: 30,
       toolCatalog: 'auto',
-      historyEdit: false,
+      historyEdit: 'off',
       meter: false,
     });
   });
 
-  test('freehand 只改模型面：200 轮、直接暴露工具、meter/history_edit 开', () => {
+  test('freehand 只改模型面：200 轮、直接暴露工具、history_edit 懒加载、meter 开', () => {
     assert.deepEqual(HARNESS_PROFILES.freehand, {
       id: 'freehand',
       maxTurns: 200,
       toolCatalog: 'none',
-      historyEdit: true,
+      historyEdit: 'lazy',
       meter: true,
     });
   });
@@ -39,10 +39,18 @@ describe('harness profile', () => {
     assert.equal(profileSettings({ harnessProfile: 'freehand' }, config({ 'agent.maxTurns': 12 })).maxTurns, 12);
   });
 
-  test('freehand 在 runId 存在时也不建工具目录，只暴露已挂载工具', () => {
-    const settings = profileSettings({ harnessProfile: 'freehand', runId: 'r1' }, config({}));
+  test('freehand 在 runId 存在时也不建工具目录，短会话不挂 history_edit', () => {
+    const settings = profileSettings({ harnessProfile: 'freehand', runId: 'r1', messages: { length: 2 } }, config({}));
     assert.equal(settings.useCatalog, false);
     assert.equal(settings.meterForce, true);
+    assert.equal(settings.historyEdit, false);
     assert.equal(profileSettings({ harnessProfile: 'freehand' }, config({ 'agent.historyEdit': false })).historyEdit, false);
+  });
+
+  test('freehand 长会话才挂 history_edit；显式 on 可强制提前挂载', () => {
+    const long = profileSettings({ harnessProfile: 'freehand', messages: { length: 6 } }, config({}));
+    assert.equal(long.historyEdit, true);
+    const forced = profileSettings({ harnessProfile: 'freehand', messages: { length: 2 } }, config({ 'agent.historyEdit': true }));
+    assert.equal(forced.historyEdit, true);
   });
 });

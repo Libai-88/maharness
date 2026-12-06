@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process';
 import { CommandProcesses, isolatedProcessEnvironment } from './processes';
 import type { Plugin, ToolContext, ToolSideEffect } from '../../kernel/core-sdk';
 import { adminToolDenied } from '../../kernel/core-sdk';
-import { normalizeTimeoutSec } from './timeout';
+import { commandFailureOutcome, normalizeTimeoutSec } from './timeout';
 /** 只读可执行程序 / cmdlet 别名（首 token 命中且**参数不含可执行构造**才免审批）。
  *
  * A1 修复要点：白名单从「够用就行」扩到「覆盖常用只读管道」，是因为新的判定规则要求
@@ -671,7 +671,7 @@ export default {
               ok: false,
               error: `命令退出码 ${r.code}${combined ? `：\n${combined}` : ''}`,
               data: { exitCode: r.code, output: combined, truncated },
-              failure: { code: 'COMMAND_EXIT_NONZERO', retryable: false, outcome: readOnly ? 'not_started' : 'unknown' },
+              failure: { code: 'COMMAND_EXIT_NONZERO', retryable: false, outcome: commandFailureOutcome(readOnly, r.stderr) },
             };
           } catch (err) {
             return {

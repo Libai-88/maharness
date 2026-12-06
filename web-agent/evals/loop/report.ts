@@ -292,7 +292,7 @@ export function writeSummary(report: Report, output: string): string {
     `- 轮次：每个目标 × 每题 ${report.repeat} 次；调用上限 ${report.maxCalls}`,
     `- Profile：${report.profile ?? 'guided'}`,
     `- Meter：${report.meter ? '开' : '关'}`,
-    `- History edit：${report.historyEdit ? '开' : '关'}`,
+    `- History edit：${report.historyEdit ? (report.profile === 'freehand' ? '开（lazy，会话≥6 条才挂）' : '开') : '关'}`,
     `- 时间：${report.startedAt} → ${report.finishedAt}`,
     '',
   ];

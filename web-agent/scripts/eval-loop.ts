@@ -49,7 +49,8 @@ const maxCalls = Math.max(4, Number(arg('--max-calls') ?? process.env.EVAL_MAX_C
 const caseTimeoutMs = Math.max(30_000, Number(arg('--timeout') ?? process.env.EVAL_CASE_TIMEOUT_MS) || 240_000);
 const requestTimeoutMs = Math.max(15_000, Number(process.env.EVAL_REQUEST_TIMEOUT_MS) || 180_000);
 const meter = (arg('--meter') ?? process.env.EVAL_METER ?? 'off').toLowerCase() === 'on';
-const historyEdit = (arg('--history-edit') ?? process.env.EVAL_HISTORY_EDIT ?? 'off').toLowerCase() === 'on';
+const historyEditRaw = arg('--history-edit') ?? process.env.EVAL_HISTORY_EDIT;
+const historyEdit = historyEditRaw?.toLowerCase() === 'on';
 const profileArg = (arg('--profile') ?? process.env.EVAL_PROFILE ?? 'guided').toLowerCase();
 if (profileArg !== 'guided' && profileArg !== 'freehand') {
   console.error('[eval:loop] --profile / EVAL_PROFILE 只能是 guided 或 freehand。');
@@ -57,7 +58,7 @@ if (profileArg !== 'guided' && profileArg !== 'freehand') {
 }
 const profile = profileArg === 'freehand' ? 'freehand' : 'guided';
 const meterOn = meter || profile === 'freehand';
-const historyEditOn = historyEdit || profile === 'freehand';
+const historyEditOn = historyEditRaw === undefined ? profile === 'freehand' : historyEdit;
 const maxTurns = Number(arg('--max-turns') ?? process.env.EVAL_MAX_TURNS) || undefined;
 const targetsPath = arg('--targets') ?? process.env.EVAL_TARGETS;
 
@@ -104,7 +105,7 @@ const config: LoopConfig = {
   caseTimeoutMs,
   profile,
   agentMeter: meterOn,
-  agentHistoryEdit: historyEditOn,
+  agentHistoryEdit: historyEditRaw === undefined ? undefined : historyEdit,
   ...(maxTurns === undefined ? {} : { maxTurns }),
 };
 const startedAt = new Date().toISOString();

@@ -60,13 +60,12 @@ maharness 实测（`npm run probe:surface`，2026-12-06）：
 - persona：19 条 / 5,604 字符
 - 基础提示：360 字符
 
-对 18 个 `eval:loop` case 的首个 `llm_call.tokensIn` 统计：
+同题对照（8 题 × 2 个本地模型，2026-12-06）更能说明首轮固定开销：
 
-- 最低：2,957 tokens
-- 平均：7,314 tokens
-- 最高：21,897 tokens（长上下文题）
+- `guided`：deepseek-flash 首轮 3,126–3,280；never-stuck 2,972–3,103 或 21,738–21,901（后者含 19.3–20.5K 的上游缓存前缀）。
+- `freehand`（最终复跑）：deepseek-flash 首轮 1,743–1,794；never-stuck 20,665–20,722，其中 19.3–19.8K 是同一层上游缓存，扣掉后约 0.8–1.4K。
 
-这不是同题同模型的严格对照（Freehand 的 0.35K 是任务前，maharness 的最低值是首轮请求），但量级差足够明确：**maharness 的固定开销至少是 Freehand 的 8 倍左右**。
+可归因到 harness 的对照应看 deepseek-flash：首轮从约 **3.2K 降到 1.77K**，降幅约 **45%**；但仍高于 800 目标。此前把 21.9K 当成“maharness 固定开销”是错的——其中混入了 provider 缓存前缀，不能据此说“至少 8 倍”。
 
 ### 2.2 persona 是最大的一块
 
@@ -260,13 +259,19 @@ P0 的决策规则：
 
 **P0 进展（2026-12-06）**：契约、eval 开关、命令超时已落代码，默认仍 `guided`。
 
-- `core/chat/profile.ts`：`guided` = 30 轮 / 按需目录 / meter、history_edit 关；`freehand` = 200 轮 / 直接暴露工具 / meter、history_edit 开。
+- `core/chat/profile.ts`：`guided` = 30 轮 / 按需目录 / meter、history_edit 关；`freehand` = 200 轮 / 直接暴露工具 / meter 开、history_edit 懒加载（会话 ≥6 条才挂）。
 - `RunOptions.harnessProfile` 已接入 `AgentRunner`；显式 `maxTurns` 与配置仍优先，profile 只补缺省值。
 - `powershell_execute.timeoutSec` 已改为默认 120s、上限 3,600s；底层 `runPowershell` 的取消/进程树测试未改，新增 `normalizeTimeoutSec` 单测。
 - `eval:loop --profile freehand` 已可用；freehand 只挂 `powershell`，不挂 skills/tools-fs/任务插件，prompt 用约 150 字运行时说明。
-- 首轮实测（`edit-verify`，本地双模型 × 1 轮）：2/2 通过，4–5 次调用，65.1s / 25.4s；首个请求 `tokensIn=1,717`（never-stuck）与 `1,921`（deepseek-flash），guided 18 case 均值 7,314。报告目录：`evals/reports/loop-matrix/2026-12-06T10-12-44-134Z/`。
-- 仍未达标：首轮总 tokens 仍高于 ≤800 目标；实际工具面是 shell + `recall_tool_result` + `history_edit` = 3 个，不是 ≤2。下一刀应把 `history_edit` 改成按需加载，并拆 system / tool schema 的固定开销再收。
-- 尚未完成：9 题全量 A/B、重复调用熔断、`history_edit` v2、外部基准；当前不能据 1 题结果宣布追平。
+- `probe:surface --profile freehand`：首轮 **2 个工具**（`powershell_execute` + `recall_tool_result`），schema **424 tokens**，persona **0 条**；guided 仍是 12 个工具 / 2,154 tokens / 19 条 persona。
+- 首轮实测（`edit-verify`，本地双模型 × 1 轮）：2/2 通过，5 次调用，89.4s / 27.0s；首个请求 `tokensIn=1,557`（never-stuck）与 `1,747`（deepseek-flash），比 history_edit 常驻版再降 160–174，但仍高于 ≤800 目标。报告目录：`evals/reports/loop-matrix/2026-12-06T11-13-24-312Z/`。
+- 8 题 A/B 初跑（排除 `tool-discovery`，2 个本地模型 × 1 轮）：`guided` 16/16，平均 5.8 calls，总耗时 419.1s，`tokensIn=1,083,446`、`tokensOut=16,397`；`freehand` 15/16，平均 5.4 calls，总耗时 704.2s，`tokensIn=861,791`（-20.5%）、`tokensOut=33,502`（+104%）。报告：`ab-guided-2026-12-06/`、`ab-freehand-2026-12-06/`。
+- 第 1 个失败是 `magpie-never-stuck · change-request`：模型把工具调用写成正文 JSON，未走原生 `tool_call`，1 次调用即结束。根因是 freehand prompt 漏了“原生 tool_call”这一句；补上后单题复跑 2/2 通过。报告：`ab-freehand-fix-2026-12-06/`。
+- 第 2 个失败在修复后复跑中出现：`long-context-stress` 的 PowerShell 命令因语法错误退出 1，`powershell_execute` 把“已批准的非只读命令失败”标成 `outcome=unknown`，agent 按“结果未知”直接终止 run。已改为：解析错误 `not_started`，其余已执行命令 `applied`，把错误回给模型自查而不是终止任务；定向复跑 `change-request + long-context-stress` 2/2 通过。报告：`ab-freehand-fix2-2026-12-06/`。
+- 修复后最终 16/16 通过，平均 5.0 calls，总耗时 593.4s，`tokensIn=1,003,436`（比 guided -7.4%）、`tokensOut=21,729`（+32.5%）。deepseek-flash 单模型：8/8，输入 198,802（比 guided -35.1%），耗时 223.1s（+66%）。报告：`ab-freehand-final-2026-12-06/`。
+- 结论：freehand 通过率达到 guided 的 100%，满足 P0 的 80% 下限；输入 token 在 deepseek-flash 上明显下降，但整体耗时 +41.6%、输出 token +32.5%。这不是“全面胜出”，是“通过率不掉、模型面更小，但更慢更啰嗦”。耗时受本地 group 模型波动影响，不能当作严格性能结论。
+- 仍未达标：工具面已到 2 个，但首轮总 tokens 仍高；deepseek-flash 1,743–1,794，未到 ≤800。剩余固定开销主要在 shell schema 之外的 system/服务端上下文与运行时 meter，需要下一轮拆账，不能把 424 tokens 的 schema 当成全部。
+- 尚未完成：9 题同口径 A/B（`tool-discovery` 依赖任务插件，freehand 不挂）、重复调用熔断、`history_edit` v2、外部基准；当前不能据 8 题结果宣布追平。
 
 ### P1：上下文所有权与能力 persona（3–5 天）
 
@@ -288,14 +293,14 @@ P0 的决策规则：
 | 指标 | 目标 | 说明 |
 | --- | --- | --- |
 | freehand 首轮可见工具 | ≤ 2 | shell + recall |
-| freehand 首轮 schema | ≤ 400 tokens | 当前 2,153 |
-| freehand 首轮总 tokens | ≤ 800 | 当前最低 2,957 |
-| persona 注入 | 0 条（freehand） | 当前 19 条 / 5,604 字符 |
-| 单命令超时 | 模型可设到 3,600s | 当前硬上限 60s |
-| maxTurns | 200（可到 1000） | 当前 30 |
+| freehand 首轮 schema | ≤ 400 tokens | 当前 424，略高于目标 |
+| freehand 首轮总 tokens | ≤ 800 | 当前最低 1,557；deepseek 1,723–1,774，仍高于目标 |
+| persona 注入 | 0 条（freehand） | 当前 0 条（guided 仍 19 条 / 5,604 字符） |
+| 单命令超时 | 模型可设到 3,600s | 当前已到 3,600s |
+| maxTurns | 200（可到 1000） | 当前 200 |
 | 重复调用熔断 | 连续 3 次同工具+同参数+同结果 | 新增，0 关闭 |
 | 安全回归 | 0 | 审批、沙箱、SSRF、密钥保护不变 |
-| 外部基准 | 至少 1 个子集有基线 | 当前只有自建 9 题 |
+| 外部基准 | 至少 1 个子集有基线 | 当前只有自建 8 题 A/B |
 
 注意：`freehand` 的 0.35K 是 Freehand 的公开口径，maharness 不应追求“数字一样”，而应追求**同模型、同任务下不因固定开销显著吃亏**。
 
@@ -334,10 +339,11 @@ feat(chat): introduce harness profile contract
 
 ## 9. 证据与复现
 
-- 首轮工具面：`cd web-agent && npm run probe:surface`
-  - 当前输出：`activeTools=12`、`activeSchemaTokens=2153`、`personaCount=19`、`personaChars=5604`
-- 首轮 token：读取 `evals/reports/loop-matrix/2026-12-05T17-35-24-220Z/cases/*/runtime/traces/*.jsonl` 的第一条 `llm_call.tokensIn`
-  - 18 个 case：min 2,957 / avg 7,314 / max 21,897
+- 首轮工具面：`cd web-agent && npm run probe:surface`，freehand 加 `--profile freehand`
+  - guided：`activeTools=12`、`activeSchemaTokens=2153`、`personaCount=19`、`personaChars=5604`
+  - freehand：`activeTools=2`、`activeSchemaTokens=424`、`personaCount=0`
+- 8 题 A/B：`evals/reports/ab-guided-2026-12-06/`、`evals/reports/ab-freehand-2026-12-06/`、最终 `evals/reports/ab-freehand-final-2026-12-06/`
+- 两个失败修复验证：`evals/reports/ab-freehand-fix-2026-12-06/`（原生 tool_call）、`evals/reports/ab-freehand-fix2-2026-12-06/`（命令失败不终止）
 - Freehand 运行时说明：`https://raw.githubusercontent.com/microsoft/FreeHand/main/src/freehand/prompt.md`
 - Freehand 运行时参数：`https://raw.githubusercontent.com/microsoft/FreeHand/main/src/freehand/runtime/agent.py`
 - Freehand README（0.35K、1 tool、benchmark、弱模型反转）：`https://github.com/microsoft/FreeHand`

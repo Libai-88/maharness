@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createToolCatalog, DEFAULT_SURFACE, toolCatalogBudget } from '../kernel/tool-discovery';
 import { estimateTokens } from '../kernel/tokens';
+import { createResultTool } from '../core/chat/result-tool';
 
 const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = mkdtempSync(join(tmpdir(), 'mh-surface-'));
@@ -18,28 +19,34 @@ const userPluginsDir = join(dataDir, 'plugins');
 mkdirSync(userPluginsDir, { recursive: true });
 process.env.AGENT_ROOT = rootDir;
 
+const profileArg = process.argv.indexOf('--profile') >= 0 ? process.argv[process.argv.indexOf('--profile') + 1] : 'guided';
+const freehand = profileArg === 'freehand';
+
 const kernel = new Kernel(rootDir, {}, { dataDir, userPluginsDir });
 await kernel.start();
 
-const tools = kernel.plugins.capabilities('tool').map((cap) => cap.tool);
+const authorized = kernel.plugins.capabilities('tool').map((cap) => cap.tool);
+const tools = freehand ? authorized.filter((tool) => tool.name === 'powershell_execute') : authorized;
 const schemaTokens = (tool: (typeof tools)[number]) =>
   estimateTokens(JSON.stringify({ name: tool.name, description: tool.description, parameters: tool.parameters }));
 const contextWindow = 60_000;
 const budget = toolCatalogBudget(contextWindow);
-const active = createToolCatalog(tools, [], budget);
+const active = freehand ? [...tools, createResultTool()] : createToolCatalog(tools, [], budget);
 
-const personae = kernel.plugins.capabilities('persona').map((cap) => cap.persona);
+const personae = freehand ? [] : kernel.plugins.capabilities('persona').map((cap) => cap.persona);
 const personaChars = personae.reduce((sum, persona) => sum + (persona.content ?? '').length, 0);
 
 const surfaceNames = active.map((tool) => tool.name).sort();
+const maxTools = freehand ? 2 : 12;
 const report = {
+  profile: freehand ? 'freehand' : 'guided',
   defaultSurface: [...DEFAULT_SURFACE],
   authorizedTools: tools.length,
   authorizedSchemaTokens: tools.reduce((sum, tool) => sum + schemaTokens(tool), 0),
   budgetTokens: budget,
   activeTools: active.length,
   activeSchemaTokens: active.reduce((sum, tool) => sum + schemaTokens(tool), 0),
-  exceededBudget: active.length > 12,
+  exceededBudget: active.length > maxTools,
   personaCount: personae.length,
   personaChars,
   exceededPersonaBudget: personaChars > 6000,

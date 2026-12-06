@@ -5,10 +5,14 @@
  * 默认 guided 必须保持原行为；freehand 是显式实验档，用来对齐 Microsoft FreeHand
  * 「一个 shell、少提示、长任务」的模型面，不替代生产默认。
  */
-type ProfileRun = { harnessProfile?: 'guided' | 'freehand'; maxTurns?: number; runId?: string };
+type ProfileRun = { harnessProfile?: 'guided' | 'freehand'; maxTurns?: number; runId?: string; messages?: { length: number } };
 type ConfigSource = { get<T>(key: string, fallback?: T): T };
 
 export type HarnessProfileId = 'guided' | 'freehand';
+export type HistoryEditMode = 'off' | 'on' | 'lazy';
+
+/** 会话起始消息数达到该值才挂 history_edit；避免短任务首轮多一个工具。 */
+export const LAZY_HISTORY_EDIT_AT = 6;
 
 export type HarnessProfile = {
   id: HarnessProfileId;
@@ -16,15 +20,15 @@ export type HarnessProfile = {
   maxTurns: number;
   /** auto = 按需工具目录；none = 直接暴露已挂载工具，不注入 discover/enable/release。 */
   toolCatalog: 'auto' | 'none';
-  /** 是否默认挂载 history_edit（模型自管上下文）。 */
-  historyEdit: boolean;
+  /** off / on / lazy：lazy 只在会话已有一定历史时挂载 history_edit。 */
+  historyEdit: HistoryEditMode;
   /** 是否默认在每轮尾部回填 meter（运行时事实）。 */
   meter: boolean;
 };
 
 export const HARNESS_PROFILES: Record<HarnessProfileId, HarnessProfile> = {
-  guided: { id: 'guided', maxTurns: 30, toolCatalog: 'auto', historyEdit: false, meter: false },
-  freehand: { id: 'freehand', maxTurns: 200, toolCatalog: 'none', historyEdit: true, meter: true },
+  guided: { id: 'guided', maxTurns: 30, toolCatalog: 'auto', historyEdit: 'off', meter: false },
+  freehand: { id: 'freehand', maxTurns: 200, toolCatalog: 'none', historyEdit: 'lazy', meter: true },
 };
 
 /** 未知/缺省一律回落到 guided，避免配置拼写错误把生产切到实验档。 */
@@ -38,9 +42,11 @@ export function profileSettings(
   config: ConfigSource,
 ): { maxTurns: number; historyEdit: boolean; useCatalog: boolean; meterForce: boolean | undefined } {
   const profile = resolveHarnessProfile(opts.harnessProfile);
+  const configuredEdit = config.get<boolean>('agent.historyEdit');
+  const editMode = configuredEdit === true ? 'on' : configuredEdit === false ? 'off' : profile.historyEdit;
   return {
     maxTurns: opts.maxTurns ?? config.get<number>('agent.maxTurns') ?? profile.maxTurns,
-    historyEdit: config.get<boolean>('agent.historyEdit') ?? profile.historyEdit,
+    historyEdit: editMode === 'on' || (editMode === 'lazy' && (opts.messages?.length ?? 0) >= LAZY_HISTORY_EDIT_AT),
     useCatalog: Boolean(opts.runId) && profile.toolCatalog !== 'none',
     meterForce: profile.meter ? true : undefined,
   };
