@@ -258,6 +258,16 @@ P0 的决策规则：
 - 通过率不低于 `guided` 的 80%（9 题中最多掉 1 题）；
 - 若通过率明显下降，保留 `guided` 默认，只把超时/轮数改进合入。
 
+**P0 进展（2026-12-06）**：契约、eval 开关、命令超时已落代码，默认仍 `guided`。
+
+- `core/chat/profile.ts`：`guided` = 30 轮 / 按需目录 / meter、history_edit 关；`freehand` = 200 轮 / 直接暴露工具 / meter、history_edit 开。
+- `RunOptions.harnessProfile` 已接入 `AgentRunner`；显式 `maxTurns` 与配置仍优先，profile 只补缺省值。
+- `powershell_execute.timeoutSec` 已改为默认 120s、上限 3,600s；底层 `runPowershell` 的取消/进程树测试未改，新增 `normalizeTimeoutSec` 单测。
+- `eval:loop --profile freehand` 已可用；freehand 只挂 `powershell`，不挂 skills/tools-fs/任务插件，prompt 用约 150 字运行时说明。
+- 首轮实测（`edit-verify`，本地双模型 × 1 轮）：2/2 通过，4–5 次调用，65.1s / 25.4s；首个请求 `tokensIn=1,717`（never-stuck）与 `1,921`（deepseek-flash），guided 18 case 均值 7,314。报告目录：`evals/reports/loop-matrix/2026-12-06T10-12-44-134Z/`。
+- 仍未达标：首轮总 tokens 仍高于 ≤800 目标；实际工具面是 shell + `recall_tool_result` + `history_edit` = 3 个，不是 ≤2。下一刀应把 `history_edit` 改成按需加载，并拆 system / tool schema 的固定开销再收。
+- 尚未完成：9 题全量 A/B、重复调用熔断、`history_edit` v2、外部基准；当前不能据 1 题结果宣布追平。
+
 ### P1：上下文所有权与能力 persona（3–5 天）
 
 1. `history_edit` v2：`replace` / `delete` / `insert` / `rewrite`，带 tool-call 配对校验、last-good 回退、审计副本。
@@ -302,6 +312,8 @@ P0 的决策规则：
 ---
 
 ## 8. 建议的第一个 commit
+
+> 原始拆分建议保留作决策记录；实际 P0 已把契约、freehand surface/timeout 一起落地，结果见 5.P0 进展。
 
 先做“不改变默认行为”的契约层：
 

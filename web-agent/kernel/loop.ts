@@ -160,7 +160,7 @@ export interface RunOptions {
   /** 当前 principal 角色：DB token 的 admin/member/readonly；缺省视为本机管理员。 */
   principalRole?: 'admin' | 'member' | 'readonly';
   signal?: AbortSignal;
-  maxTurns?: number;
+  maxTurns?: number; harnessProfile?: 'guided' | 'freehand'; // 模型面档位：缺省 guided；freehand 只收敛工具面/提示，不改变审批与沙箱。
   /** 备用 provider（失败恢复）：主 provider 重试后仍失败时依次尝试，LLM 不必面对 error 500 */
   fallbackProviders?: ProviderDef[];
   /** 父 Trace 步骤 id（span 树）：子代理/并行等子任务的全部步骤挂到调用方工具步骤下，

@@ -13,6 +13,7 @@ import { validateAgainstSchema, validateToolArguments } from '../../kernel/core-
 import { resultStore, sessionKeyOf } from './result-store';
 import { withMeter } from './meter';
 import { withHistoryEdit } from './history-edit'; import { isFinalTurn } from './final-turn';import { estimateCost, pricesFor } from './provider';
+import { profileSettings } from './profile';
 import { noteProviderFailure, noteProviderSuccess, isAbortError, TaskStoppedError, isProviderCircuitOpen } from './provider-health';
 import { type ApprovalBoard, globalApprovalBoard } from './approvals';
 import type {
@@ -148,8 +149,7 @@ export class AgentRunner {
     // L1 会话级缓存作用域：优先使用调用方传入的稳定会话标识（session.id），
     // 缺省用 traceId（每次 run 唯一 → 天然隔离，子代理不串答案）
     const cacheScope = opts.scope ?? traceId;
-    // 物理执行轮数上限不随会话意图调整。
-    const maxTurns = opts.maxTurns ?? this.kernel.config.get<number>('agent.maxTurns', 30);
+    const { maxTurns, historyEdit, useCatalog, meterForce } = profileSettings(opts, this.kernel.config); // 模型面档位只补缺省值；显式 maxTurns / 配置优先。
     const systemPrompt = opts.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
     const emitHook = async (type: string, data: AgentHookCtx) => {
       await this.emitHook(type, data);
@@ -211,7 +211,7 @@ export class AgentRunner {
       typeof this.kernel.plugins.tools === 'function'
         ? this.kernel.plugins.tools()
         : this.kernel.plugins.capabilities('tool').map((c) => c.tool);
-    const availableTools = withHistoryEdit([...(opts.tools ?? tools)], history, this.kernel.config.get<boolean>('agent.historyEdit', false));
+    const availableTools = withHistoryEdit([...(opts.tools ?? tools)], history, historyEdit);
     const existingReader = availableTools.find((tool) => tool.name === 'recall_tool_result');
     if (existingReader && !isResultTool(existingReader)) throw new Error('TOOL_DEFINITION_CONFLICT: recall_tool_result');
     if (!existingReader) availableTools.push(createResultTool());
@@ -219,7 +219,7 @@ export class AgentRunner {
       if (availableTools.some((existing) => existing.name === tool.name)) throw new Error('TOOL_DEFINITION_CONFLICT: ' + tool.name);
       availableTools.push(tool);
     }
-    const toolDefs = opts.runId
+    const toolDefs = useCatalog
       ? createToolCatalog(
           availableTools.map(annotateToolDef),
           opts.restoredEnabledTools ?? [],
@@ -667,7 +667,7 @@ export class AgentRunner {
       try {
         // 发送序列保留 OpenAI 工具协议：assistant.tool_calls 与 tool.tool_call_id 原样传递，
         // 让模型能看见真实工具结果；跨 run 组装侧同样不做二次转换。
-        const sendHistory = withMeter(llmCtx.history, { turn: turn + 1, turnOffset: opts.turnOffset, maxTurns, history: llmCtx.history, schemas: schemasForCall, provider, costUsd: restoredCost + totalCost, budgetUsd: costBudget, toolCalls: runStats.toolResults.length, startedAt: opts.startedAt }, this.kernel);
+        const sendHistory = withMeter(llmCtx.history, { turn: turn + 1, turnOffset: opts.turnOffset, maxTurns, history: llmCtx.history, schemas: schemasForCall, provider, costUsd: restoredCost + totalCost, budgetUsd: costBudget, toolCalls: runStats.toolResults.length, startedAt: opts.startedAt }, this.kernel, meterForce);
         // L3 前缀复用统计：与上一轮调用共享的公共前缀 token（provider KV cache 直接命中）
         if (lastHistory) {
           const shared = sharedPrefixTokens(lastHistory, sendHistory);

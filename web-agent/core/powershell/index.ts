@@ -5,13 +5,13 @@
  *     才免审批直接执行；任一段非白名单 → 弹审批卡片等待用户批准（C2/H1）
  *  2. 黑名单兜底：白名单命中但整条命令含危险模式（如 Invoke-Expression）→ 仍需审批
  *  3. cwd 锚定沙箱根：进程工作目录固定在 tctx.sandboxRoot（不再全盘游走）
- *  4. 超时自动杀进程树（默认 15s，上限 60s）；输出截断 8KB，UTF-8，Trace 全程审计
+ *  4. 超时自动杀进程树（默认 120s，上限 3600s）；输出截断 8KB，UTF-8，Trace 全程审计
  */
 import { spawn } from 'node:child_process';
 import { CommandProcesses, isolatedProcessEnvironment } from './processes';
 import type { Plugin, ToolContext, ToolSideEffect } from '../../kernel/core-sdk';
 import { adminToolDenied } from '../../kernel/core-sdk';
-
+import { normalizeTimeoutSec } from './timeout';
 /** 只读可执行程序 / cmdlet 别名（首 token 命中且**参数不含可执行构造**才免审批）。
  *
  * A1 修复要点：白名单从「够用就行」扩到「覆盖常用只读管道」，是因为新的判定规则要求
@@ -597,7 +597,7 @@ export default {
         costHint: 'medium',
         sideEffect: 'irreversible',
         approval: true,
-        limits: '命令超时 60s；只读命令免审批，写入/安装/删除类需用户审批',
+        limits: '单条命令超时默认 120s、最大 3600s；只读命令免审批，写入/安装/删除类需用户审批',
         output: '{exitCode, output, truncated}；output 合并 stdout/stderr，exitCode=0 表示成功；非零退出可能已产生副作用',
         outputSchema: {
           type: 'object',
@@ -614,7 +614,7 @@ export default {
           type: 'object',
           properties: {
             command: { type: 'string', description: 'PowerShell 命令（一行或分号分隔）' },
-            timeoutSec: { type: 'number', description: '超时秒数（默认 15，最大 60）' },
+            timeoutSec: { type: 'number', description: '超时秒数（默认 120，最大 3600）' },
           },
           required: ['command'],
         },
@@ -631,7 +631,7 @@ export default {
           if (denied) return { ok: false, error: denied };
           const command = String(args.command ?? '').trim();
           if (!command) return { ok: false, error: '命令不能为空' };
-          const timeoutSec = Math.min(Math.max(Number(args.timeoutSec) || 15, 1), 60);
+          const timeoutSec = normalizeTimeoutSec(args.timeoutSec);
 
           const { needsApproval, reason } = assessCommand(command);
           const readOnly = !needsApproval;

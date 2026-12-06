@@ -48,11 +48,13 @@ export type LoopConfig = {
   requestTimeoutMs: number;
   maxCalls: number;
   caseTimeoutMs: number;
-  /** 每轮 history 副本里追加运行时 meter；默认 false。 */
+  /** 模型面档位；默认 guided，保持既有评测口径。 */
+  profile?: 'guided' | 'freehand';
+  /** 每轮 history 副本里追加运行时 meter；缺省跟随 profile。 */
   agentMeter?: boolean;
-  /** 挂载按需 history_edit；默认 false。 */
+  /** 挂载按需 history_edit；缺省跟随 profile。 */
   agentHistoryEdit?: boolean;
-  /** 模型轮次上限；默认与调用上限相同。用于单独压测「被迫收尾」。 */
+  /** 模型轮次上限；缺省 guided=调用上限，freehand=200。 */
   maxTurns?: number;
 };
 
@@ -109,6 +111,16 @@ function basePrompt(kernel: Kernel): string {
   ].join('\n\n');
 }
 
+/** Freehand 档的最小运行时说明：不注入插件 persona，只留工作方式与工具事实。 */
+function freehandPrompt(): string {
+  const shell = process.platform === 'win32' ? 'powershell_execute' : 'bash';
+  return [
+    '你是一个编码 agent。运行在一个最小框架里：一个循环把对话发给你，执行你调用的工具，并把结果追加回来。其他决策由你负责。',
+    `可用工具：${shell}。工作目录是沙箱根；命令可设置 timeoutSec（默认 120 秒，最大 3600 秒）。`,
+    '任务完成后不要调用工具，直接回复产物位置和验证结果；不要声称没有实际发生的执行或检查。',
+  ].join('\n');
+}
+
 async function buildRig(
   workspace: string,
   dir: string,
@@ -118,13 +130,17 @@ async function buildRig(
   task: TaskPack,
   callLimit: number,
 ): Promise<Rig> {
+  const profile = config.profile ?? 'guided';
+  const meter = config.agentMeter ?? profile === 'freehand';
+  const historyEdit = config.agentHistoryEdit ?? profile === 'freehand';
   const defaults = {
     sandboxRoot: workspace,
-    ...(config.agentMeter ? { 'agent.meter': true } : {}),
-    ...(config.agentHistoryEdit ? { 'agent.historyEdit': true } : {}),
+    ...(meter ? { 'agent.meter': true } : {}),
+    ...(historyEdit ? { 'agent.historyEdit': true } : {}),
   };
   const kernel = new Kernel(config.root, defaults, { dataDir: join(dir, 'runtime'), userPluginsDir: join(dir, 'plugins') });
-  const plugins = [...new Set(['skills', 'tools-fs', 'powershell', ...(task.plugins ?? [])])];
+  // freehand 只挂 shell：技能、文件原语、任务插件都不注入，保持「一个 shell」的模型面。
+  const plugins = profile === 'freehand' ? ['powershell'] : [...new Set(['skills', 'tools-fs', 'powershell', ...(task.plugins ?? [])])];
   for (const plugin of plugins) {
     await kernel.plugins.register(join(config.root, 'core', plugin));
     await kernel.plugins.enable(plugin);
@@ -154,9 +170,10 @@ async function buildRig(
       messages: [],
       tools,
       traceId: '',
-      maxTurns: config.maxTurns ?? callLimit,
+      harnessProfile: profile,
+      maxTurns: config.maxTurns ?? (profile === 'freehand' ? 200 : callLimit),
       contextWindow: 60000,
-      systemPrompt: basePrompt(kernel),
+      systemPrompt: profile === 'freehand' ? freehandPrompt() : basePrompt(kernel),
     }),
     runner: () => {
       const runner = new AgentRunner(kernel, kernel.bus);

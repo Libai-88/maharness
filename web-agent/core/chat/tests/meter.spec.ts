@@ -46,4 +46,11 @@ describe('meter', () => {
     assert.equal(sent.length, 2);
     assert.equal(sent.at(-1)?.context?.source, 'runtime-meter');
   });
+
+  test('force 优先于配置：配置关也能按 profile 开启', () => {
+    const history: LLMMessage[] = [{ role: 'user', content: 'hi' }];
+    const sent = withMeter(history, state(history), kernel(false), true);
+    assert.equal(sent.length, 2);
+    assert.match(sent.at(-1)?.content ?? '', /环境状态/);
+  });
 });

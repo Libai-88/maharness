@@ -61,7 +61,12 @@ node --import tsx scripts/eval-loop.ts --cases interrupt-resume --repeat 3 --max
 # A/B：运行时 meter / 按需 history_edit（默认都关）
 node --import tsx scripts/eval-loop.ts --cases long-context-stress --repeat 3 --meter on
 node --import tsx scripts/eval-loop.ts --cases long-context-stress --repeat 3 --history-edit on
+
+# Freehand 模型面：只挂 powershell，无插件 persona，200 轮，meter/history_edit 默认开
+node --import tsx scripts/eval-loop.ts --targets evals\targets.json --profile freehand --cases edit-verify --repeat 1
 ```
+
+`--profile freehand` 会跳过 `task.plugins` 和 skills/tools-fs，只保留 shell；需要 document 等任务插件的题（如 `tool-discovery`）不应在 freehand 下当作同口径比较。
 
 目标文件只允许连接信息。`maxCalls`、`timeoutMs`、`requestTimeoutMs`、`checks`、`acceptance` 等验收字段一旦出现在 target 上，
 加载器会直接拒绝：任务包是唯一验收来源，不能因为模型等级不同放宽判据。报告为 schema 3，

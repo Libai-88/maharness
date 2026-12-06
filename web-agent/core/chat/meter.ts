@@ -25,8 +25,8 @@ const compact = (value: number) => (value >= 1000 ? `${(value / 1000).toFixed(1)
 const money = (value: number) => `$${value.toFixed(value < 0.1 ? 4 : 2)}`;
 const duration = (ms: number) => `${Math.floor(ms / 60_000)}m${String(Math.floor((ms % 60_000) / 1000)).padStart(2, '0')}s`;
 
-export function meterMessage(state: MeterState, kernel: ConfigSource): LLMMessage | null {
-  if (!kernel.config.get<boolean>('agent.meter', false)) return null;
+export function meterMessage(state: MeterState, kernel: ConfigSource, force?: boolean): LLMMessage | null {
+  if (!(force ?? kernel.config.get<boolean>('agent.meter', false))) return null;
   const window = kernel.config.get<number>('context.maxTokens', 60_000);
   const contextTokens = countMessageTokens(state.history, state.provider.tokenizer) + estimateTokens(JSON.stringify(state.schemas));
   const parts = [
@@ -43,8 +43,8 @@ export function meterMessage(state: MeterState, kernel: ConfigSource): LLMMessag
   };
 }
 
-/** 返回本次请求专用的 history 副本；关闭时原样返回，零拷贝零开销。 */
-export function withMeter(history: LLMMessage[], state: MeterState, kernel: ConfigSource): LLMMessage[] {
-  const message = meterMessage(state, kernel);
+/** 返回本次请求专用的 history 副本；关闭时原样返回，零拷贝零开销。force 优先于配置。 */
+export function withMeter(history: LLMMessage[], state: MeterState, kernel: ConfigSource, force?: boolean): LLMMessage[] {
+  const message = meterMessage(state, kernel, force);
   return message ? [...history, message] : history;
 }

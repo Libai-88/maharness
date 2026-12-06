@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TASKS } from '../evals/tasks';
-import { runCase, type Sample } from '../evals/loop/harness';
+import { runCase, type LoopConfig, type Sample } from '../evals/loop/harness';
 import { buildReport, writeSummary, type Report } from '../evals/loop/report';
 import { loadTargetsFile, targetsFromLegacyEnv, type EvalTarget } from '../evals/loop/targets';
 
@@ -50,6 +50,14 @@ const caseTimeoutMs = Math.max(30_000, Number(arg('--timeout') ?? process.env.EV
 const requestTimeoutMs = Math.max(15_000, Number(process.env.EVAL_REQUEST_TIMEOUT_MS) || 180_000);
 const meter = (arg('--meter') ?? process.env.EVAL_METER ?? 'off').toLowerCase() === 'on';
 const historyEdit = (arg('--history-edit') ?? process.env.EVAL_HISTORY_EDIT ?? 'off').toLowerCase() === 'on';
+const profileArg = (arg('--profile') ?? process.env.EVAL_PROFILE ?? 'guided').toLowerCase();
+if (profileArg !== 'guided' && profileArg !== 'freehand') {
+  console.error('[eval:loop] --profile / EVAL_PROFILE 只能是 guided 或 freehand。');
+  process.exit(2);
+}
+const profile = profileArg === 'freehand' ? 'freehand' : 'guided';
+const meterOn = meter || profile === 'freehand';
+const historyEditOn = historyEdit || profile === 'freehand';
 const maxTurns = Number(arg('--max-turns') ?? process.env.EVAL_MAX_TURNS) || undefined;
 const targetsPath = arg('--targets') ?? process.env.EVAL_TARGETS;
 
@@ -88,14 +96,15 @@ const output = resolve(root, process.env.EVAL_REPORT_DIR ?? join('evals', 'repor
 if (existsSync(join(output, 'report.json'))) throw new Error('报告目录已存在，换一个 EVAL_REPORT_DIR');
 mkdirSync(output, { recursive: true });
 
-const config = {
+const config: LoopConfig = {
   root,
   targets,
   requestTimeoutMs,
   maxCalls,
   caseTimeoutMs,
-  agentMeter: meter,
-  agentHistoryEdit: historyEdit,
+  profile,
+  agentMeter: meterOn,
+  agentHistoryEdit: historyEditOn,
   ...(maxTurns === undefined ? {} : { maxTurns }),
 };
 const startedAt = new Date().toISOString();
@@ -109,8 +118,9 @@ const build = (): Report =>
     caseTimeoutMs,
     startedAt,
     samples,
-    meter,
-    historyEdit,
+    profile,
+    meter: meterOn,
+    historyEdit: historyEditOn,
   });
 
 for (const target of targets) {

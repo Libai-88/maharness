@@ -51,6 +51,8 @@ export type Report = {
   targets: PublicTarget[];
   repeat: number;
   maxCalls: number;
+  /** 本轮模型面档位；缺省视为 guided。 */
+  profile?: 'guided' | 'freehand';
   /** 该轮是否开启运行时 meter；缺省视为 false。 */
   meter?: boolean;
   /** 该轮是否挂载按需 history_edit；缺省视为 false。 */
@@ -102,13 +104,20 @@ export function taskFingerprint(task: TaskPack, maxCalls: number, timeoutMs: num
   return createHash('sha256').update(JSON.stringify(stable)).digest('hex').slice(0, 16);
 }
 
-export function suiteFingerprint(tasks: TaskPack[], repeat: number, maxCalls: number, caseTimeoutMs: number): string {
+export function suiteFingerprint(
+  tasks: TaskPack[],
+  repeat: number,
+  maxCalls: number,
+  caseTimeoutMs: number,
+  profile: 'guided' | 'freehand' = 'guided',
+): string {
   return createHash('sha256')
     .update(
       JSON.stringify({
         repeat,
         maxCalls,
         caseTimeoutMs,
+        profile,
         tasks: tasks.map((task) => taskFingerprint(task, maxCalls, task.timeoutMs ?? caseTimeoutMs)),
       }),
     )
@@ -141,6 +150,7 @@ function acceptanceOf(input: {
   repeat: number;
   maxCalls: number;
   caseTimeoutMs: number;
+  profile: 'guided' | 'freehand';
   samples: Sample[];
 }): Acceptance {
   const issues: string[] = [];
@@ -186,7 +196,7 @@ function acceptanceOf(input: {
     plugins: task.plugins ?? [],
     checks: taskChecks[task.id] ?? [],
   }));
-  const suite = suiteFingerprint(input.tasks, input.repeat, input.maxCalls, input.caseTimeoutMs);
+  const suite = suiteFingerprint(input.tasks, input.repeat, input.maxCalls, input.caseTimeoutMs, input.profile);
   return {
     schemaVersion: 1,
     suiteFingerprint: suite,
@@ -207,9 +217,11 @@ export function buildReport(input: {
   caseTimeoutMs: number;
   startedAt: string;
   samples: Sample[];
+  profile?: 'guided' | 'freehand';
   meter?: boolean;
   historyEdit?: boolean;
 }): Report {
+  const profile = input.profile ?? 'guided';
   const models = [...new Set(input.targets.map((target) => target.model))];
   const byTarget = input.targets.map((target) =>
     bucket(
@@ -247,9 +259,18 @@ export function buildReport(input: {
     targets: input.targets.map(publicTarget),
     repeat: input.repeat,
     maxCalls: input.maxCalls,
+    profile,
     ...(input.meter === undefined ? {} : { meter: input.meter }),
     ...(input.historyEdit === undefined ? {} : { historyEdit: input.historyEdit }),
-    acceptance: acceptanceOf(input),
+    acceptance: acceptanceOf({
+      tasks: input.tasks,
+      targets: input.targets,
+      repeat: input.repeat,
+      maxCalls: input.maxCalls,
+      caseTimeoutMs: input.caseTimeoutMs,
+      profile,
+      samples: input.samples,
+    }),
     samples: input.samples,
     summary: { byTarget, byModel, byTask, failures },
   };
@@ -269,6 +290,7 @@ export function writeSummary(report: Report, output: string): string {
     `- 目标：${report.targets.map((target) => `${target.id}（${target.provider}/${target.model}）`).join('、')}`,
     `- Provider 覆盖：${providers.join('、') || '-'}${providers.length === 1 ? '（单 Provider 矩阵只比较模型，不外推跨 Provider 差异）' : ''}`,
     `- 轮次：每个目标 × 每题 ${report.repeat} 次；调用上限 ${report.maxCalls}`,
+    `- Profile：${report.profile ?? 'guided'}`,
     `- Meter：${report.meter ? '开' : '关'}`,
     `- History edit：${report.historyEdit ? '开' : '关'}`,
     `- 时间：${report.startedAt} → ${report.finishedAt}`,
