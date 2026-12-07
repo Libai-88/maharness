@@ -5,7 +5,7 @@
   "sdk.exportModules": 6,
   "coreSdk.exportModules": 6,
   "coreSdkImporters": 34,
-  "coreSdkFlatImporters": 2,
+  "coreSdkFlatImporters": 0,
   "pluginApi.importers": 2,
   "legacySdk.importers": 0,
   "chatPorts.runtime": 6,

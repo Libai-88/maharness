@@ -144,7 +144,7 @@
   "exports": 6
  },
  "core/chat/agent.ts": {
-  "lines": 1918,
+  "lines": 1936,
   "functionLines": 1618,
   "complexity": 337,
   "exports": 11
@@ -300,7 +300,7 @@
   "exports": 1
  },
  "core/self-extend/runtime.ts": {
-  "lines": 830,
+  "lines": 833,
   "functionLines": 395,
   "complexity": 28,
   "exports": 1

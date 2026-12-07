@@ -1,19 +1,22 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { EventBus } from '../../kernel/core-sdk';
-import { Config } from '../../kernel/core-sdk';
-import { PluginLoader, validatePluginManifest } from '../../kernel/core-sdk';
-import { reviewPluginSource } from '../../kernel/core-sdk';
-import { runPluginTrial } from '../../kernel/core-sdk';
-import type { RunRecord } from '../../kernel/core-sdk';
-import type { Capability, KernelLike, PluginManifest, ToolDef, ToolResult, ToolContext, LLMMessage } from '../../kernel/core-sdk';
-import { callModel } from '../../kernel/core-sdk';
+import { EventBus, type RunRecord } from '../../kernel/core-sdk/runtime';
+import {
+  CAPABILITY_IDENTIFIERS,
+  Config,
+  PluginLoader,
+  capabilityName,
+  pluginFilePath,
+  reviewPluginSource,
+  runPluginTrial,
+  validatePluginManifest,
+} from '../../kernel/core-sdk/plugins';
+import type { Capability, KernelLike, LLMMessage, PluginManifest, ToolContext, ToolDef, ToolResult } from '../../kernel/plugin-api';
+import { callModel } from '../../kernel/core-sdk/model';
 import { taskPluginSDK } from './sdk';
 import { taskPluginExamples } from './examples';
-import type { TaskPluginBinding, TaskPluginPersistence, TaskPluginService, TaskPluginSession } from '../../kernel/core-sdk';
-import { pluginFilePath } from '../../kernel/core-sdk';
-import { capabilityName, CAPABILITY_IDENTIFIERS } from '../../kernel/core-sdk';
+import type { TaskPluginBinding, TaskPluginPersistence, TaskPluginService, TaskPluginSession } from '../../kernel/core-sdk/tools';
 
 const kinds = ['tool', 'service', 'context', 'listener', 'command', 'role', 'provider', 'persona', 'api'];
 const reserved =

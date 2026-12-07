@@ -1,14 +1,64 @@
-import { isUserMessage, callModel, modelOutputBudget, setModelCallTurn } from '../../kernel/core-sdk';
 /**
  * core/chat/agent.ts —— Agent 执行器（自研）
  * 循环模型：决策(LLM 流式) → 动作(工具执行) → 观测(结果回填)，直到无工具调用。
  * 每一步发 Trace 事件（llm_call / tool_call），全程可观测；支持预算与中断。
  */
-import { randomUUID, createHash } from 'node:crypto';
-import { sharedPrefixTokens, estimateTokens, countMessageTokens } from '../../kernel/core-sdk';
-import { ContextCapacityError } from '../../kernel/core-sdk';
-import { classifyTask } from '../../kernel/core-sdk';
-import { validateAgainstSchema, validateToolArguments } from '../../kernel/core-sdk';
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  ContextCapacityError,
+  classifyError,
+  classifyTask,
+  describeModelInput,
+  isUserMessage,
+  shouldRetry,
+} from '../../kernel/core-sdk/runtime';
+import {
+  callModel,
+  countMessageTokens,
+  estimateTokens,
+  modelOutputBudget,
+  setModelCallTurn,
+  sharedPrefixTokens,
+} from '../../kernel/core-sdk/model';
+import {
+  redactTraceValue,
+  scanValueForWarnings,
+  shouldScanToolContent,
+  summarizeWarnings,
+  validateAgainstSchema,
+  validateToolArguments,
+} from '../../kernel/core-sdk/content';
+import {
+  CATALOG_MANAGER_TOOLS,
+  capabilityConflicts,
+  createToolCatalog,
+  effectiveToolSideEffect,
+  refreshToolCatalog,
+  releasedToolNames,
+  selectedCapabilityNames,
+  shouldJournalToolEffect,
+  toolCatalogBudget,
+  toolSideEffectLabel,
+  verifyTaskContract,
+} from '../../kernel/core-sdk/tools';
+import type {
+  AgentEvent,
+  AgentHookCtx,
+  AgentRunSummary,
+  KernelLike,
+  LLMChunk,
+  LLMMessage,
+  PluginBus,
+  ProviderDef,
+  RunOptions,
+  RunnerFactory,
+  ToolCall,
+  ToolContext,
+  ToolDef,
+  ToolResult,
+  TraceStep,
+  TraceStepInit,
+} from '../../kernel/plugin-api';
 import { resultStore, sessionKeyOf } from './result-store';
 import { withMeter } from './meter';
 import { injectToolContext, withHistoryEdit } from './history-edit';
@@ -18,47 +68,16 @@ import { profileSettings } from './profile';
 import { ToolLoopBreaker } from './repeat-breaker';
 import { noteProviderFailure, noteProviderSuccess, isAbortError, TaskStoppedError, isProviderCircuitOpen } from './provider-health';
 import { type ApprovalBoard, globalApprovalBoard } from './approvals';
-import type {
-  AgentRunSummary,
-  KernelLike,
-  LLMChunk,
-  LLMMessage,
-  PluginBus,
-  ProviderDef,
-  RunnerFactory,
-  ToolCall,
-  ToolContext,
-  ToolDef,
-  ToolResult,
-  TraceStep,
-  TraceStepInit,
-} from '../../kernel/core-sdk';
-// 循环契约来自内核（kernel/loop.ts）：内核承诺接口形状，本文件只实现行为。
-import type { AgentEvent, AgentHookCtx, RunOptions } from '../../kernel/core-sdk';
-import { verifyTaskContract } from '../../kernel/core-sdk';
-import { effectiveToolSideEffect, shouldJournalToolEffect, toolSideEffectLabel } from '../../kernel/core-sdk';
-import { classifyError, shouldRetry } from '../../kernel/core-sdk';
-import { redactTraceValue, scanValueForWarnings, shouldScanToolContent, summarizeWarnings } from '../../kernel/core-sdk';
-export { redactTraceValue };
 import { sanitizeToolHistory } from './policy';
-import {
-  CATALOG_MANAGER_TOOLS,
-  capabilityConflicts,
-  createToolCatalog,
-  refreshToolCatalog,
-  selectedCapabilityNames,
-  toolCatalogBudget,
-  releasedToolNames,
-} from '../../kernel/core-sdk';
+export { redactTraceValue };
 import { ToolExecutor, abortableDelay } from './tool-executor';
 import { assessToolApproval } from './tool-approval';
 import { historyTools } from './history-tools';
 import { createResultTool, isResultTool } from './result-tool';
-import { describeModelInput } from '../../kernel/core-sdk';
 import { createToolBroker, forwardToolEvents } from './tool-broker';
 
 // 契约类型对外再导出：既有 `from './agent'` 的引用保持可用（本轮不制造破坏性改动）
-export type { AgentEvent, AgentHookCtx, RunOptions } from '../../kernel/core-sdk';
+export type { AgentEvent, AgentHookCtx, RunOptions } from '../../kernel/plugin-api';
 
 const DEFAULT_SYSTEM_PROMPT = ['你是具备工具能力的 maharness Agent。基于工具返回回答事实问题，不编造结果。'].join('\n');
 
