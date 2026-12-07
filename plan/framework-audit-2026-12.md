@@ -262,6 +262,7 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - 截图验收发现两个问题并已修正：E2E 第一次跑的是旧 `dist`，摘要看不到 `usageStatus` 提示，重建后确认正常；4 列指标会把“未知 1”拆成两行，改成桌面 2×2 布局，并补上工具 `unknown` 计数（原先只显示总数/成功/失败/进行中）。
 - 2026-12-07 补：运行检查器头部显示 `Guided 档 / Freehand 档`、`审批 N 待处理`（按 `run.id` 拉 `/api/approvals?runId=`，每 5 秒刷新），元信息行显示 `权限：标准/开发者（只读）` 与 `规则 N 生效 / N 忽略 / N 冲突 · 能力 N 选中 / N 工具 · N 冲突`；只读 `RunInfo` 已有字段与审批 API，不改运行逻辑。E2E 增加档位、审批、权限与解析计数断言，截图见 `ui/test-results/run-inspector-summary.png`。
 - 2026-12-07 补：摘要增加 run 血缘行，优先级为 `parentId` → `reworkOfRunId` → `origin`，分别显示 `子运行 · 父 <id 前 8 位>`、`重做自 <id 前 8 位>`、`来源：自动化/待办`；`summarizeRun` 输出 `lineage`，检查器单独一行展示，E2E 用根 run 的 `reworkOfRunId` 断言该行。
+- 2026-12-08 收口：移除检查器头部的审批 badge 与其 5 秒 `/api/approvals?runId=` 轮询。`run.status` 的「等待审批」徽标已表达同一状态；单独轮询既重复维护审批视图，也会每次下发未被使用的一次性审批凭据。
 
 ### 2026-12-07 审批归属
 
