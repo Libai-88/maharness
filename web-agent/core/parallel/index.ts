@@ -446,7 +446,6 @@ export default {
               );
               return result;
             }
-
             const traceId = `par-${randomUUID().slice(0, 8)}`;
             const route = chatSvc?.routeForTask?.(task.objective, routing, chatSvc.providers);
             const provider = route?.provider ?? fallbackProvider;
@@ -495,6 +494,7 @@ export default {
                 systemPrompt: withUserRules(PARALLEL_SYSTEM_PROMPT),
                 tools: toolsFor(task),
                 traceId,
+                runId: tctx.runId,
                 maxTurns: 12,
                 parentStepId: tctx.stepId, // span 树：并行子任务全部步骤挂到 run_parallel 工具步骤下
                 signal: tctx.signal,

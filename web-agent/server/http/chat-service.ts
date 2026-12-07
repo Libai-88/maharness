@@ -26,6 +26,8 @@ export interface PendingApproval {
   summary: string;
   args?: unknown;
   sessionId?: string;
+  runId?: string;
+  parentRunId?: string;
   createdAt: number;
   expiresAt: number;
 }

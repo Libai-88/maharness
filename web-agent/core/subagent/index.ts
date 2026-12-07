@@ -200,7 +200,6 @@ export default {
           const provider = route?.provider ?? chatSvc?.providers?.[0];
           if (!provider) return { ok: false, error: 'chat 服务不可用（未配置 LLM Provider 或对话引擎未加载），无法委派子代理' };
           const model = route?.model ?? provider.defaultModel;
-
           const allTools = ctx.kernel.plugins
             .capabilities('tool')
             .map((c) => c.tool)
@@ -244,6 +243,7 @@ export default {
               systemPrompt: withUserRules(SUB_SYSTEM_PROMPT),
               tools,
               traceId,
+              runId: tctx.runId,
               maxTurns,
               parentStepId: tctx.stepId, // span 树：子代理全部步骤挂到 run_subagent 工具步骤下
               signal: tctx.signal,

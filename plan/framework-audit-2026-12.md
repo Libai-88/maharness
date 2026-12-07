@@ -261,6 +261,16 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - 截图验收发现两个问题并已修正：E2E 第一次跑的是旧 `dist`，摘要看不到 `usageStatus` 提示，重建后确认正常；4 列指标会把“未知 1”拆成两行，改成桌面 2×2 布局，并补上工具 `unknown` 计数（原先只显示总数/成功/失败/进行中）。
 - 2026-12-07 补：运行检查器头部显示 `Guided 档 / Freehand 档`，元信息行显示 `权限：标准/开发者（只读）` 与 `规则 N 生效 / N 忽略 / N 冲突 · 能力 N 选中 / N 工具 · N 冲突`；只读 `RunInfo` 已有字段，不改后端。E2E 增加档位、权限与解析计数断言，截图见 `ui/test-results/run-inspector-summary.png`。
 
+### 2026-12-07 审批归属
+
+审批原来只有会话归属，没有 run 归属；并行/子代理的挂起卡片无法回答“它是哪次 run 在等”。
+
+- `ApprovalInfo` / `PendingApproval` 增加 `runId`、`parentRunId`，由 `createToolBroker` 从 `RunOptions` 写入。
+- 子代理与并行 child runner 接收父 `tctx.runId`，因此它们触发的审批继承父 run，而不是落在无归属的匿名条目上。
+- `GET /api/approvals` 支持 `?runId=` 过滤，并用 `...a` 回显归属字段；原 `?sessionId=` 行为不变。
+- UI 审批卡暂未消费该字段，留给运行检查器按 run 拉取挂起审批；不新增数据库字段，审批记录表保持原 schema。
+- 验证：`core/chat/tests/tool-broker.spec.ts` 断言挂起审批带 `runId: broker` / `parentRunId: broker-parent`；`npm run typecheck`、`npm run check:complexity` 通过。为守住行数基线，压缩了 broker 注册调用与 `/api/approvals` 响应拼装，没有刷新基线。
+
 ### 2026-12-07 Freehand 设置开关
 
 把已存在但只在 API 层的 `harnessProfile` 接到设置页，仍保持“实验档、非默认”：

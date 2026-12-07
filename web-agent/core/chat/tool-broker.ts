@@ -3,7 +3,7 @@ import type { AgentEvent, AgentHookCtx, RunOptions } from '../../kernel/core-sdk
 import type { ToolContext, ToolDef, ToolResult } from '../../kernel/core-sdk';
 import { effectiveToolSideEffect, shouldJournalToolEffect, toolSideEffectLabel } from '../../kernel/core-sdk';
 import { ToolExecutor } from './tool-executor';
-import type { ApprovalBoard } from './approvals';
+import type { ApprovalBoard, ApprovalInfo } from './approvals';
 
 interface BrokerOptions {
   tools: ToolDef[];
@@ -23,6 +23,21 @@ const denied = (code: string, error: string): ToolResult => ({
   ok: false,
   error,
   failure: { code, retryable: false, outcome: 'not_started' },
+});
+
+const pendingApproval = (
+  name: string,
+  summary: string,
+  actual: unknown,
+  sessionId: string | undefined,
+  input: Pick<BrokerOptions, 'options' | 'redact'>,
+): ApprovalInfo => ({
+  name,
+  summary,
+  args: input.redact(actual),
+  sessionId,
+  runId: input.options.runId,
+  parentRunId: input.options.parentRunId,
 });
 
 /** Nested calls retain the caller's permission ceiling and the host's approval/journal path. */
@@ -101,7 +116,7 @@ export function createToolBroker(input: BrokerOptions, depth = 0): NonNullable<T
             return;
           }
           signal?.addEventListener('abort', abort, { once: true });
-          input.board.register(approvalId, { name, summary, args: input.redact(actual), sessionId: context.sessionId }, settle);
+          input.board.register(approvalId, pendingApproval(name, summary, actual, context.sessionId, input), settle);
           input.emit({ type: 'approval_required', approvalId, name, summary, args: input.redact(actual) });
         });
         result = approved

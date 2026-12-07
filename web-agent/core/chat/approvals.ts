@@ -15,6 +15,10 @@ export interface ApprovalInfo {
   args?: unknown;
   /** 审批所属会话：刷新/换会话后前端才知道该把这张卡放回哪段聊天里 */
   sessionId?: string;
+  /** 审批所属 run：子代理/并行审批继承父 run，运行检查器与 API 可据此归因 */
+  runId?: string;
+  /** 直接父 run（顶层 run 的审批缺省） */
+  parentRunId?: string;
 }
 
 /** 挂起中的审批（对前端可见的形状：含"等了多久"与"什么时候自动作废"） */

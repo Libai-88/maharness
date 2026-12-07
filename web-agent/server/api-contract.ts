@@ -93,7 +93,7 @@ const API_CONTRACT_ENTRIES: readonly Omit<ApiContractEntry, 'schema'>[] = [
   { method: 'GET', path: '/api/trace', response: 'object', description: 'Trace 分页结果' },
   { method: 'GET', path: '/api/stats', response: 'object', description: '运行统计' },
   { method: 'POST', path: '/api/cache/clear', response: 'object', description: '按当前租户清理缓存' },
-  { method: 'GET', path: '/api/approvals', response: 'object', description: '待审批清单' },
+  { method: 'GET', path: '/api/approvals', response: 'object', description: '待审批清单（?sessionId / ?runId 过滤）' },
   { method: 'GET', path: '/api/approvals/history', response: 'array', description: '审批审计历史' },
   { method: 'POST', path: '/api/approvals/:id', response: 'object', description: '回答审批' },
   { method: 'GET', path: '/api/security', response: 'object', description: '安全姿态' },
