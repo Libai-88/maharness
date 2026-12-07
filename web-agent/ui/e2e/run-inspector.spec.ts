@@ -19,6 +19,7 @@ const run: RunInfo = {
   id: 'run-inspector',
   objective: '验证运行检查器的一屏摘要',
   status: 'failed',
+  harnessProfile: 'freehand',
   usageStatus: 'estimated',
   budgetPolicy: 'enforce',
   budgetUsd: 2,
@@ -110,6 +111,8 @@ test('运行检查器一屏展示状态、验收、副作用与失败归因', as
   const summary = page.getByTestId('run-inspector-summary');
   await expect(summary).toBeVisible();
   await expect(summary.getByText('机器验收部分通过')).toBeVisible();
+  await expect(summary.getByText('Freehand 档')).toBeVisible();
+  await expect(summary.getByText(/权限：标准/)).toBeVisible();
   await expect(summary.getByText('（估算）')).toBeVisible();
   await expect(summary.getByText(/5次 · 成功2 · 失败1 · 进行中1 · 未知1/)).toBeVisible();
   await expect(summary.getByText('已发生 1 · 未开始 2 · 未知 1 · 只读 1')).toBeVisible();

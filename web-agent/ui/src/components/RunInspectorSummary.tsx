@@ -19,6 +19,11 @@ const metric = (label: string, value: string) => (
 const usageNote = (status: RunInfo['usageStatus']): string =>
   status === 'unknown' ? '（用量不完整）' : status === 'estimated' ? '（估算）' : '';
 
+const harnessLabel = (profile: RunInfo['harnessProfile']): string => (profile === 'freehand' ? 'Freehand 档' : 'Guided 档');
+
+const permissionLabel = (profile: RunInfo['authorization']['profile'], readOnly: boolean): string =>
+  `权限：${profile === 'developer' ? '开发者' : '标准'}${readOnly ? '（只读）' : ''}`;
+
 export default function RunInspectorSummary({ run, summary }: { run: RunInfo; summary: RunInspectorSummaryData }) {
   const tone = summary.claimedOnly ? 'destructive' : summary.verdict === '机器验收通过' ? 'default' : 'secondary';
   return (
@@ -26,6 +31,7 @@ export default function RunInspectorSummary({ run, summary }: { run: RunInfo; su
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-medium">运行检查器</h2>
         <Badge variant="outline">{runLabels[run.status]}</Badge>
+        <Badge variant="outline">{harnessLabel(run.harnessProfile)}</Badge>
         <Badge variant={tone}>{summary.verdict}</Badge>
         {summary.claimedOnly && <Badge variant="destructive">未机器验收</Badge>}
         <span className="text-xs text-muted-foreground">
@@ -34,7 +40,8 @@ export default function RunInspectorSummary({ run, summary }: { run: RunInfo; su
         </span>
       </div>
       <p className="mt-1 break-words text-xs text-muted-foreground">
-        {run.model} · 费用策略：{run.budgetPolicy === 'enforce' ? '硬限制' : '提醒额度'} · 上限：
+        {run.model} · {permissionLabel(run.authorization.profile, run.authorization.readOnly)} · 费用策略：
+        {run.budgetPolicy === 'enforce' ? '硬限制' : '提醒额度'} · 上限：
         {run.budgetUsd === undefined ? '未设置' : `$${run.budgetUsd}`} · 截止时间：
         {run.deadlineAt === undefined ? '未设置' : new Date(run.deadlineAt).toLocaleString()}
       </p>
