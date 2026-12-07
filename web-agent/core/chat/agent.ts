@@ -1,5 +1,4 @@
-import { isUserMessage } from '../../kernel/core-sdk';
-import { callModel, modelOutputBudget, setModelCallTurn } from '../../kernel/core-sdk';
+import { isUserMessage, callModel, modelOutputBudget, setModelCallTurn } from '../../kernel/core-sdk';
 /**
  * core/chat/agent.ts —— Agent 执行器（自研）
  * 循环模型：决策(LLM 流式) → 动作(工具执行) → 观测(结果回填)，直到无工具调用。
@@ -12,7 +11,7 @@ import { classifyTask } from '../../kernel/core-sdk';
 import { validateAgainstSchema, validateToolArguments } from '../../kernel/core-sdk';
 import { resultStore, sessionKeyOf } from './result-store';
 import { withMeter } from './meter';
-import { withHistoryEdit } from './history-edit';
+import { injectToolContext, withHistoryEdit } from './history-edit';
 import { isFinalTurn } from './final-turn';
 import { estimateCost, pricesFor } from './provider';
 import { profileSettings } from './profile';
@@ -433,8 +432,8 @@ export class AgentRunner {
         if (index < 0) llmCtx.history.unshift(required);
         else llmCtx.history[index] = required;
       }
+      injectToolContext(llmCtx.history, toolDefs, opts.toolContext);
       opts.historyArchive?.save?.(llmCtx.history);
-
       // ---- M1 循环内预算检查：每轮估算 history，超 context.maxTokens → 压缩 ----
       // compactFn 由 server 注入（compactHistory 实现）；缺失时维持现状。
       // 压缩 = 序列重写：就地替换（history 与 llmCtx.history 同引用不断链），并重置

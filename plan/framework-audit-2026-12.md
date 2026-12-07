@@ -24,10 +24,10 @@
 
 | 指标 | 当前值 |
 | --- | --- |
-| `kernel/` | 61 文件 / 13,174 行 |
-| `core/` | 61 文件 / 21,844 行 |
-| `server/` | 100 文件 / 17,954 行 |
-| `ui/src/` | 123 文件 / 24,948 行 |
+| `kernel/` | 61 文件 / 13,194 行 |
+| `core/` | 65 文件 / 22,076 行 |
+| `server/` | 100 文件 / 18,010 行 |
+| `ui/src/` | 126 文件 / 25,260 行 |
 | `plugins/` | 3 文件 / 882 行（2 个用户插件） |
 | `kernel/plugin-api.ts` | 8 条导出语句 / 6 个公共模块 |
 | `kernel/core-sdk.ts` | 40 条导出语句 / 40 个第一方模块 |
@@ -42,7 +42,7 @@
 | 单个 host 端口最大方法 | 7 |
 | 已下线领域引用 | 0（修正前 60） |
 | `organization_*` 表 | 17（惰性遗留，不 drop） |
-| 复杂度基线超标文件 | 168 |
+| 复杂度基线超标文件 | 167 |
 | `server/routes/index.ts` 意图正则 | 0（修正前 2） |
 | 文档过时口径 | 0（修正前 7 处） |
 
@@ -175,7 +175,7 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 
 ### 10. 「极简」目前主要靠门禁冻结，不是架构收口
 
-复杂度门禁阈值：文件 400 行 / 函数 60 行 / 圈复杂度 15 / 导出 12；基线 168 个超标文件，只降不升。  
+复杂度门禁阈值：文件 400 行 / 函数 60 行 / 圈复杂度 15 / 导出 12；基线 167 个超标文件，只降不升。
 这意味着：
 
 - 新文件超标会失败；
@@ -427,18 +427,33 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 
 默认首轮比全池少 1,195 字符、约 701 tokens；`audit:persona` 报告 `inactiveIds: ['document-rules','mcp-rules','vision-rules']`，`probe:surface` 报告 `activePersonaCount 15` / `activePersonaChars 2,838`。
 
+### 逐轮补注入
+
+`prepare` 现在还会给 AgentRunner 传一个 run 级 `toolContext` 回调：每轮按当前 `toolDefs` 调 `chat.getUserContext({ objective, activeTools })`，由 `core/chat/history-edit.ts` 的 `injectToolContext` 按 `context.id` 去重后追加到本轮 history。模型通过 `enable_tools` 加载 `read_document_content` 后，`document-rules` 从下一轮开始进入模型输入；已注入规则不删除，避免中途改变约束。
+
+- kernel 只认识 `toolContext: (activeTools) => LLMMessage[]`，不知道 persona；persona 过滤仍留在 `core/chat`。
+- 只有 guided 注入；freehand 保持授权上下文最小面。
+- `core/chat/tests/persona-runtime.spec.ts` 用真实 `createToolCatalog` + `enable_tools` 覆盖：首轮不注入、启用后下一轮注入、重复启用不重复。
+- 注入逻辑收进 `core/chat/history-edit.ts`（本就有 history 管理职责），`agent.ts` 的行数/函数行数/复杂度回到复杂度基线，不靠改基线过关。
+
 ### 边界
 
-- 当前只在 run 开始时算一次，依据是 objective + 首轮工具目录。如果模型在后续轮通过 `enable_tools` 才加载 document/mcp/vision，`prepare` 已固定 `contextMessages`，对应 persona 不会补注入。这是本阶段刻意保留的最小闭环；要做逐轮动态注入，需要先解决“中途插入 system 消息”的上下文稳定性和缓存命中问题。
-- 关键词是字面包含，不是语义匹配；“看看这个附件”已由 `附件` 覆盖，但其他隐晦表达仍可能漏。后续若要更完整，应复用 capability index 的 aliases，而不是继续堆关键词。
+- 已补齐逐轮补注入（见上）。每轮都按当前工具目录重算；已注入规则不会因工具释放而撤回，关键词仍是字面包含，不是语义匹配。
+- `routes/rules.ts` 仍无参数调用 `getUserContext()`，规则展示页拿到的是全量 persona；它不在真实 run 的注入路径上，是否给 UI 传默认激活上下文后续再定。
+
+### 框架基线变更
+
+- `kernel.lines` 从 13,193 → 13,194：run 级 `toolContext` 是 kernel 的契约字段，加的是一个可选回调声明，不把 persona 语义塞进 kernel。
+- 同轮把 `complexity.baselineFiles` 从 168 → 167（`check:complexity` 实测 167），作为对冲；`coreSdkImporters` 保持 48：`injectToolContext` 落在既有 `core/chat/history-edit.ts`，没有新增 core-sdk 进口文件。
+- 仍执行“只降不升”；后续若再改 kernel 契约，必须单独提交基线刷新并附前后对照。
 
 ### 验证
 
 - 新增 `core/chat/tests/persona-activation.spec.ts`：5/5 通过（无条件始终注入、工具名/前缀、objective 大小写不敏感、无上下文保持旧行为、core 专业规则按集中登记的 id 激活）。
-- `server/tests/run-harness-profile.spec.ts` 新增真实 run 过滤测试：编码目标 + `read_file/edit_file` 时三条均不注入；PDF、MCP、截图目标分别只恢复对应一条；`activeTools: ['read_document_content']` 且目标无关键词时恢复 `document-rules`。
+- 新增 `core/chat/tests/persona-runtime.spec.ts`：通过 `createToolCatalog` + `enable_tools` 验证逐轮补注入；`server/tests/run-harness-profile.spec.ts` 新增真实 run 过滤测试：编码目标 + `read_file/edit_file` 时三条均不注入；PDF、MCP、截图目标分别只恢复对应一条；`activeTools: ['read_document_content']` 且目标无关键词时恢复 `document-rules`。
 - 实现中踩到依赖边界：`core/chat` 不能直接 import `kernel/types`，必须走 `kernel/core-sdk`；`PersonaActivationContext` 因此在 server 端口内联，避免 server 反向依赖 `core/chat`。`check:boundaries` 4/4 通过。
-- `npm run eval:ci`：28/28，安全阻断 4/4，providerCalls 49、toolCalls 17、tokensIn 1,836 / out 412；p50 141.44ms / p95 1,343.54ms（本机回放噪声，调用数与通过率未变）。
-- 全量 `npm test`：1,590 tests / 1,589 pass / 1 skip / 0 fail；`npm run check:quality` 全绿（lint、typecheck、boundaries、complexity、framework、contracts、coverage）。
+- `npm run eval:ci`：28/28，安全阻断 4/4，providerCalls 49、toolCalls 17、tokensIn 1,836 / out 412；本次 p50 129.23ms / p95 1,321.61ms（本机回放噪声，调用数与通过率未变）。
+- 全量 `npm test`：1,591 tests / 1,590 pass / 1 skip / 0 fail；`npm run check:quality` 全绿（lint、typecheck、boundaries、complexity、framework、contracts、coverage）。
 - 复杂度门禁只降不升：三条 core 规则的条件没有写回 `document`/`mcp`/`vision` 大文件，而是集中登记在 `core/chat/persona-activation.ts`；`server/routes/index.ts` 的首轮工具解析抽成 `resolveRunSurface`，避免 `prepare` 函数继续变长。
 
 ## 未决问题

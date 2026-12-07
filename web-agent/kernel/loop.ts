@@ -162,6 +162,7 @@ export interface RunOptions {
   messages: LLMMessage[]; // 会话历史（含最新用户消息）
   /** 本轮临时上下文：发送给模型但不写回会话历史（如世界状态）。 */
   contextMessages?: LLMMessage[];
+  toolContext?: (activeTools: readonly string[]) => LLMMessage[];
   /** 请求模型返回结构化 JSON；由支持该能力的 Provider 适配器落地。 */
   responseFormat?: ResponseFormat;
   systemPrompt?: string;

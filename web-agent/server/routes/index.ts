@@ -117,9 +117,8 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
       const freehand = record.harnessProfile === 'freehand';
       const contextWindow = resolveContextWindow(provider.models, record.model, kernel.config.get<number>('context.maxTokens', 60_000));
       const { availableTools, initialTools } = resolveRunSurface(record, runTools, contextWindow);
-      const rulesEnabled = kernel.config.get<boolean>('rules.enabled', true);
       const rules =
-        rulesEnabled && !freehand
+        kernel.config.get<boolean>('rules.enabled', true) && !freehand
           ? loadPromptRules({
               dataDir: kernel.paths.data,
               projectRoot: record.authorization.workspace,
@@ -181,6 +180,7 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
               })),
               authorizationContext,
             ],
+        toolContext: freehand ? undefined : (tools) => chat.getUserContext?.({ objective: record.objective, activeTools: tools }) ?? [],
         maxTurns: record.maxTurns ?? (freehand ? HARNESS_PROFILES.freehand.maxTurns : kernel.config.get<number>('agent.maxTurns', 30)),
         fallbackProviders: kernel.config
           .get<string[]>('agent.fallbackProviders', [])

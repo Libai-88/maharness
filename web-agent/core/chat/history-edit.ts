@@ -126,3 +126,19 @@ export function withHistoryEdit(tools: ToolDef[], history: LLMMessage[], enabled
   if (!enabled) return tools;
   return tools.length && !tools.some((tool) => tool.name === 'history_edit') ? [...tools, createHistoryEditTool(history)] : tools;
 }
+
+/** 按当前工具目录补注上下文；已注入的 context.id 不重复添加。 */
+export function injectToolContext(
+  history: LLMMessage[],
+  tools: readonly ToolDef[],
+  build?: (activeTools: readonly string[]) => LLMMessage[],
+): void {
+  if (!build) return;
+  const activeTools = tools.map((tool) => tool.name);
+  const injected = new Set(history.flatMap((message) => (message.context?.id ? [message.context.id] : [])));
+  for (const message of build(activeTools)) {
+    if (!message.context?.id || injected.has(message.context.id)) continue;
+    injected.add(message.context.id);
+    history.push(message);
+  }
+}

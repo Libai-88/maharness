@@ -1,6 +1,6 @@
 {
   "kernel.files": 61,
-  "kernel.lines": 13193,
+  "kernel.lines": 13194,
   "sdk.exportStatements": 8,
   "sdk.exportModules": 6,
   "coreSdk.exportModules": 40,
@@ -20,7 +20,7 @@
   "hostPorts.max": 7,
   "staleDomain.total": 0,
   "schema.organizationTables": 17,
-  "complexity.baselineFiles": 168,
+  "complexity.baselineFiles": 167,
   "aiNative.routeIntentHeuristics": 0,
   "docs.overclaims": 0
 }
