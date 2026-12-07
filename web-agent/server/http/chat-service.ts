@@ -28,6 +28,7 @@ export interface PendingApproval {
   sessionId?: string;
   runId?: string;
   parentRunId?: string;
+  approvalSource?: 'subagent' | 'parallel';
   createdAt: number;
   expiresAt: number;
 }

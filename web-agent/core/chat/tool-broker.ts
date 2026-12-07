@@ -24,7 +24,6 @@ const denied = (code: string, error: string): ToolResult => ({
   error,
   failure: { code, retryable: false, outcome: 'not_started' },
 });
-
 const pendingApproval = (
   name: string,
   summary: string,
@@ -38,6 +37,7 @@ const pendingApproval = (
   sessionId,
   runId: input.options.runId,
   parentRunId: input.options.parentRunId,
+  approvalSource: input.options.approvalSource,
 });
 
 /** Nested calls retain the caller's permission ceiling and the host's approval/journal path. */

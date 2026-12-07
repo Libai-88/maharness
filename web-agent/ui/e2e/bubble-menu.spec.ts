@@ -249,6 +249,7 @@ test.describe('工具审批', () => {
         approvalToken: 'one-time-failure-token',
         runId: 'run-child',
         parentRunId: 'run-parent',
+        approvalSource: 'subagent',
         createdAt: Date.now(),
         expiresAt: Date.now() + 600_000,
         waitedMs: 0,

@@ -190,7 +190,6 @@ export default {
               data: { ...result, subagentCost: { cost: result.cost, tokensIn: result.tokensIn, tokensOut: result.tokensOut } },
             };
           }
-
           // 复用主代理的 provider 配置（chat 服务第一个启用的 provider；反应性注入保持新鲜）
           const route = chatSvc?.routeForTask?.(
             objective,
@@ -244,6 +243,7 @@ export default {
               tools,
               traceId,
               runId: tctx.runId,
+              approvalSource: 'subagent',
               maxTurns,
               parentStepId: tctx.stepId, // span 树：子代理全部步骤挂到 run_subagent 工具步骤下
               signal: tctx.signal,

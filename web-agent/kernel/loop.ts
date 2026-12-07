@@ -113,7 +113,6 @@ export type AgentEvent =
         | 'business'
         | 'transient';
     };
-
 /** 一次 run 的全部输入（循环实现的入参契约） */
 export interface RunOptions {
   /** Runtime capabilities are refreshed only before the next model request. */
@@ -146,6 +145,7 @@ export interface RunOptions {
     tools: { name: string; description: string; parameters: Record<string, unknown> }[];
   }) => void;
   parentRunId?: string;
+  approvalSource?: 'subagent' | 'parallel';
   authorization?: import('./run').RunAuthorization;
   /** Called only at model-call boundaries; returned messages are already durable. */
   takeMessages?: (history: LLMMessage[], turn: number) => LLMMessage[];

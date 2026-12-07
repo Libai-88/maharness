@@ -1511,10 +1511,10 @@ export class AgentRunner {
                     name: tool.name,
                     summary: result.approvalSummary ?? result.error ?? '',
                     args: redactTraceValue(args),
-                    // 会话归属：刷新后前端才能把这张卡放回正确的聊天窗口
-                    sessionId: opts.sessionId,
+                    sessionId: opts.sessionId, // 刷新后前端才能把这张卡放回正确的聊天窗口
                     runId: opts.runId,
                     parentRunId: opts.parentRunId,
+                    approvalSource: opts.approvalSource,
                   },
                   settle,
                 );

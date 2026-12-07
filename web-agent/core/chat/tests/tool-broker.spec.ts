@@ -79,6 +79,7 @@ function fixture() {
 test('composite calls stream nested approval and use a single physical execution slot', async () => {
   const f = fixture();
   f.options.parentRunId = 'broker-parent';
+  f.options.approvalSource = 'subagent';
   const run = forwardToolEvents((emit) => {
     f.context.invoke = f.broker(emit);
     return new ToolExecutor({
@@ -101,6 +102,7 @@ test('composite calls stream nested approval and use a single physical execution
     if (event.value.type === 'approval_required') {
       assert.equal(f.board.listPending()[0]?.runId, 'broker');
       assert.equal(f.board.listPending()[0]?.parentRunId, 'broker-parent');
+      assert.equal(f.board.listPending()[0]?.approvalSource, 'subagent');
       assert.equal(f.count(), 0);
       f.board.approve(event.value.approvalId, true);
     }

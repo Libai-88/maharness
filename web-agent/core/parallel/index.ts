@@ -400,7 +400,6 @@ export default {
           const batchKey = `parallel:${batchId}`;
           const results: (ParallelTaskResult | undefined)[] = new Array(tasks.length);
           const byId = new Map<string, ParallelTaskResult>();
-
           const publishResult = (task: NormalizedParallelTask, result: ParallelTaskResult): void => {
             if (!task.publish || !result.ok || !blackboard) return;
             try {
@@ -495,6 +494,7 @@ export default {
                 tools: toolsFor(task),
                 traceId,
                 runId: tctx.runId,
+                approvalSource: 'parallel',
                 maxTurns: 12,
                 parentStepId: tctx.stepId, // span 树：并行子任务全部步骤挂到 run_parallel 工具步骤下
                 signal: tctx.signal,

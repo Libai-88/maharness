@@ -44,7 +44,6 @@ export function useApprovals(opts: {
   activeIdRef.current = activeId;
   // 已提示过"审批超时作废"的 id（否则每秒重复插系统消息）
   const expiredNotifiedRef = useRef(new Set<string>());
-
   /**
    * 合并一条挂起。已存在时**只补齐缺失字段**（凭据/时限），不整条替换——
    * 同一 id 会先后从三个来源到达（先 SSE 后清单、或反之），整条替换会把先到的
@@ -62,6 +61,7 @@ export function useApprovals(opts: {
         sessionId: incoming.sessionId ?? cur.sessionId,
         runId: incoming.runId ?? cur.runId,
         parentRunId: incoming.parentRunId ?? cur.parentRunId,
+        approvalSource: incoming.approvalSource ?? cur.approvalSource,
         createdAt: incoming.createdAt ?? cur.createdAt,
         expiresAt: incoming.expiresAt ?? cur.expiresAt,
         approvalToken: incoming.approvalToken ?? cur.approvalToken,

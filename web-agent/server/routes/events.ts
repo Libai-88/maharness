@@ -108,6 +108,7 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
           sessionId: a.sessionId,
           runId: a.runId,
           parentRunId: a.parentRunId,
+          approvalSource: a.approvalSource,
           createdAt: a.createdAt,
           expiresAt: a.expiresAt,
           approvalToken: approvalTokens.issue(a.id, a.sessionId, a.expiresAt),
@@ -128,11 +129,8 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
       // M2 事件类型白名单：只转发前端实际消费的事件（见 SSE_EVENT_TYPES 注释）
       if (!SSE_EVENT_TYPES.has(e.type)) return;
       if (!sseEventVisible(e.type, e.data, tenantId, sessionTenant)) return;
-      // A6-c：子代理/并行的审批经全局总线到达（父执行器阻塞在子任务 handler 内，
-      // 其 approval_required 无法从会话 SSE 流出）——转发时铸发一次性凭据，
-      // 与本文件连接回放、chat.ts 会话内审批三处口径一致，前端只需回带同一个字段。
-      // 过期时刻取审批板里的**真实** expiresAt（总线事件本身不带），查不到才退回
-      // 「现在 + 超时常量」——凭据寿命不该长于它所标识的那次挂起。
+      // A6-c：子代理/并行审批经全局总线到达（父执行器阻塞在 handler 内，无法从会话 SSE 流出），
+      // 转发时铸发一次性凭据，与连接回放、chat.ts 三处口径一致；凭据寿命取真实 expiresAt。
       if (e.type === 'approval.requested') {
         const d = (e.data ?? {}) as { approvalId?: string; sessionId?: string; runId?: string; parentRunId?: string };
         if (d.approvalId) {
@@ -146,6 +144,7 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
               sessionId: d.sessionId ?? live?.sessionId,
               runId: d.runId ?? live?.runId,
               parentRunId: d.parentRunId ?? live?.parentRunId,
+              approvalSource: live?.approvalSource,
               createdAt: (d as { createdAt?: number }).createdAt ?? live?.createdAt,
               expiresAt: live?.expiresAt ?? Date.now() + APPROVAL_TIMEOUT,
               approvalToken: approvalTokens.issue(

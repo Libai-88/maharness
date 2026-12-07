@@ -19,6 +19,8 @@ export interface ApprovalInfo {
   runId?: string;
   /** 直接父 run（顶层 run 的审批缺省） */
   parentRunId?: string;
+  /** 审批发起方：进程内子代理 / 并行小队；用来区分共享父 run 的委派审批 */
+  approvalSource?: 'subagent' | 'parallel';
 }
 
 /** 挂起中的审批（对前端可见的形状：含"等了多久"与"什么时候自动作废"） */

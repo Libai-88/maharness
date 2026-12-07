@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApprovalItem, ChatMessage, CheckpointInfo, PlanState, TodoCard } from '../types';
 import { buildChatTimeline } from '../chat/model';
 import { useChatComposer } from '../hooks/useChatComposer';
+import { approvalOwnerLabel } from '../approval-owner';
 import { AGENT_NAME, approvalHead, money, sys, tidySentence } from '../voice';
 import ChatThread from './chat/ChatThread';
 import LegacyCheckpoint from './LegacyCheckpoint';
@@ -133,7 +134,6 @@ export default function ChatView({
   }, [approvals.length]);
 
   useEffect(() => () => window.clearTimeout(patTimerRef.current), []);
-
   const resend = useCallback(
     (text: string) => {
       if (text.trim() && !streaming) onSend(text);
@@ -293,7 +293,7 @@ export default function ChatView({
                     {approvalHead(approval.name).title} · {approvalHead(approval.name).sub}
                     {typeof approval.createdAt === 'number' && (
                       <Badge variant="secondary" className="font-normal">
-                        {approval.parentRunId ? '子代理 · ' : ''}
+                        {approvalOwnerLabel(approval)}
                         {nowTick - approval.createdAt < 60_000
                           ? `等了 ${Math.max(1, Math.round((nowTick - approval.createdAt) / 1000))} 秒`
                           : `等了 ${Math.floor((nowTick - approval.createdAt) / 60_000)} 分钟`}
