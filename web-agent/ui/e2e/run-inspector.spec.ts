@@ -134,6 +134,7 @@ test('运行检查器一屏展示状态、验收、副作用与失败归因', as
   await page.route('**/api/v2/runs/run-inspector/inputs', (route) => route.fulfill({ json: inputs }));
   await page.route('**/api/v2/runs/run-inspector/artifacts', (route) => route.fulfill({ json: artifacts }));
   await page.route('**/api/v2/runs/run-inspector/model-calls?offset=0', (route) => route.fulfill({ json: calls }));
+  await page.route('**/api/approvals?runId=run-inspector', (route) => route.fulfill({ json: { pending: [{ id: 'approval-inspector' }] } }));
   await page.route('**/api/v2/runs/run-inspector/plugins', (route) =>
     route.fulfill({ json: { plugins: [], grant: { enabled: true, permissions: [], dependencies: [] } } }),
   );
@@ -146,6 +147,7 @@ test('运行检查器一屏展示状态、验收、副作用与失败归因', as
   await expect(summary).toBeVisible();
   await expect(summary.getByText('机器验收部分通过')).toBeVisible();
   await expect(summary.getByText('Freehand 档')).toBeVisible();
+  await expect(summary.getByText('审批 1 待处理')).toBeVisible();
   await expect(summary.getByText(/权限：标准/)).toBeVisible();
   await expect(summary.getByText(/规则：1 生效 · 1 忽略 · 0 冲突 · 能力：1 选中 \/ 2 工具 · 0 冲突/)).toBeVisible();
   await expect(summary.getByText('（估算）')).toBeVisible();

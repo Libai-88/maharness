@@ -1,4 +1,6 @@
 import { Badge } from '@/components/ui/badge';
+import { useEffect, useState } from 'react';
+import { api } from '../api';
 import type { RunInfo } from '../run-api';
 import { runLabels } from '../run-api';
 import type { RunInspectorSummary as RunInspectorSummaryData } from '../run-inspector';
@@ -24,6 +26,30 @@ const harnessLabel = (profile: RunInfo['harnessProfile']): string => (profile ==
 const permissionLabel = (profile: RunInfo['authorization']['profile'], readOnly: boolean): string =>
   `权限：${profile === 'developer' ? '开发者' : '标准'}${readOnly ? '（只读）' : ''}`;
 
+function usePendingApprovalCount(runId: string): number | undefined {
+  const [count, setCount] = useState<number>();
+  useEffect(() => {
+    let live = true;
+    setCount(undefined);
+    void api<{ pending: unknown[] }>(`/api/approvals?runId=${encodeURIComponent(runId)}`)
+      .then((result) => {
+        if (live) setCount(result.pending.length);
+      })
+      .catch(() => {
+        if (live) setCount(undefined);
+      });
+    return () => {
+      live = false;
+    };
+  }, [runId]);
+  return count;
+}
+
+function PendingApprovalBadge({ count }: { count?: number }) {
+  if (count === undefined || count === 0) return null;
+  return <Badge variant="destructive">审批 {count} 待处理</Badge>;
+}
+
 function ResolutionLine({ summary }: { summary: RunInspectorSummaryData }) {
   const parts: string[] = [];
   if (summary.rules) {
@@ -38,12 +64,14 @@ function ResolutionLine({ summary }: { summary: RunInspectorSummaryData }) {
 
 export default function RunInspectorSummary({ run, summary }: { run: RunInfo; summary: RunInspectorSummaryData }) {
   const tone = summary.claimedOnly ? 'destructive' : summary.verdict === '机器验收通过' ? 'default' : 'secondary';
+  const pendingApprovals = usePendingApprovalCount(run.id);
   return (
     <section aria-label="运行检查器" data-testid="run-inspector-summary" className="rounded-lg border bg-card/60 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-medium">运行检查器</h2>
         <Badge variant="outline">{runLabels[run.status]}</Badge>
         <Badge variant="outline">{harnessLabel(run.harnessProfile)}</Badge>
+        <PendingApprovalBadge count={pendingApprovals} />
         <Badge variant={tone}>{summary.verdict}</Badge>
         {summary.claimedOnly && <Badge variant="destructive">未机器验收</Badge>}
         <span className="text-xs text-muted-foreground">
