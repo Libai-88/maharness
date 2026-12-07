@@ -24,14 +24,14 @@
 
 | 指标 | 当前值 |
 | --- | --- |
-| `kernel/` | 61 文件 / 13,194 行 |
-| `core/` | 65 文件 / 22,076 行 |
-| `server/` | 100 文件 / 18,010 行 |
-| `ui/src/` | 126 文件 / 25,260 行 |
+| `kernel/` | 66 文件 / 13,222 行 |
+| `core/` | 65 文件 / 22,097 行 |
+| `server/` | 100 文件 / 18,037 行 |
+| `ui/src/` | 127 文件 / 25,335 行 |
 | `plugins/` | 3 文件 / 882 行（2 个用户插件） |
 | `kernel/plugin-api.ts` | 8 条导出语句 / 6 个公共模块 |
-| `kernel/core-sdk.ts` | 40 条导出语句 / 40 个第一方模块 |
-| `core/` 中 import `core-sdk` | 48 文件 |
+| `kernel/core-sdk.ts` | 6 条导出语句 / 6 个机制域入口 |
+| `core/` 中 import `core-sdk` | 34 文件 |
 | `plugins/` 中 import `plugin-api` | 2 文件 |
 | legacy `plugin-sdk` importer | 0 |
 | `ChatRuntimePort` 成员 | 6 |
@@ -42,7 +42,7 @@
 | 单个 host 端口最大方法 | 7 |
 | 已下线领域引用 | 0（修正前 60） |
 | `organization_*` 表 | 17（惰性遗留，不 drop） |
-| 复杂度基线超标文件 | 167 |
+| 复杂度基线超标文件 | 166 |
 | `server/routes/index.ts` 意图正则 | 0（修正前 2） |
 | 文档过时口径 | 0（修正前 7 处） |
 
@@ -68,7 +68,7 @@
 审计时根 `README.md` 仍写「薄内核 · 全插件化」，`web-agent/README.md` 仍写「6 个状态件 + 契约件 + 跨插件机制，当前 60 个源文件」。  
 ADR 0006 已经改为「内核不是越薄越好，而是只放机制与契约」，但 README 没有同步。
 
-现实是：kernel 61 文件、13.2k 行（拆出 SDK 后），最大的 `plugin-loader.ts` 2,121 行，`types.ts` 1,035 行，`cache.ts` 1,019 行。
+现实是：kernel 66 文件、13.2k 行（拆出 SDK 后），最大的 `plugin-loader.ts` 2,121 行，`types.ts` 1,036 行，`cache.ts` 1,019 行。
 本轮已把主口号改为「只放机制与契约」，并删掉「薄内核 / 万物都是插件」的绝对化表述。  
 **结论：保留「只放机制与契约」的判据，删除「薄」作为主口号。**
 
@@ -80,17 +80,17 @@ ADR 0006 已经改为「内核不是越薄越好，而是只放机制与契约�
 - 机制类：`cache`、`budget`、`trace`、`plugin-loader`、`plugin-process`、`plugin-snapshot`、`sandbox`、`write-lock`；
 - 业务/工具类：`skillsSync`、`fssearch`、`history-tools`、`material`、`rules`、`modelCatalog`、`provider-gateway`。
 
-48 个 core 文件 import 这个 barrel。  
+34 个 core 文件仍 import 这个 barrel（本轮把 14 个只依赖公共类型的文件迁到 `plugin-api`）。
 「插件只依赖公共契约」在形式上成立，在语义上仍是「插件可以依赖几乎整个内核」。
 
 本轮已拆成：
 
 - `kernel/plugin-api.ts`：8 条导出语句 / 6 个公共契约模块；
-- `kernel/core-sdk.ts`：40 个第一方运行时模块，只允许 core 使用；
+- `kernel/core-sdk.ts`：6 个机制域入口（runtime / model / content / tools / plugins + plugin-api），域内 39 个第一方运行时模块，只允许 core 使用；
 - `kernel/plugin-sdk.ts`：只剩兼容别名，core/plugins 的 importer 为 0；
-- `plugins/` 两个用户插件已改用 `plugin-api`；core 初始 47 个文件改用 `core-sdk`，P3 后为 48 个。
+- `plugins/` 两个用户插件已改用 `plugin-api`；core 初始 47 个文件改用 `core-sdk`，P3 后为 48 个，本轮 type-only 迁移后为 34 个。
 
-**结论：第一刀已落地；剩余问题是 `core-sdk` 仍有 40 个模块，需要按机制域继续拆细。**
+**结论：分域与第一轮 importer 收口已完成；`core-sdk` 从 40 个平铺模块收到 6 个域入口，core 的 importer 从 48 降到 34，剩余文件继续按实际使用面迁移。**
 
 ### 3. `ChatService` 曾把对话插件的内部类型抄了一遍（已拆）
 
@@ -175,7 +175,7 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 
 ### 10. 「极简」目前主要靠门禁冻结，不是架构收口
 
-复杂度门禁阈值：文件 400 行 / 函数 60 行 / 圈复杂度 15 / 导出 12；基线 167 个超标文件，只降不升。
+复杂度门禁阈值：文件 400 行 / 函数 60 行 / 圈复杂度 15 / 导出 12；基线 166 个超标文件，只降不升。
 这意味着：
 
 - 新文件超标会失败；
@@ -305,15 +305,25 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - 不修改 schema、不修改运行逻辑。
 - 验收：`npm run audit:framework` 输出基线；`npm run check:framework` 通过；文档过时口径为 0。
 
-### P1：插件 SDK 收窄（第一刀已落地）
+### P1：插件 SDK 收窄（两刀已落地）
 
 - 已新增 `kernel/plugin-api.ts`：8 条导出语句 / 6 个公共契约模块。
 - 已新增 `kernel/core-sdk.ts`：初始 41 个第一方运行时模块、core 47 个文件迁移到它；P3 后为 40 个模块 / 48 个 core importer。
+- 2026-12-07 第二刀：把 39 个第一方模块按机制域收进 `kernel/core-sdk/` 的 runtime / model / content / tools / plugins 五个 barrel；`core-sdk.ts` 只保留 `plugin-api` + 5 个域入口，共 6 条导出语句 / 6 个模块。随后把 14 个只依赖公共类型的 core 文件从 `core-sdk` 迁到 `plugin-api`，`coreSdkImporters` 48 → 34。
 - `kernel/plugin-sdk.ts` 改为兼容别名；core/plugins 对它的 importer 为 0。
 - `plugins/reference-hello`、`plugins/workbench` 已迁移到 `plugin-api`。
-- `kernel/tests/dependency-boundary.spec.ts` 已锁住 core → core-sdk / plugin-api、plugins → plugin-api、plugin-api 不得 re-export 实现模块；并有公共导出面冻结快照。
-- 下一步：把 core-sdk 的 40 个模块按机制域拆细；新增公共导出必须改 ADR。
-- 验收：typecheck、boundary 测试通过；公共 API 从 41 个模块降到 6 个。
+- `kernel/tests/dependency-boundary.spec.ts` 已锁住 core → core-sdk / plugin-api、plugins → plugin-api、plugin-api 不得 re-export 实现模块；并冻结 `plugin-api` 公共面与 `core-sdk` 的 6 个域入口，新增模块必须改 ADR。
+- 下一步：继续把剩余 34 个 core importer 按实际使用面迁到 domain barrel；新增公共导出必须改 ADR。
+- 验收：typecheck、boundary 测试通过；公共 API 从 41 个模块降到 6 个；`core-sdk` 从 40 个平铺模块降到 6 个域入口。
+
+### 2026-12-07 core-sdk 分域（P1 第二刀）
+
+- 新增 `kernel/core-sdk/runtime.ts`、`model.ts`、`content.ts`、`tools.ts`、`plugins.ts` 五个域 barrel，分别收拢运行/模型/内容/工具任务/插件机制模块。
+- `kernel/core-sdk.ts` 从 40 条 `export *` 改为 6 条：`plugin-api` + 5 个域入口；对外仍是扁平命名空间，未迁移的 core importer 无需改动。
+- 随后做第一轮 importer 收口：16 个只依赖公共类型的文件尝试迁 `plugin-api`，其中 14 个成功（`DocumentBlock` / `DocumentContent` / `MaterialRef` 仍在 `core-sdk/content`），`coreSdkImporters` 48 → 34。
+- 这是“先分域、再迁移 importer”的第一阶段：剩余 34 个 importer 仍有真实运行时依赖，下一步按每个文件实际使用的导出域逐个改写，避免一次性大迁移带来的回归面。
+- 基线调整：`kernel.files` 61 → 66，`kernel.lines` 13,194 → 13,222（+5 个域 barrel，净增 28 行）；`coreSdk.exportModules` 40 → 6；`coreSdkImporters` 48 → 34。`kernel/core-sdk.ts` 的导出面降到 6，复杂度基线中的该文件已达标并移除，`complexity.baselineFiles` 167 → 166。SDK 面大幅收窄，内核文件数增加已按 ADR 0012 的“新增必须改基线”登记；不动运行时行为。
+- 验证：`npm run typecheck` 通过；`npm run check:boundaries` 5/5；`npm run check:framework` 通过；`npm test` 1,593 / 1,592 pass / 1 skip / 0 fail；`check:quality` 全绿；`check:complexity` 基线 166；`eval:ci` 28/28、安全阻断 4/4；`audit:framework` 数字与基线一致（kernel 66 / 13,222，core-sdk 6 条 / 6 模块，coreSdkImporters 34）。
 
 ### P2：host 端口收窄（已落地）
 
@@ -362,7 +372,7 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 | `HANDOFF.md` | 增加 2026-12-05 审计注记，标记历史口径 |
 | `web-agent/package.json` | 新增 `audit:framework` / `check:framework` |
 | `web-agent/kernel/plugin-api.ts` | 新增：稳定公共契约，8 条导出语句 / 6 个模块 |
-| `web-agent/kernel/core-sdk.ts` | 新增：第一方 core 运行时 SDK，当前 40 个模块 |
+| `web-agent/kernel/core-sdk.ts` | 新增：第一方 core 运行时 SDK，现为 6 个机制域入口 |
 | `web-agent/kernel/plugin-sdk.ts` | 改为 deprecated 兼容别名 |
 | `web-agent/kernel/glob.ts` | 新增：跨插件 glob 匹配，承接规则引擎与 tools-fs 的共同语义 |
 | `web-agent/core/tools-fs/fssearch.ts` | 从 kernel 迁入：文件遍历/检索/编辑与指纹实现；测试随迁 |
@@ -490,7 +500,7 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 当前 maharness 不是「假插件化」，而是「真机制 + 宽契约 + 未收口的内核」。  
 最值得做的不是再写一份架构宣言，而是三件事：
 
-1. 把 `plugin-sdk` 从 41 个模块收成真正的公共契约（第一刀已落地：公共面 6 个模块，legacy importer 0；core-sdk 仍需分域）；
+1. 把 `plugin-sdk` 从 41 个模块收成真正的公共契约（公共面 6 个模块，legacy importer 0；`core-sdk` 已收成 6 个域入口，importer 48 → 34，下一步迁移剩余 34 个）；
 2. 把 host 端口从「实现类型抄写」收成按用例切分的窄端口；
 3. 把已下线领域从内核契约、Run 链路、schema 和文档里彻底清掉。
 

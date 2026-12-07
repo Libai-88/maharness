@@ -6,44 +6,13 @@
  *
  * 这不是“更宽的公共 API”，而是“第一方实现层”：新增导出只服务 core，不承诺
  * 对第三方稳定。kernel/tests/dependency-boundary.spec.ts 会拒绝 plugins/ 导入它。
+ *
+ * 实现按机制域收在 `core-sdk/` 下；本文件只保留 6 个域入口，避免继续摊成
+ * 40 条平铺导出。域内模块仍是第一方实现，不是公共契约。
  */
 export * from './plugin-api';
-export { makeRunner, resolveRunnerFactory } from './loop';
-export * from './cache';
-export * from './budget';
-export * from './context';
-export * from './model-call';
-export * from './model-response';
-export * from './modelCatalog';
-export * from './material';
-export * from './tokens';
-export * from './sandbox';
-export * from './tool-contract';
-export * from './tool-privilege';
-export * from './plugin-review';
-export * from './execution-pool';
-export * from './rules';
-export * from './validate';
-export * from './shared';
-export * from './vectors';
-export * from './frontmatter';
-export * from './error-policy';
-export * from './write-lock';
-export * from './task-plugins';
-export * from './run';
-export * from './tool-journal';
-export * from './tool-discovery';
-export * from './task-verifier';
-export * from './skillsSync';
-export * from './plugin-snapshot';
-export * from './plugin-process';
-export * from './plugin-loader';
-export * from './plugin-files';
-export * from './input-diagnostics';
-export * from './content-safety';
-export * from './config';
-export * from './capability-identity';
-export * from './bus';
-export * from './provider-gateway';
-export * from './glob';
-export * from './plugin-trial';
+export * from './core-sdk/runtime';
+export * from './core-sdk/model';
+export * from './core-sdk/content';
+export * from './core-sdk/tools';
+export * from './core-sdk/plugins';

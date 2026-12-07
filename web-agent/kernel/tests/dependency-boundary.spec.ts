@@ -85,3 +85,16 @@ test('plugin-api public surface is frozen; new exports require an ADR', () => {
   assert.deepEqual(typeModules, ['./types', './loop', './task-contract', './model-schema', './plugin-manifest']);
   assert.deepEqual(valueExports, ['PLUGIN_API_VERSION', 'SERVICE_KEYS', 'Service']);
 });
+
+test('core-sdk exposes only the six domain entries; new modules require an ADR', () => {
+  const text = readFileSync(join(KERNEL_ROOT, 'core-sdk.ts'), 'utf8');
+  const modules = [...text.matchAll(/^export \* from '([^']+)';$/gm)].map((match) => match[1]);
+  assert.deepEqual(modules, [
+    './plugin-api',
+    './core-sdk/runtime',
+    './core-sdk/model',
+    './core-sdk/content',
+    './core-sdk/tools',
+    './core-sdk/plugins',
+  ]);
+});

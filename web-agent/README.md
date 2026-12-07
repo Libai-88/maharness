@@ -9,7 +9,7 @@
 
 | 信条 | 实现 |
 | --- | --- |
-| 内核只放机制与契约 | 契约件（types / loop / service / tool-contract / task-contract / model-schema）+ 机制件（bus / config / scope / trace / cache / budget / loader / snapshot / lock / sandbox / process host / replay / journal / validate / rules / glob / skillsSync）+ 进程级状态（Kernel / paths / secret-box / write-lock）+ 两层 SDK 入口（plugin-api / core-sdk），当前 61 个源文件；判据见 [ADR 0006](../plan/adr/0006-kernel-scope.md) 与 [框架宪章](docs/FRAMEWORK-CHARTER.md)，具体能力在 core/ 与 plugins/，**连对话都是插件** |
+| 内核只放机制与契约 | 契约件（types / loop / service / tool-contract / task-contract / model-schema）+ 机制件（bus / config / scope / trace / cache / budget / loader / snapshot / lock / sandbox / process host / replay / journal / validate / rules / glob / skillsSync）+ 进程级状态（Kernel / paths / secret-box / write-lock）+ 两层 SDK 入口（plugin-api / core-sdk 六域），当前 66 个源文件；判据见 [ADR 0006](../plan/adr/0006-kernel-scope.md) 与 [框架宪章](docs/FRAMEWORK-CHARTER.md)，具体能力在 core/ 与 plugins/，**连对话都是插件** |
 | 能力可插拔 | `plugins/` 目录现场写插件，保存即热加载，网页面板一键启停；能力、监听、服务、配置及已登记资源随卸载回收，外部副作用保留；**坏版本自动回滚**（事务性热重载，永不半加载）。core 是第一方能力，用户插件是第三方能力，两者走同一插件机制但信任等级不同 |
 | 全部自研 | Agent 循环、工具协议、插件机制、SSE 流式、缓存全部手写，零 agent 框架依赖 |
 | 分层有门禁 | `server/http`（传输）/ `server/usecases`（用例）/ `server/run`（执行器）/ `server/store`（端口+单写者）四层由 AST 边界测试固化；契约唯一来源 `contracts/api.ts` 生成 UI 类型并做字节比对；复杂度预算（文件 400 行 / 函数 60 行 / 圈复杂度 15）只降不升，见 [ADR 0007–0011](../plan/adr/index.md) |

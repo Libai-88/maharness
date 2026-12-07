@@ -1,5 +1,5 @@
 import { fetchDoc } from '../search';
-import type { PluginContext, ToolContext } from '../../kernel/core-sdk';
+import type { PluginContext, ToolContext } from '../../kernel/plugin-api';
 export interface Citation {
   doi?: string;
   title?: string;

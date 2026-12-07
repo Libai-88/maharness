@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import type { ToolContext } from '../../kernel/core-sdk';
+import type { ToolContext } from '../../kernel/plugin-api';
 
 interface CommandState {
   id: string;

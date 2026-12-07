@@ -28,8 +28,8 @@
 | 概念 | 判定 | 已经成立的部分 | 尚未成立的部分 |
 | --- | --- | --- | --- |
 | AI 原生脚手架 | **骨架成立，边界第一刀已落地** | 工具契约、能力发现、审批、断点、副作用账本、机器验收；路由意图正则 0；系统提示不再替模型选工具 | 统一验收回放已跑通双模型 9 题；跨 Provider 仍受第二端点不可达限制 |
-| 插件化设计 | **运行时强，公共契约与宿主端口已分层** | manifest、权限、热加载、事务回滚、EffectScope、进程隔离；`plugin-api` 公共面 6 个模块，legacy importer 0；对话端口 6 + 2；Experience 3+7+5 / Automation 3+6+2，单口最大 7 | `core-sdk` 仍有 40 个第一方模块 |
-| 极简架构 | **方向成立，债务仍重** | 依赖方向门禁、契约单一来源、复杂度只降不升；公共 SDK 已从 41 收到 6 | kernel 61 文件 / 13.2k 行；core-sdk 40 个第一方模块；17 张已下线领域表（惰性遗留）；死领域代码引用 0；168 个复杂度超标文件 |
+| 插件化设计 | **运行时强，公共契约与宿主端口已分层** | manifest、权限、热加载、事务回滚、EffectScope、进程隔离；`plugin-api` 公共面 6 个模块，legacy importer 0；对话端口 6 + 2；Experience 3+7+5 / Automation 3+6+2，单口最大 7 | `core-sdk` 已收成 6 个域入口，34 个 core importer 仍用扁平导入 |
+| 极简架构 | **方向成立，债务仍重** | 依赖方向门禁、契约单一来源、复杂度只降不升；公共 SDK 已从 41 收到 6 | kernel 66 文件 / 13.2k 行；core-sdk 6 个域入口、39 个域内模块；17 张已下线领域表（惰性遗留）；死领域代码引用 0；166 个复杂度超标文件 |
 
 这不是否定已有工作。恰恰相反，运行时机制是这套系统最强的地方；问题在于**机制强、边界弱**——机制越强，越容易把「什么都能接」误当成「什么都在正确的位置」。
 
@@ -175,7 +175,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 
 **尚未收口的部分**
 
-- `kernel/core-sdk.ts` 仍是 40 个第一方模块的运行时 SDK；core 中仍有 48 个文件 import 它。它是“第一方实现层”，不是第三方契约，但体量仍大，后续需要按机制域拆细。
+- `kernel/core-sdk.ts` 已收成 6 个域入口（`plugin-api` + runtime / model / content / tools / plugins），域内仍有 39 个第一方模块；core 中 34 个文件仍 import 扁平 `core-sdk`。它是“第一方实现层”，不是第三方契约；下一步按域迁移剩余 importer，而不是再加导出。
 - `core/` 有 21 个第一方能力，`plugins/` 只有 2 个用户插件。机制上「一切可插拔」成立，但绝大多数能力是随仓库发布的 core，不是现场插件；core 是否允许热替换、是否允许被用户插件覆盖，需要明确政策。
 
 ### 2.4 判定标准
@@ -243,9 +243,9 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 
 **不成立的部分**
 
-- kernel 61 个源文件 / 13,174 行；`plugin-loader.ts` 2,121 行、`types.ts` 1,035 行、`cache.ts` 1,019 行、`skillsSync.ts` 817 行、`trace.ts` 693 行。
+- kernel 66 个源文件 / 13,222 行；`plugin-loader.ts` 2,121 行、`types.ts` 1,036 行、`cache.ts` 1,019 行、`skillsSync.ts` 817 行、`trace.ts` 693 行。
   「薄内核」已经不能描述现实；ADR 0006 也承认内核不是越薄越好。继续用「薄」会掩盖真实边界。
-- `core-sdk` 仍有 40 个第一方模块；公共 `plugin-api` 已收到 6 个模块，这是进步，但内核机制面仍未按域拆细。
+- `core-sdk` 已从 40 个平铺模块收成 6 个机制域入口（`plugin-api` + runtime / model / content / tools / plugins），公共 `plugin-api` 保持 6 个模块；域内仍有 39 个第一方模块，34 个 core importer 还未按域迁移，这是下一刀。
 - `loop.ts` / `run.ts` / `types.ts` 的 `workOrderId`、`assignmentContractId`、`organizationRoleId`、`teamCycleId` 与 `kind: 'society'` 已清零；`server/run` 与 UI 的死字段同步移除。代码层死领域引用为 0。
 - `server/migrations/001_v15_baseline.sql` 仍有 17 张 `organization_*` 表。经审计（见 `plan/agent-os-reset-v1.md`）决定**保留为惰性遗留，不 drop**：表不占运行时成本，删除不可逆且收益为零；`server/db.ts` 只为已发布迁移 replay 保留 `organization_society_tasks_v1`，审计脚本把它单独计为 schema 债务，不计入领域引用。
 - 复杂度基线 168 个超标文件；`core/chat/agent.ts` 仍是一个 1,596 行的执行器。  
@@ -283,11 +283,12 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 
 | 指标 | 当前基线 | 收口方向 |
 | --- | --- | --- |
-| kernel 文件数 | 61 | 只登记三类身份；不属于三类的迁出 |
-| kernel 行数 | 13,174 | 先停止增长，再按模块拆分/迁出 |
+| kernel 文件数 | 66 | 只登记三类身份；不属于三类的迁出 |
+| kernel 行数 | 13,222 | 先停止增长，再按模块拆分/迁出 |
 | plugin-api 公共模块 | 6 | 只保留契约 + 注册面；新增必须改 ADR |
-| core-sdk 第一方模块 | 40 | 按机制域拆细；不得重新变成公共 API |
-| core 中 import core-sdk | 48 文件 | 随机制域拆分逐步下降 |
+| core-sdk 机制域入口 | 6 | 保持 6 个域入口；不得重新摊成平铺导出 |
+| core-sdk 域内模块 | 39 | 只减不增；不得重新变成公共 API |
+| core 中 import core-sdk | 34 文件 | 按域迁移到 domain barrel，逐步下降 |
 | legacy plugin-sdk importer | 0 | 保持 0；旧入口只做兼容别名 |
 | ChatRuntimePort 成员 | 6 | 只保留运行时读取/执行面；策略与校验留在对话插件内部 |
 | ChatAdminPort 成员 | 2 | 只保留 setProviders / setPersonas；不进入请求路径 |
@@ -332,7 +333,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 - 已把运行时模块迁到 `kernel/core-sdk.ts`，只允许第一方 core 使用；用户插件只允许 import `plugin-api`。
 - 已把 `plugins/reference-hello`、`plugins/workbench` 迁移到 `plugin-api`；core/plugins 对 legacy `plugin-sdk` 的 importer 为 0。
 - `kernel/tests/dependency-boundary.spec.ts` 已锁住三层：core → core-sdk / plugin-api；plugins → plugin-api；plugin-api 不得 re-export 实现模块；公共导出面另有一条冻结快照测试，新增导出必须改 ADR。
-- 下一步：把 `core-sdk` 的 40 个第一方模块按机制域拆细。
+- 下一步：把剩余 34 个 core importer 按实际使用面迁到 `kernel/core-sdk/` 的 domain barrel，降低 `coreSdkImporters`；新增公共导出必须改 ADR。
 
 ### P2：把 host 端口收窄（已落地）
 

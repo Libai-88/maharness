@@ -1,4 +1,4 @@
-import type { Capability, PluginManifest } from '../../kernel/core-sdk';
+import type { Capability, PluginManifest } from '../../kernel/plugin-api';
 
 const registrations: { id: string; kind: Capability['kind']; name: string; code: string }[] = [
   {
