@@ -293,6 +293,7 @@ export default function ChatView({
                     {approvalHead(approval.name).title} · {approvalHead(approval.name).sub}
                     {typeof approval.createdAt === 'number' && (
                       <Badge variant="secondary" className="font-normal">
+                        {approval.parentRunId ? '子代理 · ' : ''}
                         {nowTick - approval.createdAt < 60_000
                           ? `等了 ${Math.max(1, Math.round((nowTick - approval.createdAt) / 1000))} 秒`
                           : `等了 ${Math.floor((nowTick - approval.createdAt) / 60_000)} 分钟`}
@@ -333,7 +334,6 @@ export default function ChatView({
             ))}
           </ItemGroup>
         )}
-
         {(plan || todos.length > 0) && (
           <div className="min-w-0">
             <Trace data-testid="goal-plan">

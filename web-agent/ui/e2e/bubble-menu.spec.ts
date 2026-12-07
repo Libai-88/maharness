@@ -62,10 +62,11 @@ async function mockModelApis(page: Page) {
 }
 
 /** 统一前置：mock 模型接口 + 首屏就绪 + 保证至少有一轮对话气泡（空库时自动种子一条 mock 对话） */
-async function setup(page: Page) {
+async function setup(page: Page, approvals?: unknown[]) {
   await installRunMocks(page);
   await mockModelApis(page);
   await mockChatStream(page);
+  if (approvals) await page.route('**/api/approvals**', (route) => route.fulfill({ json: { pending: approvals } }));
   await page.goto('/');
   await expect
     .poll(async () => {
@@ -240,7 +241,20 @@ test.describe('任务验收证据', () => {
 
 test.describe('工具审批', () => {
   test('提交失败时保留审批卡，等待清单校准或用户重试', async ({ page }) => {
-    await setup(page);
+    await setup(page, [
+      {
+        id: 'approval-e2e-failure',
+        name: 'delete_file',
+        summary: '删除 reports/draft.md',
+        approvalToken: 'one-time-failure-token',
+        runId: 'run-child',
+        parentRunId: 'run-parent',
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 600_000,
+        waitedMs: 0,
+        expiresInMs: 600_000,
+      },
+    ]);
     await mockTaskEvents(page, async (route) => {
       const body = [
         'event: start',
@@ -261,6 +275,7 @@ test.describe('工具审批', () => {
 
     const card = page.getByTestId('approval-card');
     await expect(card).toContainText('删除 reports/draft.md');
+    await expect(card.getByText('子代理')).toBeVisible();
     await card.getByRole('button', { name: '可以，去做吧' }).click();
     await expect(card).toHaveCount(1);
     await expect(page.getByText('审批服务暂时不可用')).toBeVisible();

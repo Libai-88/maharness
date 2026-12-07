@@ -60,20 +60,13 @@ export function useApprovals(opts: {
         name: incoming.name ?? cur.name,
         summary: incoming.summary ?? cur.summary,
         sessionId: incoming.sessionId ?? cur.sessionId,
+        runId: incoming.runId ?? cur.runId,
+        parentRunId: incoming.parentRunId ?? cur.parentRunId,
         createdAt: incoming.createdAt ?? cur.createdAt,
         expiresAt: incoming.expiresAt ?? cur.expiresAt,
         approvalToken: incoming.approvalToken ?? cur.approvalToken,
       };
-      if (
-        next === cur ||
-        (next.name === cur.name &&
-          next.summary === cur.summary &&
-          next.sessionId === cur.sessionId &&
-          next.createdAt === cur.createdAt &&
-          next.expiresAt === cur.expiresAt &&
-          next.approvalToken === cur.approvalToken)
-      )
-        return prev;
+      if (JSON.stringify(next) === JSON.stringify(cur)) return prev;
       const out = prev.slice();
       out[i] = next;
       return out;
@@ -112,16 +105,7 @@ export function useApprovals(opts: {
         const byId = new Map(kept.map((a) => [a.id, a]));
         for (const p of r.pending) {
           const known = byId.get(p.id);
-          byId.set(p.id, {
-            id: p.id,
-            name: p.name,
-            summary: p.summary,
-            sessionId: p.sessionId,
-            createdAt: p.createdAt,
-            expiresAt: p.expiresAt,
-            // 本地没有凭据时才用清单补上（本地那份可能更新鲜）
-            approvalToken: known?.approvalToken ?? p.approvalToken,
-          });
+          byId.set(p.id, { ...p, approvalToken: known?.approvalToken ?? p.approvalToken });
         }
         return [...byId.values()];
       });

@@ -24,6 +24,8 @@ function eventPayload(event: RunEvent, run: RunRecord, deps: RouteDeps) {
   if (!approval) return { ...event.data, active: false };
   return {
     ...event.data,
+    runId: run.id,
+    ...(run.parentId ? { parentRunId: run.parentId } : {}),
     active: true,
     expiresAt: approval.expiresAt,
     approvalToken: approvalTokens.issue(approval.id, run.sessionId, approval.expiresAt),

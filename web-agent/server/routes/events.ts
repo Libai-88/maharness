@@ -77,7 +77,6 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
       'X-Accel-Buffering': 'no',
       'X-SSE-Retry': '15000',
     });
-    // EventSource 会按该值自动重连；服务端不依赖客户端自定义重试逻辑。
     res.write('retry: 15000\n\n');
     // 页面存活跟踪：SSE 常驻连接 = 前端页面开着的证据（关闭页面/刷新 → 连接断开）
     tracker?.onConnect(res);
@@ -92,16 +91,13 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
         return;
       }
       try {
-        // M2 背压：write 返回 false（内核发送缓冲满）且待发缓冲超上限 → 销毁连接，
-        // 慢客户端不无限占用内存（其 EventSource 会自动重连）
+        // M2 背压：缓冲满则销毁连接，慢客户端会自动重连
         if (!res.write(frame) && res.writableLength > SSE_BACKPRESSURE_BYTES) res.destroy();
       } catch {
         /* 已关闭 */
       }
     };
-    // ---- 连接即回放：断开/刷新期间错过的"未完成事项"补一遍 ----
-    // 审批是唯一"服务端在等用户、用户却看不见"的状态（挂起最长 10 分钟），
-    // 新连接必须立刻知道有哪些卡在等它点头。
+    // 新连接回放未完成事项：审批是唯一“服务端在等、用户看不见”的状态，必须立刻亮卡
     try {
       for (const a of getChatRuntime(kernel)?.listApprovals() ?? []) {
         if (!a.sessionId || !deps.store.getSession(a.sessionId, tenantId)) continue;
@@ -110,6 +106,8 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
           name: a.name,
           summary: a.summary,
           sessionId: a.sessionId,
+          runId: a.runId,
+          parentRunId: a.parentRunId,
           createdAt: a.createdAt,
           expiresAt: a.expiresAt,
           approvalToken: approvalTokens.issue(a.id, a.sessionId, a.expiresAt),
@@ -136,7 +134,7 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
       // 过期时刻取审批板里的**真实** expiresAt（总线事件本身不带），查不到才退回
       // 「现在 + 超时常量」——凭据寿命不该长于它所标识的那次挂起。
       if (e.type === 'approval.requested') {
-        const d = (e.data ?? {}) as { approvalId?: string; sessionId?: string };
+        const d = (e.data ?? {}) as { approvalId?: string; sessionId?: string; runId?: string; parentRunId?: string };
         if (d.approvalId) {
           const live = getChatRuntime(kernel)
             ?.listApprovals()
@@ -146,6 +144,8 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
             {
               ...d,
               sessionId: d.sessionId ?? live?.sessionId,
+              runId: d.runId ?? live?.runId,
+              parentRunId: d.parentRunId ?? live?.parentRunId,
               createdAt: (d as { createdAt?: number }).createdAt ?? live?.createdAt,
               expiresAt: live?.expiresAt ?? Date.now() + APPROVAL_TIMEOUT,
               approvalToken: approvalTokens.issue(

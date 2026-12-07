@@ -1,5 +1,6 @@
 // ui/src/api.ts —— 后端通信（REST + SSE 流式解析，自研）
 import type {
+  ApprovalItem,
   BridgeInfo,
   BusEvent,
   CheckpointInfo,
@@ -534,19 +535,9 @@ export const approvalsApi = {
     }),
   /** 挂起清单：刷新页面后审批卡原位复原（可按会话过滤）——服务端在等，用户必须看得见 */
   list: (sessionId?: string) =>
-    api<{
-      pending: {
-        id: string;
-        name: string;
-        summary: string;
-        sessionId?: string;
-        createdAt: number;
-        expiresAt: number;
-        waitedMs: number;
-        expiresInMs: number;
-        approvalToken?: string;
-      }[];
-    }>(sessionId ? `/api/approvals?sessionId=${encodeURIComponent(sessionId)}` : '/api/approvals'),
+    api<{ pending: (ApprovalItem & { waitedMs: number; expiresInMs: number })[] }>(
+      sessionId ? `/api/approvals?sessionId=${encodeURIComponent(sessionId)}` : '/api/approvals',
+    ),
 };
 
 export const modelsApi = { list: () => api<ModelInfo[]>('/api/models') };
