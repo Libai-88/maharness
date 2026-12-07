@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { AgentEvent, AgentHookCtx, RunOptions } from '../../kernel/core-sdk';
-import type { ToolContext, ToolDef, ToolResult } from '../../kernel/core-sdk';
-import { effectiveToolSideEffect, shouldJournalToolEffect, toolSideEffectLabel } from '../../kernel/core-sdk';
+import type { AgentEvent, AgentHookCtx, RunOptions, ToolContext, ToolDef, ToolResult } from '../../kernel/plugin-api';
+import { effectiveToolSideEffect, shouldJournalToolEffect, toolSideEffectLabel } from '../../kernel/core-sdk/tools';
 import { ToolExecutor } from './tool-executor';
 import type { ApprovalBoard, ApprovalInfo } from './approvals';
 

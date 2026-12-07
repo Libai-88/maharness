@@ -4,7 +4,8 @@
  * 只改运行时 history 数组，不碰工作区；默认不进首轮工具面（discovery.onDemand），
  * 经 discover_tools / enable_tools 显式加载后才看得到。
  */
-import { estimateTokens, type LLMMessage, type ToolDef, type ToolResult } from '../../kernel/core-sdk';
+import type { LLMMessage, ToolDef, ToolResult } from '../../kernel/plugin-api';
+import { estimateTokens } from '../../kernel/core-sdk/model';
 
 const MAX_EDITS = 20;
 const PREVIEW = 120;

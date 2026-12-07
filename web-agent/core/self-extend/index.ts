@@ -9,11 +9,9 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Plugin, ToolContext } from '../../kernel/core-sdk';
-import { adminToolDenied } from '../../kernel/core-sdk';
-import { reviewPluginSource } from '../../kernel/core-sdk';
-import { runPluginTrial } from '../../kernel/core-sdk';
-import { SNAPSHOT_SUFFIX } from '../../kernel/core-sdk';
+import type { Plugin, ToolContext } from '../../kernel/plugin-api';
+import { adminToolDenied } from '../../kernel/core-sdk/tools';
+import { reviewPluginSource, runPluginTrial, SNAPSHOT_SUFFIX } from '../../kernel/core-sdk/plugins';
 import { TaskPlugins } from './runtime';
 
 // 项目根 = 本文件上溯两级（core/self-extend/index.ts → <root>/）

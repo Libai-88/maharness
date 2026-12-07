@@ -4,7 +4,8 @@
  * 只追加在本次请求的尾部副本里，不写回 history、不进 checkpoint；默认关闭，
  * 由 A/B 决定是否默认开启。只给数字，不给「该收尾了」这类建议。
  */
-import { countMessageTokens, estimateTokens, type LLMMessage, type ProviderDef } from '../../kernel/core-sdk';
+import type { LLMMessage, ProviderDef } from '../../kernel/plugin-api';
+import { countMessageTokens, estimateTokens } from '../../kernel/core-sdk/model';
 
 export type MeterState = {
   turn: number;

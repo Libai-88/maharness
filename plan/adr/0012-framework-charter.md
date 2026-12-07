@@ -21,7 +21,7 @@
 2. **插件 API 分两层。**  
    - `plugin-api`：稳定公共契约，只放类型、能力描述、工具/任务契约、服务键、错误/结果形状；用户插件只能依赖它。  
    - `core-sdk` / `kernel/internal`：第一方 core 使用的运行时机制；不属于第三方插件契约。  
-   公共面已从 41 个模块收到 6 个；`core-sdk` 已从 40 个平铺模块收到 6 个机制域入口（`plugin-api` + runtime / model / content / tools / plugins），域内 39 个模块仍只服务第一方 core；第一轮 importer 收口后 `coreSdkImporters` 48 → 34，域导入首批后扁平导入 `coreSdkFlatImporters` 34 → 20，剩余 20 个继续按域迁移。`coreSdkImporters` 统计任何 `core-sdk` 路径（含域入口），分域不会降低计数，目标是导入精度而非归零；新增公共导出必须改 ADR。
+   公共面已从 41 个模块收到 6 个；`core-sdk` 已从 40 个平铺模块收到 6 个机制域入口（`plugin-api` + runtime / model / content / tools / plugins），域内 39 个模块仍只服务第一方 core；第一轮 importer 收口后 `coreSdkImporters` 48 → 34，域导入收口后扁平导入 `coreSdkFlatImporters` 34 → 2，仅剩 `chat/agent.ts` 与 `self-extend/runtime.ts`。`coreSdkImporters` 统计任何 `core-sdk` 路径（含域入口），分域不会降低计数，目标是导入精度而非归零；新增公共导出必须改 ADR。
 
 3. **host service 走按用例切分的窄端口。**  
    对话端口已拆为 `ChatRuntimePort`（6 个运行时成员）与 `ChatAdminPort`（2 个管理成员）；Experience 拆为 review-read 3 / review-write 7 / findings 5，Automation 拆为 read 3 / write 6 / run 2。server 不得通过「类型相同的对象」拿到 core 的内部函数。
@@ -45,7 +45,7 @@
 - P3 模块归属已完成：`fssearch` 的文件检索/编辑实现迁 `core/tools-fs`（glob 留内核），`history-tools` 迁 `core/chat`；`material`、`rules`、`skillsSync` 按 ADR 0006 保留为契约/跨插件机制。kernel 62 文件 / 13,627 行 → 61 文件 / 13,174 行。
 - P4 统一验收回放已完成：`eval:acceptance` 支持多 Provider/模型目标矩阵，报告 schema 3 带任务包指纹与可比性检查；目标级验收覆盖字段被拒绝，矩阵不完整或检查目录漂移即不可比。
 - `check:framework` 只冻结当前边界，不代表当前边界正确；基线中的 17 张惰性表、168 个复杂度超标文件仍是待偿还债务，不是目标。死领域代码引用已在 P3 清零。
-- 复杂度基线中的 `kernel/plugin-sdk.ts`（43 导出）已替换为 `kernel/core-sdk.ts`（41 导出），这是同一 barrel 债务的迁移，不是新增债务；2026-12-07 已把 `core-sdk` 收成 6 个机制域入口，域内 39 个模块，第一轮 importer 收口后 `coreSdkImporters` 48 → 34，域导入首批后扁平导入 `coreSdkFlatImporters` 34 → 20；剩余按域迁移是导入精度工作，依赖面指标不设归零。
+- 复杂度基线中的 `kernel/plugin-sdk.ts`（43 导出）已替换为 `kernel/core-sdk.ts`（41 导出），这是同一 barrel 债务的迁移，不是新增债务；2026-12-07 已把 `core-sdk` 收成 6 个机制域入口，域内 39 个模块，第一轮 importer 收口后 `coreSdkImporters` 48 → 34，域导入收口后扁平导入 `coreSdkFlatImporters` 34 → 2；仅剩两个跨域核心文件，依赖面指标不设归零。
 - 文档中的「薄内核」「万物都是插件」不再作为主口号；改用「只放机制与契约」「能力默认是插件，但内核/宿主/UI 不是插件」。
 
 ## 回滚

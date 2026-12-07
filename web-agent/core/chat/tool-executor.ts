@@ -1,11 +1,9 @@
-import type { RunOptions } from '../../kernel/core-sdk';
-import type { ToolContext, ToolDef, ToolResult } from '../../kernel/core-sdk';
-import { acquireWriteLock } from '../../kernel/core-sdk';
-import { classifyError, shouldRetry } from '../../kernel/core-sdk';
+import type { RunOptions, ToolContext, ToolDef, ToolResult } from '../../kernel/plugin-api';
+import { acquireWriteLock, classifyError, shouldRetry } from '../../kernel/core-sdk/runtime';
 import { TaskStoppedError } from './provider-health';
-import { validateToolArguments, validateAgainstSchema } from '../../kernel/core-sdk';
+import { validateToolArguments, validateAgainstSchema } from '../../kernel/core-sdk/content';
 import { assessToolApproval } from './tool-approval';
-import { effectiveToolSideEffect } from '../../kernel/core-sdk';
+import { effectiveToolSideEffect } from '../../kernel/core-sdk/tools';
 
 interface ToolExecutionOptions {
   tool: ToolDef;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import type { ToolResult } from '../../../kernel/core-sdk';
+import type { ToolResult } from '../../../kernel/plugin-api';
 import { ToolLoopBreaker } from '../repeat-breaker';
 
 const ok = (data: unknown = 'same'): ToolResult => ({ ok: true, data });
