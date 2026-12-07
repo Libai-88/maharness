@@ -542,9 +542,7 @@ export const approvalsApi = {
     }),
   /** 挂起清单：刷新页面后审批卡原位复原（可按会话过滤）——服务端在等，用户必须看得见 */
   list: (sessionId?: string) =>
-    api<{ pending: (ApprovalItem & { waitedMs: number; expiresInMs: number })[] }>(
-      sessionId ? `/api/approvals?sessionId=${encodeURIComponent(sessionId)}` : '/api/approvals',
-    ),
+    api<{ pending: ApprovalItem[] }>(sessionId ? `/api/approvals?sessionId=${encodeURIComponent(sessionId)}` : '/api/approvals'),
 };
 
 export const modelsApi = { list: () => api<ModelInfo[]>('/api/models') };

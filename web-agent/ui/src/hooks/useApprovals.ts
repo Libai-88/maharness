@@ -66,7 +66,7 @@ export function useApprovals(opts: {
         expiresAt: incoming.expiresAt ?? cur.expiresAt,
         approvalToken: incoming.approvalToken ?? cur.approvalToken,
       };
-      // 只比本 hook 维护的字段：清单可能带 waitedMs/expiresInMs，不能因额外键判成不等。
+      // 只比本 hook 维护的字段；重复事件直接返回原状态。
       if ((Object.keys(next) as (keyof ApprovalItem)[]).every((k) => next[k] === cur[k])) return prev;
       const out = prev.slice();
       out[i] = next;

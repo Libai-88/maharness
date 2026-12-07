@@ -122,9 +122,6 @@ export function registerApprovalRoutes(app: Express, deps: RouteDeps): void {
       .filter((approval) => (!approval.sessionId || tenantSessions.has(approval.sessionId)) && (!runId || approval.runId === runId))
       .map((a) => ({
         ...a,
-        // 前端直接可用的两个读数（等服务端算不如给现成的）
-        waitedMs: Math.max(0, Date.now() - a.createdAt),
-        expiresInMs: Math.max(0, a.expiresAt - Date.now()),
         // A6-1：本次挂起的回答凭据（一次性）。前端接线 = 存下它并在 POST 里回带。
         approvalToken: approvalTokens.issue(a.id, a.sessionId, a.expiresAt),
       }));
