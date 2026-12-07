@@ -41,6 +41,13 @@ describe('运行检查器摘要', () => {
     expect(result.ready).toBe(false);
   });
 
+  it('展示父运行、重做来源与任务来源', () => {
+    expect(summarizeRun(run({ parentId: 'parent-run-abcdef' })).lineage).toBe('子运行 · 父 parent-r');
+    expect(summarizeRun(run({ reworkOfRunId: 'rework-run-abcdef' })).lineage).toBe('重做自 rework-r');
+    expect(summarizeRun(run({ origin: { kind: 'automation', automationId: 'a1', occurrenceId: 'o1' } })).lineage).toBe('来源：自动化');
+    expect(summarizeRun(run({ origin: { kind: 'item', itemId: 'i1', revision: 1 } })).lineage).toBe('来源：待办');
+  });
+
   it('统计工具、副作用、产物、子任务与调用次数', () => {
     const result = summarizeRun(
       run(),

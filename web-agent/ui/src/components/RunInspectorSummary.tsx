@@ -61,8 +61,12 @@ function ResolutionLine({ summary }: { summary: RunInspectorSummaryData }) {
   if (summary.capabilities) {
     parts.push(`能力：${summary.capabilities.selected} 选中 / ${summary.capabilities.tools} 工具 · ${summary.capabilities.conflicts} 冲突`);
   }
-  if (!parts.length) return null;
-  return <p className="mt-1 break-words text-xs text-muted-foreground">{parts.join(' · ')}</p>;
+  return (
+    <>
+      {parts.length > 0 && <p className="mt-1 break-words text-xs text-muted-foreground">{parts.join(' · ')}</p>}
+      {summary.lineage && <p className="mt-1 break-words text-xs text-muted-foreground">{summary.lineage}</p>}
+    </>
+  );
 }
 
 export default function RunInspectorSummary({ run, summary }: { run: RunInfo; summary: RunInspectorSummaryData }) {

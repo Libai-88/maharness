@@ -46,6 +46,7 @@ export type RunInspectorSummary = {
     measurement?: 'estimated' | 'tokenizer';
   };
   resumedFromTurn?: number;
+  lineage?: string;
   problem?: RunInfo['problem'];
   error?: string;
 };
@@ -103,6 +104,15 @@ function verdictOf(run: RunInfo): { verdict: string; claimedOnly: boolean } {
   return { verdict: verified, claimedOnly: false };
 }
 
+function lineageOf(run: RunInfo): string | undefined {
+  const short = (id: string) => id.slice(0, 8);
+  if (run.parentId) return `子运行 · 父 ${short(run.parentId)}`;
+  if (run.reworkOfRunId) return `重做自 ${short(run.reworkOfRunId)}`;
+  if (run.origin?.kind === 'automation') return '来源：自动化';
+  if (run.origin?.kind === 'item') return '来源：待办';
+  return undefined;
+}
+
 /** 把一次 run 的账本收成检查器摘要；只读、无副作用，便于单测与复用。 */
 export function summarizeRun(run: RunInfo, detail?: RunInspectorDetail, calls: ModelCall[] = []): RunInspectorSummary {
   const tools = detail?.tools ?? [];
@@ -119,6 +129,7 @@ export function summarizeRun(run: RunInfo, detail?: RunInspectorDetail, calls: M
     children: detail?.children.length ?? 0,
     calls: calls.length,
     cost: run.cost,
+    lineage: lineageOf(run),
     ...(run.ruleResolution
       ? {
           rules: {

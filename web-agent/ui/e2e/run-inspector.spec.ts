@@ -17,6 +17,7 @@ const base = {
 const run: RunInfo = {
   ...base,
   id: 'run-inspector',
+  reworkOfRunId: 'run-original',
   objective: '验证运行检查器的一屏摘要',
   status: 'failed',
   harnessProfile: 'freehand',
@@ -147,6 +148,7 @@ test('运行检查器一屏展示状态、验收、副作用与失败归因', as
   await expect(summary).toBeVisible();
   await expect(summary.getByText('机器验收部分通过')).toBeVisible();
   await expect(summary.getByText('Freehand 档')).toBeVisible();
+  await expect(summary.getByText('重做自 run-orig')).toBeVisible();
   await expect(summary.getByText('审批 1 待处理')).toBeVisible();
   await expect(summary.getByText(/权限：标准/)).toBeVisible();
   await expect(summary.getByText(/规则：1 生效 · 1 忽略 · 0 冲突 · 能力：1 选中 \/ 2 工具 · 0 冲突/)).toBeVisible();
