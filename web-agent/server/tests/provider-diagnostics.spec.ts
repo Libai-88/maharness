@@ -1288,6 +1288,20 @@ describe('GET /api/providers/:id/diagnose', () => {
     assert.equal(pendingList.status, 200);
     const pendingBody = JSON.stringify(await pendingList.json());
     assert.equal(pendingBody.includes(secretPayload), false, '审批清单不得携带凭据内容');
+    const pendingJson = JSON.parse(pendingBody) as { pending: { id: string; runId?: string }[] };
+    const pending = pendingJson.pending.find((item) => item.id === approval!.approvalId);
+    assert.ok(pending?.runId, '挂起审批应带所属 runId');
+    const scoped = (await (await fetch(`${base}/api/approvals?runId=${encodeURIComponent(pending!.runId!)}`)).json()) as {
+      pending: { id: string }[];
+    };
+    assert.deepEqual(
+      scoped.pending.map((item) => item.id),
+      [approval.approvalId],
+    );
+    const otherRun = (await (await fetch(`${base}/api/approvals?runId=run-not-this-one`)).json()) as {
+      pending: unknown[];
+    };
+    assert.deepEqual(otherRun.pending, []);
     const decision = await fetch(`${base}/api/approvals/${approval.approvalId}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

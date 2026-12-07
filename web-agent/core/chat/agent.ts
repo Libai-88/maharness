@@ -1477,7 +1477,6 @@ export class AgentRunner {
           // 超时即真正中断；fs 类不响应 signal 的工具行为不变（JS 无法强杀）。
           result = yield* invokeTool(false);
         }
-
         // ---- 审批挂起：工具请求用户审批时，执行器暂停等待（安全机制，不可绕过） ----
         // 审批全程入 Trace（approval 步骤）：挂起/批准/拒绝可追溯——"权力"的使用必须可审计
         if (!result.ok && result.needsApproval) {
@@ -1514,11 +1513,12 @@ export class AgentRunner {
                     args: redactTraceValue(args),
                     // 会话归属：刷新后前端才能把这张卡放回正确的聊天窗口
                     sessionId: opts.sessionId,
+                    runId: opts.runId,
+                    parentRunId: opts.parentRunId,
                   },
                   settle,
                 );
               });
-
           yield {
             type: 'approval_required',
             approvalId,
