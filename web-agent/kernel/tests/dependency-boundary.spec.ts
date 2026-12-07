@@ -46,7 +46,7 @@ test('core uses core-sdk; user plugins use plugin-api; neither bypasses the SDK 
       if (ts.isStringLiteral(node) && /^(?:\.\.\/)+kernel\//.test(node.text)) {
         const allowed = isPlugin
           ? /^(?:\.\.\/)+kernel\/plugin-api(?:\.ts)?$/
-          : /^(?:\.\.\/)+kernel\/(?:plugin-api(?:\.ts)?|core-sdk(?:\.ts)?|core-sdk\/(?:runtime|model|content|tools|plugins)(?:\.ts)?)$/;
+          : /^(?:\.\.\/)+kernel\/(?:plugin-api(?:\.ts)?|core-sdk\/(?:runtime|model|content|tools|plugins)(?:\.ts)?)$/;
         if (!allowed.test(node.text)) assert.fail(`${rel} uses disallowed SDK entry: ${node.text}`);
       }
       ts.forEachChild(node, visit);

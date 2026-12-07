@@ -328,10 +328,11 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - 同日第四刀（域导入收口）：再迁 18 个扁平引用，包括 `chat/` 的 11 个外围文件（compact / history-edit / index / meter / provider / provider-health / result-store / result-tool / routing / tool-broker / tool-executor）、`mcp` / `parallel` / `skills` / `subagent` / `tools-fs` / `self-extend/index` 六个插件入口，以及 `memory` 的扁平 re-export；`coreSdkFlatImporters` 20 → 2。
 - 同日第五刀（扁平导入清零）：把最后两个跨域核心文件也拆到域入口——`core/chat/agent.ts` 跨 runtime / model / content / tools，`core/self-extend/runtime.ts` 跨 runtime / model / tools / plugins；`coreSdkFlatImporters` 2 → 0。至此 core 侧 34 个 core-sdk 依赖文件全部走 `plugin-api` 或五个域入口，没有文件再从扁平 barrel 取符号。
 - 分域映射以实际 barrel 为准，不看模块直觉：`contentWords` / `bigramSet` / `dice` 随 `cache` 在 runtime 域，`RuleResolution` 在 `plugin-api` 而不是 rules 域。typecheck 发现并修正了这两处误映射；这也是先小批量迁移、再逐域扩展的原因。
-- 边界测试同步收紧：kernel 扫描改为递归（含 `core-sdk/` 子目录），core 仅允许扁平 `core-sdk` 与 runtime / model / content / tools / plugins 五个域入口，plugins 仍只允许 `plugin-api`；避免“拆域后从子目录绕回”。
+- 边界测试同步收紧：kernel 扫描改为递归（含 `core-sdk/` 子目录），当时 core 仍允许扁平 `core-sdk` 与 runtime / model / content / tools / plugins 五个域入口，plugins 仍只允许 `plugin-api`；避免“拆域后从子目录绕回”。2026-12-07 已去掉扁平入口，只保留五个域入口。
 - 这是“先分域、再迁移 importer”的收口阶段：扁平导入已清零；后续新增域入口必须改 ADR，不能再用“先加回扁平 barrel”绕过。
 - 基线调整：`kernel.files` 61 → 66，`kernel.lines` 13,194 → 13,222（+5 个域 barrel，净增 28 行）；`coreSdk.exportModules` 40 → 6；`coreSdkImporters` 48 → 34（依赖面）；`coreSdkFlatImporters` 34 → 0（域导入清零）。域拆分新增 21 行 import，`core/chat/agent.ts` 1,918 → 1,936、`core/self-extend/runtime.ts` 830 → 833 已显式登记，函数体与复杂度不变。`kernel/core-sdk.ts` 的导出面降到 6，复杂度基线中的该文件已达标并移除，`complexity.baselineFiles` 167 → 166。SDK 面大幅收窄，内核文件数增加已按 ADR 0012 的“新增必须改基线”登记；不动运行时行为。
-- 验证：`npm run typecheck` 通过；`npm run check:boundaries` 5/5（递归扫描 kernel，允许五个域入口）；`npm run check:framework` 通过；`npm test` 1,593 / 1,592 pass / 1 skip / 0 fail；`check:quality` 全绿；`check:complexity` 基线 166；`eval:ci` 28/28、安全阻断 4/4；`audit:framework` 数字与基线一致（kernel 66 / 13,222，core-sdk 6 条 / 6 模块，coreSdkImporters 34，coreSdkFlatImporters 0）。
+- 验证：`npm run typecheck` 通过；`npm run check:boundaries` 5/5（递归扫描 kernel，允许五个域入口）；`npm run check:framework` 通过；`npm test` 1,593 / 1,592 pass / 1 skip / 0 fail；`check:quality` 全绿；`check:complexity` 基线 166；`eval:ci` 28/28、安全阻断 4/4；`audit:framework` 数字与基线一致（kernel 66 / 13,222，core-sdk 6 条 / 6 模块，coreSdkImporters 34）。
+- 2026-12-07 收口：`coreSdkFlatImporters` 只用于迁移期计量，已从 `framework-audit.mjs` / `framework-baseline.json` 删除；扁平导入改由 `dependency-boundary.spec.ts` 直接禁止，六入口冻结测试保留。`tool-broker` 的单次 `pendingApproval` 实测内联会使 `createToolBroker` 函数行数 101 → 113 越过复杂度预算，已回退并保留 helper；结论是它属于复杂度预算的结构性成本，不是可删抽象。
 
 ### P2：host 端口收窄（已落地）
 

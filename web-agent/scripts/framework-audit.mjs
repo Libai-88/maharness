@@ -143,9 +143,6 @@ const legacySdk = exportStats('kernel/plugin-sdk.ts');
 const coreFiles = collect('core');
 const pluginFiles = collect('plugins');
 const coreSdkImporters = coreFiles.filter((file) => readFileSync(file, 'utf8').includes('kernel/core-sdk')).length;
-const coreSdkFlatImporters = coreFiles.filter((file) =>
-  /from\s+['"][^'"]*kernel\/core-sdk(?:\.ts)?['"]/.test(readFileSync(file, 'utf8')),
-).length;
 const pluginApiImporters = pluginFiles.filter((file) => readFileSync(file, 'utf8').includes('kernel/plugin-api')).length;
 const legacySdkImporters = [...coreFiles, ...pluginFiles].filter((file) => readFileSync(file, 'utf8').includes('kernel/plugin-sdk')).length;
 
@@ -227,7 +224,6 @@ const report = {
   },
   pluginApi: { importers: pluginApiImporters },
   coreSdkImporters,
-  coreSdkFlatImporters,
   chatPorts: {
     runtime: chatRuntimeMembers.length,
     admin: chatAdminMembers.length,
@@ -271,7 +267,6 @@ const checks = [
   ['sdk.exportModules', 'plugin-api 导出模块数', report.sdk.exportModules],
   ['coreSdk.exportModules', 'core-sdk 导出模块数', report.coreSdk.exportModules],
   ['coreSdkImporters', 'core 中依赖 core-sdk（含域入口）的文件数', report.coreSdkImporters],
-  ['coreSdkFlatImporters', 'core 中 import 扁平 core-sdk 的文件数', report.coreSdkFlatImporters],
   ['pluginApi.importers', 'plugins 中 import plugin-api 的文件数', report.pluginApi.importers],
   ['legacySdk.importers', 'legacy plugin-sdk 的 importer 数', report.legacySdk.importers],
   ['chatPorts.runtime', 'ChatRuntimePort 成员数', report.chatPorts.runtime],
@@ -302,7 +297,6 @@ function plain(report) {
     ['plugin-api 公共面', `${report.sdk.exportStatements} 条语句 / ${report.sdk.exportModules} 个模块`],
     ['core-sdk 第一方面', `${report.coreSdk.exportStatements} 条语句 / ${report.coreSdk.exportModules} 个模块`],
     ['core 中依赖 core-sdk（含域入口）', `${report.coreSdkImporters} 文件`],
-    ['core 中 import 扁平 core-sdk', `${report.coreSdkFlatImporters} 文件`],
     ['plugins 中 import plugin-api', `${report.pluginApi.importers} 文件`],
     ['legacy plugin-sdk importer', `${report.legacySdk.importers}`],
     ['ChatRuntimePort 成员', `${report.chatPorts.runtime}`],

@@ -170,7 +170,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 
 - `kernel/plugin-api.ts` 成为唯一允许用户插件依赖的公共入口：当前 8 条导出语句 / 6 个契约模块（types、loop、task-contract、model-schema、plugin-manifest、service）。
 - `plugins/reference-hello` 与 `plugins/workbench` 已迁移到 `plugin-api`；`legacy plugin-sdk` 的 core/plugins importer 为 0。
-- `kernel/tests/dependency-boundary.spec.ts` 现在同时检查三件事：core 只能使用 `core-sdk` 或 `plugin-api`；plugins 只能使用 `plugin-api`；`plugin-api` 不得 re-export 运行时实现模块。
+- `kernel/tests/dependency-boundary.spec.ts` 现在同时检查三件事：core 只能使用 `core-sdk` 的五个域入口或 `plugin-api`；plugins 只能使用 `plugin-api`；`plugin-api` 不得 re-export 运行时实现模块。
 - `core/` 与 `plugins/` 源码边界测试会拒绝深层 `kernel/*` 导入。
 
 **尚未收口的部分**
@@ -248,8 +248,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 - `core-sdk` 已从 40 个平铺模块收成 6 个机制域入口（`plugin-api` + runtime / model / content / tools / plugins），公共 `plugin-api` 保持 6 个模块；域内仍有 39 个第一方模块，34 个 core 文件仍依赖该层，扁平导入已清零。域拆分新增 21 行 import 已登记到复杂度基线（`chat/agent.ts` +18、`self-extend/runtime.ts` +3），函数体未变。后续新增域入口必须改 ADR；`coreSdkImporters` 统计整个 core-sdk 层，不因分域下降。
 - `loop.ts` / `run.ts` / `types.ts` 的 `workOrderId`、`assignmentContractId`、`organizationRoleId`、`teamCycleId` 与 `kind: 'society'` 已清零；`server/run` 与 UI 的死字段同步移除。代码层死领域引用为 0。
 - `server/migrations/001_v15_baseline.sql` 仍有 17 张 `organization_*` 表。经审计（见 `plan/agent-os-reset-v1.md`）决定**保留为惰性遗留，不 drop**：表不占运行时成本，删除不可逆且收益为零；`server/db.ts` 只为已发布迁移 replay 保留 `organization_society_tasks_v1`，审计脚本把它单独计为 schema 债务，不计入领域引用。
-- 复杂度基线 168 个超标文件；`core/chat/agent.ts` 仍是一个 1,596 行的执行器。  
-  「极简」目前主要靠门禁冻结，不是架构已经收口。
+- 复杂度基线 166 个超标文件；`core/chat/agent.ts` 仍是一个 1,618 行的执行器。「极简」目前主要靠门禁冻结，不是架构已经收口。
 
 ### 3.4 判定标准
 
@@ -289,7 +288,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 | core-sdk 机制域入口 | 6 | 保持 6 个域入口；不得重新摊成平铺导出 |
 | core-sdk 域内模块 | 39 | 只减不增；不得重新变成公共 API |
 | core 中依赖 core-sdk（含域入口） | 34 文件 | 按域迁移导入以提升精度；该指标衡量依赖面，不设下降目标 |
-| core 中 import 扁平 core-sdk | 0 文件 | 保持 0；域导入收口 34 → 0 |
+| core 中 import 扁平 core-sdk | 0 文件 | `dependency-boundary.spec.ts` 直接禁止 |
 | legacy plugin-sdk importer | 0 | 保持 0；旧入口只做兼容别名 |
 | ChatRuntimePort 成员 | 6 | 只保留运行时读取/执行面；策略与校验留在对话插件内部 |
 | ChatAdminPort 成员 | 2 | 只保留 setProviders / setPersonas；不进入请求路径 |
@@ -303,7 +302,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 | 单个 host 端口最大方法 | 7 | 只降不升 |
 | 已下线领域引用 | 0（修正前 60） | 保持 0；代码里不得再出现死字段 |
 | organization_* 表 | 17 | 保留为惰性遗留，不 drop；审计单独计 schema 债务 |
-| 复杂度基线超标文件 | 168 | 只降不升；新增超标直接失败 |
+| 复杂度基线超标文件 | 166 | 只降不升；新增超标直接失败 |
 | 路由层意图正则 | 0 | 保持 0；路径/材料作为运行事实，不替模型选工具 |
 | 文档过时口径 | 0 | 保持 0；文档只描述当前代码 |
 
@@ -333,8 +332,8 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 - 已拆出 `kernel/plugin-api.ts`：当前 8 条导出语句 / 6 个契约模块，只放稳定类型、能力描述、工具/任务契约、服务键与结果形状。
 - 已把运行时模块迁到 `kernel/core-sdk.ts`，只允许第一方 core 使用；用户插件只允许 import `plugin-api`。
 - 已把 `plugins/reference-hello`、`plugins/workbench` 迁移到 `plugin-api`；core/plugins 对 legacy `plugin-sdk` 的 importer 为 0。
-- `kernel/tests/dependency-boundary.spec.ts` 已锁住三层：core → core-sdk / plugin-api（含 runtime / model / content / tools / plugins 五个域入口）；plugins → plugin-api；plugin-api 不得 re-export 实现模块。kernel 扫描已递归覆盖 `core-sdk/` 子目录，公共导出面另有冻结快照测试，新增导出必须改 ADR。
-- 下一步：保持扁平导入为 0；新增域入口或跨域导出必须改 ADR，并用 `dependency-boundary.spec.ts` 的六入口冻结测试守住。`coreSdkImporters` 统计整个 core-sdk 层，不因分域下降。
+- `kernel/tests/dependency-boundary.spec.ts` 已锁住三层：core → core-sdk 的五个域入口 / plugin-api；plugins → plugin-api；plugin-api 不得 re-export 实现模块。kernel 扫描已递归覆盖 `core-sdk/` 子目录，公共导出面另有冻结快照测试，新增导出必须改 ADR。
+- 下一步：`dependency-boundary.spec.ts` 同时禁止扁平 `core-sdk` 导入并冻结六入口；新增域入口或跨域导出必须改 ADR。`coreSdkImporters` 统计整个 core-sdk 层，不因分域下降。
 
 ### P2：把 host 端口收窄（已落地）
 
