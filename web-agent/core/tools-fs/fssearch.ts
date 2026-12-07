@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { closeSync, openSync, readSync, readdirSync, statSync, type Dirent, type Stats } from 'node:fs';
 import { resolve, relative, sep, join } from 'node:path';
-import { matchesGlob, readTextSmart } from '../../kernel/core-sdk';
+import { matchesGlob, readTextSmart } from '../../kernel/core-sdk/content';
 
 /** 默认忽略目录：依赖产物与构建输出，检索几乎从不需要 */
 export const DEFAULT_IGNORES = [

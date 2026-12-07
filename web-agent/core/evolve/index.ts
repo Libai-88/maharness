@@ -10,9 +10,9 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AgentRunSummary, Plugin } from '../../kernel/core-sdk';
-import { contentWords, bigramSet, dice } from '../../kernel/core-sdk';
-import { parseFrontMatter, fmString, fmList } from '../../kernel/core-sdk';
+import type { AgentRunSummary, Plugin } from '../../kernel/plugin-api';
+import { contentWords, bigramSet, dice } from '../../kernel/core-sdk/runtime';
+import { parseFrontMatter, fmString, fmList } from '../../kernel/core-sdk/content';
 
 const EMPHASIS_PATTERNS: { re: RegExp; why: string }[] = [
   { re: /(记住|记一下|以后(都|每次|再也?不|一定|务必)|下次(也|记得|一定))/, why: '用户给出了需要长期遵守的指示' },

@@ -14,15 +14,26 @@ const SNAPSHOT_RE = /@[0-9a-f]{8,}$/;
  * 这条测试防止“拆完文件又慢慢 import 回去”，也防止用户插件摸到内核机制。
  */
 test('kernel imports mechanisms and contracts without depending on feature plugins or UI', () => {
-  for (const file of readdirSync(KERNEL_ROOT).filter((name) => name.endsWith('.ts'))) {
-    const tree = ts.createSourceFile(file, readFileSync(join(KERNEL_ROOT, file), 'utf8'), ts.ScriptTarget.Latest, true);
+  const inspect = (file: string): void => {
+    const tree = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
     const visit = (node: ts.Node): void => {
       if (ts.isStringLiteral(node) && /^(?:\.\.\/)+(?:core|server|ui)\//.test(node.text))
         assert.fail(`${file} crosses kernel boundary: ${node.text}`);
       ts.forEachChild(node, visit);
     };
     visit(tree);
-  }
+  };
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (SNAPSHOT_RE.test(entry.name) || entry.name === 'tests') continue;
+        walk(join(dir, entry.name));
+      } else if (entry.isFile() && entry.name.endsWith('.ts')) {
+        inspect(join(dir, entry.name));
+      }
+    }
+  };
+  walk(KERNEL_ROOT);
 });
 
 test('core uses core-sdk; user plugins use plugin-api; neither bypasses the SDK tiers', () => {
@@ -33,7 +44,9 @@ test('core uses core-sdk; user plugins use plugin-api; neither bypasses the SDK 
     const tree = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
     const visit = (node: ts.Node): void => {
       if (ts.isStringLiteral(node) && /^(?:\.\.\/)+kernel\//.test(node.text)) {
-        const allowed = isPlugin ? /^(?:\.\.\/)+kernel\/plugin-api(?:\.ts)?$/ : /^(?:\.\.\/)+kernel\/(?:plugin-api|core-sdk)(?:\.ts)?$/;
+        const allowed = isPlugin
+          ? /^(?:\.\.\/)+kernel\/plugin-api(?:\.ts)?$/
+          : /^(?:\.\.\/)+kernel\/(?:plugin-api(?:\.ts)?|core-sdk(?:\.ts)?|core-sdk\/(?:runtime|model|content|tools|plugins)(?:\.ts)?)$/;
         if (!allowed.test(node.text)) assert.fail(`${rel} uses disallowed SDK entry: ${node.text}`);
       }
       ts.forEachChild(node, visit);

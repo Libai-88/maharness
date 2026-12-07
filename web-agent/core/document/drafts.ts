@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import type { PluginContext, ToolContext, ToolResult } from '../../kernel/core-sdk';
-import { isDeniedReadPath, isProtectedWritePath, resolveInSandbox } from '../../kernel/core-sdk';
-import { ExecutionPool } from '../../kernel/core-sdk';
+import type { PluginContext, ToolContext, ToolResult } from '../../kernel/plugin-api';
+import { isDeniedReadPath, isProtectedWritePath, resolveInSandbox } from '../../kernel/core-sdk/content';
+import { ExecutionPool } from '../../kernel/core-sdk/runtime';
 import { documentService } from './service';
 import type { CreateSpec } from './formats';
 

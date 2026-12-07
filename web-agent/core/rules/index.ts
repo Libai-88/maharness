@@ -8,10 +8,9 @@
  * 重载：5s 轮询 mtime 指纹 + sandboxRoot 切换 + rules.* 配置变更。
  */
 import { join } from 'node:path';
-import type { Plugin } from '../../kernel/core-sdk';
-import { dryRunPolicy, loadPromptRules, loadPolicyRules, rulesSignature, matchPolicy } from '../../kernel/core-sdk';
-import type { PolicyRule, RuleSource } from '../../kernel/core-sdk';
-import type { RuleResolution } from '../../kernel/core-sdk';
+import type { Plugin, RuleResolution } from '../../kernel/plugin-api';
+import { dryRunPolicy, loadPromptRules, loadPolicyRules, rulesSignature, matchPolicy } from '../../kernel/core-sdk/content';
+import type { PolicyRule, RuleSource } from '../../kernel/core-sdk/content';
 
 /** agent.before_tool 钩子负载中本插件用到的字段（与 core/chat/agent.ts 的 AgentHookCtx 对齐） */
 interface BeforeToolCtx {

@@ -1,4 +1,4 @@
-import { isUserMessage } from '../../kernel/core-sdk';
+import { isUserMessage } from '../../kernel/core-sdk/runtime';
 /**
  * core/memory/index.ts —— 长期记忆插件
  * 上下文工程（context provider 的实战消费者）：
@@ -12,10 +12,10 @@ import { isUserMessage } from '../../kernel/core-sdk';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { bigramSet } from '../../kernel/core-sdk';
-import { cosineSimilarity } from '../../kernel/core-sdk';
+import { bigramSet } from '../../kernel/core-sdk/runtime';
+import { cosineSimilarity } from '../../kernel/core-sdk/content';
 import type { AgentHookCtx } from '../chat/agent';
-import type { Plugin, ToolContext } from '../../kernel/core-sdk';
+import type { Plugin, ToolContext } from '../../kernel/plugin-api';
 import { buildFact, isFactActive, normalizeFact, type MemoryFact, type MemoryFactInput } from './schema';
 import { inspectMemoryText } from './privacy';
 

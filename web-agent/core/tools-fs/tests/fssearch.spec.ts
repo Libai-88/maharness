@@ -16,7 +16,7 @@ import {
   fileFingerprint,
   treeFingerprint,
 } from '../fssearch';
-import { globToRegex, matchesGlob } from '../../../kernel/core-sdk';
+import { globToRegex, matchesGlob } from '../../../kernel/core-sdk/content';
 
 let root = '';
 

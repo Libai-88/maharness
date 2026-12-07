@@ -9,8 +9,8 @@
  */
 import { spawn } from 'node:child_process';
 import { CommandProcesses, isolatedProcessEnvironment } from './processes';
-import type { Plugin, ToolContext, ToolSideEffect } from '../../kernel/core-sdk';
-import { adminToolDenied } from '../../kernel/core-sdk';
+import type { Plugin, ToolContext, ToolSideEffect } from '../../kernel/plugin-api';
+import { adminToolDenied } from '../../kernel/core-sdk/tools';
 import { commandFailureOutcome, normalizeTimeoutSec } from './timeout';
 /** 只读可执行程序 / cmdlet 别名（首 token 命中且**参数不含可执行构造**才免审批）。
  *

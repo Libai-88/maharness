@@ -5,9 +5,9 @@ import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { extname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import type { Plugin, ToolContext } from '../../kernel/core-sdk';
-import { isDeniedReadPath, resolveInSandbox } from '../../kernel/core-sdk';
-import { buildProcessEnv } from '../../kernel/core-sdk';
+import type { Plugin, ToolContext } from '../../kernel/plugin-api';
+import { isDeniedReadPath, resolveInSandbox } from '../../kernel/core-sdk/content';
+import { buildProcessEnv } from '../../kernel/core-sdk/plugins';
 import { registerDocumentTools } from './tools';
 import { documentService } from './service';
 
