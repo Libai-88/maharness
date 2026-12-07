@@ -726,7 +726,7 @@
   "exports": 3
  },
  "ui/src/components/ChatView.tsx": {
-  "lines": 404,
+  "lines": 405,
   "functionLines": 331,
   "complexity": 27,
   "exports": 1
@@ -960,7 +960,7 @@
   "exports": 6
  },
  "ui/src/run-api.ts": {
-  "lines": 390,
+  "lines": 402,
   "functionLines": 85,
   "complexity": 27,
   "exports": 17

@@ -140,6 +140,44 @@ describe('subscribeRun', () => {
     expect(requests[0].headers['Last-Event-ID']).toBe('0');
   });
 
+  it('审批事件把 run 归属一并交给回调，不让会话首帧丢委派来源', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('/events'))
+          return sse(
+            frame(1, 'start', { traceId: 't-approval' }) +
+              frame(2, 'approval_required', {
+                approvalId: 'a1',
+                name: 'write_file',
+                summary: '写入 reports/a.md',
+                approvalToken: 'tok',
+                runId: 'child-run',
+                parentRunId: 'parent-run',
+                approvalSource: 'subagent',
+                createdAt: 1234,
+              }),
+          );
+        return new Response(JSON.stringify(run({ status: 'completed' })), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }),
+    );
+
+    const seen: unknown[][] = [];
+    await subscribeRun('r1', {
+      onApprovalRequired: (...args) => seen.push(args),
+    });
+
+    expect(seen).toEqual([
+      [
+        'a1',
+        'write_file',
+        '写入 reports/a.md',
+        'tok',
+        { runId: 'child-run', parentRunId: 'parent-run', approvalSource: 'subagent', createdAt: 1234 },
+      ],
+    ]);
+  });
+
   it('任务被取消时回调 onError 并标记为 aborted', async () => {
     vi.stubGlobal(
       'fetch',

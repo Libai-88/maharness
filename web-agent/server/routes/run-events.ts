@@ -28,6 +28,7 @@ function eventPayload(event: RunEvent, run: RunRecord, deps: RouteDeps) {
     ...(run.parentId ? { parentRunId: run.parentId } : {}),
     ...(approval.approvalSource ? { approvalSource: approval.approvalSource } : {}),
     active: true,
+    createdAt: approval.createdAt,
     expiresAt: approval.expiresAt,
     approvalToken: approvalTokens.issue(approval.id, run.sessionId, approval.expiresAt),
   };

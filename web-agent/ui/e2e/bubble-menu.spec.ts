@@ -241,28 +241,14 @@ test.describe('任务验收证据', () => {
 
 test.describe('工具审批', () => {
   test('提交失败时保留审批卡，等待清单校准或用户重试', async ({ page }) => {
-    await setup(page, [
-      {
-        id: 'approval-e2e-failure',
-        name: 'delete_file',
-        summary: '删除 reports/draft.md',
-        approvalToken: 'one-time-failure-token',
-        runId: 'run-child',
-        parentRunId: 'run-parent',
-        approvalSource: 'subagent',
-        createdAt: Date.now(),
-        expiresAt: Date.now() + 600_000,
-        waitedMs: 0,
-        expiresInMs: 600_000,
-      },
-    ]);
+    await setup(page, []);
     await mockTaskEvents(page, async (route) => {
       const body = [
         'event: start',
         'data: {"traceId":"e2e-approval-failure"}',
         '',
         'event: approval_required',
-        'data: {"approvalId":"approval-e2e-failure","name":"delete_file","summary":"删除 reports/draft.md","approvalToken":"one-time-failure-token"}',
+        'data: {"approvalId":"approval-e2e-failure","name":"delete_file","summary":"删除 reports/draft.md","approvalToken":"one-time-failure-token","runId":"run-child","parentRunId":"run-parent","approvalSource":"subagent"}',
         '',
         'event: end',
         'data: {}',

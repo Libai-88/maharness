@@ -291,12 +291,13 @@ export default function ChatView({
                 <ItemContent className="min-w-0">
                   <ItemTitle className="flex-wrap">
                     {approvalHead(approval.name).title} · {approvalHead(approval.name).sub}
-                    {typeof approval.createdAt === 'number' && (
+                    {(approvalOwnerLabel(approval) || typeof approval.createdAt === 'number') && (
                       <Badge variant="secondary" className="font-normal">
                         {approvalOwnerLabel(approval)}
-                        {nowTick - approval.createdAt < 60_000
-                          ? `等了 ${Math.max(1, Math.round((nowTick - approval.createdAt) / 1000))} 秒`
-                          : `等了 ${Math.floor((nowTick - approval.createdAt) / 60_000)} 分钟`}
+                        {typeof approval.createdAt === 'number' &&
+                          (nowTick - approval.createdAt < 60_000
+                            ? `等了 ${Math.max(1, Math.round((nowTick - approval.createdAt) / 1000))} 秒`
+                            : `等了 ${Math.floor((nowTick - approval.createdAt) / 60_000)} 分钟`)}
                         {typeof approval.expiresAt === 'number' && approval.expiresAt > nowTick
                           ? ` · 还剩 ${Math.max(1, Math.ceil((approval.expiresAt - nowTick) / 60_000))} 分钟`
                           : ''}

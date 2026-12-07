@@ -245,7 +245,12 @@ function dispatch(event: string, d: Record<string, unknown>, h: Partial<ChatHand
       break;
     case 'approval_required':
       if (d.active !== false)
-        h.onApprovalRequired?.(String(d.approvalId), String(d.name), String(d.summary), d.approvalToken as string | undefined);
+        h.onApprovalRequired?.(String(d.approvalId), String(d.name), String(d.summary), d.approvalToken as string | undefined, {
+          runId: d.runId as string | undefined,
+          parentRunId: d.parentRunId as string | undefined,
+          approvalSource: d.approvalSource as 'subagent' | 'parallel' | undefined,
+          createdAt: d.createdAt as number | undefined,
+        });
       break;
     case 'done':
       h.onDone?.(d as Parameters<ChatHandlers['onDone']>[0]);

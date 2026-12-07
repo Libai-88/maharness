@@ -274,7 +274,8 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - 2026-12-07 补：`ApprovalInfo` / `RunOptions` 增加 `approvalSource: 'subagent' | 'parallel'`，子代理与并行 runner 各自传入；审批 API、run 事件与全局事件帧透传该字段。UI 按来源显示 `子代理` / `并行子任务`，只有 `parentRunId` 的持久化 child run 显示 `子运行`——不再用 `parentRunId` 冒充进程内子代理来源。
 - 服务端同步把归属写进事件帧：`/api/v2/runs/:id/events` 的审批事件带 `runId` / 父 run；`/api/events` 的回放与实时 `approval.requested` 从挂起板补齐同样字段。
 - 不新增数据库字段，审批记录表保持原 schema；`approvalsApi.list` 的响应类型改为复用 `ApprovalItem`，不再手抄一份。
-- 验证：`core/chat/tests/tool-broker.spec.ts` 断言挂起审批带 `runId: broker` / `parentRunId: broker-parent` / `approvalSource: subagent`；`server/tests/provider-diagnostics.spec.ts` 在真实 HTTP 审批流程中补断言：挂起项带 `runId`，`?runId=` 只返回本 run，其他 run 返回空；`ui/src/tests/approval-owner.spec.ts` 覆盖来源优先级，`ui/e2e/bubble-menu.spec.ts` 用带 `approvalSource` 的清单挂起审批，断言卡片出现 `子代理` 且提交失败仍保留。`npm run typecheck`、`npm run check:complexity` 通过。为守住行数基线，压缩了 broker 注册调用、审批清单类型与相关注释，没有刷新基线。
+- 验证：`core/chat/tests/tool-broker.spec.ts` 断言挂起审批带 `runId: broker` / `parentRunId: broker-parent` / `approvalSource: subagent`；`server/tests/provider-diagnostics.spec.ts` 在真实 HTTP 审批流程中补断言：挂起项带 `runId`，`?runId=` 只返回本 run，其他 run 返回空；`ui/src/tests/approval-owner.spec.ts` 覆盖来源优先级，`ui/e2e/bubble-menu.spec.ts` 用带 `approvalSource` 的审批事件帧、空清单启动，断言卡片仍出现 `子代理` 且提交失败仍保留。`npm run typecheck`、`npm run check:complexity` 通过。为守住行数基线，压缩了 broker 注册调用、审批清单类型与相关注释，没有刷新基线。
+- 2026-12-07 补：会话首帧的审批归属不再依赖 `/api/approvals` 清单兜底。`run-events.ts` 给审批帧补 `createdAt`；`run-api.ts` 把 `runId` / `parentRunId` / `approvalSource` / `createdAt` 作为第五个 `meta` 参数交给 `onApprovalRequired`，`useApprovals` 合并进挂起项；`ChatView` 的来源徽标不再以 `createdAt` 是否存在为前置条件——归属和等待时长解耦。`ui/src/tests/run-api.spec.ts` 新增 `approval_required` 元数据透传断言，E2E 改为空清单 + 审批事件帧验证首帧就能显示 `子代理`。为登记 meta 透传与徽标解耦，`complexity-baseline.json` 更新 `ChatView` lines 404→405（functionLines 331 不变）、`run-api` lines 390→402（functionLines 85、complexity 27 不变）；超标文件总数仍为 166。
 
 ### 2026-12-07 Freehand 设置开关
 

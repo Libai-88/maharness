@@ -73,11 +73,26 @@ export function useApprovals(opts: {
     });
   }, []);
 
-  /** 来源 1：会话 SSE */
+  /** 来源 1：会话 SSE（run 事件流已补 runId / parentRunId / approvalSource，直接带入归属） */
   const onApprovalRequired = useCallback(
-    (id: string, name: string, summary: string, approvalToken?: string) => {
+    (
+      id: string,
+      name: string,
+      summary: string,
+      approvalToken?: string,
+      meta?: Pick<ApprovalItem, 'runId' | 'parentRunId' | 'approvalSource' | 'createdAt'>,
+    ) => {
       if (!id) return;
-      merge({ id, name, summary, approvalToken });
+      merge({
+        id,
+        name,
+        summary,
+        approvalToken,
+        runId: meta?.runId,
+        parentRunId: meta?.parentRunId,
+        approvalSource: meta?.approvalSource,
+        createdAt: meta?.createdAt,
+      });
     },
     [merge],
   );
