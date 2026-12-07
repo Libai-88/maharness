@@ -249,6 +249,17 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - 两条都是单目标矩阵，报告显式标为“不可比”；不能拿 24/24 外推跨 Provider 差异，也不再把第二 Provider 当作近期主线。
 - 这轮只证明“同一 Provider 下重复回放稳定”；下一步的人才面工作仍是设置页 freehand 开关、运行检查器与 persona 基线。
 
+### 2026-12-08 清理后验收（当前）
+
+代码侧停止继续精简，按“先验收再决定是否推送”的顺序跑完整门禁：
+
+- `check:quality` 全绿；`npm test` 1,593 / 1,592 pass / 1 skip / 0 fail。
+- `eval:ci` 28/28，安全阻断 4/4；调用 49、工具 17、tokens 1,836 in / 412 out。
+- UI E2E 127/127 通过（Playwright，约 2.9 分钟）。
+- `eval:stability` 固定 8 题 × 3 轮，`magpie/group/never-stuck` 24/24 通过，完成率 100%，失败归因 0；调用 σ 1.6、耗时 σ 34.2s，平均 5.9 次 / 49.5s。
+- 该轮仍是单目标矩阵，报告标为“不可比”，命令退出码 1；这是矩阵可比性限制，不是样本失败。报告：`web-agent/evals/reports/loop-matrix/2026-12-07T17-55-22-195Z/summary.md`。
+- 分支 `feat/agent-os-reset` 工作区干净；验收时 HEAD 为 `c560b38`，未 push。
+
 ### 2026-12-07 运行检查器收口
 
 把 `RunDiagnostics` 顶部从“技术字段堆叠”改成用户能扫读的“运行检查器”，详细诊断区保持不变：
