@@ -2,7 +2,7 @@
  * scripts/probe-surface.ts —— 模型面预算探针（只读，不写业务数据）
  * 用法：npm run probe:surface
  * 输出：授权工具数、首轮可见工具数与其 schema token 开销、persona 条数与字符数。
- * 判定：见 docs/CAPABILITY-BUDGET.md（首轮工具 ≤ 12；persona ≤ 6,000 字符）。
+ * 判定：见 docs/CAPABILITY-BUDGET.md（首轮工具 ≤ 12；persona ≤ 4,200 字符）。
  */
 import { Kernel } from '../kernel';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
@@ -35,6 +35,7 @@ const active = freehand ? [...tools, createResultTool()] : createToolCatalog(too
 
 const personae = freehand ? [] : kernel.plugins.capabilities('persona').map((cap) => cap.persona);
 const personaChars = personae.reduce((sum, persona) => sum + (persona.content ?? '').length, 0);
+const personaBudget = 4200;
 
 const surfaceNames = active.map((tool) => tool.name).sort();
 const maxTools = freehand ? 2 : 12;
@@ -49,7 +50,8 @@ const report = {
   exceededBudget: active.length > maxTools,
   personaCount: personae.length,
   personaChars,
-  exceededPersonaBudget: personaChars > 6000,
+  personaBudget,
+  exceededPersonaBudget: personaChars > personaBudget,
   surfaceNames,
 };
 

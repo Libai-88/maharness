@@ -8,7 +8,7 @@
 | 指标 | 上限 | 现状（2026-12-03 实测） | 检查方式 |
 | --- | --- | --- | --- |
 | 模型首轮可见的工具数 | **≤ 12** | 12：8 个原语 + 3 个目录工具 + `recall_tool_result` | `npm run probe:surface` |
-| 注入 prompt 的 persona 字符数 | **≤ 6,000** | 5,604（19 条，约 1,900 tokens） | 同上 |
+| 注入 prompt 的 persona 字符数 | **≤ 4,200** | 4,033（18 条，约 2,395 tokens；2026-12-07 收口） | 同上 |
 
 工具预算口径：`kernel/tool-discovery.ts` 的 `toolCatalogBudget()`，默认上下文 60K 时约 4,096 tokens；实测首轮占 2,153 tokens（收口前是 3,278 tokens / 21 个工具，−34%）。
 
@@ -31,7 +31,7 @@
 | 最大轮数 | 30 | 200 |
 | 工具目录 | `discover_tools` / `enable_tools` / `release_tools` 按需 | 不注入目录，直接暴露已挂载工具 |
 | 已挂载工具 | 8 原语 + 4 固定项 | 首轮 shell + `recall_tool_result`；长会话（≥6 条）才加 `history_edit` |
-| 插件 persona | 全量 19 条 | 0 条，改用约 150 字运行时说明 |
+| 插件 persona | 全量 18 条 | 0 条，改用约 150 字运行时说明 |
 | meter / history_edit | 默认关 | meter 开；history_edit 懒加载 |
 
 单条 PowerShell 命令的超时同时从 15s 默认 / 60s 上限，放宽为 **120s 默认 / 3600s 上限**；它是单次工具调用边界，不是任务 deadline。审批、沙箱、插件、断点、恢复语义都不因 profile 改变。
@@ -58,11 +58,13 @@
 
 ## persona 预算
 
-当前每次请求注入 19 条插件 persona，共 5,604 字符（约 1,900 tokens），与工具面（2,509 tokens）同一量级。
+2026-12-07 收口后，每次请求注入 18 条插件 persona，共 4,033 字符（约 2,395 tokens），较收口前 19 条 / 5,604 字符 / 3,299 tokens 降 **28.0% 字符、27.4% token**；预算上限同步从 6,000 收紧到 **4,200**。
 
-它比工具面更难动：规则里包含 skill 路由、文件边界、审批语义，删错会直接改变行为。因此**没有配置开关，也不允许凭感觉删**——调整前必须先跑 `npm run eval:ci` 与 `replay-v2-baseline.json` 对比，得分下降超过 2 分即回滚。没有 eval 数据就不改默认值，这是本文档的硬规定。
+改动口径：把 `academic-light` 与 `ars-routing` 合并为 `academic-routing`（保留轻量技能分流、ARS 触发词、资源读取、子代理编排、确认与引用纪律），并把 `self-extend-rules` 的插件契约细节交给 `plugin-authoring` 技能，只保留必须常驻的入口与边界。
 
-优先候选（按字符数）：`ars-routing` 1,621、`self-extend-rules` 874、`document-rules` 583、`mcp-rules` 358。它们的共同点是：只在对应模块被挂载时才有意义，未来应改成"能力被加载时才注入"。
+它比工具面更难动：规则里包含 skill 路由、文件边界、审批语义，删错会直接改变行为。因此**没有配置开关，也不允许凭感觉删**——调整前必须先跑 `npm run audit:persona`、`npm run eval:ci` 与 `replay-v2-baseline.json` 对比，得分下降超过 2 分即回滚。没有 eval 数据就不改默认值，这是本文档的硬规定。
+
+后续候选（按字符数）：`document-rules` 583、`mcp-rules` 358、`skills-rules` 348、`vision-rules` 254。它们的共同点是：只在对应模块被挂载时才有意义，未来应改成"能力被加载时才注入"。
 
 ## 评审清单（每次碰工具面时过一遍）
 

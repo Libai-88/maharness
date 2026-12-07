@@ -369,6 +369,30 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 | `web-agent/server/tests/run-service.spec.ts`、`run-state.spec.ts` | 删除 society 专属测试；`terminalStatus` 去掉不可恢复参数 |
 | `web-agent/scripts/framework-audit.mjs` | 死领域统计排除 `db.ts` 的迁移 replay 兼容表，单独计 schema 债务 |
 
+## 2026-12-07 persona 固定税收口
+
+### 量出来的账
+
+`npm run audit:persona`（新增，只读）把 guided 面 19 条 persona 按字符/token 排序。收口前 5,604 字符 / 3,299 tokens；前三条占 3,078 字符（55%）：`ars-routing` 1,621、`self-extend-rules` 874、`document-rules` 583。`ars-routing` 与 `academic-light` 都做学术分流，属于同一职责的两份说明书；`self-extend-rules` 则把 `plugin-authoring` 技能里的插件契约整段复述进每次请求。
+
+### 改了什么
+
+| 条目 | 收口前 | 收口后 | 处理 |
+| --- | ---: | ---: | --- |
+| `academic-light` + `ars-routing` | 1,847 | `academic-routing` 648 | 合并为一条：保留轻量技能分流、ARS 触发词、`get_skill_file` 读取纪律、子代理编排、阶段确认与引用纪律；删掉绝对路径与可由技能正文承担的重复说明 |
+| `self-extend-rules` | 874 | 502 | 插件契约细节交给 `plugin-authoring` 技能；常驻部分只留入口、`plugin_status`/`enable_plugin` 验证顺序与内核边界 |
+| 其余 16 条 | 2,883 | 2,883 | 不动；它们是短规则，删改收益低、行为风险高 |
+
+合计：**19 条 / 5,604 字符 / 3,299 tokens → 18 条 / 4,033 字符 / 2,395 tokens**，字符 −28.0%，token −27.4%。`probe:surface` 的 persona 预算同步从 6,000 收紧到 4,200，并把 `personaBudget` 写进探针输出。
+
+### 验证
+
+- 收口前 `npm run eval`：28/28，providerCalls 49，toolCalls 17，tokensIn 1,836，p50 109.4ms / p95 1,312.1ms，8,046ms。
+- 收口后 `npm run eval` × 3：28/28、49、17、1,836 均不变；p50 117.0–127.2ms，p95 1,326.9–1,331.1ms，8,297–8,526ms。p95 比收口前高 1.1%～1.5%，p50 波动属于本机回放噪声；调用数、工具数、通过率没有变化。
+- eval 的 `tokensIn` 来自回放脚本的固定 usage，不随 persona 文本变化；真实 persona token 以 `audit:persona` 的估算为准，见上表。
+- 收口时发现确定性 case `tool-fail-streak-adaptive` 已与 `0d0bb4a` 的重复调用熔断冲突：旧 case 期望第 4 次模型调用后给出回答，实际第 3 次同工具同参数同结果就熔断。该 case 改名为 `tool-repeat-breaker-stop`，断言 3 次调用后出现熔断 error，并刷新 `evals/replay-v2-baseline.json`；这不是本轮 persona 造成的回归。
+- `npm run eval:ci` 通过：28/28，安全阻断 4/4。
+
 ## 未决问题
 
 1. **core 插件是否允许热替换？**  

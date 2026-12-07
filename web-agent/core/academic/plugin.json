@@ -16,7 +16,7 @@
   },
   "permissions": {
     "capabilities": {
-      "persona": ["ars-routing", "academic-light"],
+      "persona": ["academic-routing"],
       "tool": ["search_papers", "verify_reference"]
     }
   },

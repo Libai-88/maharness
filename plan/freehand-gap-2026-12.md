@@ -4,6 +4,8 @@
 范围：`web-agent/core/chat`、`kernel/tool-discovery.ts`、`core/powershell`、`core/skills`、`evals/loop`、`ui`  
 对标：Microsoft Research Freehand（MIT，2026-12-01）
 
+> 2026-12-07 更新：guided 默认面 persona 已收口为 18 条 / 4,033 字符（−28.0%），`eval:ci` 28/28 不变。本文以下出现的 19 条 / 5,604 字符均为收口前基线，保留用于解释差距来源。
+
 ---
 
 ## 0. 结论

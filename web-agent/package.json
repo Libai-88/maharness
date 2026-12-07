@@ -65,6 +65,7 @@
     "check:complexity": "node scripts/check-complexity.mjs",
     "check:framework": "node scripts/framework-audit.mjs --check",
     "audit:framework": "node scripts/framework-audit.mjs",
+    "audit:persona": "tsx scripts/persona-audit.ts",
     "check:contracts": "node scripts/check-contracts.mjs",
     "probe:surface": "tsx scripts/probe-surface.ts",
     "eval:loop": "tsx scripts/eval-loop.ts",
