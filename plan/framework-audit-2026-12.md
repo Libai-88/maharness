@@ -393,6 +393,54 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - 收口时发现确定性 case `tool-fail-streak-adaptive` 已与 `0d0bb4a` 的重复调用熔断冲突：旧 case 期望第 4 次模型调用后给出回答，实际第 3 次同工具同参数同结果就熔断。该 case 改名为 `tool-repeat-breaker-stop`，断言 3 次调用后出现熔断 error，并刷新 `evals/replay-v2-baseline.json`；这不是本轮 persona 造成的回归。
 - `npm run eval:ci` 通过：28/28，安全阻断 4/4。
 
+## 2026-12-07 persona 按需注入
+
+### 做法
+
+固定税的第二刀不是继续删文本，而是让只在特定任务里有意义的规则按运行上下文进入 system。`PersonaDef` 新增可选 `activation`：
+
+- `tools`: 首轮工具目录里出现精确工具名时注入；
+- `toolPrefixes`: 任一前缀命中时注入；
+- `keywords`: run objective 小写包含任一关键词时注入。
+
+未声明 `activation` 的 persona 始终注入；调用方不传上下文时也保持全量，因此 `routes/rules.ts` 和旧测试不会被误删规则。服务端在 run `prepare` 里按 `record.toolNames` 过滤可用工具、算出首轮 `initialTools`，再把 `{objective, activeTools}` 传给 `getUserContext`。
+
+只给三条低风险专业规则加了条件。三条 core 规则的条件集中登记在 `core/chat/persona-activation.ts`，不回写几百行的 `document`/`mcp`/`vision` 插件文件——复杂度基线只降不升，把条件塞回大文件会直接触发门禁。插件仍可用 `PersonaDef.activation` 内联声明：
+
+| persona | 触发方式 | 默认是否注入 |
+| --- | --- | --- |
+| `document-rules` | 文档/OCR 工具；`PDF`、`DOCX`、`XLSX`、`CSV`、`PPTX`、`Word`、`Excel`、`PPT`、`文档`、`表格`、`幻灯片`、`OCR`、`扫描件`、`附件` | 否 |
+| `mcp-rules` | `mcp_` 前缀或四个 MCP 工具；`MCP`、`MCP server`、`外部工具` | 否 |
+| `vision-rules` | `read_image` / `analyze_image`；`图片`、`图像`、`截图`、`照片`、`看图`、`视觉`、`OCR`、`扫描件` | 否 |
+
+`skills-rules`、学术路由、自扩展等跨任务规则仍常驻。
+
+### 实测
+
+| 场景 | 条数 | 字符 | 估算 tokens |
+| --- | ---: | ---: | ---: |
+| 默认首轮（无专业目标、首轮目录无专业工具） | 15 | 2,838 | 1,694 |
+| PDF/文档目标 | 16 | 3,421 | 2,001 |
+| MCP 目标 | 16 | 3,196 | 1,921 |
+| 图片/截图目标 | 16 | 3,092 | 1,861 |
+| 三条全部命中 | 18 | 4,033 | 2,395 |
+
+默认首轮比全池少 1,195 字符、约 701 tokens；`audit:persona` 报告 `inactiveIds: ['document-rules','mcp-rules','vision-rules']`，`probe:surface` 报告 `activePersonaCount 15` / `activePersonaChars 2,838`。
+
+### 边界
+
+- 当前只在 run 开始时算一次，依据是 objective + 首轮工具目录。如果模型在后续轮通过 `enable_tools` 才加载 document/mcp/vision，`prepare` 已固定 `contextMessages`，对应 persona 不会补注入。这是本阶段刻意保留的最小闭环；要做逐轮动态注入，需要先解决“中途插入 system 消息”的上下文稳定性和缓存命中问题。
+- 关键词是字面包含，不是语义匹配；“看看这个附件”已由 `附件` 覆盖，但其他隐晦表达仍可能漏。后续若要更完整，应复用 capability index 的 aliases，而不是继续堆关键词。
+
+### 验证
+
+- 新增 `core/chat/tests/persona-activation.spec.ts`：5/5 通过（无条件始终注入、工具名/前缀、objective 大小写不敏感、无上下文保持旧行为、core 专业规则按集中登记的 id 激活）。
+- `server/tests/run-harness-profile.spec.ts` 新增真实 run 过滤测试：编码目标 + `read_file/edit_file` 时三条均不注入；PDF、MCP、截图目标分别只恢复对应一条；`activeTools: ['read_document_content']` 且目标无关键词时恢复 `document-rules`。
+- 实现中踩到依赖边界：`core/chat` 不能直接 import `kernel/types`，必须走 `kernel/core-sdk`；`PersonaActivationContext` 因此在 server 端口内联，避免 server 反向依赖 `core/chat`。`check:boundaries` 4/4 通过。
+- `npm run eval:ci`：28/28，安全阻断 4/4，providerCalls 49、toolCalls 17、tokensIn 1,836 / out 412；p50 141.44ms / p95 1,343.54ms（本机回放噪声，调用数与通过率未变）。
+- 全量 `npm test`：1,590 tests / 1,589 pass / 1 skip / 0 fail；`npm run check:quality` 全绿（lint、typecheck、boundaries、complexity、framework、contracts、coverage）。
+- 复杂度门禁只降不升：三条 core 规则的条件没有写回 `document`/`mcp`/`vision` 大文件，而是集中登记在 `core/chat/persona-activation.ts`；`server/routes/index.ts` 的首轮工具解析抽成 `resolveRunSurface`，避免 `prepare` 函数继续变长。
+
 ## 未决问题
 
 1. **core 插件是否允许热替换？**  

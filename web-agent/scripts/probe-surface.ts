@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createToolCatalog, DEFAULT_SURFACE, toolCatalogBudget } from '../kernel/tool-discovery';
+import { isPersonaActive } from '../core/chat/persona-activation';
 import { estimateTokens } from '../kernel/tokens';
 import { createResultTool } from '../core/chat/result-tool';
 
@@ -35,6 +36,10 @@ const active = freehand ? [...tools, createResultTool()] : createToolCatalog(too
 
 const personae = freehand ? [] : kernel.plugins.capabilities('persona').map((cap) => cap.persona);
 const personaChars = personae.reduce((sum, persona) => sum + (persona.content ?? '').length, 0);
+const activePersonae = freehand
+  ? []
+  : personae.filter((persona) => isPersonaActive(persona, { activeTools: active.map((tool) => tool.name) }));
+const activePersonaChars = activePersonae.reduce((sum, persona) => sum + (persona.content ?? '').length, 0);
 const personaBudget = 4200;
 
 const surfaceNames = active.map((tool) => tool.name).sort();
@@ -50,6 +55,8 @@ const report = {
   exceededBudget: active.length > maxTools,
   personaCount: personae.length,
   personaChars,
+  activePersonaCount: activePersonae.length,
+  activePersonaChars,
   personaBudget,
   exceededPersonaBudget: personaChars > personaBudget,
   surfaceNames,

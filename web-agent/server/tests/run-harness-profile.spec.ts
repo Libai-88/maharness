@@ -107,3 +107,30 @@ test('非法档位在路由层拒绝', async () => {
   });
   assert.equal(response.status, 400);
 });
+
+test('persona 按任务目标与首轮工具目录过滤', () => {
+  type ContextMessage = { context?: { id?: string } };
+  assert.ok(started, 'server 应已启动');
+  const chat = started.kernel.plugins.resolveService('service:chat') as {
+    getUserContext?: (activation?: { objective?: string; activeTools?: readonly string[] }) => ContextMessage[];
+  };
+  const ids = (activation: { objective?: string; activeTools?: readonly string[] }) =>
+    new Set((chat.getUserContext?.(activation) ?? []).map((message) => message.context?.id));
+
+  const coding = ids({ objective: '修一个 TypeScript 类型错误', activeTools: ['read_file', 'edit_file'] });
+  assert.equal(coding.has('document-rules'), false);
+  assert.equal(coding.has('mcp-rules'), false);
+  assert.equal(coding.has('vision-rules'), false);
+
+  const document = ids({ objective: '读取这个 PDF 文档', activeTools: ['read_file'] });
+  assert.equal(document.has('document-rules'), true);
+
+  const mcp = ids({ objective: '连接 MCP server 查数据', activeTools: ['read_file'] });
+  assert.equal(mcp.has('mcp-rules'), true);
+
+  const vision = ids({ objective: '看这张截图讲了什么', activeTools: ['read_file'] });
+  assert.equal(vision.has('vision-rules'), true);
+
+  const byTool = ids({ objective: '处理一下', activeTools: ['read_document_content'] });
+  assert.equal(byTool.has('document-rules'), true);
+});

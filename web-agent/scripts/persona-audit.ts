@@ -2,11 +2,14 @@
  * scripts/persona-audit.ts —— persona 固定税审计（只读，不写业务数据）
  *
  * 用法：npm run audit:persona
- * 输出：guided 面每条 persona 的字符/token、排序后的总账；超过 6000 字符时退出码 1。
+ * 输出：guided 面每条 persona 的字符/token、总账，以及默认首轮上下文下实际注入的条数/字符；
+ * 超过 4,200 字符时退出码 1。
  * 目的：删改 persona 前先看清每条占多少，而不是凭感觉砍。
  */
 import { Kernel } from '../kernel';
 import { estimateTokens } from '../kernel/tokens';
+import { DEFAULT_SURFACE } from '../kernel/tool-discovery';
+import { isPersonaActive } from '../core/chat/persona-activation';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -22,9 +25,8 @@ const kernel = new Kernel(rootDir, {}, { dataDir, userPluginsDir });
 await kernel.start();
 
 const withContent = process.argv.includes('--content');
-const entries = kernel.plugins
-  .capabilities('persona')
-  .map((capability) => capability.persona)
+const personae = kernel.plugins.capabilities('persona').map((capability) => capability.persona);
+const entries = personae
   .map((persona) => {
     const content = persona.content ?? '';
     return {
@@ -40,6 +42,11 @@ const entries = kernel.plugins
 
 const totalChars = entries.reduce((sum, entry) => sum + entry.chars, 0);
 const totalTokens = entries.reduce((sum, entry) => sum + entry.tokens, 0);
+const defaultActive = personae.filter((persona) =>
+  isPersonaActive(persona, { objective: '', activeTools: [...DEFAULT_SURFACE, 'recall_tool_result'] }),
+);
+const activeChars = defaultActive.reduce((sum, persona) => sum + (persona.content ?? '').length, 0);
+const activeTokens = defaultActive.reduce((sum, persona) => sum + estimateTokens(persona.content ?? ''), 0);
 const personaBudget = 4200;
 console.log(
   JSON.stringify(
@@ -48,6 +55,10 @@ console.log(
       count: entries.length,
       totalChars,
       totalTokens,
+      defaultActiveCount: defaultActive.length,
+      activeChars,
+      activeTokens,
+      inactiveIds: personae.filter((persona) => !defaultActive.includes(persona)).map((persona) => persona.id),
       personaBudget,
       exceededPersonaBudget: totalChars > personaBudget,
       entries,

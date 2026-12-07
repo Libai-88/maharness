@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import type { Express } from 'express';
 import type { Kernel } from '../../kernel';
 import type { RunRecord } from '../../kernel/run';
+import type { ProviderDef, ToolDef } from '../../kernel/types';
 import type { Store } from '../db';
 import type { ClientTracker } from '../client-tracker';
 import { registerHealthRoutes } from './health';
@@ -49,6 +50,7 @@ import { tenantSandboxRoot } from '../tenant-workspace';
 import { beginRun, endRun } from '../index';
 import { loadPromptRules, personaRuleDescriptor, resolveRuleDescriptors, runtimeRuleDescriptor } from '../../kernel/rules';
 import { runtimeClockContext } from '../runtime-context';
+import { createToolCatalog, toolCatalogBudget } from '../../kernel/tool-discovery';
 
 export { refreshChatProviders, refreshChatPersonas } from './shared';
 
@@ -59,6 +61,24 @@ export {
 } from './health';
 export type { ReadinessChecks, ReadinessSnapshot, StorageSnapshot, StorageStatus } from './health';
 export { STORAGE_CAPACITY_THRESHOLDS } from './health';
+
+/** 运行上下文窗口取配置上限与模型声明中较小者。 */
+function resolveContextWindow(models: ProviderDef['models'], model: string, configuredMax: number): number {
+  return Math.min(configuredMax, models?.find((item) => item.modelId === model)?.contextWindow ?? Number.POSITIVE_INFINITY);
+}
+
+/** 首轮工具目录与按 run 授权的工具集；persona 激活只认这一份快照。 */
+function resolveRunSurface(record: RunRecord, runTools: () => ToolDef[], contextWindow: number) {
+  const allowed = record.toolNames?.length ? new Set(record.toolNames) : undefined;
+  const all = runTools();
+  const availableTools = allowed ? all.filter((tool) => allowed.has(tool.name)) : all;
+  const initialTools =
+    record.harnessProfile === 'freehand'
+      ? ['powershell_execute']
+      : createToolCatalog(availableTools, [], toolCatalogBudget(contextWindow)).map((tool) => tool.name);
+  return { availableTools, initialTools };
+}
+
 export function registerRoutes(app: Express, kernel: Kernel, store: Store, tracker?: ClientTracker, scheduler?: Scheduler): RunService {
   app.use(express.json({ limit: '5mb' }));
 
@@ -95,6 +115,8 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
       const provider = chat?.providers.find((p) => p.id === record.providerId);
       if (!chat || !provider) throw new Error('任务模型供应商不可用，请恢复配置后重试');
       const freehand = record.harnessProfile === 'freehand';
+      const contextWindow = resolveContextWindow(provider.models, record.model, kernel.config.get<number>('context.maxTokens', 60_000));
+      const { availableTools, initialTools } = resolveRunSurface(record, runTools, contextWindow);
       const rulesEnabled = kernel.config.get<boolean>('rules.enabled', true);
       const rules =
         rulesEnabled && !freehand
@@ -104,7 +126,7 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
               maxChars: Math.max(1000, kernel.config.get<number>('rules.maxChars', 12_000)),
             })
           : { text: '', segments: [], sources: [], resolution: { schemaVersion: 1 as const, applied: [], ignored: [], conflicts: [] } };
-      const userContext = freehand ? [] : (chat.getUserContext?.() ?? []);
+      const userContext = freehand ? [] : (chat.getUserContext?.({ objective: record.objective, activeTools: initialTools }) ?? []);
       const instructionDescriptor = {
         id: `user-instruction:${record.id}`,
         label: '当前用户指令',
@@ -138,11 +160,8 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
         traceId: record.id,
         ...(freehand ? {} : { ruleResolution }),
         harnessProfile: record.harnessProfile ?? 'guided',
-        tools: runTools(),
-        contextWindow: Math.min(
-          kernel.config.get<number>('context.maxTokens', 60_000),
-          provider.models?.find((model) => model.modelId === record.model)?.contextWindow ?? Number.POSITIVE_INFINITY,
-        ),
+        tools: availableTools,
+        contextWindow,
         systemPrompt: freehand ? freehandSystemPrompt() : chat.getPrompt(),
         contextMessages: freehand
           ? [authorizationContext]

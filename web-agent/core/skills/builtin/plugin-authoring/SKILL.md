@@ -81,7 +81,7 @@ id 使用小写字母、数字和连字符，最多 32 字符。源码文件使�
 | command | command: {name,description,handler(args:string[])} | invoke_plugin kind=command、name、args |
 | role | role: {id,name,description,systemPrompt,tools?} | invoke_plugin kind=role、name、objective，创建统一子任务 |
 | provider | provider: {id,label,defaultModel,chat} | invoke_plugin kind=provider、name、model、messages；不切换主任务模型 |
-| persona | persona: {id,name,description,content} | 可发现材料，plugin_status 按文件范围读取；不会自动加入 system |
+| persona | persona: {id,name,description,content,activation?} | 可发现材料；activation 可按 tools/toolPrefixes/keywords 条件注入，缺省始终注入 |
 | api | api: {mount,router} | 带任务身份的 API；mount=panel 返回 {title,html} 时诊断可查看 |
 
 permissions.capabilities 按 kind 声明实际名称。requires 是先启用的插件 id 数组；依赖使用当前任务的活动版本。ctx.inject、ctx.on、ctx.watchConfig、ctx.configWith、ctx.register 均受插件资源作用域管理。插件 Provider 的显式请求经模型账本记录；角色委派及网络请求需要相应授权。

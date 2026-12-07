@@ -17,6 +17,9 @@ import type { Store } from '../db';
 /** 刷新对话 Provider 所需的最小读取面（端口化后由 ProviderStore 结构性满足） */
 export type ProviderChatSource = Pick<Store, 'listProviders' | 'listModels' | 'getProvider'>;
 
+/** 只透传 run 目标与首轮工具名，不让 server 依赖 core/chat 的内部类型。 */
+type PersonaActivationContext = { objective?: string; activeTools?: readonly string[] };
+
 export interface PendingApproval {
   id: string;
   name: string;
@@ -36,7 +39,7 @@ export interface PendingApproval {
 export interface ChatRuntimePort {
   readonly providers: ProviderDef[];
   getPrompt: () => string;
-  getUserContext?: () => LLMMessage[];
+  getUserContext?: (activation?: PersonaActivationContext) => LLMMessage[];
   listApprovals: (sessionId?: string) => PendingApproval[];
   compactHistory: (history: LLMMessage[], maxTokens: number, opts?: CompactOptions) => Promise<CompactResult>;
   annotateToolDef: (t: ToolDef) => ToolDef;
@@ -52,7 +55,7 @@ interface ChatBackend extends ChatAdminPort {
   providers: ProviderDef[];
   getSystemPrompt: () => string;
   getRuntimePrompt?: () => string;
-  getUserContext?: () => LLMMessage[];
+  getUserContext?: (activation?: PersonaActivationContext) => LLMMessage[];
   listApprovals: (sessionId?: string) => PendingApproval[];
   compactHistory: (history: LLMMessage[], maxTokens: number, opts?: CompactOptions) => Promise<CompactResult>;
   annotateToolDef: (t: ToolDef) => ToolDef;
@@ -71,7 +74,7 @@ export function getChatRuntime(kernel: Kernel): ChatRuntimePort | undefined {
       return chat.providers;
     },
     getPrompt: () => chat.getRuntimePrompt?.() ?? chat.getSystemPrompt(),
-    getUserContext: readUserContext ? () => readUserContext.call(chat) : undefined,
+    getUserContext: readUserContext ? (activation) => readUserContext.call(chat, activation) : undefined,
     listApprovals: (sessionId) => chat.listApprovals(sessionId),
     compactHistory: (history, maxTokens, opts) => chat.compactHistory(history, maxTokens, opts),
     annotateToolDef: (tool) => chat.annotateToolDef(tool),

@@ -3,12 +3,13 @@
 > 目的：把「脚手架」定位变成可检查的约束，而不是靠自觉。
 > 立规依据：`plan/agent-os-reset-v1.md`；对标 Microsoft Research Freehand（一个 shell + 约 200 词运行时说明）。
 
-## 两条硬指标
+## 硬指标
 
-| 指标 | 上限 | 现状（2026-12-03 实测） | 检查方式 |
+| 指标 | 上限 | 现状（2026-12-07 实测） | 检查方式 |
 | --- | --- | --- | --- |
 | 模型首轮可见的工具数 | **≤ 12** | 12：8 个原语 + 3 个目录工具 + `recall_tool_result` | `npm run probe:surface` |
-| 注入 prompt 的 persona 字符数 | **≤ 4,200** | 4,033（18 条，约 2,395 tokens；2026-12-07 收口） | 同上 |
+| persona 总池（预算按总池守） | **≤ 4,200** | 4,033（18 条，约 2,395 tokens） | 同上 |
+| 默认首轮实际注入 persona | 记录值（不设独立上限） | 2,838（15 条，约 1,694 tokens） | `npm run audit:persona` / 同上 |
 
 工具预算口径：`kernel/tool-discovery.ts` 的 `toolCatalogBudget()`，默认上下文 60K 时约 4,096 tokens；实测首轮占 2,153 tokens（收口前是 3,278 tokens / 21 个工具，−34%）。
 
@@ -31,7 +32,7 @@
 | 最大轮数 | 30 | 200 |
 | 工具目录 | `discover_tools` / `enable_tools` / `release_tools` 按需 | 不注入目录，直接暴露已挂载工具 |
 | 已挂载工具 | 8 原语 + 4 固定项 | 首轮 shell + `recall_tool_result`；长会话（≥6 条）才加 `history_edit` |
-| 插件 persona | 全量 18 条 | 0 条，改用约 150 字运行时说明 |
+| 插件 persona | 默认首轮 15 条（池 18） | 0 条，改用约 150 字运行时说明 |
 | meter / history_edit | 默认关 | meter 开；history_edit 懒加载 |
 
 单条 PowerShell 命令的超时同时从 15s 默认 / 60s 上限，放宽为 **120s 默认 / 3600s 上限**；它是单次工具调用边界，不是任务 deadline。审批、沙箱、插件、断点、恢复语义都不因 profile 改变。
@@ -58,13 +59,16 @@
 
 ## persona 预算
 
-2026-12-07 收口后，每次请求注入 18 条插件 persona，共 4,033 字符（约 2,395 tokens），较收口前 19 条 / 5,604 字符 / 3,299 tokens 降 **28.0% 字符、27.4% token**；预算上限同步从 6,000 收紧到 **4,200**。
+2026-12-07 做了两刀：
 
-改动口径：把 `academic-light` 与 `ars-routing` 合并为 `academic-routing`（保留轻量技能分流、ARS 触发词、资源读取、子代理编排、确认与引用纪律），并把 `self-extend-rules` 的插件契约细节交给 `plugin-authoring` 技能，只保留必须常驻的入口与边界。
+1. **文本收口**：18 条 / 4,033 字符（约 2,395 tokens），较收口前 19 条 / 5,604 字符 / 3,299 tokens 降 **28.0% 字符、27.4% token**；预算上限从 6,000 收紧到 **4,200**。把 `academic-light` 与 `ars-routing` 合并为 `academic-routing`，并把 `self-extend-rules` 的插件契约细节交给 `plugin-authoring` 技能。
+2. **按需注入**：`PersonaDef.activation` 支持 `tools` / `toolPrefixes` / `keywords`。`getUserContext` 按 run objective 与首轮真实工具目录过滤；未声明条件的人设保持始终注入，旧调用方不传上下文时也保持全量，避免 UI 和旧测试误删规则。
+
+默认首轮实际注入 **15 条 / 2,838 字符 / 1,694 tokens**；`document-rules`、`mcp-rules`、`vision-rules` 在任务未命中关键词且首轮工具不可见时不注入。真实需要时（如目标含「PDF」「MCP server」「截图」，或首轮工具包含 `read_document_content` / `mcp_status` / `analyze_image`）恢复完整规则。三条 core 规则的条件集中登记在 `core/chat/persona-activation.ts`，避免继续膨胀 `document`/`mcp`/`vision` 三个大插件文件；第三方插件仍可用 `PersonaDef.activation` 内联声明。总池仍是 18 条 / 4,033 字符，预算按总池守 4,200。
 
 它比工具面更难动：规则里包含 skill 路由、文件边界、审批语义，删错会直接改变行为。因此**没有配置开关，也不允许凭感觉删**——调整前必须先跑 `npm run audit:persona`、`npm run eval:ci` 与 `replay-v2-baseline.json` 对比，得分下降超过 2 分即回滚。没有 eval 数据就不改默认值，这是本文档的硬规定。
 
-后续候选（按字符数）：`document-rules` 583、`mcp-rules` 358、`skills-rules` 348、`vision-rules` 254。它们的共同点是：只在对应模块被挂载时才有意义，未来应改成"能力被加载时才注入"。
+剩余候选：`skills-rules` 348 仍常驻，因为它决定“何时读技能”，跨任务通用；`document-rules` / `mcp-rules` / `vision-rules` 已改条件注入，后续只需观察误命中与漏注入。
 
 ## 评审清单（每次碰工具面时过一遍）
 

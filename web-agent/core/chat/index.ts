@@ -15,6 +15,7 @@ import { getProviderHealth } from './provider-health';
 import { MODE_PROMPTS, ROLE_READONLY_TOOLS, validateCheckpointHistory } from './policy';
 import { createProvider, discoverProviders, setupEmbedding, type ProviderConfig } from './provider';
 import { createResultTool } from './result-tool';
+import { isPersonaActive, type PersonaActivationContext } from './persona-activation';
 // 审批共享板：挂起清单要能经服务接口暴露（刷新页面后审批卡原位复原，不再"卡没了但服务端还在等"）
 import { globalApprovalBoard, type PendingApproval } from './approvals';
 import type { ProviderGateway } from '../../kernel/core-sdk';
@@ -58,7 +59,7 @@ export default {
       setPersonas: (list: { name: string; content: string }[]) => void;
       getSystemPrompt: () => string;
       getRuntimePrompt: () => string;
-      getUserContext: () => import('../../kernel/core-sdk').LLMMessage[];
+      getUserContext: (activation?: PersonaActivationContext) => import('../../kernel/core-sdk').LLMMessage[];
       refreshPrompt: () => void;
       /** 挂起审批清单（可按会话过滤）：前端刷新后据此恢复审批卡 */
       listApprovals: (sessionId?: string) => PendingApproval[];
@@ -95,7 +96,7 @@ export default {
       },
       getSystemPrompt: () => service.systemPrompt,
       getRuntimePrompt: makeBasePrompt,
-      getUserContext: () => {
+      getUserContext: (activation?: PersonaActivationContext) => {
         const configured = service.userPersonas.map((persona, index) => ({
           id: `user-persona:${index}`,
           ...persona,
@@ -105,7 +106,7 @@ export default {
         const plugins = ctx.kernel.plugins
           .capabilities('persona')
           .map((cap) => cap.persona)
-          .filter((persona) => persona.id !== 'user-rules')
+          .filter((persona) => persona.id !== 'user-rules' && isPersonaActive(persona, activation))
           .sort((left, right) => (right.priority ?? 0) - (left.priority ?? 0) || left.id.localeCompare(right.id))
           .map((persona) => ({
             id: persona.id,
