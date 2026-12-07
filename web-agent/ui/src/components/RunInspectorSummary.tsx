@@ -31,15 +31,18 @@ function usePendingApprovalCount(runId: string): number | undefined {
   useEffect(() => {
     let live = true;
     setCount(undefined);
-    void api<{ pending: unknown[] }>(`/api/approvals?runId=${encodeURIComponent(runId)}`)
-      .then((result) => {
-        if (live) setCount(result.pending.length);
-      })
-      .catch(() => {
-        if (live) setCount(undefined);
-      });
+    const load = () => {
+      void api<{ pending: unknown[] }>(`/api/approvals?runId=${encodeURIComponent(runId)}`)
+        .then((result) => {
+          if (live) setCount(result.pending.length);
+        })
+        .catch(() => {});
+    };
+    void load();
+    const timer = window.setInterval(load, 5000);
     return () => {
       live = false;
+      window.clearInterval(timer);
     };
   }, [runId]);
   return count;
