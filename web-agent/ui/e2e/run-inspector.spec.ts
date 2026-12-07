@@ -26,6 +26,40 @@ const run: RunInfo = {
   deadlineAt: 1_700_000_900_000,
   verification: { type: 'task_partial' },
   problem: { code: 'REPEATED_TOOL_CALL', stage: 'tool', hint: '连续 3 次相同调用，已暂停' },
+  ruleResolution: {
+    schemaVersion: 1,
+    applied: [
+      {
+        id: 'persona:document-rules',
+        label: '文档规则',
+        source: 'runtime',
+        scope: 'run',
+        priority: 1,
+        trust: 'core',
+        contentHash: 'h1',
+        active: true,
+      },
+    ],
+    ignored: [
+      {
+        id: 'persona:mcp-rules',
+        label: 'MCP 规则',
+        source: 'runtime',
+        scope: 'run',
+        priority: 1,
+        trust: 'core',
+        contentHash: 'h2',
+        active: false,
+      },
+    ],
+    conflicts: [],
+  },
+  capabilityResolution: {
+    selected: ['files'],
+    tools: ['read_file', 'edit_file'],
+    reason: '目标与工具匹配',
+    conflicts: [],
+  },
 };
 
 const child: RunInfo = {
@@ -113,6 +147,7 @@ test('运行检查器一屏展示状态、验收、副作用与失败归因', as
   await expect(summary.getByText('机器验收部分通过')).toBeVisible();
   await expect(summary.getByText('Freehand 档')).toBeVisible();
   await expect(summary.getByText(/权限：标准/)).toBeVisible();
+  await expect(summary.getByText(/规则：1 生效 · 1 忽略 · 0 冲突 · 能力：1 选中 \/ 2 工具 · 0 冲突/)).toBeVisible();
   await expect(summary.getByText('（估算）')).toBeVisible();
   await expect(summary.getByText(/5次 · 成功2 · 失败1 · 进行中1 · 未知1/)).toBeVisible();
   await expect(summary.getByText('已发生 1 · 未开始 2 · 未知 1 · 只读 1')).toBeVisible();

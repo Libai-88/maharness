@@ -24,6 +24,18 @@ const harnessLabel = (profile: RunInfo['harnessProfile']): string => (profile ==
 const permissionLabel = (profile: RunInfo['authorization']['profile'], readOnly: boolean): string =>
   `权限：${profile === 'developer' ? '开发者' : '标准'}${readOnly ? '（只读）' : ''}`;
 
+function ResolutionLine({ summary }: { summary: RunInspectorSummaryData }) {
+  const parts: string[] = [];
+  if (summary.rules) {
+    parts.push(`规则：${summary.rules.applied} 生效 · ${summary.rules.ignored} 忽略 · ${summary.rules.conflicts} 冲突`);
+  }
+  if (summary.capabilities) {
+    parts.push(`能力：${summary.capabilities.selected} 选中 / ${summary.capabilities.tools} 工具 · ${summary.capabilities.conflicts} 冲突`);
+  }
+  if (!parts.length) return null;
+  return <p className="mt-1 break-words text-xs text-muted-foreground">{parts.join(' · ')}</p>;
+}
+
 export default function RunInspectorSummary({ run, summary }: { run: RunInfo; summary: RunInspectorSummaryData }) {
   const tone = summary.claimedOnly ? 'destructive' : summary.verdict === '机器验收通过' ? 'default' : 'secondary';
   return (
@@ -45,6 +57,7 @@ export default function RunInspectorSummary({ run, summary }: { run: RunInfo; su
         {run.budgetUsd === undefined ? '未设置' : `$${run.budgetUsd}`} · 截止时间：
         {run.deadlineAt === undefined ? '未设置' : new Date(run.deadlineAt).toLocaleString()}
       </p>
+      <ResolutionLine summary={summary} />
       <dl className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
         {metric(
           '工具',

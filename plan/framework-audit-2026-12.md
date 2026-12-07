@@ -259,7 +259,7 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 - 验证：`ui/npm run typecheck` 通过；`run-inspector.spec.ts` 3/3、`run-api.spec.ts` 3/3；`npm test` 1,584 / 1,583 pass / 1 skip / 0 fail；`npm run check:quality` 全绿；`npm run ui:build` 通过。
 - 新增 `ui/e2e/run-inspector.spec.ts` 做浏览器级验收：mock 一条失败 run（部分验收、5 个工具、副作用 1/2/1/1、恢复点第 3 轮），断言摘要文案并输出 `test-results/run-inspector.png`、`run-inspector-summary.png`。
 - 截图验收发现两个问题并已修正：E2E 第一次跑的是旧 `dist`，摘要看不到 `usageStatus` 提示，重建后确认正常；4 列指标会把“未知 1”拆成两行，改成桌面 2×2 布局，并补上工具 `unknown` 计数（原先只显示总数/成功/失败/进行中）。
-- 2026-12-07 补：运行检查器头部显示 `Guided 档 / Freehand 档`，元信息行显示 `权限：标准/开发者（只读）`；只读 `RunInfo` 已有字段，不改后端。E2E 增加档位与权限断言，截图见 `ui/test-results/run-inspector-summary.png`。
+- 2026-12-07 补：运行检查器头部显示 `Guided 档 / Freehand 档`，元信息行显示 `权限：标准/开发者（只读）` 与 `规则 N 生效 / N 忽略 / N 冲突 · 能力 N 选中 / N 工具 · N 冲突`；只读 `RunInfo` 已有字段，不改后端。E2E 增加档位、权限与解析计数断言，截图见 `ui/test-results/run-inspector-summary.png`。
 
 ### 2026-12-07 Freehand 设置开关
 

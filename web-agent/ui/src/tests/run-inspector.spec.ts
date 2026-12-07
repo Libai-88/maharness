@@ -66,6 +66,51 @@ describe('运行检查器摘要', () => {
     expect(result.calls).toBe(1);
   });
 
+  it('统计规则与能力解析结果', () => {
+    const result = summarizeRun(
+      run({
+        ruleResolution: {
+          schemaVersion: 1,
+          applied: [
+            {
+              id: 'persona:document-rules',
+              label: '文档规则',
+              source: 'runtime',
+              scope: 'run',
+              priority: 1,
+              trust: 'core',
+              contentHash: 'h1',
+              active: true,
+            },
+          ],
+          ignored: [
+            {
+              id: 'persona:mcp-rules',
+              label: 'MCP 规则',
+              source: 'runtime',
+              scope: 'run',
+              priority: 1,
+              trust: 'core',
+              contentHash: 'h2',
+              active: false,
+            },
+          ],
+          conflicts: [],
+        },
+        capabilityResolution: {
+          selected: ['files'],
+          tools: ['read_file', 'edit_file'],
+          reason: '目标与工具匹配',
+          conflicts: [],
+        },
+      }),
+      undefined,
+      [],
+    );
+    expect(result.rules).toEqual({ applied: 1, ignored: 1, conflicts: 0 });
+    expect(result.capabilities).toEqual({ selected: 1, tools: 2, conflicts: 0 });
+  });
+
   it('取最近一次上下文与恢复点，并保留失败归因', () => {
     const result = summarizeRun(
       run({ status: 'failed', problem: { code: 'REPEATED_TOOL_CALL', stage: 'tool', hint: '换策略' } }),

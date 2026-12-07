@@ -30,6 +30,16 @@ export type RunInspectorSummary = {
   children: number;
   calls: number;
   cost: number;
+  rules?: {
+    applied: number;
+    ignored: number;
+    conflicts: number;
+  };
+  capabilities?: {
+    selected: number;
+    tools: number;
+    conflicts: number;
+  };
   context?: {
     inputTokens: number;
     window: number;
@@ -109,6 +119,24 @@ export function summarizeRun(run: RunInfo, detail?: RunInspectorDetail, calls: M
     children: detail?.children.length ?? 0,
     calls: calls.length,
     cost: run.cost,
+    ...(run.ruleResolution
+      ? {
+          rules: {
+            applied: run.ruleResolution.applied.length,
+            ignored: run.ruleResolution.ignored.length,
+            conflicts: run.ruleResolution.conflicts.length,
+          },
+        }
+      : {}),
+    ...(run.capabilityResolution
+      ? {
+          capabilities: {
+            selected: run.capabilityResolution.selected.length,
+            tools: run.capabilityResolution.tools.length,
+            conflicts: run.capabilityResolution.conflicts.length,
+          },
+        }
+      : {}),
     ...contextOf(inputs),
     ...(run.problem ? { problem: run.problem } : {}),
     ...(run.error ? { error: run.error } : {}),
