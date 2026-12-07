@@ -439,7 +439,7 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 ### 边界
 
 - 已补齐逐轮补注入（见上）。每轮都按当前工具目录重算；已注入规则不会因工具释放而撤回，关键词仍是字面包含，不是语义匹配。
-- `routes/rules.ts` 仍无参数调用 `getUserContext()`，规则展示页拿到的是全量 persona；它不在真实 run 的注入路径上，是否给 UI 传默认激活上下文后续再定。
+- `routes/rules.ts` 的 `/api/rules/effective` 已支持 `?objective=&tools=` 按真实 run 的 activation 过滤 persona；不传参数时保持全量视图，兼容规则展示页。
 
 ### 框架基线变更
 
@@ -450,10 +450,10 @@ server 确实没有直接 import `core/chat`，但它在语义上依赖这些内
 ### 验证
 
 - 新增 `core/chat/tests/persona-activation.spec.ts`：5/5 通过（无条件始终注入、工具名/前缀、objective 大小写不敏感、无上下文保持旧行为、core 专业规则按集中登记的 id 激活）。
-- 新增 `core/chat/tests/persona-runtime.spec.ts`：通过 `createToolCatalog` + `enable_tools` 验证逐轮补注入；`server/tests/run-harness-profile.spec.ts` 新增真实 run 过滤测试：编码目标 + `read_file/edit_file` 时三条均不注入；PDF、MCP、截图目标分别只恢复对应一条；`activeTools: ['read_document_content']` 且目标无关键词时恢复 `document-rules`。
+- 新增 `core/chat/tests/persona-runtime.spec.ts`：通过 `createToolCatalog` + `enable_tools` 验证逐轮补注入；`server/tests/run-harness-profile.spec.ts` 新增真实 run 过滤测试和 `/api/rules/effective?objective=&tools=` 测试：编码目标 + `read_file/edit_file` 时三条均不注入；PDF、MCP、截图目标分别只恢复对应一条；`activeTools: ['read_document_content']` 且目标无关键词时恢复 `document-rules`；不传参数时保留全量视图。
 - 实现中踩到依赖边界：`core/chat` 不能直接 import `kernel/types`，必须走 `kernel/core-sdk`；`PersonaActivationContext` 因此在 server 端口内联，避免 server 反向依赖 `core/chat`。`check:boundaries` 4/4 通过。
 - `npm run eval:ci`：28/28，安全阻断 4/4，providerCalls 49、toolCalls 17、tokensIn 1,836 / out 412；本次 p50 129.23ms / p95 1,321.61ms（本机回放噪声，调用数与通过率未变）。
-- 全量 `npm test`：1,591 tests / 1,590 pass / 1 skip / 0 fail；`npm run check:quality` 全绿（lint、typecheck、boundaries、complexity、framework、contracts、coverage）。
+- 全量 `npm test`：1,592 tests / 1,591 pass / 1 skip / 0 fail；`npm run check:quality` 全绿（lint、typecheck、boundaries、complexity、framework、contracts、coverage）。
 - 复杂度门禁只降不升：三条 core 规则的条件没有写回 `document`/`mcp`/`vision` 大文件，而是集中登记在 `core/chat/persona-activation.ts`；`server/routes/index.ts` 的首轮工具解析抽成 `resolveRunSurface`，避免 `prepare` 函数继续变长。
 
 ## 未决问题

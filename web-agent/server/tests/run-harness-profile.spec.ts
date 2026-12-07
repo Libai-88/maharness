@@ -134,3 +134,22 @@ test('persona 按任务目标与首轮工具目录过滤', () => {
   const byTool = ids({ objective: '处理一下', activeTools: ['read_document_content'] });
   assert.equal(byTool.has('document-rules'), true);
 });
+
+test('/api/rules/effective 支持 activation 查询，未传时保持全量', async () => {
+  type Effective = { applied: { id: string }[] };
+  const view = async (query = ''): Promise<Effective> => {
+    const response = await fetch(`${base}/api/rules/effective${query}`);
+    const raw = await response.text();
+    assert.equal(response.status, 200, raw);
+    return JSON.parse(raw) as Effective;
+  };
+
+  const all = await view();
+  assert.equal(new Set(all.applied.map((rule) => rule.id)).has('persona:document-rules'), true);
+
+  const coding = await view(`?objective=${encodeURIComponent('修一个 TypeScript 类型错误')}&tools=read_file,edit_file`);
+  assert.equal(new Set(coding.applied.map((rule) => rule.id)).has('persona:document-rules'), false);
+
+  const document = await view(`?objective=${encodeURIComponent('处理一下')}&tools=read_document_content`);
+  assert.equal(new Set(document.applied.map((rule) => rule.id)).has('persona:document-rules'), true);
+});

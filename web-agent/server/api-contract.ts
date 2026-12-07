@@ -121,7 +121,12 @@ const API_CONTRACT_ENTRIES: readonly Omit<ApiContractEntry, 'schema'>[] = [
   { method: 'DELETE', path: '/api/workspaces/:id', response: 'object', description: '删除工作区' },
   { method: 'POST', path: '/api/workspaces/switch', response: 'object', description: '切换工作区' },
   { method: 'GET', path: '/api/rules', response: 'object', description: '规则集合' },
-  { method: 'GET', path: '/api/rules/effective', response: 'object', description: '生效规则、冲突与未执行原因' },
+  {
+    method: 'GET',
+    path: '/api/rules/effective',
+    response: 'object',
+    description: '生效规则、冲突与未执行原因；可按 objective/tools 查询参数过滤 persona',
+  },
   { method: 'GET', path: '/api/tenants', response: 'object', description: '租户与配额列表' },
   { method: 'POST', path: '/api/tenants', response: 'object', description: '创建租户与配额' },
   { method: 'PATCH', path: '/api/tenants/:id', response: 'object', description: '更新租户配额' },
