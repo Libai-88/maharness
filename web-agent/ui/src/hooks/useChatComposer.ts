@@ -94,7 +94,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
   const submit = useCallback(
     (textOverride?: string) => {
       const text = (textOverride ?? input).trim();
-      if (!text || streaming || uploading || !sessionKey) return;
+      if (!text || streaming || uploading || (!sessionKey && !text.startsWith('/'))) return;
       const full = text.startsWith('/') || !quote ? text : `【引用 ${quote.author}】\n${quote.text}\n\n${text}`; // 命令不带引用
       if (textOverride === undefined && text) {
         setInputHist((previous) => [text, ...previous].slice(0, 30));

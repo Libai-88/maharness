@@ -205,6 +205,23 @@ test('带参数的斜杠命令带引用时仍按命令执行', async ({ page }) 
   expect(requests).toHaveLength(0);
 });
 
+test('没有活动会话时斜杠命令仍可执行', async ({ page }) => {
+  await setup(page, []);
+  await page.route('**/api/sessions', (route) => route.fulfill({ json: [] }));
+  await page.reload();
+  await expect(page.getByTestId('chat-welcome')).toBeVisible();
+  let body: Record<string, unknown> | undefined;
+  await page.route('**/api/commands', (route) => {
+    body = route.request().postDataJSON() as Record<string, unknown>;
+    return route.fulfill({ json: { ok: true, type: 'message', data: { text: '可用命令：/help' } } });
+  });
+  const input = page.getByRole('textbox', { name: '消息', exact: true });
+  await input.fill('/help');
+  await input.press('Enter');
+  await expect(page.getByText('可用命令：/help')).toBeVisible();
+  expect(body).toMatchObject({ input: '/help', sessionId: '' });
+});
+
 test('删除当前会话后自动切到剩余会话，不把状态留在已删除会话', async ({ page }) => {
   await setup(page);
   let deleted = false;

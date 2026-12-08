@@ -99,4 +99,12 @@
 - 回归：新增“删除当前会话”“模式切回普通清除角色”两条 E2E；修复过程中首次模式用例选“普通模式”时因当前已是 normal 不触发 PATCH，改为先切计划模式再切普通模式。
 - 验证：`npm run check:quality` 通过（复杂度一度从 25→26，抽出文件级 helper 后恢复到 25 / 1128 行基线）；UI 单测 24/24；UI E2E 135/135 通过。
 
+## 追加排查九（2026-12-08）：欢迎态无法执行斜杠命令与命令结果类型漏字段
+
+- 删空全部会话后进入欢迎态，输入 `/help` 或 `/new` 没有反应：`useChatComposer.submit` 要求 `sessionKey` 非空，`App.send` 也要求 `activeId` 非空；但 `/help`、`/new` 在后端本来就不需要会话。
+- 修复：命令正文允许在无活动会话时通过；普通消息仍必须有会话。`App.send` 用 `sendTarget` 统一计算“命令可空会话、普通消息必须有会话”，命令请求传空 `sessionId`，后端按无会话处理。`/clear`、`/model` 等需要会话的命令仍由后端返回明确错误。
+- 同轮 CI 的 `npm run ui:typecheck` 发现 `CommandResult.data` 缺少 `roleReset` 字段，导致 `r.data?.roleReset` 类型报错；补齐 `roleReset?: boolean`。这是本地 `check:quality` 不包含 UI typecheck 导致的漏检，之后收口固定同时跑 `npm run ui:typecheck`。
+- 回归：新增 E2E“没有活动会话时斜杠命令仍可执行”，断言命令请求发出且 `sessionId` 为空。
+- 验证：`npm run check:quality` 通过（`App.tsx` 复杂度 25→24，行数回到基线）；UI typecheck 通过；UI 单测 24/24；UI E2E 136/136 通过；PR #5 CI 全绿。
+
 

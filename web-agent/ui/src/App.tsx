@@ -55,6 +55,7 @@ function sessionModePatch(mode: string) {
   return { mode, ...roleResetOf(mode === 'normal') };
 }
 
+const sendTarget = (t: string, a: string | null) => (t.trim() && (a || t.trim().startsWith('/')) ? (a ?? '') : null);
 export default function App() {
   const initialView = viewFromLocation();
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -773,14 +774,15 @@ export default function App() {
 
   const send = useCallback(
     async (text: string, frameworkChangeId?: string, materials?: MaterialRef[]) => {
-      if (!activeId || !text.trim() || streaming) return;
+      const sid = sendTarget(text, activeId);
       setPendingInference(null);
+      if (streaming || sid === null) return;
 
       if (text.trim().startsWith('/')) {
         const systemMsg = (content: string) =>
           setMessages((prev) => [...prev, { id: `cmd-${Date.now()}`, role: 'system', content, ts: Date.now() }]);
         try {
-          const r = await commandsApi.exec(text.trim(), activeId);
+          const r = await commandsApi.exec(text.trim(), sid);
           if (r.type === 'message') {
             systemMsg(r.data?.text ?? '');
           } else if (r.type === 'action') {
@@ -827,7 +829,7 @@ export default function App() {
 
       // provider 一并上送：两个 provider 有同名模型时，服务端按 provider 优先解析才不会答错人
       await streamChat(
-        activeId,
+        sid,
         { message: text, model: sel?.model ?? '', provider: sel?.provider ?? '', frameworkChangeId, materials },
         makeStreamHandlers(assistantMsg.id),
         ac.signal,
