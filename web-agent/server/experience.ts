@@ -4,9 +4,8 @@ import type { LLMMessage, ProviderDef } from '../kernel/types';
 import { RUN_TERMINAL, type RunRecord } from '../kernel/run';
 import { countMessageTokens, estimateTokens } from '../kernel/tokens';
 import type { Store } from './db';
-import { OrganizationService } from './services/organization/service';
-import type { EvaluationVersion } from './organization-store';
 import { ExperienceError } from './experience-error';
+import { defaultReviewEvaluation, type ReviewEvaluationVersion } from './services/experience/evaluation';
 import type {
   AIUserReview,
   AIUserReviewEstimate,
@@ -104,7 +103,7 @@ interface ResolvedSelection {
   runs: RunRecord[];
   facts: FactLedger;
   path: ReviewPath;
-  evaluation: EvaluationVersion;
+  evaluation: ReviewEvaluationVersion;
   budget: Pick<ReviewBudget, 'inputTokenLimit' | 'outputTokenLimit' | 'totalTokenLimit'>;
 }
 
@@ -647,7 +646,7 @@ export class ExperienceService {
       throw new ExperienceError(400, 'MIXED_WORKSPACES', '多运行复盘必须属于同一工作区');
     }
     const providers = this.deps.providers();
-    const policy = new OrganizationService({ store: this.deps.store, now: this.now }).ensureEvaluation(tenantId).record;
+    const policy = defaultReviewEvaluation().record;
     const originalAvailable = !!providerFor(providers, first.providerId, first.model);
     const configuredProvider = (policy.review.providerId ?? '').trim();
     const configuredModel = (policy.review.model ?? '').trim();
@@ -677,7 +676,7 @@ export class ExperienceService {
       if (requireModel || requestedProvider) throw new ExperienceError(409, 'MODEL_UNAVAILABLE', '复盘模型当前不可用');
       throw new ExperienceError(409, 'MODEL_UNAVAILABLE', '复盘模型当前不可用');
     }
-    const evaluation = new OrganizationService({ store: this.deps.store, now: this.now }).ensureEvaluation(tenantId);
+    const evaluation = defaultReviewEvaluation();
     const rawFacts = buildCachedFactLedger(
       this.deps.store,
       tenantId,

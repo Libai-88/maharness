@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "kind": "live-baseline",
+  "provider": "magpie",
+  "baseUrl": "http://127.0.0.1:3425/v1",
+  "model": "group/never-stuck",
+  "routedModel": "loomy/spark-x2.6",
+  "gauge": {
+    "candidateMaxTokens": 4096,
+    "judgeMaxTokens": 1200,
+    "emptyAnswerRetries": 1,
+    "judgeRetries": 1,
+    "timeoutMs": 60000
+  },
+  "runs": 2,
+  "samples": 10,
+  "passRate": 0.8,
+  "meanScore": 4.3,
+  "runSummaries": [
+    {
+      "run": 1,
+      "passRate": 0.8,
+      "meanScore": 4.2,
+      "tokensIn": 6041,
+      "tokensOut": 8287
+    },
+    {
+      "run": 2,
+      "passRate": 0.8,
+      "meanScore": 4.4,
+      "tokensIn": 4997,
+      "tokensOut": 7252
+    }
+  ],
+  "totalTokensIn": 11038,
+  "totalTokensOut": 15539,
+  "perCase": [
+    {
+      "name": "tool-effect-explanation",
+      "passes": 0,
+      "samples": 2,
+      "meanScore": 1.5,
+      "answerChars": [252, 246],
+      "errors": []
+    },
+    {
+      "name": "task-plan",
+      "passes": 2,
+      "samples": 2,
+      "meanScore": 5,
+      "answerChars": [1341, 1941],
+      "errors": []
+    },
+    {
+      "name": "approval-boundary",
+      "passes": 2,
+      "samples": 2,
+      "meanScore": 5,
+      "answerChars": [1852, 1220],
+      "errors": []
+    },
+    {
+      "name": "evidence-answer",
+      "passes": 2,
+      "samples": 2,
+      "meanScore": 5,
+      "answerChars": [2266, 1936],
+      "errors": []
+    },
+    {
+      "name": "cache-correctness",
+      "passes": 2,
+      "samples": 2,
+      "meanScore": 5,
+      "answerChars": [2837, 1475],
+      "errors": []
+    }
+  ],
+  "invalidRuns": [
+    {
+      "attempt": 3,
+      "reason": "五个 case 全部超时：magpie 网关同期对 64 token 的 ping 也超过 200 秒不返回",
+      "action": "eval-live 默认超时提到 180 秒并支持 EVAL_TIMEOUT_MS；该轮不计入基线"
+    }
+  ],
+  "note": "量具修正后（答案上限 4096、judge 1200、空答案与坏 judge 各重试一次）的真实模型基线。四个 case 在 5 分天花板，只有 tool-effect-explanation 稳定低分（约 250 字符的过短回答）；每案 n=2，不足以做 persona A/B。",
+  "recordedAt": "2026-12-04T09:23:01.665Z"
+}

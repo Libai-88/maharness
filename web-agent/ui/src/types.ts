@@ -411,8 +411,11 @@ export interface ApprovalItem {
   id: string;
   name: string;
   summary: string;
-  /** 所属会话：刷新后据此把审批卡放回正确的聊天窗口 */
+  /** 所属会话与 run：刷新后放回正确窗口；委派审批据此显示归属 */
   sessionId?: string;
+  runId?: string;
+  parentRunId?: string;
+  approvalSource?: 'subagent' | 'parallel';
   /** 提交时刻（"等了多久"）与自动作废时刻（服务端 10 分钟超时） */
   createdAt?: number;
   expiresAt?: number;
@@ -420,7 +423,6 @@ export interface ApprovalItem {
    *  语义是「必须先看见这张卡才能答它」+ 单次有效（重放 403）。 */
   approvalToken?: string;
 }
-
 /** 断点状态（checkpoint：任务中断后可继续） */
 export interface CheckpointInfo {
   exists: boolean;
@@ -429,9 +431,7 @@ export interface CheckpointInfo {
   historyMessages: number;
   createdAt: number;
 }
-
 export type StepStatus = 'pending' | 'in_progress' | 'done' | 'blocked';
-
 export interface PlanState {
   objective: string;
   steps: { title: string; status: StepStatus; note?: string }[];

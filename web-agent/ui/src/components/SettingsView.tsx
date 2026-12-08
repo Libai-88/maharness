@@ -581,7 +581,7 @@ function RulesSection() {
             ))}
             {policyDraft ? <Notice>策略有未保存的修改。保存前可先预览变化，确认后再写入。</Notice> : null}
             {policyPreview ? (
-              <div className="flex flex-col gap-2 rounded-md border p-3 text-sm">
+              <div className="flex flex-col gap-2 rounded-md border p-4 text-sm">
                 <div className="font-medium">
                   {policyPreview.changed ? '策略判定将发生变化' : '判定结果不变'}
                   {' · '}新增 {policyPreview.diff.filter((item) => item.change === 'added').length}
@@ -631,7 +631,7 @@ function readAutoScroll(): boolean {
 }
 
 const BRANDS: { key: Brand; label: string }[] = [
-  { key: 'doodle', label: '暖砂' },
+  { key: 'doodle', label: '素白' },
   { key: 'ink', label: '墨灰' },
   { key: 'moss', label: '苔绿' },
 ];
@@ -650,7 +650,6 @@ function GeneralSection({
   const [autoScroll, setAutoScroll] = useState(readAutoScroll);
   return (
     <>
-      <SettingsHeading title="通用" description="外观与对话偏好。" />
       <Card>
         <CardHeader>
           <CardTitle>外观</CardTitle>
@@ -673,7 +672,7 @@ function GeneralSection({
             <Field orientation="responsive">
               <FieldContent>
                 <FieldTitle id="brand-label">品牌色板</FieldTitle>
-                <FieldDescription>暖砂、墨灰与苔绿。</FieldDescription>
+                <FieldDescription>素白、墨灰与苔绿。</FieldDescription>
               </FieldContent>
               <ToggleGroup
                 type="single"
@@ -953,10 +952,13 @@ export default function SettingsView({
       orientation={mobile ? 'horizontal' : 'vertical'}
       className="min-h-0 min-w-0 flex-1 gap-0"
     >
-      <nav aria-label="设置分类" className="shrink-0 overflow-x-auto border-b p-3 md:w-44 md:overflow-y-auto md:border-r md:border-b-0">
-        <TabsList aria-label="设置分类" className="md:w-full">
+      <nav
+        aria-label="设置分类"
+        className="shrink-0 overflow-x-auto border-b p-3 md:w-48 md:overflow-y-auto md:border-r md:border-b-0 md:p-4"
+      >
+        <TabsList variant="line" aria-label="设置分类" className="md:w-full">
           {navs.map((nav) => (
-            <TabsTrigger key={nav.key} value={nav.key} className="md:min-h-9">
+            <TabsTrigger key={nav.key} value={nav.key} className="md:min-h-10">
               <span>{nav.label}</span>
               {nav.badge && <Badge variant="secondary">{nav.badge}</Badge>}
             </TabsTrigger>
@@ -964,31 +966,34 @@ export default function SettingsView({
         </TabsList>
       </nav>
       <ScrollArea className="min-h-0 min-w-0 flex-1">
-        <div className="mx-auto w-full max-w-4xl p-4 md:p-6">
-          <TabsContent value="general" className="flex flex-col gap-3">
+        <div className="mx-auto w-full max-w-3xl p-5 md:p-8">
+          <TabsContent value="general" className="flex flex-col gap-5">
+            <SettingsHeading title="通用" description="外观、对话偏好与工作区状态。" />
             <GettingStarted providers={providers} onModels={() => setTab('providers')} onChanged={onChanged} onStart={onStartTask} />
             <DocumentSettings />
             <GeneralSection theme={theme} onThemeChange={onThemeChange} brand={brand} onBrandChange={onBrandChange} />
           </TabsContent>
-          <TabsContent value="providers" className="flex flex-col gap-3">
+          <TabsContent value="providers" className="flex flex-col gap-5">
             <ProvidersSection providers={providers} onChanged={onChanged} />
           </TabsContent>
-          <TabsContent value="context" className="flex flex-col gap-3">
+          <TabsContent value="context" className="flex flex-col gap-5">
             <ContextSection />
           </TabsContent>
-          <TabsContent value="routing" className="flex flex-col gap-3">
+          <TabsContent value="routing" className="flex flex-col gap-5">
             <RoutingSection providers={providers} />
           </TabsContent>
-          <TabsContent value="personas" className="flex flex-col gap-3">
+          <TabsContent value="personas" className="flex flex-col gap-5">
+            <SettingsHeading title="人设与提示词" description="设定助手是谁、怎么说话，以及每次对话的底层提示。" />
             <PersonaPanel />
           </TabsContent>
-          <TabsContent value="rules" className="flex flex-col gap-3">
+          <TabsContent value="rules" className="flex flex-col gap-5">
             <RulesSection />
           </TabsContent>
-          <TabsContent value="skills" className="flex flex-col gap-3">
+          <TabsContent value="skills" className="flex flex-col gap-5">
+            <SettingsHeading title="技能系统" description="查看已安装技能、来源与可调用的工作流。" />
             <SkillsView />
           </TabsContent>
-          <TabsContent value="advanced" className="flex flex-col gap-3">
+          <TabsContent value="advanced" className="flex flex-col gap-5">
             <>
               <SettingsHeading title="高级" description="审计日志、本地存储与安全。" />
               <ExperienceSettings onOpenRuns={onOpenRuns} />

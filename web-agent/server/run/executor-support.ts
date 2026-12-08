@@ -7,6 +7,7 @@ import type { TaskPluginSession } from '../../kernel/task-plugins';
 import type { RunAccount } from './usage';
 import type { ExecutorRuntime } from './executor';
 import { terminalStatus } from './state';
+import { resolveHarnessProfile } from '../host/adapters/chat';
 
 type RunRepo = ExecutorRuntime['env']['store']['runs'];
 type RunOptions = ReturnType<ExecutorRuntime['env']['prepare']>;
@@ -23,7 +24,6 @@ export function mergeChildReceipts(options: RunOptions, children: RunRecord[], r
       content: `恢复时已存在的分工回执，请沿用已交付结果：\n${JSON.stringify(
         children.map((child) => ({
           runId: child.id,
-          contractId: child.assignmentContractId,
           objective: child.objective,
           status: child.status,
           answer: child.answer?.slice(0, 4000),
@@ -40,9 +40,10 @@ export function mergeChildReceipts(options: RunOptions, children: RunRecord[], r
 export function resolveToolsFor(runtime: ExecutorRuntime, repo: RunRepo, record: RunRecord, options: RunOptions) {
   return () => {
     const current = repo.get(record.id, record.tenantId) ?? record;
-    const allowed = current.toolNames ? new Set(current.toolNames) : undefined;
+    const allowed =
+      current.harnessProfile === 'freehand' ? new Set(['powershell_execute']) : current.toolNames ? new Set(current.toolNames) : undefined;
     const tools = (runtime.env.tools?.() ?? options.tools ?? []).filter((tool) => !allowed || allowed.has(tool.name));
-    return runtime.env.organization ? runtime.env.organization.authorizeTools(current, tools) : tools;
+    return tools;
   };
 }
 
@@ -59,7 +60,8 @@ export function overlayPluginSession(
   const resolveBase = options.resolveTools ?? (() => base);
   options.resolveTools = () => {
     const current = repo.get(record.id, record.tenantId) ?? record;
-    const allowed = current.toolNames ? new Set(current.toolNames) : undefined;
+    const allowed =
+      current.harnessProfile === 'freehand' ? new Set(['powershell_execute']) : current.toolNames ? new Set(current.toolNames) : undefined;
     return [
       ...resolveBase().filter((tool) => !['create_plugin', 'plugin_status', 'enable_plugin', 'disable_plugin'].includes(tool.name)),
       ...session.tools().filter((tool) => !allowed || allowed.has(tool.name)),
@@ -167,15 +169,35 @@ export function finishRun(
   record: RunRecord,
   options: RunOptions,
   completed: boolean,
-  nonRecoverable: boolean,
+  forcedFinal = false,
 ): void {
-  const exhausted = (repo.checkpoint(record.id)?.turn ?? -1) + 1 >= (record.maxTurns ?? options.maxTurns ?? 30);
+  // 被迫收尾不是「轮数耗尽失败」：它仍有可续跑的答复与检查点，按 interrupted 保留恢复语义。
+  const exhausted =
+    !forcedFinal &&
+    (repo.checkpoint(record.id)?.turn ?? -1) + 1 >=
+      (record.maxTurns ?? options.maxTurns ?? resolveHarnessProfile(record.harnessProfile).maxTurns);
   const terminal = repo.transaction(() => {
-    const state = repo.update(record, { status: terminalStatus({ completed, nonRecoverable, exhausted }) });
-    runtime.env.organization?.finalizeRun(record);
+    const state = repo.update(record, { status: terminalStatus({ completed, exhausted }) });
     return state;
   });
   runtime.publish(terminal);
+}
+
+/** 从验收结果提取缺口；没有验收结果时不算缺口（由 forcedFinal / completed 决定语义）。 */
+function verificationGaps(verification: { type?: string; checks?: { ok: boolean; reason: string }[] } | undefined): string[] {
+  if (verification?.type !== 'task_failed' && verification?.type !== 'task_partial') return [];
+  const failed = verification.checks?.filter((check) => !check.ok).map((check) => check.reason) ?? [];
+  return failed.length ? failed : ['任务验收未通过'];
+}
+
+/** 未完成交付的错误语义：被迫收尾可续跑，验收缺口则是交付不完整。 */
+function deliveryFailure(gaps: string[], forcedFinal: boolean): { error: string; code: string; stage: string; hint: string } {
+  if (!forcedFinal) {
+    const error = [...new Set(gaps)].join('；');
+    return { error, code: 'DELIVERY_INCOMPLETE', stage: 'verification', hint: error };
+  }
+  const error = gaps.length ? [...new Set(gaps)].join('；') : '任务在最后一轮被强制收尾，未通过验收，可继续。';
+  return { error, code: 'FORCED_FINAL', stage: 'execution', hint: '最后一轮工具已禁用，答复与检查点已保留，可继续任务。' };
 }
 
 /** assistant_done 的交付判定：空交付、验收缺口、用量结算与最终消息落库。 */
@@ -186,7 +208,7 @@ export function settleAssistantDone(
   account: RunAccount,
   event: Extract<AgentEvent, { type: 'assistant_done' }>,
   reasoning: string,
-): 'empty' | { completed: boolean } {
+): 'empty' | { completed: boolean; forcedFinal?: boolean } {
   if (!event.content.trim()) {
     record.error = '模型未返回有效交付，任务可恢复。';
     record.problem = { code: 'EMPTY_RESPONSE', stage: 'model', hint: '工具事实与检查点已保留，可继续任务。' };
@@ -198,19 +220,17 @@ export function settleAssistantDone(
     );
     return 'empty';
   }
-  const current = repo.get(record.id, record.tenantId)!;
-  const gaps = runtime.env.organization?.deliveryGaps(current) ?? [];
   const verification = record.verification as { type?: string; checks?: { ok: boolean; reason: string }[] } | undefined;
-  if (verification?.type === 'task_failed' || verification?.type === 'task_partial') {
-    const failed = verification.checks?.filter((check) => !check.ok).map((check) => check.reason) ?? [];
-    gaps.push(...(failed.length ? failed : ['任务验收未通过']));
-  }
-  const completed = gaps.length === 0;
+  const gaps = verificationGaps(verification);
+  // 最后一轮禁工具是为了保「必有答复」，不是把没干完的活洗成完成：只有验收真的通过才算完成。
+  const verified = verification?.type === 'task_verified';
+  const forcedFinal = event.forcedFinal === true && !verified;
+  const completed = gaps.length === 0 && !forcedFinal;
   const patch = account.managed
     ? { cost: record.cost, tokensIn: record.tokensIn, tokensOut: record.tokensOut }
     : account.patch(event.cost, event.usage.input, event.usage.output);
   const persisted = repo.transaction(() => {
-    if (!record.parentId && record.origin?.kind !== 'society')
+    if (!record.parentId)
       runtime.env.store.addMessage({
         sessionId: record.sessionId,
         role: 'assistant',
@@ -220,24 +240,23 @@ export function settleAssistantDone(
       });
     const payload = { ...event, cost: patch.cost, usage: { input: patch.tokensIn, output: patch.tokensOut } };
     if (completed) return account.account({ answer: event.content, ...patch }, 'done', payload);
-    const error = [...new Set(gaps)].join('；');
+    const failure = deliveryFailure(gaps, forcedFinal);
     return account.account(
-      { answer: event.content, ...patch, error, problem: { code: 'DELIVERY_INCOMPLETE', stage: 'verification', hint: error } },
+      { answer: event.content, ...patch, error: failure.error, problem: { code: failure.code, stage: failure.stage, hint: failure.hint } },
       'error',
-      { ...payload, error, code: 'DELIVERY_INCOMPLETE' },
+      { ...payload, error: failure.error, code: failure.code },
     );
   });
   account.publishUsage(persisted);
-  return { completed };
+  return { completed, forcedFinal };
 }
 
-/** error 事件：记录问题描述，并判断是否属于不可恢复的上游错误。 */
-export function applyErrorEvent(record: RunRecord, event: Extract<AgentEvent, { type: 'error' }>): boolean {
+/** error 事件：记录问题描述；上游错误保留续跑语义，由用户决定是否重试。 */
+export function applyErrorEvent(record: RunRecord, event: Extract<AgentEvent, { type: 'error' }>): void {
   record.error = event.error;
   record.problem = {
     code: event.code ?? (event.kind ?? 'upstream').toUpperCase(),
     stage: event.stage ?? 'execution',
     hint: '已保存的草稿可检查和下载；继续任务前会检查版本、权限、截止时间和剩余额度。',
   };
-  return event.kind === 'upstream' && record.origin?.kind === 'society';
 }

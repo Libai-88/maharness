@@ -13,7 +13,7 @@ import { resolveInSandbox } from '../kernel/sandbox';
 import { ReferenceLoop } from '../evals/reference-loop';
 import { strengtheningTasks, TokenBudget, buildStrengtheningReport, type StrengtheningSample } from '../evals/strengthening';
 import { createResultTool } from '../core/chat/result-tool';
-import { historyTools } from '../kernel/history-tools';
+import { historyTools } from '../core/chat/history-tools';
 import type { ReleaseManifest, ReleaseVariant } from '../evals/release-report';
 import type { AgentLoop, RunOptions } from '../kernel/loop';
 import type { KernelLike, ToolDef, LLMMessage } from '../kernel/types';

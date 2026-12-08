@@ -9,6 +9,8 @@ import express from 'express';
 import { createHash } from 'node:crypto';
 import type { Express } from 'express';
 import type { Kernel } from '../../kernel';
+import type { RunRecord } from '../../kernel/run';
+import type { ProviderDef, ToolDef } from '../../kernel/types';
 import type { Store } from '../db';
 import type { ClientTracker } from '../client-tracker';
 import { registerHealthRoutes } from './health';
@@ -35,10 +37,10 @@ import { registerScheduleRoutes } from './schedules';
 import { registerAutomationRoutes } from './automations';
 import { registerWorkbenchRoutes } from './workbench';
 import { registerExperienceRoutes } from './experience';
-import { registerOrganizationRoutes } from './organization';
 import type { Scheduler } from '../scheduler';
 import { createHostServices } from '../host/container';
-import { getChatService, SseConnectionLimiter } from './shared';
+import { getChatRuntime, SseConnectionLimiter } from './shared';
+import { freehandSystemPrompt, HARNESS_PROFILES } from '../host/adapters/chat';
 import { activeRunCount } from '../index';
 import { RunService } from '../run-service';
 import { registerItemRoutes } from './items';
@@ -48,6 +50,7 @@ import { tenantSandboxRoot } from '../tenant-workspace';
 import { beginRun, endRun } from '../index';
 import { loadPromptRules, personaRuleDescriptor, resolveRuleDescriptors, runtimeRuleDescriptor } from '../../kernel/rules';
 import { runtimeClockContext } from '../runtime-context';
+import { createToolCatalog, toolCatalogBudget } from '../../kernel/tool-discovery';
 
 export { refreshChatProviders, refreshChatPersonas } from './shared';
 
@@ -58,10 +61,28 @@ export {
 } from './health';
 export type { ReadinessChecks, ReadinessSnapshot, StorageSnapshot, StorageStatus } from './health';
 export { STORAGE_CAPACITY_THRESHOLDS } from './health';
+
+/** 运行上下文窗口取配置上限与模型声明中较小者。 */
+function resolveContextWindow(models: ProviderDef['models'], model: string, configuredMax: number): number {
+  return Math.min(configuredMax, models?.find((item) => item.modelId === model)?.contextWindow ?? Number.POSITIVE_INFINITY);
+}
+
+/** 首轮工具目录与按 run 授权的工具集；persona 激活只认这一份快照。 */
+function resolveRunSurface(record: RunRecord, runTools: () => ToolDef[], contextWindow: number) {
+  const allowed = record.toolNames?.length ? new Set(record.toolNames) : undefined;
+  const all = runTools();
+  const availableTools = allowed ? all.filter((tool) => allowed.has(tool.name)) : all;
+  const initialTools =
+    record.harnessProfile === 'freehand'
+      ? ['powershell_execute']
+      : createToolCatalog(availableTools, [], toolCatalogBudget(contextWindow)).map((tool) => tool.name);
+  return { availableTools, initialTools };
+}
+
 export function registerRoutes(app: Express, kernel: Kernel, store: Store, tracker?: ClientTracker, scheduler?: Scheduler): RunService {
   app.use(express.json({ limit: '5mb' }));
 
-  const { automations, organization, society, experience, runTools } = createHostServices(kernel, store);
+  const { automations, experience, runTools } = createHostServices(kernel, store);
 
   const deps = {
     kernel,
@@ -69,8 +90,6 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
     tracker,
     ...(scheduler ? { scheduler } : {}),
     automations,
-    organization,
-    society,
     experience,
     sseLimiter: new SseConnectionLimiter(Math.max(1, kernel.config.get<number>('sse.maxConnections', 8))),
     activeRunCount: () => activeRunCount(),
@@ -83,42 +102,30 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
     tools: runTools,
     maxDepth: kernel.config.get<number>('agent.maxDelegationDepth', 4),
     executionSlots: kernel.config.get<number>('agent.executionSlots', 16),
-    organization,
     workspace: (tenant) => tenantSandboxRoot(kernel.config.get<string>('sandboxRoot', kernel.rootDir), tenant),
     provider: (session, selected) => {
-      const providers = getChatService(kernel)?.providers ?? [];
+      const providers = getChatRuntime(kernel)?.providers ?? [];
       const provider = selected
         ? providers.find((p) => p.id === selected)
         : (providers.find((p) => p.id === session.provider) ?? providers[0]);
       return provider ? { id: provider.id, model: provider.defaultModel } : undefined;
     },
     prepare: (record) => {
-      const chat = getChatService(kernel);
+      const chat = getChatRuntime(kernel);
       const provider = chat?.providers.find((p) => p.id === record.providerId);
       if (!chat || !provider) throw new Error('任务模型供应商不可用，请恢复配置后重试');
-      const rulesEnabled = kernel.config.get<boolean>('rules.enabled', true);
-      const rules = rulesEnabled
-        ? loadPromptRules({
-            dataDir: kernel.paths.data,
-            projectRoot: record.authorization.workspace,
-            maxChars: Math.max(1000, kernel.config.get<number>('rules.maxChars', 12_000)),
-          })
-        : { text: '', segments: [], sources: [], resolution: { schemaVersion: 1 as const, applied: [], ignored: [], conflicts: [] } };
-      const documentPath = /^(?:请)?(?:阅读|读取)\s*[`“"]?([\w./\\-]+\.(?:docx|xlsx|pptx|pdf|csv))(?=[`”"\s，,。]|$)/i.exec(
-        record.objective,
-      )?.[1];
-      const simpleObservation =
-        !record.parentId &&
-        !record.materials?.length &&
-        !record.acceptance?.length &&
-        (documentPath || /^(?:请)?(?:查看当前工作区根目录|按文件名找到工作区内|搜索工作区文本文件)/.test(record.objective)) &&
-        !/写入|创建|删除|修改|执行|分工|并行/.test(record.objective);
-      const userContext = (chat.getUserContext?.() ?? []).filter(
-        (message) =>
-          !simpleObservation ||
-          !/^(?:plugin-persona|skill-guidance):/.test(message.context?.source ?? '') ||
-          ['tools-fs-rules', ...(documentPath ? ['document-rules'] : [])].includes(message.context?.id ?? ''),
-      );
+      const freehand = record.harnessProfile === 'freehand';
+      const contextWindow = resolveContextWindow(provider.models, record.model, kernel.config.get<number>('context.maxTokens', 60_000));
+      const { availableTools, initialTools } = resolveRunSurface(record, runTools, contextWindow);
+      const rules =
+        kernel.config.get<boolean>('rules.enabled', true) && !freehand
+          ? loadPromptRules({
+              dataDir: kernel.paths.data,
+              projectRoot: record.authorization.workspace,
+              maxChars: Math.max(1000, kernel.config.get<number>('rules.maxChars', 12_000)),
+            })
+          : { text: '', segments: [], sources: [], resolution: { schemaVersion: 1 as const, applied: [], ignored: [], conflicts: [] } };
+      const userContext = freehand ? [] : (chat.getUserContext?.({ objective: record.objective, activeTools: initialTools }) ?? []);
       const instructionDescriptor = {
         id: `user-instruction:${record.id}`,
         label: '当前用户指令',
@@ -144,39 +151,37 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
         ],
         conflicts: [...rules.resolution.conflicts, ...resolvedRules.conflicts],
       };
+      const authorizationContext = authorizationContextOf(record);
       return {
         provider,
         model: record.model,
         messages: [],
         traceId: record.id,
-        ruleResolution,
-        tools: runTools(),
-        contextWindow: Math.min(
-          kernel.config.get<number>('context.maxTokens', 60_000),
-          provider.models?.find((model) => model.modelId === record.model)?.contextWindow ?? Number.POSITIVE_INFINITY,
-        ),
-        systemPrompt: `${chat.getRuntimePrompt?.() ?? chat.getSystemPrompt()}${simpleObservation && documentPath ? '\n这项任务已给出文档相对路径，先直接调用 read_document_content，路径不存在时再定位。' : ''}`,
-        contextMessages: [
-          runtimeClockContext(),
-          ...userContext,
-          ...rules.segments.map((segment) => ({
-            role: 'user' as const,
-            content: segment.text,
-            context: {
-              id: segment.descriptor.id,
-              source: segment.descriptor.label,
-              scope: 'workspace' as const,
-              trust: 'user' as const,
-              retention: 'required' as const,
-            },
-          })),
-          {
-            role: 'system',
-            content: `工作区: ${record.authorization.workspace}\n授权: ${record.authorization.profile}${record.authorization.readOnly ? '；变更需要审批' : ''}`,
-            context: { id: 'authorization', source: 'runtime-authorization', scope: 'runtime', trust: 'core', retention: 'required' },
-          },
-        ],
-        maxTurns: kernel.config.get<number>('agent.maxTurns', 30),
+        ...(freehand ? {} : { ruleResolution }),
+        harnessProfile: record.harnessProfile ?? 'guided',
+        tools: availableTools,
+        contextWindow,
+        systemPrompt: freehand ? freehandSystemPrompt() : chat.getPrompt(),
+        contextMessages: freehand
+          ? [authorizationContext]
+          : [
+              runtimeClockContext(),
+              ...userContext,
+              ...rules.segments.map((segment) => ({
+                role: 'user' as const,
+                content: segment.text,
+                context: {
+                  id: segment.descriptor.id,
+                  source: segment.descriptor.label,
+                  scope: 'workspace' as const,
+                  trust: 'user' as const,
+                  retention: 'required' as const,
+                },
+              })),
+              authorizationContext,
+            ],
+        toolContext: freehand ? undefined : (tools) => chat.getUserContext?.({ objective: record.objective, activeTools: tools }) ?? [],
+        maxTurns: record.maxTurns ?? (freehand ? HARNESS_PROFILES.freehand.maxTurns : kernel.config.get<number>('agent.maxTurns', 30)),
         fallbackProviders: kernel.config
           .get<string[]>('agent.fallbackProviders', [])
           .flatMap((id) => chat.providers.filter((p) => p.id === id && p.id !== provider.id)),
@@ -195,12 +200,10 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
     },
     activity: (active) => (active ? beginRun() : endRun()),
   });
-  society.attachRunService(runs);
   runs.attachMaintenance(setMaintenanceModelScope(runs.maintenanceScope()));
   registerRunRoutes(app, deps, runs);
   registerItemRoutes(app, deps, runs);
   scheduler?.attach(runs);
-  if (scheduler) scheduler.attachSociety(society);
   automations.attach(runs);
   scheduler?.attachAutomations(automations);
 
@@ -224,7 +227,6 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
   registerAutomationRoutes(app, deps);
   registerWorkbenchRoutes(app, deps);
   registerExperienceRoutes(app, deps);
-  registerOrganizationRoutes(app, { ...deps, organization, society }, runs);
   registerChatRoutes(app, deps, runs);
   registerWorkspaceRoutes(app, deps); // 工作区
   registerFileRoutes(app, deps); // 文件 API（沙箱内）
@@ -238,4 +240,19 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
   registerEventRoutes(app, deps); // 全局事件流（SSE）
   registerCommandRoutes(app, deps); // 斜杠命令
   return runs;
+}
+
+/** 授权上下文是模型必须知道的运行事实；freehand 也只保留这一条系统消息。 */
+function authorizationContextOf(record: RunRecord) {
+  return {
+    role: 'system' as const,
+    content: `工作区: ${record.authorization.workspace}\n授权: ${record.authorization.profile}${record.authorization.readOnly ? '；变更需要审批' : ''}`,
+    context: {
+      id: 'authorization',
+      source: 'runtime-authorization',
+      scope: 'runtime' as const,
+      trust: 'core' as const,
+      retention: 'required' as const,
+    },
+  };
 }

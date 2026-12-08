@@ -3,7 +3,7 @@ import type { RunService } from '../run-service';
 import { RunError } from '../run-service';
 import { RUN_TERMINAL, type RunEvent, type RunRecord } from '../../kernel/run';
 import type { RouteDeps } from './shared';
-import { getChatService } from './shared';
+import { getChatRuntime } from './shared';
 import { approvalTokens } from './approvals';
 
 const BATCH = 100;
@@ -18,13 +18,17 @@ function parseCursor(req: Request): number {
 /** 审批事件补上 active / expiresAt / approvalToken；其余事件原样返回。 */
 function eventPayload(event: RunEvent, run: RunRecord, deps: RouteDeps) {
   if (event.type !== 'approval_required') return event.data;
-  const approval = getChatService(deps.kernel)
+  const approval = getChatRuntime(deps.kernel)
     ?.listApprovals()
     .find((item) => item.id === event.data.approvalId && item.sessionId === run.sessionId);
   if (!approval) return { ...event.data, active: false };
   return {
     ...event.data,
+    runId: run.id,
+    ...(run.parentId ? { parentRunId: run.parentId } : {}),
+    ...(approval.approvalSource ? { approvalSource: approval.approvalSource } : {}),
     active: true,
+    createdAt: approval.createdAt,
     expiresAt: approval.expiresAt,
     approvalToken: approvalTokens.issue(approval.id, run.sessionId, approval.expiresAt),
   };

@@ -50,20 +50,15 @@ export interface RunRecord {
   toolNames?: string[];
   instructions?: string;
   maxTurns?: number;
+  /** 模型面档位：freehand 是显式实验档，不改变审批/沙箱/工作区边界。 */
+  harnessProfile?: 'guided' | 'freehand';
   budgetPolicy?: 'advisory' | 'enforce';
   billingAcknowledgedAt?: number;
   billingNotice?: string;
   usageStatus?: 'reported' | 'estimated' | 'unknown';
   capabilityResolution?: import('./types').CapabilityResolution;
   ruleResolution?: import('./types').RuleResolution;
-  origin?:
-    | { kind: 'item'; itemId: string; revision: number }
-    | { kind: 'automation'; automationId: string; occurrenceId: string }
-    | { kind: 'society'; societyTaskId: string; scheduleId: string; assignmentContractId: string };
-  workOrderId?: string;
-  assignmentContractId?: string;
-  organizationRoleId?: string;
-  teamCycleId?: string;
+  origin?: { kind: 'item'; itemId: string; revision: number } | { kind: 'automation'; automationId: string; occurrenceId: string };
   cachePrefixHash?: string;
   fallbackReason?: string;
 }
@@ -98,24 +93,7 @@ export interface ChildRunRequest {
   maxTurns?: number;
   budgetUsd?: number;
   budgetTokens?: number;
-  assignmentContractId?: string;
   allowedTools?: string[];
-}
-export interface ChildRunFallback {
-  kind: 'solo_takeover';
-  runId: string;
-  workOrderId: string;
-  teamCycleId?: string;
-  contractId: string;
-  coordinatorRoleId: string;
-  objective: string;
-  expectedArtifacts: string[];
-  acceptance: string[];
-  completedEvidence: string[];
-  unfinished: string[];
-  remainingBudgetUsd?: number;
-  remainingBudgetTokens?: number;
-  reason: string;
 }
 export interface ChildRunResult {
   runId: string;
@@ -127,7 +105,6 @@ export interface ChildRunResult {
   tokensOut: number;
   error?: string;
   cancelled: boolean;
-  fallback?: ChildRunFallback;
 }
 export interface ToolFailure {
   code: string;

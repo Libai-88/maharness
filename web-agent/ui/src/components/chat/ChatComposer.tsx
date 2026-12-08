@@ -1,5 +1,6 @@
 import type { ChatComposerController } from '../../hooks/useChatComposer';
 import AttachmentControls from './AttachmentControls';
+import ShortcutHints from './ShortcutHints';
 import { Children, useId, useState, type ReactNode } from 'react';
 import { money } from '../../voice';
 import {
@@ -64,7 +65,7 @@ export default function ChatComposer({
   return (
     <div
       data-testid="chat-composer"
-      className="mx-auto flex w-full max-w-3xl min-w-0 shrink-0 flex-col gap-2 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6"
+      className="mx-auto flex w-full max-w-3xl min-w-0 shrink-0 flex-col gap-2.5 px-5 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8"
     >
       {(context.length > 0 || pendingInference) && (
         <ScrollArea
@@ -104,7 +105,7 @@ export default function ChatComposer({
                         onConfirmInference?.(pendingInference.objective, composer.inferenceAcceptance);
                     }}
                   >
-                    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
+                    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-4">
                       <Questionnaire.Progress className="sr-only" />
                       <p className="text-sm text-muted-foreground">
                         {pendingInference.rationale} · 置信度 {Math.round(pendingInference.confidence * 100)}%
@@ -176,7 +177,7 @@ export default function ChatComposer({
               }}
             >
               <AttachmentControls composer={composer} />
-              <InputGroup>
+              <InputGroup className="surface-sheet rounded-2xl border-border/70">
                 <InputGroupTextarea
                   ref={composer.inputRef}
                   value={composer.input}
@@ -192,7 +193,7 @@ export default function ChatComposer({
                   }}
                   onKeyDown={composer.onKeyDown}
                   disabled={!hasModels}
-                  className="max-h-[min(24dvh,12rem)] min-h-16"
+                  className="max-h-[min(14dvh,7rem)] min-h-14"
                 />
                 <InputGroupAddon align="block-end" className="justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
@@ -207,7 +208,7 @@ export default function ChatComposer({
                           aria-label={`切换模型，当前${modelLabel || '未选择模型'}`}
                           title="切换模型"
                           disabled={!hasModels || models.length === 0}
-                          className="max-w-[min(50vw,16rem)]"
+                          className="max-w-[min(50vw,16rem)] rounded-md px-2.5 text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground data-[state=open]:bg-secondary data-[state=open]:text-foreground"
                         >
                           <IconBrain data-icon="inline-start" />
                           <span className="truncate">{modelLabel || '未选择模型'}</span>
@@ -232,7 +233,7 @@ export default function ChatComposer({
                                   <IconCheck className={cn('size-4', selectedModelId === model.id ? 'opacity-100' : 'opacity-0')} />
                                   <span className="flex min-w-0 flex-col">
                                     <span className="truncate font-medium">{model.label}</span>
-                                    <span className="truncate font-mono text-[10px] text-muted-foreground">{model.model}</span>
+                                    <span className="truncate font-mono text-[11px] text-muted-foreground">{model.model}</span>
                                   </span>
                                 </CommandItem>
                               ))}
@@ -243,10 +244,10 @@ export default function ChatComposer({
                     </Popover>
                     {sessionCost > 0 && (
                       <span
-                        className="hidden items-center gap-1 text-xs text-muted-foreground sm:inline-flex"
+                        className="hidden items-center gap-1.5 text-[12px] text-muted-foreground sm:inline-flex"
                         title={`本会话累计花费 ${money(sessionCost)}`}
                       >
-                        <IconCoin size={11} />
+                        <IconCoin size={12} />
                         {money(sessionCost)}
                       </span>
                     )}
@@ -357,10 +358,7 @@ export default function ChatComposer({
           </PopoverContent>
         </Popover>
       </div>
-      <div className="mx-auto hidden text-center text-xs text-muted-foreground sm:block">
-        <span className="font-mono">Enter</span> 发送 · <span className="font-mono">Shift+Enter</span> 换行 ·{' '}
-        <span className="font-mono">/</span> 命令 · <span className="font-mono">Esc</span> 让它停下
-      </div>
+      <ShortcutHints />
     </div>
   );
 }

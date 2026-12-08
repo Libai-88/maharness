@@ -22,7 +22,7 @@
  */
 import type { Express, Request } from 'express';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { getChatService, getRunner, tenantIdOf, type RouteDeps } from './shared';
+import { getChatRuntime, getRunner, tenantIdOf, type RouteDeps } from './shared';
 import { auditAuthorizationDenial, auditAuthorizationGrant, decideCredentialAuthorization } from '../security-policy';
 
 /** 一次性审批凭据的请求头名（也可以放 body 的 approvalToken 字段） */
@@ -112,26 +112,19 @@ export function registerApprovalRoutes(app: Express, deps: RouteDeps): void {
   const { kernel } = deps;
 
   app.get('/api/approvals', (req, res) => {
-    const chat = getChatService(kernel);
+    const chat = getChatRuntime(kernel);
     if (!chat) return res.json({ pending: [] });
     const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
+    const runId = typeof req.query.runId === 'string' ? req.query.runId.trim() : undefined;
     const tenantSessions = new Set(deps.store.listSessions(tenantIdOf(req)).map((session) => session.id));
-    const now = Date.now();
-    const list = chat.listApprovals(sessionId).filter((approval) => !approval.sessionId || tenantSessions.has(approval.sessionId));
-    const pending = list.map((a) => ({
-      id: a.id,
-      name: a.name,
-      summary: a.summary,
-      args: a.args,
-      sessionId: a.sessionId,
-      createdAt: a.createdAt,
-      expiresAt: a.expiresAt,
-      // 前端直接可用的两个读数（等服务端算不如给现成的）
-      waitedMs: Math.max(0, now - a.createdAt),
-      expiresInMs: Math.max(0, a.expiresAt - now),
-      // A6-1：本次挂起的回答凭据（一次性）。前端接线 = 存下它并在 POST 里回带。
-      approvalToken: approvalTokens.issue(a.id, a.sessionId, a.expiresAt),
-    }));
+    const pending = chat
+      .listApprovals(sessionId)
+      .filter((approval) => (!approval.sessionId || tenantSessions.has(approval.sessionId)) && (!runId || approval.runId === runId))
+      .map((a) => ({
+        ...a,
+        // A6-1：本次挂起的回答凭据（一次性）。前端接线 = 存下它并在 POST 里回带。
+        approvalToken: approvalTokens.issue(a.id, a.sessionId, a.expiresAt),
+      }));
     approvalTokens.prune(new Set(chat.listApprovals().map((a) => a.id)));
     res.json({ pending });
   });
@@ -148,7 +141,7 @@ export function registerApprovalRoutes(app: Express, deps: RouteDeps): void {
     const approved = req.body?.approved === true;
     const id = req.params.id;
     const tenantSessions = new Set(deps.store.listSessions(tenantIdOf(req)).map((session) => session.id));
-    const target = getChatService(kernel)
+    const target = getChatRuntime(kernel)
       ?.listApprovals()
       .find((approval) => approval.id === id);
     if (target?.sessionId && !tenantSessions.has(target.sessionId)) {

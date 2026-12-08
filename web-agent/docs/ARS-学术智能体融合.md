@@ -39,7 +39,7 @@ ARS 是一套 Claude Code 技能（4 个技能、27 种模式、30+ 子代理角
 
 ```
 用户："帮我做 XX 课题的文献综述"
-  → persona(ars-routing) 命中路由 → get_skill("deep-research") 读全文
+  → persona(academic-routing) 命中路由 → get_skill("deep-research") 读全文
   → 按 SKILL.md 选择模式（lit-review），逐个 get_skill_file(skill, "agents/xxx_agent.md")
   → run_subagent(objective=按角色定义构造, maxTurns=8~12) 派发研究席位
       （互不依赖的检索支线 → run_parallel；快速自查 → run_review）

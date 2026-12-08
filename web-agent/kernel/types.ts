@@ -533,7 +533,6 @@ export type {
   RunOptions,
   RunnerFactory,
 } from './loop';
-
 /** 人设能力：插件向 LLM 贡献的系统提示词片段（随插件加载/卸载自动增减） */
 export interface PersonaDef {
   id: string;
@@ -543,14 +542,16 @@ export interface PersonaDef {
   priority?: number; // 排序，大者在前（默认 0）
   /** 层级：'user' = 用户规则（与 DB 人设同层渲染，不加「插件规则」前缀）；缺省 'plugin' */
   tier?: 'plugin' | 'user';
+  /** 可选激活条件；缺省 = 始终注入，保持旧插件语义不变 */
+  activation?: { tools?: string[]; toolPrefixes?: string[]; keywords?: string[] };
 }
-
 // ---------- 工具 ----------
 
 export interface ToolDef {
   /** Discovery hints never grant execution permissions. */
   discovery?: {
     initial?: boolean;
+    onDemand?: boolean;
     keywords?: string[];
     pluginId?: string;
     pluginVersion?: string;
@@ -674,10 +675,6 @@ export interface ToolContext {
   results?: Pick<import('./tool-journal').ToolExecutionJournal, 'read'>;
   runId?: string;
   parentRunId?: string;
-  workOrderId?: string;
-  assignmentContractId?: string;
-  organizationRoleId?: string;
-  teamCycleId?: string;
   authorization?: import('./run').RunAuthorization;
   remainingBudget?: number;
   traceId?: string;

@@ -205,7 +205,7 @@ function PluginTabBody({ item, onSelectSession }: Props) {
         </div>
       ) : (
         <ScrollArea className="min-h-0 flex-1">
-          <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 p-4 md:p-6">
+          <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-7 p-5 md:p-8">
             <Card>
               <CardHeader>
                 <CardTitle>{panel.title}</CardTitle>

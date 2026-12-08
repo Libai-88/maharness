@@ -1,4 +1,4 @@
-import type { Plugin } from '../../kernel/plugin-sdk';
+import type { Plugin } from '../../kernel/plugin-api';
 
 const plugin: Plugin = {
   id: 'reference-hello',

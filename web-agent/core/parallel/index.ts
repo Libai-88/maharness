@@ -7,9 +7,8 @@
  * 批量并行委派（多个独立子任务一次并发跑完，适合"拆分为 N 个独立部分"的任务）。
  */
 import { randomUUID } from 'node:crypto';
-import { makeRunner } from '../../kernel/plugin-sdk';
-import { reserveBudget } from '../../kernel/plugin-sdk';
-import type { Plugin, ProviderDef, ToolContext, ToolDef } from '../../kernel/plugin-sdk';
+import { makeRunner, reserveBudget } from '../../kernel/core-sdk/runtime';
+import type { Plugin, ProviderDef, ToolContext, ToolDef } from '../../kernel/plugin-api';
 
 /** 只读白名单：并行子代理默认只能侦查世界，不能改变世界（与 subagent 一致） */
 const READ_ONLY_TOOLS = new Set([
@@ -58,7 +57,6 @@ export interface ParallelAggregate {
 export interface ParallelTaskSpec {
   plugins?: string[];
   id?: string;
-  contractId?: string;
   objective: string;
   tools?: string;
   dependsOn?: string[];
@@ -68,7 +66,6 @@ export interface ParallelTaskSpec {
 export interface NormalizedParallelTask {
   plugins?: string[];
   id: string;
-  contractId?: string;
   objective: string;
   tools?: string;
   dependsOn: string[];
@@ -102,7 +99,6 @@ export function normalizeParallelTasks(input: ParallelTaskSpec[]): { tasks?: Nor
     tasks.push({
       id,
       objective,
-      ...(task.contractId ? { contractId: task.contractId } : {}),
       plugins: task.plugins,
       tools: task.tools,
       dependsOn,
@@ -276,7 +272,6 @@ export default {
                 type: 'object',
                 properties: {
                   id: { type: 'string', description: '可选任务标识（字母/数字/下划线/连字符，≤32）；供 dependsOn 引用' },
-                  contractId: { type: 'string', description: '团队模式下由 team_create 返回的分工契约 ID' },
                   objective: { type: 'string', description: '该子任务的目标（一句话，明确可交付）' },
                   tools: { type: 'string', enum: ['read', 'all'], description: '工具白名单：read=只读（默认），all=全部工具' },
                   plugins: { type: 'array', items: { type: 'string' }, description: '显式继承的父任务活动插件 ID' },
@@ -317,7 +312,6 @@ export default {
                         maxTurns: 12,
                         budgetUsd: shares[task.index],
                         plugins: task.plugins,
-                        ...(task.contractId ? { assignmentContractId: task.contractId } : {}),
                       },
                       tctx.signal,
                     );
@@ -405,7 +399,6 @@ export default {
           const batchKey = `parallel:${batchId}`;
           const results: (ParallelTaskResult | undefined)[] = new Array(tasks.length);
           const byId = new Map<string, ParallelTaskResult>();
-
           const publishResult = (task: NormalizedParallelTask, result: ParallelTaskResult): void => {
             if (!task.publish || !result.ok || !blackboard) return;
             try {
@@ -451,7 +444,6 @@ export default {
               );
               return result;
             }
-
             const traceId = `par-${randomUUID().slice(0, 8)}`;
             const route = chatSvc?.routeForTask?.(task.objective, routing, chatSvc.providers);
             const provider = route?.provider ?? fallbackProvider;
@@ -500,6 +492,8 @@ export default {
                 systemPrompt: withUserRules(PARALLEL_SYSTEM_PROMPT),
                 tools: toolsFor(task),
                 traceId,
+                runId: tctx.runId,
+                approvalSource: 'parallel',
                 maxTurns: 12,
                 parentStepId: tctx.stepId, // span 树：并行子任务全部步骤挂到 run_parallel 工具步骤下
                 signal: tctx.signal,

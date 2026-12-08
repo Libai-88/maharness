@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { activeRun, subscribeRun, type RunInfo } from '../run-api';
+import type { ChatHandlers } from '../api';
+import { activeRun, streamChat, subscribeRun, type RunInfo } from '../run-api';
 
 const run = (patch: Partial<RunInfo> = {}): RunInfo =>
   ({
@@ -32,6 +33,54 @@ const frame = (id: number, event: string, data: unknown) => `id: ${id}\nevent: $
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+function stubCreate(bodies: Record<string, unknown>[]) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('/runs') && init?.method === 'POST') {
+        bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return new Response(JSON.stringify({ runId: 'r1', run: run({ status: 'running' }) }), {
+          status: 202,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (String(url).endsWith('/api/v2/runs/r1')) {
+        return new Response(JSON.stringify(run({ status: 'completed' })), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return sse(frame(1, 'done', { content: 'ok', usage: { input: 1, output: 1 }, cost: 0 }));
+    }),
+  );
+}
+
+describe('streamChat harness profile', () => {
+  it('默认以 guided 创建新任务', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    stubCreate(bodies);
+    await streamChat('s1', { message: '默认任务' }, {} as ChatHandlers);
+    expect(bodies[0].harnessProfile).toBe('guided');
+  });
+
+  it('设置 freehand 后由新任务透传，不需要调用方逐处传参', async () => {
+    localStorage.setItem('maharness-harness-profile', 'freehand');
+    const bodies: Record<string, unknown>[] = [];
+    stubCreate(bodies);
+    await streamChat('s1', { message: '自由任务' }, {} as ChatHandlers);
+    expect(bodies[0].harnessProfile).toBe('freehand');
+  });
+
+  it('返工任务沿用原任务档位，不被当前设置覆盖', async () => {
+    localStorage.setItem('maharness-harness-profile', 'freehand');
+    const bodies: Record<string, unknown>[] = [];
+    stubCreate(bodies);
+    await streamChat('s1', { message: '返工', reworkOfRunId: 'old-run' }, {} as ChatHandlers);
+    expect(bodies[0].harnessProfile).toBeUndefined();
+  });
 });
 
 describe('activeRun', () => {
@@ -89,6 +138,44 @@ describe('subscribeRun', () => {
     // 断点续传：首个请求携带 Last-Event-ID，且事件 URL 带任务 id
     expect(requests[0].url).toContain('/api/v2/runs/r1/events');
     expect(requests[0].headers['Last-Event-ID']).toBe('0');
+  });
+
+  it('审批事件把 run 归属一并交给回调，不让会话首帧丢委派来源', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('/events'))
+          return sse(
+            frame(1, 'start', { traceId: 't-approval' }) +
+              frame(2, 'approval_required', {
+                approvalId: 'a1',
+                name: 'write_file',
+                summary: '写入 reports/a.md',
+                approvalToken: 'tok',
+                runId: 'child-run',
+                parentRunId: 'parent-run',
+                approvalSource: 'subagent',
+                createdAt: 1234,
+              }),
+          );
+        return new Response(JSON.stringify(run({ status: 'completed' })), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }),
+    );
+
+    const seen: unknown[][] = [];
+    await subscribeRun('r1', {
+      onApprovalRequired: (...args) => seen.push(args),
+    });
+
+    expect(seen).toEqual([
+      [
+        'a1',
+        'write_file',
+        '写入 reports/a.md',
+        'tok',
+        { runId: 'child-run', parentRunId: 'parent-run', approvalSource: 'subagent', createdAt: 1234 },
+      ],
+    ]);
   });
 
   it('任务被取消时回调 onError 并标记为 aborted', async () => {

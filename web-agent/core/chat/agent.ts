@@ -1,26 +1,56 @@
-import { isUserMessage } from '../../kernel/plugin-sdk';
-import { callModel, modelOutputBudget, setModelCallTurn } from '../../kernel/plugin-sdk';
 /**
  * core/chat/agent.ts —— Agent 执行器（自研）
  * 循环模型：决策(LLM 流式) → 动作(工具执行) → 观测(结果回填)，直到无工具调用。
  * 每一步发 Trace 事件（llm_call / tool_call），全程可观测；支持预算与中断。
  */
-import { randomUUID, createHash } from 'node:crypto';
-import { sharedPrefixTokens, estimateTokens, countMessageTokens } from '../../kernel/plugin-sdk';
-import { ContextCapacityError } from '../../kernel/plugin-sdk';
-import { classifyTask } from '../../kernel/plugin-sdk';
-import { validateAgainstSchema, validateToolArguments } from '../../kernel/plugin-sdk';
-import { resultStore, sessionKeyOf } from './result-store';
-import { estimateCost, pricesFor } from './provider';
-import { noteProviderFailure, noteProviderSuccess, isAbortError, TaskStoppedError, isProviderCircuitOpen } from './provider-health';
-import { type ApprovalBoard, globalApprovalBoard } from './approvals';
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  ContextCapacityError,
+  classifyError,
+  classifyTask,
+  describeModelInput,
+  isUserMessage,
+  shouldRetry,
+} from '../../kernel/core-sdk/runtime';
+import {
+  callModel,
+  countMessageTokens,
+  estimateTokens,
+  modelOutputBudget,
+  setModelCallTurn,
+  sharedPrefixTokens,
+} from '../../kernel/core-sdk/model';
+import {
+  redactTraceValue,
+  scanValueForWarnings,
+  shouldScanToolContent,
+  summarizeWarnings,
+  validateAgainstSchema,
+  validateToolArguments,
+} from '../../kernel/core-sdk/content';
+import {
+  CATALOG_MANAGER_TOOLS,
+  capabilityConflicts,
+  createToolCatalog,
+  effectiveToolSideEffect,
+  refreshToolCatalog,
+  releasedToolNames,
+  selectedCapabilityNames,
+  shouldJournalToolEffect,
+  toolCatalogBudget,
+  toolSideEffectLabel,
+  verifyTaskContract,
+} from '../../kernel/core-sdk/tools';
 import type {
+  AgentEvent,
+  AgentHookCtx,
   AgentRunSummary,
   KernelLike,
   LLMChunk,
   LLMMessage,
   PluginBus,
   ProviderDef,
+  RunOptions,
   RunnerFactory,
   ToolCall,
   ToolContext,
@@ -28,33 +58,26 @@ import type {
   ToolResult,
   TraceStep,
   TraceStepInit,
-} from '../../kernel/plugin-sdk';
-// 循环契约来自内核（kernel/loop.ts）：内核承诺接口形状，本文件只实现行为。
-import type { AgentEvent, AgentHookCtx, RunOptions } from '../../kernel/plugin-sdk';
-import { verifyTaskContract } from '../../kernel/plugin-sdk';
-import { effectiveToolSideEffect, shouldJournalToolEffect, toolSideEffectLabel } from '../../kernel/plugin-sdk';
-import { classifyError, shouldRetry } from '../../kernel/plugin-sdk';
-import { redactTraceValue, scanValueForWarnings, shouldScanToolContent, summarizeWarnings } from '../../kernel/plugin-sdk';
-export { redactTraceValue };
+} from '../../kernel/plugin-api';
+import { resultStore, sessionKeyOf } from './result-store';
+import { withMeter } from './meter';
+import { injectToolContext, withHistoryEdit } from './history-edit';
+import { isFinalTurn } from './final-turn';
+import { estimateCost, pricesFor } from './provider';
+import { profileSettings } from './profile';
+import { ToolLoopBreaker } from './repeat-breaker';
+import { noteProviderFailure, noteProviderSuccess, isAbortError, TaskStoppedError, isProviderCircuitOpen } from './provider-health';
+import { type ApprovalBoard, globalApprovalBoard } from './approvals';
 import { sanitizeToolHistory } from './policy';
-import {
-  CATALOG_MANAGER_TOOLS,
-  capabilityConflicts,
-  createToolCatalog,
-  refreshToolCatalog,
-  selectedCapabilityNames,
-  toolCatalogBudget,
-  releasedToolNames,
-} from '../../kernel/plugin-sdk';
+export { redactTraceValue };
 import { ToolExecutor, abortableDelay } from './tool-executor';
 import { assessToolApproval } from './tool-approval';
-import { historyTools } from '../../kernel/plugin-sdk';
+import { historyTools } from './history-tools';
 import { createResultTool, isResultTool } from './result-tool';
-import { describeModelInput } from '../../kernel/plugin-sdk';
 import { createToolBroker, forwardToolEvents } from './tool-broker';
 
 // 契约类型对外再导出：既有 `from './agent'` 的引用保持可用（本轮不制造破坏性改动）
-export type { AgentEvent, AgentHookCtx, RunOptions } from '../../kernel/plugin-sdk';
+export type { AgentEvent, AgentHookCtx, RunOptions } from '../../kernel/plugin-api';
 
 const DEFAULT_SYSTEM_PROMPT = ['你是具备工具能力的 maharness Agent。基于工具返回回答事实问题，不编造结果。'].join('\n');
 
@@ -147,8 +170,7 @@ export class AgentRunner {
     // L1 会话级缓存作用域：优先使用调用方传入的稳定会话标识（session.id），
     // 缺省用 traceId（每次 run 唯一 → 天然隔离，子代理不串答案）
     const cacheScope = opts.scope ?? traceId;
-    // 物理执行轮数上限不随会话意图调整。
-    const maxTurns = opts.maxTurns ?? this.kernel.config.get<number>('agent.maxTurns', 30);
+    const { maxTurns, historyEdit, useCatalog, meterForce } = profileSettings(opts, this.kernel.config); // 模型面档位只补缺省值；显式 maxTurns / 配置优先。
     const systemPrompt = opts.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
     const emitHook = async (type: string, data: AgentHookCtx) => {
       await this.emitHook(type, data);
@@ -210,7 +232,7 @@ export class AgentRunner {
       typeof this.kernel.plugins.tools === 'function'
         ? this.kernel.plugins.tools()
         : this.kernel.plugins.capabilities('tool').map((c) => c.tool);
-    const availableTools = [...(opts.tools ?? tools)];
+    const availableTools = withHistoryEdit([...(opts.tools ?? tools)], history, historyEdit);
     const existingReader = availableTools.find((tool) => tool.name === 'recall_tool_result');
     if (existingReader && !isResultTool(existingReader)) throw new Error('TOOL_DEFINITION_CONFLICT: recall_tool_result');
     if (!existingReader) availableTools.push(createResultTool());
@@ -218,27 +240,10 @@ export class AgentRunner {
       if (availableTools.some((existing) => existing.name === tool.name)) throw new Error('TOOL_DEFINITION_CONFLICT: ' + tool.name);
       availableTools.push(tool);
     }
-    const taskTools = (tools: ToolDef[]) =>
-      tools
-        .filter((tool) => {
-          const objective =
-            opts.task?.objective ??
-            opts.messages.findLast((message) => message.role === 'user' && message.context?.source === 'user')?.content ??
-            '';
-          if (/^(?:team_create|role_directory|role_assume|run_parallel|run_subagent)$/.test(tool.name)) return true;
-          if (/^item_/.test(tool.name)) return /待办|日程|日历|提醒|\btodo\b|\bcalendar\b/i.test(objective);
-          if (['create_document', 'patch_document'].includes(tool.name))
-            return /\b(?:docx|xlsx|pptx|csv|word|excel|powerpoint|office)\b|幻灯片|工作簿|电子表格|文档编辑/i.test(objective);
-          return (
-            (opts.authorization?.artifactWritePaths?.length || /交付|写入|落盘|保存|生成.*文件/.test(objective)) &&
-            ['write_file', 'edit_file'].includes(tool.name)
-          );
-        })
-        .map((tool) => tool.name);
-    const toolDefs = opts.runId
+    const toolDefs = useCatalog
       ? createToolCatalog(
           availableTools.map(annotateToolDef),
-          [...(opts.restoredEnabledTools ?? []), ...taskTools(availableTools)],
+          opts.restoredEnabledTools ?? [],
           toolCatalogBudget(opts.contextWindow ?? this.kernel.config.get<number>('context.maxTokens', 60_000)),
           opts.restoredReleasedTools,
         )
@@ -358,6 +363,7 @@ export class AgentRunner {
 
     let truncationsWithoutSave = 0;
     let emptyResponses = 0;
+    const toolLoopBreaker = new ToolLoopBreaker(this.kernel.config.get<number>('agent.maxRepeatedToolCalls', 3));
     let continuedAnswer = '';
     for (let i = history.length - 1; i >= 0 && history[i]!.role !== 'tool'; i--) {
       if (history[i]!.context?.source === 'response-fragment') continuedAnswer = (history[i]!.content ?? '') + continuedAnswer;
@@ -371,7 +377,6 @@ export class AgentRunner {
           toolDefs,
           [...fresh, ...staticTools.filter((tool) => !fresh.some((item) => item.name === tool.name))].map(annotateToolDef),
           toolCatalogBudget(opts.contextWindow ?? this.kernel.config.get<number>('context.maxTokens', 60_000)),
-          taskTools(fresh),
         );
       }
       setModelCallTurn((opts.turnOffset ?? 0) + turn);
@@ -446,8 +451,8 @@ export class AgentRunner {
         if (index < 0) llmCtx.history.unshift(required);
         else llmCtx.history[index] = required;
       }
+      injectToolContext(llmCtx.history, toolDefs, opts.toolContext);
       opts.historyArchive?.save?.(llmCtx.history);
-
       // ---- M1 循环内预算检查：每轮估算 history，超 context.maxTokens → 压缩 ----
       // compactFn 由 server 注入（compactHistory 实现）；缺失时维持现状。
       // 压缩 = 序列重写：就地替换（history 与 llmCtx.history 同引用不断链），并重置
@@ -587,6 +592,11 @@ export class AgentRunner {
       const issuedTools = [...llmCtx.tools];
       const issuedAuthorizedTools = [...(opts.resolveTools?.() ?? opts.tools ?? issuedTools)];
       const schemas = issuedTools.map((tool) => ({ name: tool.name, description: tool.description, parameters: tool.parameters }));
+      // 最后一次可用调用不再给工具：终态由结构保证（必须给答复），不靠模型看见轮次数字自觉。
+      // 预算只有一次调用时除外——没有「前面的机会」，禁工具等于让这个 run 必然空转。
+      const finalTurn = isFinalTurn(turn, maxTurns, opts.resumeRemaining);
+      const schemasForCall = finalTurn ? [] : schemas;
+      const toolsForCall = finalTurn ? [] : llmCtx.tools;
       if (opts.runId) {
         const window = opts.contextWindow ?? this.kernel.config.get<number>('context.maxTokens', 60_000);
         const toolTokens = estimateTokens(JSON.stringify(schemas));
@@ -679,7 +689,23 @@ export class AgentRunner {
       try {
         // 发送序列保留 OpenAI 工具协议：assistant.tool_calls 与 tool.tool_call_id 原样传递，
         // 让模型能看见真实工具结果；跨 run 组装侧同样不做二次转换。
-        const sendHistory = llmCtx.history;
+        const sendHistory = withMeter(
+          llmCtx.history,
+          {
+            turn: turn + 1,
+            turnOffset: opts.turnOffset,
+            maxTurns,
+            history: llmCtx.history,
+            schemas: schemasForCall,
+            provider,
+            costUsd: restoredCost + totalCost,
+            budgetUsd: costBudget,
+            toolCalls: runStats.toolResults.length,
+            startedAt: opts.startedAt,
+          },
+          this.kernel,
+          meterForce,
+        );
         // L3 前缀复用统计：与上一轮调用共享的公共前缀 token（provider KV cache 直接命中）
         if (lastHistory) {
           const shared = sharedPrefixTokens(lastHistory, sendHistory);
@@ -733,11 +759,11 @@ export class AgentRunner {
                 const outputBudget = modelOutputBudget(activeProvider, chainModel, window);
                 opts.onModelInput?.({
                   diagnostics: {
-                    ...describeModelInput(sendHistory, schemas, activeProvider.tokenizer),
+                    ...describeModelInput(sendHistory, schemasForCall, activeProvider.tokenizer),
                     capabilityRevision: opts.capabilityRevision?.(),
                   },
                   usage: {
-                    inputTokens: countMessageTokens(sendHistory, activeProvider.tokenizer) + estimateTokens(JSON.stringify(schemas)),
+                    inputTokens: countMessageTokens(sendHistory, activeProvider.tokenizer) + estimateTokens(JSON.stringify(schemasForCall)),
                     window,
                     outputReserve: outputBudget.limit,
                     outputLimitSource: outputBudget.source,
@@ -746,11 +772,11 @@ export class AgentRunner {
                   providerId: activeProvider.id,
                   model: chainModel,
                   messages: sendHistory,
-                  tools: schemas,
+                  tools: schemasForCall,
                 });
                 for await (const chunk of callModel(activeProvider, sendHistory, {
                   model: chainModel,
-                  tools: llmCtx.tools,
+                  tools: toolsForCall,
                   signal,
                   responseFormat: opts.responseFormat,
                   maxTokens: outputBudget.limit,
@@ -1005,6 +1031,9 @@ export class AgentRunner {
         toolCalls: collected,
       });
 
+      // 最后一轮没发工具目录：模型若仍返回工具调用，不执行（工具已不可用），只接受这轮的正文。
+      if (finalTurn && collected.length) collected = [];
+
       history.push({
         role: 'assistant',
         content: text || null,
@@ -1036,7 +1065,7 @@ export class AgentRunner {
         if (!text.trim()) {
           emptyResponses++;
           if (emptyResponses >= 2 || turn + 1 >= maxTurns) {
-            const error = '模型未返回正文或工具操作，任务未完成。';
+            const error = finalTurn ? '最后一轮已禁用工具，模型仍未给出正文，任务未完成。' : '模型未返回正文或工具操作，任务未完成。';
             this.kernel.budget.recordTask({ type: classifyTask(q), turns: turn + 1, cost: totalCost, failed: true, ts: Date.now() });
             emitFinish('failed', q, '', turn + 1);
             yield { type: 'error', error, kind: 'upstream', code: 'EMPTY_RESPONSE', stage: 'model' };
@@ -1098,6 +1127,7 @@ export class AgentRunner {
           reasoning: runReasoning,
           usage: { input: totalIn, output: totalOut },
           cost: totalCost,
+          forcedFinal: finalTurn,
         };
         emitFinish('answered', q, text, turn + 1);
         return;
@@ -1347,10 +1377,6 @@ export class AgentRunner {
           runId: opts.runId,
           parentRunId: opts.parentRunId,
           authorization: opts.authorization,
-          workOrderId: opts.workOrderId,
-          assignmentContractId: opts.assignmentContractId,
-          organizationRoleId: opts.organizationRoleId,
-          teamCycleId: opts.teamCycleId,
           traceId,
           turn,
           sessionId: opts.sessionId,
@@ -1470,7 +1496,6 @@ export class AgentRunner {
           // 超时即真正中断；fs 类不响应 signal 的工具行为不变（JS 无法强杀）。
           result = yield* invokeTool(false);
         }
-
         // ---- 审批挂起：工具请求用户审批时，执行器暂停等待（安全机制，不可绕过） ----
         // 审批全程入 Trace（approval 步骤）：挂起/批准/拒绝可追溯——"权力"的使用必须可审计
         if (!result.ok && result.needsApproval) {
@@ -1505,13 +1530,14 @@ export class AgentRunner {
                     name: tool.name,
                     summary: result.approvalSummary ?? result.error ?? '',
                     args: redactTraceValue(args),
-                    // 会话归属：刷新后前端才能把这张卡放回正确的聊天窗口
-                    sessionId: opts.sessionId,
+                    sessionId: opts.sessionId, // 刷新后前端才能把这张卡放回正确的聊天窗口
+                    runId: opts.runId,
+                    parentRunId: opts.parentRunId,
+                    approvalSource: opts.approvalSource,
                   },
                   settle,
                 );
               });
-
           yield {
             type: 'approval_required',
             approvalId,
@@ -1552,6 +1578,7 @@ export class AgentRunner {
         let finalResult = afterTCtx.result ?? result;
         if (result.failure?.outcome === 'unknown')
           finalResult = { ...finalResult, ok: false, error: result.error, failure: result.failure };
+        toolLoopBreaker.observe(tool.name, toolArgs, finalResult);
         let safetyNote = '';
         if (finalResult.ok && shouldScanToolContent(tool)) {
           const warnings = scanValueForWarnings(finalResult.data);
@@ -1669,8 +1696,13 @@ export class AgentRunner {
           ...(finalResult.evidence?.length ? { evidence: finalResult.evidence } : {}),
           ...(finalResult.warnings?.length ? { warnings: finalResult.warnings } : {}),
         };
-        if (finalResult.failure?.outcome === 'unknown') {
-          yield { type: 'error', error: finalResult.error ?? '操作结果未知，请核对外部状态后再继续', kind: 'policy' };
+        if (toolLoopBreaker.shouldStop(finalResult)) {
+          yield {
+            type: 'error',
+            error: toolLoopBreaker.errorText(finalResult),
+            kind: toolLoopBreaker.stopKind,
+            code: toolLoopBreaker.stopCode,
+          };
           return;
         }
       }

@@ -241,10 +241,10 @@ test('固定功能页和设置的关闭按钮直接返回会话', async ({ page 
   }
 });
 
-test('主导航包含独立 AI 社会入口，浏览器后退与 Esc 返回会话', async ({ page }) => {
+test('主导航包含会话、文件、工作台与自动化，浏览器后退与 Esc 返回会话', async ({ page }) => {
   await setup(page);
   const input = page.getByRole('textbox', { name: '消息', exact: true });
-  for (const name of ['会话', '文件', '工作台', 'AI 社会', '自动化']) {
+  for (const name of ['会话', '文件', '工作台', '自动化']) {
     await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
   }
   await page.getByRole('button', { name: '工作台', exact: true }).click();
@@ -307,7 +307,6 @@ test('工作台新增事项后立即刷新聚合结果', async ({ page }) => {
           findings: [],
           recentReviews: [],
         },
-        society: null,
       },
     }),
   );
@@ -412,7 +411,6 @@ for (const width of [1440, 390])
       usageStatus: 'unknown',
       error: '操作结果未知，禁止自动重放',
       authorization: { workspace: 'fixture', profile: 'standard', readOnly: false, revision: 0 },
-      origin: { kind: 'society', societyTaskId: 'society-task-1', scheduleId: 'schedule-1', assignmentContractId: 'contract-1' },
     };
     await page.route('**/api/v2/**', (route) => {
       const path = new URL(route.request().url()).pathname;
@@ -477,7 +475,6 @@ for (const width of [1440, 390])
     await expect(panel).toContainText('费用待核对');
     await expect(panel).toContainText('请在任务结束后核对');
     await expect(panel).toContainText('操作结果未知');
-    await expect(panel).toContainText('来源：AI 社会任务 society-task-1 · 调度 schedule-1 · 分工 contract-1');
     await expect(panel).toContainText('机器验收 · 尚未验证');
     await expect(panel).toContainText('结果未知，禁止自动重放');
     await expect(panel).toContainText('错误码：TOOL_INTERRUPTED · 副作用：未知 · 不可自动重试');

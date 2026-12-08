@@ -101,7 +101,7 @@ function TaskCard({
     >
       <Card size="sm">
         <CardHeader>
-          <CardTitle className="min-w-0 break-words">
+          <CardTitle className="min-w-0 break-words text-[15px]">
             <Button variant="link" className="h-auto max-w-full justify-start whitespace-normal p-0 text-left" onClick={() => onEdit(card)}>
               {card.title}
             </Button>
@@ -177,17 +177,17 @@ function BoardColumn({
       ref={setNodeRef}
       aria-label={`${label}任务`}
       data-status={status}
-      className={cn('flex min-h-40 min-w-0 flex-col gap-3 rounded-xl bg-muted/40 p-3', isOver && 'ring-2 ring-ring')}
+      className={cn('flex min-h-40 min-w-0 flex-col gap-3.5 rounded-2xl bg-muted/50 p-4', isOver && 'ring-2 ring-ring')}
     >
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-medium">{label}</h2>
+        <h2 className="text-[15px] font-medium">{label}</h2>
         <Badge variant="secondary">{cards.length}</Badge>
       </div>
       {cards.map((card) => (
         <TaskCard key={card.id} card={card} busy={busy} onEdit={onEdit} onMove={onMove} onDelete={onDelete} />
       ))}
       {!cards.length && (
-        <Empty className="border border-dashed py-8">
+        <Empty className="border-0 py-8">
           <EmptyHeader>
             <EmptyTitle>暂无任务</EmptyTitle>
             <EmptyDescription>可将卡片拖到此列。</EmptyDescription>
@@ -299,15 +299,15 @@ export default function TodoBoard() {
       (!keyword || `${card.title} ${card.desc ?? ''}`.toLowerCase().includes(keyword)),
   );
   const activeCard = cards.find((card) => card.id === dragging);
-
   return (
-    <main className="flex h-dvh min-h-0 flex-col">
+    <main className="workspace-canvas flex h-dvh min-h-0 flex-col">
       <ScrollArea className="min-h-0 flex-1">
-        <div className="mx-auto flex w-full max-w-none flex-col gap-6 p-4 md:p-6">
+        <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-7 p-5 md:p-8">
           <header className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h1>待办看板</h1>
-              <p>任务进度与 Agent 执行同步。</p>
+              <p className="font-display text-[12px] italic tracking-[0.08em] text-muted-foreground">Board</p>
+              <h1 className="mt-1 text-[30px] leading-tight font-medium tracking-[-0.03em]">待办看板</h1>
+              <p className="mt-1.5 text-sm text-muted-foreground">任务进度与 Agent 执行同步。</p>
             </div>
             <Badge variant="outline">
               {cards.filter((card) => card.status === 'done').length}/{cards.length} 完成
@@ -426,7 +426,7 @@ export default function TodoBoard() {
           </SheetHeader>
           <form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => void save(event)}>
             <ScrollArea className="min-h-0 flex-1">
-              <FieldGroup className="p-4">
+              <FieldGroup className="p-5">
                 <Field>
                   <FieldLabel htmlFor="todo-title">标题</FieldLabel>
                   <Input

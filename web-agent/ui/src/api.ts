@@ -1,5 +1,6 @@
 // ui/src/api.ts —— 后端通信（REST + SSE 流式解析，自研）
 import type {
+  ApprovalItem,
   BridgeInfo,
   BusEvent,
   CheckpointInfo,
@@ -141,8 +142,15 @@ export interface ChatHandlers {
     evidence?: ToolEvidence[],
     warnings?: ToolWarning[],
   ): void;
-  /** 审批挂起：approvalToken 是该次挂起的一次性回答凭据（A6-c），存下并在回答时回带 */
-  onApprovalRequired(approvalId: string, name: string, summary: string, approvalToken?: string): void;
+  /** 审批挂起：approvalToken 是该次挂起的一次性回答凭据（A6-c），存下并在回答时回带；
+   *  meta 让“主执行器自己的审批”也带上 run 归属，不必等清单兜底才显示子运行/委派来源 */
+  onApprovalRequired(
+    approvalId: string,
+    name: string,
+    summary: string,
+    approvalToken?: string,
+    meta?: Pick<ApprovalItem, 'runId' | 'parentRunId' | 'approvalSource' | 'createdAt'>,
+  ): void;
   onDone(d: { content: string; reasoning?: string; usage: { input: number; output: number }; cost: number; cached?: boolean }): void;
   /** 角色移交（handoff）：会话控制权交给目标角色 */
   onHandoff?(role: string, objective: string): void;
@@ -185,6 +193,7 @@ export type ErrorKind =
   | 'deadline'
   | 'max-turns'
   | 'policy'
+  | 'tool-loop'
   | 'upstream'
   | 'network'
   | 'busy'
@@ -207,7 +216,6 @@ export function subscribeEvents(onEvent: (e: BusEvent) => void, onState?: (s: 'o
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let retryMs = 1_000;
-
   const clearRetry = (): void => {
     if (retryTimer !== undefined) {
       clearTimeout(retryTimer);
@@ -534,19 +542,7 @@ export const approvalsApi = {
     }),
   /** 挂起清单：刷新页面后审批卡原位复原（可按会话过滤）——服务端在等，用户必须看得见 */
   list: (sessionId?: string) =>
-    api<{
-      pending: {
-        id: string;
-        name: string;
-        summary: string;
-        sessionId?: string;
-        createdAt: number;
-        expiresAt: number;
-        waitedMs: number;
-        expiresInMs: number;
-        approvalToken?: string;
-      }[];
-    }>(sessionId ? `/api/approvals?sessionId=${encodeURIComponent(sessionId)}` : '/api/approvals'),
+    api<{ pending: ApprovalItem[] }>(sessionId ? `/api/approvals?sessionId=${encodeURIComponent(sessionId)}` : '/api/approvals'),
 };
 
 export const modelsApi = { list: () => api<ModelInfo[]>('/api/models') };

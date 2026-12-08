@@ -1,5 +1,6 @@
 import type { Material, MaterialRef } from './material-api';
 import { api, authHeaders, type ChatHandlers, type ErrorKind } from './api';
+import { readHarnessProfile, type HarnessProfile } from './harness-profile';
 
 export type RunStatus = 'queued' | 'running' | 'waiting_approval' | 'stopping' | 'interrupted' | 'completed' | 'failed' | 'cancelled';
 export type RuleSource = 'runtime' | 'user' | 'project' | 'skill' | 'plugin' | 'example';
@@ -14,7 +15,6 @@ export interface RuleDescriptor {
   active: boolean;
 }
 export interface RunInfo {
-  workOrderId?: string;
   reworkOfRunId?: string;
   supplements?: { queued: number; delivered: number };
   materials?: Material[];
@@ -25,6 +25,7 @@ export interface RunInfo {
   status: RunStatus;
   providerId: string;
   model: string;
+  harnessProfile?: HarnessProfile;
   cost: number;
   tokensIn: number;
   tokensOut: number;
@@ -59,10 +60,7 @@ export interface RunInfo {
     ignored: RuleDescriptor[];
     conflicts: { left: string; right: string; reason: string; winner: string }[];
   };
-  origin?:
-    | { kind: 'item'; itemId: string; revision: number }
-    | { kind: 'automation'; automationId: string; occurrenceId: string }
-    | { kind: 'society'; societyTaskId: string; scheduleId: string; assignmentContractId: string };
+  origin?: { kind: 'item'; itemId: string; revision: number } | { kind: 'automation'; automationId: string; occurrenceId: string };
 }
 export interface RunArtifact {
   id: string;
@@ -74,7 +72,7 @@ export interface RunArtifact {
   createdAt: number;
   metadata?: { status?: 'draft' | 'final'; format?: string; draftId?: string; draftVersion?: string; count?: number };
 }
-export type RunSummary = Pick<RunInfo, 'id' | 'sessionId' | 'parentId' | 'objective' | 'status' | 'origin' | 'workOrderId' | 'updatedAt'>;
+export type RunSummary = Pick<RunInfo, 'id' | 'sessionId' | 'parentId' | 'objective' | 'status' | 'origin' | 'updatedAt'>;
 export interface ModelCall {
   id: string;
   purpose: string;
@@ -178,6 +176,7 @@ export const runsApi = {
     frameworkChangeId?: string,
     materials?: MaterialRef[],
     reworkOfRunId?: string,
+    harnessProfile?: HarnessProfile,
   ) =>
     api<{ runId: string; run: RunInfo }>(`/api/v2/sessions/${session}/runs`, {
       method: 'POST',
@@ -189,6 +188,7 @@ export const runsApi = {
         frameworkChangeId,
         materials,
         reworkOfRunId,
+        harnessProfile,
       }),
     }),
   supplement: (id: string, message: string) =>
@@ -245,7 +245,12 @@ function dispatch(event: string, d: Record<string, unknown>, h: Partial<ChatHand
       break;
     case 'approval_required':
       if (d.active !== false)
-        h.onApprovalRequired?.(String(d.approvalId), String(d.name), String(d.summary), d.approvalToken as string | undefined);
+        h.onApprovalRequired?.(String(d.approvalId), String(d.name), String(d.summary), d.approvalToken as string | undefined, {
+          runId: d.runId as string | undefined,
+          parentRunId: d.parentRunId as string | undefined,
+          approvalSource: d.approvalSource as 'subagent' | 'parallel' | undefined,
+          createdAt: d.createdAt as number | undefined,
+        });
       break;
     case 'done':
       h.onDone?.(d as Parameters<ChatHandlers['onDone']>[0]);
@@ -368,11 +373,13 @@ export async function streamChat(
     frameworkChangeId?: string;
     materials?: MaterialRef[];
     reworkOfRunId?: string;
+    harnessProfile?: HarnessProfile;
   },
   h: ChatHandlers,
   signal?: AbortSignal,
 ) {
   try {
+    const harnessProfile = body.reworkOfRunId ? undefined : (body.harnessProfile ?? readHarnessProfile());
     const record = body.resume
       ? await runsApi.resume((await runsApi.list(session)).find((run) => !run.parentId && run.status === 'interrupted')?.id ?? '')
       : (
@@ -384,6 +391,7 @@ export async function streamChat(
             body.frameworkChangeId,
             body.materials,
             body.reworkOfRunId,
+            harnessProfile,
           )
         ).run;
     h.onRun?.(record);

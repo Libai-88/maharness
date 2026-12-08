@@ -118,12 +118,12 @@ export default function StatsView() {
     : [];
   return (
     <ScrollArea className="min-h-0 flex-1">
-      <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 p-4 md:p-6">
+      <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-7 p-5 md:p-8">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-[11px] tracking-[0.06em] text-muted-foreground">观测</p>
-            <h1>缓存与成本</h1>
-            <p>三层缓存、调用消耗与上下文质量。</p>
+            <h1 className="mt-0.5 text-2xl font-semibold tracking-[-0.02em]">缓存与成本</h1>
+            <p className="mt-1 text-sm text-muted-foreground">三层缓存、调用消耗与上下文质量。</p>
           </div>
           <div className="flex items-center gap-2">
             <Badge variant="outline">每 5 秒更新</Badge>

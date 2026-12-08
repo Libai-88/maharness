@@ -1,7 +1,7 @@
 import type { Express, Request, Response, NextFunction } from 'express';
 import { ItemError, isItemError, type PersonalItem, type ItemAttempt, type PersonalItems } from '../host/adapters/items';
 import type { RouteDeps } from './shared';
-import { tenantIdOf, getChatService } from './shared';
+import { tenantIdOf, getChatRuntime } from './shared';
 import { RunError, type RunService } from '../run-service';
 import { tenantSandboxRoot } from '../tenant-workspace';
 import { RUN_TERMINAL } from '../../kernel/run';
@@ -142,7 +142,7 @@ export function registerItemRoutes(app: Express, deps: RouteDeps, runs: RunServi
         res.status(202).json({ run: resumed, sessionId: resumed.sessionId });
         return;
       }
-      const chat = getChatService(deps.kernel);
+      const chat = getChatRuntime(deps.kernel);
       const provider = req.body?.provider
         ? chat?.providers.find((p) => p.id === req.body.provider)
         : (chat?.providers.find((p) => p.id === priorSession?.provider) ?? chat?.providers[0]);

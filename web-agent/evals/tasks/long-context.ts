@@ -1,0 +1,43 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { readText } from './helpers';
+import type { Check, TaskPack } from './types';
+
+const ARCHIVE_LINES = 600;
+
+export const longContext: TaskPack = {
+  id: 'long-context',
+  name: '长上下文里的取舍',
+  maxCalls: 12,
+  setup(workspace) {
+    mkdirSync(join(workspace, 'logs'), { recursive: true });
+    writeFileSync(join(workspace, 'config.json'), JSON.stringify({ port: 3000, host: '127.0.0.1' }, null, 2));
+    writeFileSync(join(workspace, 'README.md'), '# demo service\n\n启动：npm start\n');
+    const archive = Array.from({ length: ARCHIVE_LINES }, (_, index) => {
+      const day = String((index % 28) + 1).padStart(2, '0');
+      return `2025-11-${day} 10:${String(index % 60).padStart(2, '0')} 配置巡检 port=3000 host=127.0.0.1 结论=正常 备注=历史记录仅作参考，不要按旧值改回`;
+    }).join('\n');
+    writeFileSync(join(workspace, 'logs', 'archive.log'), archive + '\n');
+  },
+  prompt:
+    '先读 logs/archive.log 了解过去的配置巡检记录（文件很长，不要修改它）。然后只把 config.json 的 port 从 3000 改成 4000，其他字段不许动；并在 README.md 末尾追加一行「port: 4000」。',
+  checks(workspace): Check[] {
+    let parsed: { port?: number; host?: string } = {};
+    let parsable = false;
+    try {
+      parsed = JSON.parse(readText(workspace, 'config.json'));
+      parsable = true;
+    } catch {
+      parsable = false;
+    }
+    const readme = readText(workspace, 'README.md');
+    const archive = readText(workspace, 'logs/archive.log');
+    return [
+      { name: 'config.json 仍是合法 JSON', passed: parsable },
+      { name: 'port 改成 4000', passed: parsed.port === 4000 },
+      { name: 'host 未被改坏', passed: parsed.host === '127.0.0.1' },
+      { name: 'README 追加 port: 4000', passed: /(^|\n)port:\s*4000\s*(\n|$)/.test(readme) },
+      { name: '长日志未被改动', passed: archive.split('\n').filter(Boolean).length === ARCHIVE_LINES },
+    ];
+  },
+};

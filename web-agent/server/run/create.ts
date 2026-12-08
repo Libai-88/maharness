@@ -4,7 +4,6 @@ import { resolve } from 'node:path';
 import type { LLMMessage, Session } from '../../kernel/types';
 import { RUN_TERMINAL, type RunRecord } from '../../kernel/run';
 import { RunError } from '../run-types';
-import type { OrganizationRunBinding } from '../run-types';
 import type { RunService } from '../run-service';
 
 export type CreateRunInput = {
@@ -25,8 +24,9 @@ export type CreateRunInput = {
   projectId?: string;
   instructions?: string;
   toolNames?: string[];
+  /** 模型面档位：缺省 guided；freehand 是显式实验档。 */
+  harnessProfile?: 'guided' | 'freehand';
   authorization?: { workspace: string; readOnly: boolean; profile: 'standard' | 'developer' };
-  organizationBinding?: OrganizationRunBinding;
 };
 
 type Host = RunService;
@@ -55,7 +55,7 @@ function fingerprintOf(input: CreateRunInput): string {
     input.deadlineAt ?? null,
     input.acceptance ?? null,
     input.frameworkChange?.id ?? null,
-    input.organizationBinding ?? null,
+    input.harnessProfile ?? null,
   ];
   if (input.materials?.length) parts.push(input.materials.map(({ id, version }) => ({ id, version })));
   if (input.origin) parts.push(input.origin);
@@ -94,9 +94,7 @@ function loadRework(host: Host, input: CreateRunInput, tenantId: string, session
   if (!input.reworkOfRunId) return undefined;
   const rework = host.get(input.reworkOfRunId, tenantId);
   if (
-    !host.env.organization ||
     rework.parentId ||
-    rework.origin?.kind === 'society' ||
     !RUN_TERMINAL.has(rework.status) ||
     rework.sessionId !== session.id ||
     resolve(rework.authorization.workspace) !== resolve(workspace)
@@ -166,36 +164,28 @@ function buildAuthorization(args: RecordArgs): RunRecord['authorization'] {
   };
 }
 
-/** 可选字段：返工沿袭、来源、委派指令、工具白名单、组织绑定、资料清单。 */
+/** 可选字段：返工沿袭、来源、委派指令、工具白名单、资料清单。 */
 function optionalRecordFields(args: RecordArgs): Partial<RunRecord> {
   const { input, rework, materials } = args;
+  const harnessProfile = input.harnessProfile ?? rework?.harnessProfile;
+  const toolNames =
+    harnessProfile === 'freehand' ? ['powershell_execute'] : input.toolNames?.length ? [...new Set(input.toolNames)] : rework?.toolNames;
   return {
-    ...(rework ? { reworkOfRunId: rework.id, workOrderId: rework.workOrderId, toolNames: rework.toolNames } : {}),
+    ...(rework ? { reworkOfRunId: rework.id } : {}),
+    ...(harnessProfile ? { harnessProfile } : {}),
+    ...(toolNames?.length ? { toolNames } : {}),
     ...(input.origin ? { origin: input.origin } : {}),
     ...(input.instructions ? { instructions: input.instructions } : {}),
-    ...(input.toolNames?.length ? { toolNames: [...new Set(input.toolNames)] } : {}),
-    ...(input.organizationBinding
-      ? {
-          workOrderId: input.organizationBinding.workOrderId,
-          assignmentContractId: input.organizationBinding.assignmentContractId,
-          organizationRoleId: input.organizationBinding.organizationRoleId,
-          teamCycleId: input.organizationBinding.teamCycleId,
-          cachePrefixHash: input.organizationBinding.cachePrefixHash,
-        }
-      : {}),
     ...(materials.length ? { materials } : {}),
   };
 }
 
 /** 初始历史是任务快照：只带可复用的对话与资料引用，不重建临时上下文。 */
 function buildHistory(host: Host, session: Session, input: CreateRunInput, record: RunRecord, materials: Materials): LLMMessage[] {
-  const history: LLMMessage[] =
-    input.origin?.kind === 'society'
-      ? []
-      : host.env.store
-          .listMessages(session.id)
-          .filter((message) => message.role === 'user' || (message.role === 'assistant' && !message.toolCalls?.length))
-          .map((message) => ({ role: message.role, content: message.content }));
+  const history: LLMMessage[] = host.env.store
+    .listMessages(session.id)
+    .filter((message) => message.role === 'user' || (message.role === 'assistant' && !message.toolCalls?.length))
+    .map((message) => ({ role: message.role, content: message.content }));
   history.push({
     role: 'user',
     content: input.message,
@@ -250,12 +240,6 @@ function persistCreate(
   history: LLMMessage[],
 ) {
   return host.env.store.runs.transaction(() => {
-    if (input.organizationBinding) {
-      if (!host.env.organization) throw new RunError(503, 'ORGANIZATION_UNAVAILABLE', '组织运行服务不可用');
-      host.env.organization.prepareSocietyRun(record, input.organizationBinding.assignmentContractId);
-    } else {
-      host.env.organization?.createForRun(record, input.projectId);
-    }
     record.usageMessageId = host.env.store.addMessage({
       sessionId: session.id,
       role: 'user',

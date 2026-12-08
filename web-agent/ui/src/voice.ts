@@ -150,6 +150,7 @@ export type ErrorKind =
   | 'deadline'
   | 'max-turns'
   | 'policy'
+  | 'tool-loop'
   | 'upstream'
   | 'network'
   | 'busy'
@@ -165,6 +166,23 @@ export interface HumanError {
   hint?: string;
   /** 是否该画成"错误"（红色）——取消类一律 false */
   severe: boolean;
+}
+
+/** 传输/凭据类错误单独收口，避免 humanizeError 的分支继续膨胀。 */
+function transportError(msg: string): HumanError | undefined {
+  if (/密钥|401|403|invalid api key|unauthorized|no access to model/i.test(msg)) {
+    return { text: '我这边的一条线路钥匙过期了，已经自动换了一条继续陪你聊。', hint: '有空去「设置」换一下密钥', severe: true };
+  }
+  if (/连接中断|未见结束标记|网络错误|fetch failed|ECONNRESET|socket hang up|响应无内容|请求失败 0/i.test(msg)) {
+    return { text: '话说到一半，线断了一下。再说一句，我从这儿接着来。', severe: true };
+  }
+  if (/LLM 流异常中断/.test(msg)) {
+    return { text: '刚才那句没说完就断了，麻烦你再问一次。', severe: true };
+  }
+  if (/未配置 LLM Provider|没有可恢复的断点|会话不存在/.test(msg)) {
+    return { text: tidySentence(msg.replace(/——.*/, '')), severe: false };
+  }
+  return undefined;
 }
 
 /** 把后端/传输层的技术错误翻译成人话。原文只进 title 与控制台。 */
@@ -190,22 +208,19 @@ export function humanizeError(raw: string, kind?: ErrorKind): HumanError {
   if (kind === 'policy' || /策略拦截/.test(msg)) {
     return { text: `这条路被规则挡住了：${tidySentence(msg, 80)}`, hint: '可在「设置 · 规则」里调整', severe: false };
   }
+  if (kind === 'tool-loop') {
+    return {
+      text: '同一个工具连续返回了相同结果，我先停下来，避免原地打转。',
+      hint: '换一种做法或补充信息后，我可以接着来。',
+      severe: false,
+    };
+  }
   if (kind === 'auth') return { text: '这条线路的凭据或模型权限不可用。', hint: '请在设置中检查 Provider 密钥和模型权限', severe: true };
   if (kind === 'parameter') return { text: '请求参数不符合当前模型或工具的要求。', hint: tidySentence(msg, 100), severe: false };
   if (kind === 'business') return { text: '服务端拒绝了这次请求。', hint: tidySentence(msg, 100), severe: false };
   if (kind === 'transient') return { text: '服务暂时没有响应好，可以稍后重试。', hint: '系统不会重复执行已完成的工具动作', severe: true };
-  if (/密钥|401|403|invalid api key|unauthorized|no access to model/i.test(msg)) {
-    return { text: '我这边的一条线路钥匙过期了，已经自动换了一条继续陪你聊。', hint: '有空去「设置」换一下密钥', severe: true };
-  }
-  if (/连接中断|未见结束标记|网络错误|fetch failed|ECONNRESET|socket hang up|响应无内容|请求失败 0/i.test(msg)) {
-    return { text: '话说到一半，线断了一下。再说一句，我从这儿接着来。', severe: true };
-  }
-  if (/LLM 流异常中断/.test(msg)) {
-    return { text: '刚才那句没说完就断了，麻烦你再问一次。', severe: true };
-  }
-  if (/未配置 LLM Provider|没有可恢复的断点|会话不存在/.test(msg)) {
-    return { text: tidySentence(msg.replace(/——.*/, '')), severe: false };
-  }
+  const transport = transportError(msg);
+  if (transport) return transport;
   // 兜底：不把 stack 糊在脸上，但也不假装没事
   return { text: '这件事我没办成。', hint: tidySentence(msg, 60), severe: true };
 }

@@ -3,14 +3,14 @@
 直接处理文件、资料和轻量自动化任务，并通过插件持续扩展。底层保持 AI 原生 Agent 操作系统架构。
 
 > **模型自主决策 · 持久任务运行时 · 显式授权 · 可插拔工具与循环**
-> 只有内外之分：内部是唯一不变的 Agent 核心（kernel/）；其余一切能力均为可插拔组件——**现场写、现场加载、现场启停**。
+> 能力默认是插件，但内核、宿主服务与 UI 不是插件：内核只放契约、跨插件机制与进程级状态；持久 Run/租户事实由 host service 持有。边界见 [框架宪章](docs/FRAMEWORK-CHARTER.md)。
 
 ## 设计理念（详见 `docs/ARCHITECTURE.md`）
 
 | 信条 | 实现 |
 | --- | --- |
-| 内核只放机制与契约 | 6 个状态件（EventBus / Config / PluginLoader / Trace / Cache / Budget）+ 契约件（types / loop / service 等）+ 跨插件机制（快照、锁、沙箱、进程宿主、任务契约、重放、校验），当前 60 个源文件；判据见 [ADR 0006](../plan/adr/0006-kernel-scope.md)，具体能力全部在 core/ 与 plugins/，**连对话都是插件** |
-| 一切可插拔 | `plugins/` 目录现场写插件，保存即热加载，网页面板一键启停；能力、监听、服务、配置及已登记资源随卸载回收，外部副作用保留；**坏版本自动回滚**（事务性热重载，永不半加载） |
+| 内核只放机制与契约 | 契约件（types / loop / service / tool-contract / task-contract / model-schema）+ 机制件（bus / config / scope / trace / cache / budget / loader / snapshot / lock / sandbox / process host / replay / journal / validate / rules / glob / skillsSync）+ 进程级状态（Kernel / paths / secret-box / write-lock）+ 两层 SDK 入口（plugin-api / core-sdk 六域），当前 66 个源文件；判据见 [ADR 0006](../plan/adr/0006-kernel-scope.md) 与 [框架宪章](docs/FRAMEWORK-CHARTER.md)，具体能力在 core/ 与 plugins/，**连对话都是插件** |
+| 能力可插拔 | `plugins/` 目录现场写插件，保存即热加载，网页面板一键启停；能力、监听、服务、配置及已登记资源随卸载回收，外部副作用保留；**坏版本自动回滚**（事务性热重载，永不半加载）。core 是第一方能力，用户插件是第三方能力，两者走同一插件机制但信任等级不同 |
 | 全部自研 | Agent 循环、工具协议、插件机制、SSE 流式、缓存全部手写，零 agent 框架依赖 |
 | 分层有门禁 | `server/http`（传输）/ `server/usecases`（用例）/ `server/run`（执行器）/ `server/store`（端口+单写者）四层由 AST 边界测试固化；契约唯一来源 `contracts/api.ts` 生成 UI 类型并做字节比对；复杂度预算（文件 400 行 / 函数 60 行 / 圈复杂度 15）只降不升，见 [ADR 0007–0011](../plan/adr/index.md) |
 | 运行即轨迹 | 每次运行产生结构化 Trace：LLM 调用/工具调用/缓存命中，前端实时面板 + JSONL 审计 + 成本透明 |
@@ -49,8 +49,7 @@ npm run start:all  # 生产模式：构建前端后单端口启动 → http://lo
 - **工作台与事项**：用自然语言记录个人安排、新建或更新项目和笔记，关联资料，在专属会话执行并确认结果。工作台聚合今日事项、逾期提醒、待确认自动化、运行、产物、项目与笔记；完整工作台保留项目、笔记与复盘。见 [个人事项与工作台](docs/PERSONAL-ITEMS.md)。
 - **自动化**：用自然语言创建手动、单次、每日、工作日、每周、每月、文件变化或公开 URL 变化任务。一次性预约可立即生效；周期、文件和 URL 触发必须由用户确认。执行历史、下次运行和审批等待均在工作台与自动化页展示。
 - **AI 用户复盘**：在运行诊断或工作台主动选择已结束运行，由完成任务的同一模型读取精简事实和按需证据，评价能力发现、工具契约、状态反馈、错误恢复、效率与结果可用性。事实、AI 评分和人工校准分开保存；建议经人工采纳后进入体验问题池。
-- **AI 劳动组织**：每个任务生成可审计工作契约和工作回执。普通任务由单个角色完成；出现 2 至 5 个独立、互不重叠且成本合理的分支时才启用团队。角色可跨项目复用，履历来自实际交付；项目组织视图展示契约、证据、预算、异常、履历和交接，并支持暂停、恢复、改派、解散及制度提案确认。详见 [AI 劳动组织](docs/AI-ORGANIZATION.md)。
-- **AI 社会运行**：工作台直接展示部门、持久角色、制度版本、六因子角色选择、福利退避、瓶颈与三级预算。人类可提交任务、运行不依赖主 Agent 的制度调度、批准高额任务、释放短团队、调整制度并回滚；角色跨任务保留任命、调度、提交、验收、失败和协作关系。详见 [AI 社会运行层](docs/AI-SOCIETY.md) 与 [完整验收](docs/AI-SOCIETY-ACCEPTANCE.md)。
+- **已下线**：AI 劳动组织层与 AI 社会运行层（部门、制度版本、角色调度、组织账本）已于 2026-12 移除——它们偏离了「Agent 的工作环境」这个定位。历史验收记录留在 [AI 社会验收证据](docs/AI-SOCIETY-ACCEPTANCE.md)，仅供追溯；数据库中的 17 张 `organization_*` 表仅作为已发布迁移的兼容层保留，领域代码已无读写者，经审计决定不执行 drop（见 [框架审计](../plan/framework-audit-2026-12.md)）。
 - **对话**：输入消息，Enter 发送。Agent 会自动调用工具（读文件/写文件/列目录）并展示执行过程。
 - **模型切换**：右上角下拉切换已配置的 Provider 模型（DeepSeek/OpenAI/通义…）。
 - **会话模式**：普通模式自主执行；计划模式允许观察，变更操作等待批准；目标模式展示目标与进度，执行循环与普通模式相同。计划工具按需使用。
@@ -191,7 +190,7 @@ plugins/clock/index.ts
 ```
 
 ```ts
-import type { Plugin } from '../../kernel/plugin-sdk';
+import type { Plugin } from '../../kernel/plugin-api';
 
 export default {
   id: 'clock', name: '时钟工具', version: '0.1.0',
@@ -217,7 +216,7 @@ export default {
 
 ### Agent 自己写插件（自我扩展）
 
-**maharness 核心理念：万物都是插件，agent 可以自己定义自己。** 内置 `self-extend` 插件让 Agent 具备自我扩展能力：
+**能力默认是插件，agent 可以自己定义能力；但内核、宿主服务与 UI 不是插件。** 内置 `self-extend` 插件让 Agent 具备自我扩展能力：
 
 - `create_plugin` —— 由 Agent 调用：传入插件 id 与完整 `index.ts` 源码，自动生成 `plugin.json` 并写入 `plugins/`，热加载后回传状态；加载失败时回传错误信息供 Agent 修复迭代。
 - `plugin_status` —— 查看 `plugins/` 现场插件的加载状态 / 能力 / 错误。
@@ -229,6 +228,7 @@ export default {
 ## 2026 迭代能力
 
 - **Agent 回归评测**（`npm run eval`）：确定性回放 golden 场景（`evals/cases/`），断言工具序列/最终答案/L1 缓存命中——agent 循环（决策-行动-观测/钩子/缓存）的回归保护，零 API 成本。可用 `npm run eval -- --record <name> <task>` 在真实 provider 下录制新场景。
+- **统一验收回放**（`npm run eval:acceptance`）：读取 `evals/targets.json` 的 Provider/模型目标矩阵，所有目标跑同一任务包与同一套机器断言；报告 schema 3 带任务包指纹和 `comparable` 状态，目标级验收覆盖字段会被拒绝，矩阵不完整即非零退出。目标格式见 `evals/targets.example.json`。
 - **真实模型 live 评测**（`npm run eval:live`）：从 `EVAL_*` 或 `NEWAPI_*` 读取模型配置，按 `evals/live-cases.json` 采样回答，再用 LLM-as-judge 按 rubric 打分；无 key 时明确跳过。它测模型行为，补偿确定回放测不到的泛化与指令遵循。
 - **任务复杂度模型路由**：`config.json` 配置 `agent.modelRouting`（任务类型 → provider，如 `{ "问答": "deepseek", "代码": "deepseek@deepseek-reasoner" }`）——按 `classifyTask` 让简单任务走便宜模型、复杂任务走强模型；命中 `model-route` 入 Trace 可观测。
 - **Provider Gateway**：`service:provider-gateway` 统一暴露 Provider、模型能力、任务/能力路由、健康与 embedding；`GET /api/providers/gateway` 提供不含地址和密钥的只读快照。
@@ -305,7 +305,7 @@ Provider（`<NAME>_BASE_URL/API_KEY/MODEL` 自动发现，任意命名）之外�
 
 ```
 web-agent/
-├─ kernel/        # 薄内核（唯一不变）：bus / config / trace / cache / budget / plugin-loader / scope
+├─ kernel/        # 内核（只放契约、跨插件机制、进程级状态）：bus / config / trace / cache / budget / plugin-loader / scope
 │                 #   + shared（跨模块副本的共享单例）+ 三份契约：types / loop / service
 ├─ core/          # 核心插件（同样走插件机制；从内容快照目录加载，非用户插件目录）
 │  ├─ chat/       #   Agent 执行器（service:runner 默认实现）+ OpenAI/Anthropic/Ollama 三协议客户端
@@ -332,7 +332,6 @@ web-agent/
 ├─ plugins/       # ★ 现场插件目录（热加载；Agent 自我扩展的落点）
 ├─ vendor/        # ★ ARS 学术技能包（上游零修改：deep-research / academic-paper / reviewer / pipeline）
 ├─ server/        # Express + SSE API（routes/ 按资源拆分；模式/角色策略在 core/chat/policy.ts）
-│  └─ organization*.ts # 工作单、持久角色、契约、账本、回执、异常与组织 API
 ├─ ui/            # React + Vite + Tailwind CSS v4 + shadcn/ui 前端
 ├─ data/          # SQLite 会话存储 + traces/ JSONL 审计日志
 └─ docs/          # 架构设计文档（含 ARS 融合设计）

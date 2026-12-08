@@ -141,7 +141,7 @@ test('Workspace picker attaches a file without typing an absolute path', async (
     route.fulfill({ json: { path: '.', entries: [{ name: material.name, type: 'file', size: 100 }] } }),
   );
   await page.getByRole('button', { name: '选择工作区文件' }).click();
-  await page.getByRole('button', { name: `📄 ${material.name}` }).click();
+  await page.getByRole('button', { name: material.name, exact: true }).click();
   await expect(page.getByRole('button', { name: '移除附件 课程资料.docx' })).toBeVisible();
 });
 test('Task artifacts open directly and can become the next task input', async ({ page }) => {

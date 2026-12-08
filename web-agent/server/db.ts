@@ -29,7 +29,6 @@ import { MATERIAL_SCHEMA, MaterialRepository } from './materials';
 import { AUTOMATION_SCHEMA, AutomationRepository } from './automations';
 import { RECOVERY_SCHEDULE_SCHEMA, ScheduleRepository } from './schedule-store';
 import { EXPERIENCE_SCHEMA, ExperienceRepository } from './experience-store';
-import { ORGANIZATION_SCHEMA, OrganizationRepository } from './organization-store';
 import { applyMigrations } from './migrations/runner';
 import { SqliteModelRepo } from './store/sqlite/models';
 import { SqliteProviderRepo } from './store/sqlite/providers';
@@ -43,7 +42,6 @@ export class Store {
   readonly automations: AutomationRepository;
   readonly schedules: ScheduleRepository;
   readonly experience: ExperienceRepository;
-  readonly organization: OrganizationRepository;
   /** 聚合根仓库：SQL 已搬到 server/store/sqlite/*，Store 只做装配与门面（ADR 0007） */
   private readonly providerRepo: SqliteProviderRepo;
   private readonly modelRepo: SqliteModelRepo;
@@ -98,7 +96,6 @@ export class Store {
     this.automations = new AutomationRepository(this.db);
     this.schedules = new ScheduleRepository(this.db);
     this.experience = new ExperienceRepository(this.db);
-    this.organization = new OrganizationRepository(this.db);
     this.providerRepo = new SqliteProviderRepo(this.db, {
       decrypt: (blob, id) => this.decryptKey(blob, id),
       encrypt: (plain, id) => this.encryptKey(plain, id),
@@ -188,7 +185,18 @@ export class Store {
         this.db.exec(AUTOMATION_SCHEMA);
         this.db.exec(RECOVERY_SCHEDULE_SCHEMA);
         this.db.exec(EXPERIENCE_SCHEMA);
-        this.db.exec(ORGANIZATION_SCHEMA);
+        // 已发布的 002_v16 迁移会 ALTER organization_society_tasks_v1，新建库必须先有这张表，
+        // 否则 v15→v16 会在 replay 时失败。领域代码已无读写者，表删除留待后续迁移。
+        this.db.exec(`CREATE TABLE IF NOT EXISTS organization_society_tasks_v1 (
+          id TEXT PRIMARY KEY,
+          tenant_id TEXT NOT NULL,
+          project_id TEXT NOT NULL DEFAULT '',
+          department_id TEXT,
+          status TEXT NOT NULL,
+          record TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`);
       })();
       this.db.pragma('user_version = 15');
       current = 15;
@@ -466,15 +474,6 @@ export class Store {
     this.db.exec('CREATE INDEX IF NOT EXISTS idx_approval_requests_tenant ON approval_requests(tenant_id, created_at)');
     // Additive schema-9 compatibility for databases created before recovery schedules moved to SQLite.
     this.db.exec(RECOVERY_SCHEDULE_SCHEMA);
-    if (this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='organization_versions_v1'").get()) {
-      this.db.exec(`UPDATE organization_versions_v1 AS current SET status='superseded'
-        WHERE current.status='active' AND current.version < (
-          SELECT MAX(candidate.version) FROM organization_versions_v1 AS candidate
-          WHERE candidate.tenant_id=current.tenant_id AND candidate.kind=current.kind
-            AND candidate.subject_id=current.subject_id AND candidate.status='active'
-        )`);
-    }
-    this.db.exec(ORGANIZATION_SCHEMA);
     const tenantCols = this.db.prepare('PRAGMA table_info(tenants)').all() as { name: string }[];
     if (!tenantCols.some((c) => c.name === 'max_sessions')) {
       this.db.exec('ALTER TABLE tenants ADD COLUMN max_sessions INTEGER NOT NULL DEFAULT 0');

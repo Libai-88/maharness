@@ -6,7 +6,7 @@
  * AUTO_STOP_IDLE_MS（默认 30s，设 0 关闭）后优雅退出——「页面关了，后端就不该再跑」。
  */
 import dotenv from 'dotenv';
-import { existsSync, readFileSync, watch } from 'node:fs';
+import { readFileSync, watch } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
 import { join, dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -24,6 +24,7 @@ import { approvalTokenRequired } from './routes/approvals';
 import { approvalBoard, discoverProviders } from './host/adapters/chat';
 import { ClientTracker } from './client-tracker';
 import { Scheduler } from './scheduler';
+import { mountUi } from './ui-static';
 import { recoverOrphanedApprovals } from './approval-recovery';
 import {
   auditAuthorizationDenial,
@@ -686,14 +687,7 @@ export async function startServer(): Promise<{
   });
 
   // 生产：托管前端构建产物（SPA fallback；/api 未命中仍走 404）
-  const uiDist = join(rootDir, 'ui', 'dist');
-  if (existsSync(uiDist)) {
-    app.use(express.static(uiDist));
-    app.use((req, res, next) => {
-      if (req.path.startsWith('/api')) return next();
-      res.sendFile(join(uiDist, 'index.html'));
-    });
-  }
+  mountUi(app, join(rootDir, 'ui', 'dist'));
 
   // ---- .env 热更新：环境变量与插件文件走同一心智模型（改动即生效） ----
   // 第一性原理：API key 等配置与代码一样是「可变化的输入」，不应只活在启动快照里。

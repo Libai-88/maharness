@@ -1,5 +1,5 @@
 /**
- * kernel/skillsSync.ts —— 开源技能安装（skills-lock.json → 本机 data/skills/）
+ * kernel/skillsSync.ts —— 开源技能安装（skills-lock.json → 本机 data/skills/；ADR 0006：跨插件机制，保留内核）
  *
  * 锁文件格式（与 Claude Code 的 skills-lock.json 对齐，向后兼容）：
  *   { version: 1, skills: { <name>: { source: "owner/repo", sourceType: "github",

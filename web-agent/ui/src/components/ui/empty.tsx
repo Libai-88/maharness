@@ -1,4 +1,5 @@
 import { cva, type VariantProps } from 'class-variance-authority';
+import { Inbox } from 'lucide-react';
 import { cn } from 'cn';
 
 function Empty({ className, ...props }: React.ComponentProps<'div'>) {
@@ -58,4 +59,16 @@ function EmptyContent({ className, ...props }: React.ComponentProps<'div'>) {
   );
 }
 
-export { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyContent, EmptyMedia };
+/** 列表为空时的统一占位：圆角卡片 + 图标 + 一句话。 */
+function EmptyHint({ text }: { text: string }) {
+  return (
+    <Empty className="rounded-xl border border-border bg-card/50 py-10">
+      <EmptyMedia variant="icon">
+        <Inbox />
+      </EmptyMedia>
+      <EmptyDescription>{text}</EmptyDescription>
+    </Empty>
+  );
+}
+
+export { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyContent, EmptyMedia, EmptyHint };

@@ -11,10 +11,10 @@ export function statusAfterAbort(reason: unknown, closing: boolean): RunStatus {
   return 'cancelled';
 }
 
-/** 循环自然结束（未被中止）时的终止状态：完成优先，不可恢复错误与轮数耗尽算失败。 */
-export function terminalStatus(input: { completed: boolean; nonRecoverable: boolean; exhausted: boolean }): RunStatus {
+/** 循环自然结束（未被中止）时的终止状态：完成优先，轮数耗尽算失败，其余保持可恢复。 */
+export function terminalStatus(input: { completed: boolean; exhausted: boolean }): RunStatus {
   if (input.completed) return 'completed';
-  if (input.nonRecoverable || input.exhausted) return 'failed';
+  if (input.exhausted) return 'failed';
   return 'interrupted';
 }
 

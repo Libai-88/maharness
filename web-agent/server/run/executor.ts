@@ -14,7 +14,7 @@ export type { ExecutorRuntime } from './executor-start';
 export async function executeRun(runtime: ExecutorRuntime, record: RunRecord, abort: AbortController, resumed: boolean): Promise<void> {
   const repo = runtime.env.store.runs;
   let plugins: TaskPluginSession | undefined;
-  const state: RunLoopState = { reasoning: '', completed: false, nonRecoverable: false };
+  const state: RunLoopState = { reasoning: '', completed: false, forcedFinal: false };
   try {
     const ctx = await startExecution(runtime, repo, record, abort, resumed);
     if (!ctx) return;
@@ -23,7 +23,7 @@ export async function executeRun(runtime: ExecutorRuntime, record: RunRecord, ab
     for await (const event of inModelScope(ctx.runner.run(input), ctx.account.scope())) {
       consumeEvent(runtime, repo, record, event, ctx.account, state);
     }
-    if (!abort.signal.aborted) finishRun(runtime, repo, record, ctx.options, state.completed, state.nonRecoverable);
+    if (!abort.signal.aborted) finishRun(runtime, repo, record, ctx.options, state.completed, state.forcedFinal);
   } catch (error) {
     if (!abort.signal.aborted)
       runtime.publish(repo.update(record, { status: 'failed', error: error instanceof Error ? error.message : String(error) }));

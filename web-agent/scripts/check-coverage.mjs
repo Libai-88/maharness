@@ -40,7 +40,7 @@ const TARGETS = [
   },
   {
     file: 'kernel/skillsSync.ts',
-    specs: ['kernel/tests/coverage-gaps.spec.ts', 'kernel/tests/skills-sync.spec.ts'],
+    specs: ['kernel/tests/skill-sync-coverage.spec.ts', 'kernel/tests/skills-sync.spec.ts'],
   },
   {
     file: 'kernel/sandbox.ts',

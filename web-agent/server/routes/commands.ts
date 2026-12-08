@@ -4,7 +4,7 @@
  * 对话模式/角色等策略见 core/chat/policy.ts。
  */
 import type { Express } from 'express';
-import { getChatService, tenantIdOf, type RouteDeps } from './shared';
+import { getChatRuntime, tenantIdOf, type RouteDeps } from './shared';
 
 /** 内置命令表：[/name, 参数说明, 说明] */
 const BUILTIN_COMMANDS: [string, string, string][] = [
@@ -68,7 +68,7 @@ export function registerCommandRoutes(app: Express, deps: RouteDeps): void {
       case 'model': {
         if (!sessionId) return fail('缺少会话');
         if (!store.getSession(sessionId, tenantIdOf(req))) return fail('会话不存在', 404);
-        const chat = getChatService(kernel);
+        const chat = getChatRuntime(kernel);
         const p = chat?.providers.find((x) => x.defaultModel === arg || x.label === arg.toUpperCase() || x.id === arg);
         if (!p) return fail(`未找到模型: ${arg}（用 /help 查看，或查看右上角模型列表）`);
         store.updateSession(sessionId, { model: p.defaultModel });

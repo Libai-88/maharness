@@ -73,25 +73,6 @@ function enableForMock(provider: ProviderDef, nextNames: () => string[]) {
   return state;
 }
 
-function teamAssignments(prefix: string, count: number, budgetUsd = 0.02) {
-  return Array.from({ length: count }, (_, index) => ({
-    objective: `${prefix}-${index + 1}`,
-    expectedArtifacts: [],
-    acceptance: [`${prefix}-${index + 1} 可检查`],
-    budgetUsd,
-    allowedTools: ['read_file'],
-  }));
-}
-
-function activeTeamContractIds(providerId: string, count: number): string[] {
-  const root = started!.store.runs.active('default').find((run) => !run.parentId && run.providerId === providerId);
-  assert.ok(root?.teamCycleId);
-  const cycle = started!.store.organization.getTeamCycle(root.teamCycleId!, 'default');
-  const ids = cycle?.assignmentIds.slice(0, count) ?? [];
-  assert.equal(ids.length, count);
-  return ids;
-}
-
 before(async () => {
   started = await startServer();
   started.store.upsertProvider({
@@ -919,37 +900,19 @@ describe('GET /api/providers/:id/diagnose', () => {
             yield {
               type: 'tool_call',
               toolCall: {
-                id: 'parallel-team-create',
-                type: 'function',
-                function: {
-                  name: 'team_create',
-                  arguments: JSON.stringify({ assignments: teamAssignments('parallel-load-child', 4, 0.2) }),
-                },
-              },
-            };
-            return;
-          }
-          if (call === 2) {
-            const teamContracts = activeTeamContractIds('parallel-load-provider', 4);
-            yield {
-              type: 'tool_call',
-              toolCall: {
                 id: 'parallel-load-call',
                 type: 'function',
                 function: {
                   name: 'run_parallel',
                   arguments: JSON.stringify({
-                    tasks: teamContracts.map((contractId, index) => ({
-                      contractId,
-                      objective: `parallel-load-child-${index + 1}`,
-                    })),
+                    tasks: Array.from({ length: 4 }, (_, index) => ({ objective: `parallel-load-child-${index + 1}` })),
                   }),
                 },
               },
             };
             return;
           }
-          if (call <= 6) {
+          if (call <= 5) {
             active++;
             peakActive = Math.max(peakActive, active);
             await new Promise((resolve) => setTimeout(resolve, 35));
@@ -965,7 +928,7 @@ describe('GET /api/providers/:id/diagnose', () => {
         },
       },
     ];
-    const enabled = enableForMock(chat.providers[0], () => (calls === 0 ? ['team_create'] : calls === 1 ? ['run_parallel'] : []));
+    const enabled = enableForMock(chat.providers[0], () => (calls === 0 ? ['run_parallel'] : []));
     started.kernel.config.set('agent.modelRouting', {});
     started.kernel.config.set('cache.warmup', 'off');
     const parallelEvents: { phase?: string; detail?: { cost?: number; tokensIn?: number; tokensOut?: number } }[] = [];
@@ -986,7 +949,7 @@ describe('GET /api/providers/:id/diagnose', () => {
     offProgress();
     assert.match(sse, /event: tool_result\ndata: .*"name":"run_parallel"/);
     assert.match(sse, /event: done\ndata:/);
-    assert.equal(calls, 7, '应包含团队建约、并行委派、四个并行子任务和最终汇总轮');
+    assert.equal(calls, 6, '应包含并行委派、四个并行子任务和最终汇总轮');
     assert.equal(active, 0, 'Provider 负载结束后无活动请求');
     assert.equal(peakActive, 4, '四个并行子任务应同时运行但不超过批次上限');
     const parentRun = started.store.runs.list('default', session.id).find((run) => !run.parentId)!;
@@ -1005,13 +968,9 @@ describe('GET /api/providers/:id/diagnose', () => {
     const traceResponse = await fetch(`${base}/api/trace?session_id=${encodeURIComponent(session.id)}&type=llm_call&limit=50`);
     assert.equal(traceResponse.status, 200);
     const trace = (await traceResponse.json()) as { steps: Array<{ traceId: string; status: string; parentId?: string; name?: string }> };
-    assert.equal(trace.steps.length, 7 + enabled.calls);
+    assert.equal(trace.steps.length, 6 + enabled.calls);
     assert.ok(trace.steps.every((step) => step.status === 'done'));
-    assert.equal(
-      trace.steps.filter((step) => step.traceId === traceId).length,
-      3 + enabled.calls,
-      '主 run 应包含工具启用、团队建约、并行委派和汇总轮',
-    );
+    assert.equal(trace.steps.filter((step) => step.traceId === traceId).length, 2 + enabled.calls, '主 run 应包含并行委派和汇总轮');
     assert.equal(
       trace.steps.filter((step) => step.traceId !== traceId && step.parentId).length,
       4,
@@ -1329,6 +1288,20 @@ describe('GET /api/providers/:id/diagnose', () => {
     assert.equal(pendingList.status, 200);
     const pendingBody = JSON.stringify(await pendingList.json());
     assert.equal(pendingBody.includes(secretPayload), false, '审批清单不得携带凭据内容');
+    const pendingJson = JSON.parse(pendingBody) as { pending: { id: string; runId?: string }[] };
+    const pending = pendingJson.pending.find((item) => item.id === approval!.approvalId);
+    assert.ok(pending?.runId, '挂起审批应带所属 runId');
+    const scoped = (await (await fetch(`${base}/api/approvals?runId=${encodeURIComponent(pending!.runId!)}`)).json()) as {
+      pending: { id: string }[];
+    };
+    assert.deepEqual(
+      scoped.pending.map((item) => item.id),
+      [approval.approvalId],
+    );
+    const otherRun = (await (await fetch(`${base}/api/approvals?runId=run-not-this-one`)).json()) as {
+      pending: unknown[];
+    };
+    assert.deepEqual(otherRun.pending, []);
     const decision = await fetch(`${base}/api/approvals/${approval.approvalId}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -1384,9 +1357,9 @@ describe('GET /api/providers/:id/diagnose', () => {
             yield {
               type: 'tool_call',
               toolCall: {
-                id: 'enable-trace-team',
+                id: 'enable-trace-subagent',
                 type: 'function',
-                function: { name: 'enable_tools', arguments: JSON.stringify({ names: ['team_create'] }) },
+                function: { name: 'enable_tools', arguments: JSON.stringify({ names: ['run_subagent'] }) },
               },
             };
             return;
@@ -1395,48 +1368,17 @@ describe('GET /api/providers/:id/diagnose', () => {
             yield {
               type: 'tool_call',
               toolCall: {
-                id: 'trace-team-create',
+                id: 'delegate-trace-child',
                 type: 'function',
                 function: {
-                  name: 'team_create',
-                  arguments: JSON.stringify({ assignments: teamAssignments('trace-link-child', 2, 0.2) }),
+                  name: 'run_subagent',
+                  arguments: JSON.stringify({ objective: '读取 trace 因果链测试文件', tools: 'read' }),
                 },
               },
             };
             return;
           }
           if (calls === 3) {
-            yield {
-              type: 'tool_call',
-              toolCall: {
-                id: 'enable-trace-subagent',
-                type: 'function',
-                function: { name: 'enable_tools', arguments: JSON.stringify({ names: ['run_subagent'] }) },
-              },
-            };
-            return;
-          }
-          if (calls === 4) {
-            const [contractId] = activeTeamContractIds('trace-link-provider', 1);
-            assert.ok(contractId);
-            yield {
-              type: 'tool_call',
-              toolCall: {
-                id: 'delegate-trace-child',
-                type: 'function',
-                function: {
-                  name: 'run_subagent',
-                  arguments: JSON.stringify({
-                    objective: '读取 trace 因果链测试文件',
-                    tools: 'read',
-                    contractId,
-                  }),
-                },
-              },
-            };
-            return;
-          }
-          if (calls === 5) {
             yield {
               type: 'tool_call',
               toolCall: {
@@ -1447,7 +1389,7 @@ describe('GET /api/providers/:id/diagnose', () => {
             };
             return;
           }
-          yield { type: 'delta', text: calls === 6 ? '子代理读取完成' : '主任务完成' };
+          yield { type: 'delta', text: calls === 4 ? '子代理读取完成' : '主任务完成' };
           yield { type: 'done' };
         },
       },
@@ -1470,8 +1412,7 @@ describe('GET /api/providers/:id/diagnose', () => {
     assert.equal(response.status, 200);
     const sse = await response.text();
     assert.match(sse, /event: tool_result\ndata: .*"name":"run_subagent"/, sse);
-    assert.match(sse, /DELIVERY_INCOMPLETE/, '第二个承诺分支尚未执行，父任务不能完成');
-    assert.equal(calls, 7, '工具启用、团队建约、主代理委派、子代理读取与两个 run 的最终答复均已执行');
+    assert.equal(calls, 5, '工具启用、主代理委派、子代理读取与两个 run 的最终答复均已执行');
 
     const start = /event: start\ndata: \{"traceId":"([^"]+)"[^\n]*\}/.exec(sse);
     assert.ok(start?.[1]);

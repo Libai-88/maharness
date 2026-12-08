@@ -6,14 +6,12 @@ import { ACTIVE_RUN_STATES } from './run-store';
 import { ExecutionPool } from '../kernel/execution-pool';
 import type { ChildRunRequest, ChildRunResult } from '../kernel/run';
 import type { PluginDevelopmentGrant } from '../kernel/task-plugins';
-import type { AssignmentContract, OrganizationRole, SocietySchedule, SocietyScheduleAssignment, SocietyTask } from './organization-store';
 // 运行环境与错误类型拆到 run-types.ts（P2-5）：host 装配方只依赖契约，不必拖上整个执行器
 export { RunError, type RunEnvironment } from './run-types';
-import { RunError, type OrganizationRunBinding, type RunEnvironment } from './run-types';
+import { RunError, type RunEnvironment } from './run-types';
 // 执行循环、断点恢复、事件发布与用量记账各自成模块（ADR 0008），本文件只做门面
 import { createRun } from './run/create';
 import { delegateRun } from './run/delegate';
-import { startSocietyAssignment } from './run/society';
 import { RunJournal } from './run/journal';
 import { recoverCheckpoint, resumeChildren } from './run/recovery';
 import { executeRun, type ExecutorRuntime } from './run/executor';
@@ -105,22 +103,13 @@ export class RunService {
       projectId?: string;
       instructions?: string;
       toolNames?: string[];
+      harnessProfile?: 'guided' | 'freehand';
       authorization?: { workspace: string; readOnly: boolean; profile: 'standard' | 'developer' };
-      organizationBinding?: OrganizationRunBinding;
     },
   ): RunRecord {
     return createRun(this, session, input);
   }
 
-  startSocietyAssignment(input: {
-    task: SocietyTask;
-    schedule: SocietySchedule;
-    role: OrganizationRole;
-    contract: AssignmentContract;
-    assignment?: SocietyScheduleAssignment;
-  }): RunRecord {
-    return startSocietyAssignment(this, input);
-  }
   supplement(id: string, tenant: string, content: string, requestKey?: string): string {
     const run = this.get(id, tenant);
     if (requestKey) {

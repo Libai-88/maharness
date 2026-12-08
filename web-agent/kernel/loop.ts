@@ -34,10 +34,6 @@ export interface AgentHookCtx {
   turn: number;
   model: string;
   sessionId?: string;
-  workOrderId?: string;
-  assignmentContractId?: string;
-  organizationRoleId?: string;
-  teamCycleId?: string;
   tenantId?: string;
   sandboxRoot?: string;
   runId?: string;
@@ -77,7 +73,15 @@ export type AgentEvent =
       evidence?: { kind: string; label: string; ref?: string; value?: unknown }[];
     }
   | { type: 'approval_required'; approvalId: string; name: string; summary: string; args: unknown }
-  | { type: 'assistant_done'; content: string; reasoning: string; usage: { input: number; output: number }; cost: number; cached?: boolean }
+  | {
+      type: 'assistant_done';
+      content: string;
+      reasoning: string;
+      usage: { input: number; output: number };
+      cost: number;
+      cached?: boolean /** 该答复来自最后一轮（工具已禁用）：未通过验收时不得算 completed */;
+      forcedFinal?: boolean;
+    }
   | {
       type: 'task_verified' | 'task_partial' | 'task_failed';
       objective: string;
@@ -96,9 +100,19 @@ export type AgentEvent =
       error: string;
       code?: string;
       stage?: string;
-      kind?: 'aborted' | 'budget' | 'deadline' | 'max-turns' | 'policy' | 'upstream' | 'auth' | 'parameter' | 'business' | 'transient';
+      kind?:
+        | 'aborted'
+        | 'budget'
+        | 'deadline'
+        | 'max-turns'
+        | 'policy'
+        | 'tool-loop'
+        | 'upstream'
+        | 'auth'
+        | 'parameter'
+        | 'business'
+        | 'transient';
     };
-
 /** 一次 run 的全部输入（循环实现的入参契约） */
 export interface RunOptions {
   /** Runtime capabilities are refreshed only before the next model request. */
@@ -131,6 +145,7 @@ export interface RunOptions {
     tools: { name: string; description: string; parameters: Record<string, unknown> }[];
   }) => void;
   parentRunId?: string;
+  approvalSource?: 'subagent' | 'parallel';
   authorization?: import('./run').RunAuthorization;
   /** Called only at model-call boundaries; returned messages are already durable. */
   takeMessages?: (history: LLMMessage[], turn: number) => LLMMessage[];
@@ -147,26 +162,26 @@ export interface RunOptions {
   messages: LLMMessage[]; // 会话历史（含最新用户消息）
   /** 本轮临时上下文：发送给模型但不写回会话历史（如世界状态）。 */
   contextMessages?: LLMMessage[];
+  toolContext?: (activeTools: readonly string[]) => LLMMessage[];
   /** 请求模型返回结构化 JSON；由支持该能力的 Provider 适配器落地。 */
   responseFormat?: ResponseFormat;
   systemPrompt?: string;
   tools?: ToolDef[]; // 覆盖可用工具（如 plan 模式出计划阶段传 []，强制只输出计划）
   traceId: string;
+  /** 本次 run 的起点（毫秒时间戳）；meter 用它算已用时间，缺省不显示。 */
+  startedAt?: number;
   /** L1 会话级缓存作用域（如 session.id）：跨多次 run 的同一会话共享"会话自产答案"；
    *  缺省用 traceId——子代理/独立循环天然隔离（每次 traceId 唯一）。 */
   scope?: string;
   /** 当前会话 ID：透传给工具（ToolContext.sessionId），工具可把状态挂到具体会话 */
   sessionId?: string;
-  workOrderId?: string;
-  assignmentContractId?: string;
-  organizationRoleId?: string;
-  teamCycleId?: string;
   /** 当前租户：透传给工具，用于缓存与数据作用域。缺省按 default 处理。 */
   tenantId?: string;
   /** 当前 principal 角色：DB token 的 admin/member/readonly；缺省视为本机管理员。 */
   principalRole?: 'admin' | 'member' | 'readonly';
   signal?: AbortSignal;
   maxTurns?: number;
+  harnessProfile?: 'guided' | 'freehand'; // 模型面档位：缺省 guided；freehand 只收敛工具面/提示，不改变审批与沙箱。
   /** 备用 provider（失败恢复）：主 provider 重试后仍失败时依次尝试，LLM 不必面对 error 500 */
   fallbackProviders?: ProviderDef[];
   /** 父 Trace 步骤 id（span 树）：子代理/并行等子任务的全部步骤挂到调用方工具步骤下，
@@ -183,6 +198,8 @@ export interface RunOptions {
   sandboxRoot?: string;
   /** 恢复后延续逻辑轮数，避免同一轮副作用键发生漂移。 */
   turnOffset?: number;
+  /** 本次 run 是恢复执行，maxTurns 已是剩余轮数；只剩 1 轮时也要强制收尾。 */
+  resumeRemaining?: boolean;
   /** 持久化副作用账本；pending 表示执行结果未知，必须拒绝自动重放。 */
   effectJournal?: {
     peek?(key: string): { state: 'new' | 'done' | 'pending'; result?: ToolResult };

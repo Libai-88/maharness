@@ -8,10 +8,7 @@ import ts from 'typescript';
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 
 /** 白名单只收"取一个错误类型判定函数"这类无编排的引用，且必须写明原因。 */
-const SERVICE_IMPORT_WHITELIST: Record<string, string[]> = {
-  // 路由需要把组织服务的错误码映射成 HTTP 状态；只引 isOrganizationError，不触发任何编排
-  'organization.ts': ['../services/organization/service'],
-};
+const SERVICE_IMPORT_WHITELIST: Record<string, string[]> = {};
 
 function importsOf(file: string): string[] {
   const tree = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);

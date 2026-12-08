@@ -5,7 +5,7 @@ export const taskPluginSDK = `# Task plugin SDK v3
 create_plugin({id, source}) stages a TypeScript index.ts; full/multi-file plugins use {id,files:{"index.ts":source,"helper.ts":source},manifest}.
 manifest={apiVersion:3,id,name,version:"1.0.0",entry:"index.ts",permissions:{capabilities:{tool:["tool_name"]}},capabilityIndex:[{id:"domain.action",name:"Readable action",description:"Task-facing capability",tools:["tool_name"],aliases:["natural phrase"],inputs:["format"],outputs:["format"],risk:"low",sideEffect:"read"}]}.
 Capabilities use kind/name declarations: tool.tool.name, command.command.name, service.service.id, context.context.id, role.role.id, provider.provider.id, persona.persona.id, api.api.mount, listener.event.
-enable_plugin({id}) validates and returns registered capability identifiers. Small catalogs expose tools directly on the next request; with a large catalog, discover_capabilities finds task-facing capabilities and enable_capabilities exposes their authorized tools. discover_tools/enable_tools remain the direct tool interface. capabilityIndex may only name tools already listed in permissions.capabilities.tool. Version 2 manifests remain loadable through the compatibility adapter without v3-only metadata. disable_plugin({id}) releases the instance. Requires/permissions are not expanded automatically.
+enable_plugin({id}) validates and returns registered capability identifiers. Small catalogs expose tools directly on the next request; with a large catalog, discover_tools also returns matching capabilities, and enable_tools accepts either tool names or capability ids to expose their authorized tools. capabilityIndex may only name tools already listed in permissions.capabilities.tool. Version 2 manifests remain loadable through the compatibility adapter without v3-only metadata. disable_plugin({id}) releases the instance. Requires/permissions are not expanded automatically.
 
 Examples: plugin_status({example:'tool'}) returns a complete tested source and manifest.
 Available examples: ${taskPluginExamples.map((item) => item.id).join(', ')}.
@@ -19,7 +19,7 @@ ctx.bus.emit({type,ts:Date.now(),data}); emitAsync; serial; bail; parallel; wate
 ctx.storage.read(name) -> string|null; write(name,string); list(); remove(name);
 ctx.resources.interval(()=>void,milliseconds), timeout, defer(()=>void|Promise<void>), each returns cancel().
 ctx.config.get(key,default); ctx.configWith(values); ctx.watchConfig(key,callback).
-No raw filesystem/process/network/host implementation imports. Pure local modules may import './helper'; type imports from '../../kernel/plugin-sdk' are supported. Only user-approved installed external dependencies are available.
+No raw filesystem/process/network/host implementation imports. Pure local modules may import './helper'; type imports from '../../kernel/plugin-api' are supported. Only user-approved installed external dependencies are available.
 manifest.requires=['base-plugin'] orders scoped dependencies. ctx.inject('service:prices') resolves a registered service; ctx.provide('prices',value) instead uses the exact key 'prices'. Reserved runtime services cannot be replaced in run scope.
 
 command handler may return string or Promise<string>; optional second argument has signal. Command execution defaults to 30s; command.timeoutMs overrides it. Role/provider calls default to 240s. Cancellation is cooperative for trusted host JavaScript. invoke_plugin({kind:'command',name:'upper',args:['ready']}) invokes it.

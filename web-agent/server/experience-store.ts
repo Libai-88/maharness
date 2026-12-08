@@ -90,18 +90,6 @@ export interface FactRun {
   invalidArtifacts: number;
   capabilities: string[];
   conflicts: number;
-  team?: {
-    workOrderId: string;
-    teamCycleId?: string;
-    roleId?: string;
-    contractId?: string;
-    contractStatus?: string;
-    expectedArtifacts: string[];
-    unfinished: string[];
-    evidenceRefs: string[];
-    cachePrefixHash?: string;
-    fallbackReason?: string;
-  };
 }
 
 export interface FactLedger {
@@ -228,7 +216,7 @@ export interface AIUserReview {
   rubricHash?: string;
   evaluationVersion?: number;
   evaluationHash?: string;
-  evaluationPolicy?: import('./organization-store').EvaluationPolicy;
+  evaluationPolicy?: import('./services/experience/evaluation').ReviewEvaluationPolicy;
   verdict: ReviewVerdict;
   dimensions: ReviewDimensionScore[];
   observations: ReviewObservation[];

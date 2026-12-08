@@ -1,5 +1,5 @@
 /**
- * kernel/rules.ts —— 用户规则加载与策略匹配（纯函数，零依赖，可单测）
+ * kernel/rules.ts —— 用户规则加载与策略匹配（纯函数，零依赖，可单测；ADR 0006：跨插件机制，保留内核）
  * 两类规则：
  *  1. 提示规则（prompt）：Markdown 文件，按「全局 → 项目」顺序拼进系统提示词，
  *     全局来自 data/rules/*.md，项目来自 AGENTS.md / CLAUDE.md / .claude/CLAUDE.md / .maharness/rules/*.md；
@@ -10,7 +10,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
-import { matchesGlob } from './fssearch';
+import { matchesGlob } from './glob';
 import type { RuleDescriptor, RuleResolution } from './types';
 
 export const RUNTIME_RULE_TEXT = '运行时不变量：工具授权、审批、取消、预算与安全问题不可被规则文件覆盖。';

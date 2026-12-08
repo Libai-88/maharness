@@ -40,7 +40,9 @@ test('actual default core tool inventory has executable contracts and PowerShell
       const failed = await powershell.handler({ command: "Write-Output 'partial'; exit 7" }, ctx);
       assert.equal(failed.ok, false);
       assert.equal((failed.data as { exitCode: number }).exitCode, 7);
-      assert.equal(failed.failure?.outcome, 'unknown');
+      // 命令已经执行并返回确定退出码：标 applied，让模型拿到错误后自查，
+      // 而不是按“结果未知”直接终止整个 run（Freehand 式 shell 循环的必需行为）。
+      assert.equal(failed.failure?.outcome, 'applied');
       assert.equal((failed.data as { output: string }).output.includes('partial'), true);
       const readOnlyFailed = await powershell.handler({ command: 'Get-Content missing-workbench-eval-file.txt' }, ctx);
       assert.equal(readOnlyFailed.ok, false);

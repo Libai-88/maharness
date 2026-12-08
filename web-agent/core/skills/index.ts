@@ -13,13 +13,11 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync, mkdirSync, type Dirent } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Plugin, ToolContext } from '../../kernel/plugin-sdk';
-import type { AgentHookCtx } from '../../kernel/plugin-sdk';
-import { parseFrontMatter, fmString, fmList, fmMap } from '../../kernel/plugin-sdk';
-import { estimateTokens } from '../../kernel/plugin-sdk';
-import { listSkillBackups, rollbackSkill } from '../../kernel/plugin-sdk';
+import type { AgentHookCtx, Plugin, ToolContext } from '../../kernel/plugin-api';
+import { parseFrontMatter, fmString, fmList, fmMap } from '../../kernel/core-sdk/content';
+import { estimateTokens } from '../../kernel/core-sdk/model';
+import { adminToolDenied, listSkillBackups, rollbackSkill } from '../../kernel/core-sdk/tools';
 import { scoreSkillEntries } from './router';
-import { adminToolDenied } from '../../kernel/plugin-sdk';
 
 const rootDir = fileURLToPath(new URL('../..', import.meta.url));
 const builtinDir = join(rootDir, 'core', 'skills', 'builtin');

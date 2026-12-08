@@ -53,7 +53,7 @@ create_plugin 可以接收 source 字符串，或多文件 files 与 manifest：
 ```ts
 export default {
   id: 'word-count', name: 'Word count', version: '1.0.0',
-  onLoad(ctx: import('../../kernel/plugin-sdk').PluginContext) {
+  onLoad(ctx: import('../../kernel/plugin-api').PluginContext) {
     ctx.register({ kind: 'tool', tool: {
       name: 'count_words', version: '2.0.0', description: 'Count whitespace-separated words.',
       permissions: [], sideEffect: 'none',
@@ -68,7 +68,7 @@ export default {
 };
 ```
 
-id 使用小写字母、数字和连字符，最多 32 字符。源码文件使用插件内相对路径，不传 plugin.json。可导入本地模块与明确批准的包；SDK 类型用 ../../kernel/plugin-sdk 的 type import，不导入宿主实现或其他插件内部文件。纯工具可从 source 推导 manifest，其他能力使用完整清单。`capabilityIndex` 只能引用 `permissions.capabilities.tool` 已授权工具；v2 清单通过兼容适配层运行，但不能声明能力索引。
+id 使用小写字母、数字和连字符，最多 32 字符。源码文件使用插件内相对路径，不传 plugin.json。可导入本地模块与明确批准的包；SDK 类型用 ../../kernel/plugin-api 的 type import，不导入宿主实现或其他插件内部文件。纯工具可从 source 推导 manifest，其他能力使用完整清单。`capabilityIndex` 只能引用 `permissions.capabilities.tool` 已授权工具；v2 清单通过兼容适配层运行，但不能声明能力索引。
 
 ## 能力和调用入口
 
@@ -81,7 +81,7 @@ id 使用小写字母、数字和连字符，最多 32 字符。源码文件使�
 | command | command: {name,description,handler(args:string[])} | invoke_plugin kind=command、name、args |
 | role | role: {id,name,description,systemPrompt,tools?} | invoke_plugin kind=role、name、objective，创建统一子任务 |
 | provider | provider: {id,label,defaultModel,chat} | invoke_plugin kind=provider、name、model、messages；不切换主任务模型 |
-| persona | persona: {id,name,description,content} | 可发现材料，plugin_status 按文件范围读取；不会自动加入 system |
+| persona | persona: {id,name,description,content,activation?} | 可发现材料；activation 可按 tools/toolPrefixes/keywords 条件注入，缺省始终注入 |
 | api | api: {mount,router} | 带任务身份的 API；mount=panel 返回 {title,html} 时诊断可查看 |
 
 permissions.capabilities 按 kind 声明实际名称。requires 是先启用的插件 id 数组；依赖使用当前任务的活动版本。ctx.inject、ctx.on、ctx.watchConfig、ctx.configWith、ctx.register 均受插件资源作用域管理。插件 Provider 的显式请求经模型账本记录；角色委派及网络请求需要相应授权。
@@ -92,7 +92,7 @@ permissions.capabilities 按 kind 声明实际名称。requires 是先启用的�
 
 ```ts
 // 组合工具的 handler；ToolDef 另声明 invokesTools:true、permissions:['workspace.read']。
-async function handler(_args: unknown, tctx: import('../../kernel/plugin-sdk').ToolContext) {
+async function handler(_args: unknown, tctx: import('../../kernel/plugin-api').ToolContext) {
   if (!tctx.invoke) return { ok: false, error: '宿主工具代理不可用' };
   return tctx.invoke('read_file', { path: 'README.md' });
 }

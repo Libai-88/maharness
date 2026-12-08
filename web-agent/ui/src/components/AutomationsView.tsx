@@ -304,7 +304,7 @@ export default function AutomationsView({ onSession }: { onSession: (id: string)
 
   if (!loaded)
     return (
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 p-5 md:p-8">
         <Skeleton className="h-20" />
         <Skeleton className="h-64" />
       </div>
@@ -326,7 +326,7 @@ export default function AutomationsView({ onSession }: { onSession: (id: string)
 
   return (
     <ScrollArea className="min-h-0 flex-1">
-      <main className="mx-auto grid w-full max-w-6xl gap-5 p-4 md:p-6 lg:grid-cols-[.9fr_1.1fr]" data-testid="automations-view">
+      <main className="mx-auto grid w-full max-w-6xl gap-6 p-5 md:p-8 lg:grid-cols-[.9fr_1.1fr]" data-testid="automations-view">
         <Card className="self-start">
           <CardHeader>
             <CardTitle>{editing ? '修改自动化' : '新建自动化'}</CardTitle>
@@ -395,7 +395,7 @@ export default function AutomationsView({ onSession }: { onSession: (id: string)
         <div className="flex flex-col gap-4">
           <header className="flex items-end justify-between gap-3">
             <div>
-              <h1 className="text-xl font-semibold">我的自动化</h1>
+              <h1 className="text-2xl font-semibold tracking-[-0.02em]">我的自动化</h1>
               <p className="mt-1 text-sm text-muted-foreground">手动、定时和文件变化任务都在这里管理。</p>
             </div>
             <Button variant="outline" onClick={() => void load()}>
@@ -404,7 +404,7 @@ export default function AutomationsView({ onSession }: { onSession: (id: string)
             </Button>
           </header>
           {automations.length === 0 && (
-            <Empty>
+            <Empty className="rounded-2xl bg-card/40">
               <EmptyHeader>
                 <CalendarClock />
                 <EmptyTitle>还没有自动化</EmptyTitle>

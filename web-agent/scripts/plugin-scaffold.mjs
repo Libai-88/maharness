@@ -35,7 +35,7 @@ function manifestTemplate(id) {
 
 function sourceTemplate(id) {
   const toolName = `${id}_hello`;
-  return `import type { Plugin } from '../../kernel/plugin-sdk';
+  return `import type { Plugin } from '../../kernel/plugin-api';
 
 export default {
   id: '${id}',

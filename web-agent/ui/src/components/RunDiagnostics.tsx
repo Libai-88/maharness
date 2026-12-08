@@ -15,7 +15,9 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import DOMPurify from 'dompurify';
 import { api } from '../api';
+import { summarizeRun } from '../run-inspector';
 import ExperienceReviewPanel from './ExperienceReviewPanel';
+import RunInspectorSummary from './RunInspectorSummary';
 
 const purposeLabels: Record<string, string> = {
   agent: '主循环',
@@ -149,21 +151,10 @@ export default function RunDiagnostics({ run, onInspect }: { run: RunInfo; onIns
   }, [run.id, run.updatedAt]);
   return (
     <div className="flex min-w-0 flex-col gap-4" data-testid="run-diagnostics">
-      <p className="break-words text-sm">
-        {runLabels[run.status]} · {run.model} · ${run.cost.toFixed(4)}
-        {run.usageStatus === 'unknown' ? '（用量不完整）' : run.usageStatus === 'estimated' ? '（估算）' : ''} · 费用
-        {run.budgetPolicy === 'enforce' ? '硬限制' : '提醒额度'}：{run.budgetUsd === undefined ? '未设置' : `$${run.budgetUsd}`} ·
-        截止时间：{run.deadlineAt === undefined ? '未设置' : new Date(run.deadlineAt).toLocaleString()}
-      </p>
-      <p className="text-sm text-muted-foreground">费用上限与截止时间来自显式任务配置；子任务费用计入同一父任务。</p>
+      <RunInspectorSummary run={run} summary={summarizeRun(run, detail, calls)} />
       {run.origin?.kind === 'automation' && (
         <p className="break-all text-sm">
           来源：自动化 {run.origin.automationId} · 本次运行 {run.origin.occurrenceId}
-        </p>
-      )}
-      {run.origin?.kind === 'society' && (
-        <p className="break-all text-sm">
-          来源：AI 社会任务 {run.origin.societyTaskId} · 调度 {run.origin.scheduleId} · 分工 {run.origin.assignmentContractId}
         </p>
       )}
       <section aria-label="能力选择" className="flex flex-col gap-2">

@@ -6,6 +6,39 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Field, FieldLabel } from '@/components/ui/field';
+import { cn } from '@/lib/utils';
+
+/** 费用 / Token / 验收结论：三枚小徽标，别让它们挤成一串灰字。 */
+export function RunMeta({ run }: { run: RunInfo }) {
+  const cost =
+    run.usageStatus === 'unknown'
+      ? run.cost > 0
+        ? `已知部分 $${run.cost.toFixed(4)}`
+        : '未知'
+      : run.usageStatus
+        ? `$${run.cost.toFixed(4)}${run.usageStatus === 'estimated' ? '（估算）' : ''}`
+        : '待记录';
+  const verdict = verificationLabel(run.verification);
+  const tone =
+    verificationLabel(run.verification).includes('通过') && !verdict.includes('未通过')
+      ? 'bg-brand-highlight text-foreground'
+      : verdict === '尚未验证'
+        ? 'bg-muted/60 text-muted-foreground'
+        : 'bg-destructive/10 text-destructive';
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+      <span className="inline-flex items-center gap-1 rounded-full bg-muted/60 px-2 py-0.5">
+        <span className="text-muted-foreground">费用</span>
+        <span className="font-medium text-foreground/85 tabular-nums">{cost}</span>
+      </span>
+      <span className="inline-flex items-center gap-1 rounded-full bg-muted/60 px-2 py-0.5">
+        <span className="text-muted-foreground">Token</span>
+        <span className="font-medium text-foreground/85 tabular-nums">{run.tokensIn + run.tokensOut}</span>
+      </span>
+      <span className={cn('inline-flex items-center rounded-full px-2 py-0.5', tone)}>{verdict}</span>
+    </div>
+  );
+}
 
 export default function RunControls({
   run,
@@ -21,7 +54,7 @@ export default function RunControls({
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const canRework = !activeRun(run) && !run.parentId && run.origin?.kind !== 'society' && !!run.workOrderId;
+  const canRework = !activeRun(run) && !run.parentId;
   const submit = async (replace: boolean) => {
     if (!message.trim()) return;
     setBusy(true);
@@ -42,18 +75,8 @@ export default function RunControls({
       <AlertTitle>
         {runLabels[run.status]} · {run.model}
       </AlertTitle>
-      <AlertDescription className="flex flex-col gap-2">
-        <p>
-          费用{' '}
-          {run.usageStatus === 'unknown'
-            ? run.cost > 0
-              ? `已知部分 $${run.cost.toFixed(4)}`
-              : '未知'
-            : run.usageStatus
-              ? `$${run.cost.toFixed(4)}${run.usageStatus === 'estimated' ? '（估算）' : ''}`
-              : '待记录'}{' '}
-          · Token {run.tokensIn + run.tokensOut} · {verificationLabel(run.verification)}
-        </p>
+      <AlertDescription className="flex flex-col gap-2 [&_[data-slot=button]]:rounded-full">
+        <RunMeta run={run} />
         {run.billingNotice && <p role="status">{run.billingNotice}</p>}
         {run.billingNotice && !activeRun(run) && (
           <Button

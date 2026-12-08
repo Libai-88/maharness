@@ -57,7 +57,7 @@ function fakeRuntime(): Fake {
   };
   const runtime = {
     env: {
-      store: { runs, organization: {}, peekToolEffect: (_id: string, key: string) => effects.get(key) },
+      store: { runs, peekToolEffect: (_id: string, key: string) => effects.get(key) },
       prepare: () => ({ maxTurns: 30 }),
     },
     publish: (event: RunEvent) => events.push(event),
@@ -192,8 +192,6 @@ describe('recoverCheckpoint', () => {
 
 type ChildFixture = {
   child?: Record<string, unknown>;
-  contractStatus?: string | undefined;
-  role?: Record<string, unknown> | undefined;
   cp?: RunCheckpoint | undefined;
   released?: string[];
   launched?: string[];
@@ -209,9 +207,7 @@ function childRuntime(f: ChildFixture = {}) {
     id: 'child-1',
     tenantId: TENANT,
     status: 'interrupted',
-    assignmentContractId: 'c-1',
     authorization: { workspace: '/w', revision: 1, profile: 'standard', readOnly: false },
-    organizationRoleId: 'role-1',
     principalRole: 'member',
     maxTurns: 30,
     cost: 0,
@@ -239,13 +235,8 @@ function childRuntime(f: ChildFixture = {}) {
     saveCheckpoint: () => undefined,
     peekToolEffect: () => undefined,
   };
-  const organization = {
-    getContract: () => (f.contractStatus === undefined ? { status: 'active' } : { status: f.contractStatus }),
-    getRole: () => f.role,
-    finalizeRun: () => undefined,
-  };
   const runtime = {
-    env: { store: { runs, organization }, prepare: () => ({ maxTurns: 30 }) },
+    env: { store: { runs }, prepare: () => ({ maxTurns: 30 }) },
     publish: (event: RunEvent) => events.push(event),
     launch: (rec: RunRecord) => launched.push(rec.id),
     execution: () => ({ abort: new AbortController(), promise: Promise.resolve() }),
@@ -253,42 +244,23 @@ function childRuntime(f: ChildFixture = {}) {
   return { runtime, released, launched, updated, events, child };
 }
 
-const activeRole = { employment: 'active', authority: { workspace: '/w', profile: 'standard', readOnly: false, allowedTools: [] } };
-
 describe('resumeChildren', () => {
-  test('子任务契约失效时保持中断', async () => {
-    const { runtime, launched, updated } = childRuntime({ contractStatus: 'revoked', role: activeRole });
-    await resumeChildren(runtime, record(), new AbortController().signal);
-    assert.equal(launched.length, 0);
-    assert.equal(updated.length, 0);
-  });
-
-  test('角色停用 → 记录原因并 finalize，不拉起', async () => {
-    const { runtime, launched, updated } = childRuntime({ role: { ...activeRole, employment: 'retired' } });
-    await resumeChildren(runtime, record(), new AbortController().signal);
-    assert.equal(launched.length, 0);
-    assert.deepEqual(updated, ['interrupted']);
-  });
-
   test('分支工作区与父任务不一致 → 不拉起', async () => {
-    const { runtime, launched, updated } = childRuntime({
-      role: activeRole,
-      child: { authorization: { workspace: '/other', revision: 1 } },
-    });
+    const { runtime, launched, updated } = childRuntime({ child: { authorization: { workspace: '/other', revision: 1 } } });
     await resumeChildren(runtime, record(), new AbortController().signal);
     assert.equal(launched.length, 0);
     assert.deepEqual(updated, ['interrupted']);
   });
 
   test('轮数已耗尽 → 不拉起', async () => {
-    const { runtime, launched, updated } = childRuntime({ role: activeRole, cp: checkpoint({ turn: 30 }) });
+    const { runtime, launched, updated } = childRuntime({ cp: checkpoint({ turn: 30 }) });
     await resumeChildren(runtime, record(), new AbortController().signal);
     assert.equal(launched.length, 0);
     assert.deepEqual(updated, ['interrupted']);
   });
 
   test('条件齐备 → 重新排队、拉起并释放预算', async () => {
-    const { runtime, launched, updated, released } = childRuntime({ role: activeRole });
+    const { runtime, launched, updated, released } = childRuntime();
     await resumeChildren(runtime, record(), new AbortController().signal);
     assert.deepEqual(updated, ['queued']);
     assert.deepEqual(launched, ['child-1']);
@@ -296,7 +268,7 @@ describe('resumeChildren', () => {
   });
 
   test('信号已 abort → 不再排队的子任务直接跳过', async () => {
-    const { runtime, launched } = childRuntime({ role: activeRole });
+    const { runtime, launched } = childRuntime();
     const controller = new AbortController();
     controller.abort('parent_cancelled');
     await resumeChildren(runtime, record(), controller.signal);

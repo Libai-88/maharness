@@ -9,9 +9,26 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* 展示衬线只用于品牌 lockup 与少量题眼；正文仍是 Geist，避免整页变成杂志。 */
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("/fonts/instrument-serif-regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("/fonts/instrument-serif-italic.ttf") format("truetype");
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+}
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: "Geist Variable", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-display: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", "Book Antiqua", "Songti SC", "STSong", serif;
+  --font-hand: "Kaiti SC", "STKaiti", "KaiTi", "LXGW WenKai", "Noto Serif SC", serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -50,94 +67,145 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  /* 层级主要靠 1px 边框表达，阴影只做极轻的托底。 */
+  --shadow-2xs: var(--elev-2xs);
+  --shadow-xs: var(--elev-xs);
+  --shadow-sm: var(--elev-sm);
+  --shadow-md: var(--elev-md);
+  --shadow-lg: var(--elev-lg);
+  --shadow-xl: var(--elev-xl);
 }
 
+/* ── 浅色：中性纸白 ─────────────────────────────────────────────
+   近白画布、墨色文字、发丝边框。颜色只保留一个低饱和的绿作状态色，
+   让内容而不是装饰成为页面的主角。 */
 :root {
   --font-sans: "Geist Variable", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
-  --radius: 0.625rem;
-  --background: #f7f7f5;
-  --foreground: #1c1b19;
-  --card: #fdfdfc;
+  --radius: 0.75rem;
+
+  --background: #fafaf9;
+  --foreground: #1b1b19;
+  --card: #ffffff;
   --card-foreground: var(--foreground);
   --popover: #ffffff;
   --popover-foreground: var(--foreground);
-  --secondary: #efede8;
-  --secondary-foreground: #2c2a26;
-  --muted: #f0efeb;
-  --muted-foreground: #5f5b53;
-  --destructive: #b9382d;
-  --border: #e3e0d9;
-  --input: #dedbd3;
-  --sidebar: #f2f1ed;
-  --sidebar-foreground: #262420;
-  --sidebar-accent: #e9e6df;
+  --secondary: #f1f1ee;
+  --secondary-foreground: #262623;
+  --muted: #f4f4f1;
+  --muted-foreground: #6b6b64;
+  --destructive: #b23b32;
+  --border: #e7e7e2;
+  --input: #deded8;
+
+  --sidebar: #f7f7f5;
+  --sidebar-foreground: #2b2b28;
+  --sidebar-accent: #ecece8;
   --sidebar-accent-foreground: var(--foreground);
-  --sidebar-border: #dfdcd4;
-  --brand-primary: #b94727;
-  --brand-secondary: #2e7d64;
-  --brand-accent: #996a20;
-  --brand-on-primary: #fffaf7;
-  --brand-highlight: #f4e7dd;
-  --brand-highlight-soft: #f7eee8;
-  --purple: #6467a8;
+  --sidebar-border: #e8e8e4;
+
+  --brand-primary: #1f1f1d;
+  --brand-secondary: #4f7767;
+  --brand-accent: #9a7a4d;
+  --brand-on-primary: #fbfbfa;
+  --brand-highlight: #ececea;
+  --brand-highlight-soft: #f3f3f0;
+  /* 品牌笔触：陶土、麦秆、苔绿、雨灰。只出现在品牌记号和极少数焦点，不参与正文。 */
+  --brand-coral: #c46f49;
+  --brand-gold: #c29a5e;
+  --brand-moss: #5f7d6a;
+  --brand-slate: #5c7d86;
+  --page-wash-gold: color-mix(in oklab, var(--brand-gold) 10%, transparent);
+  --page-wash-moss: color-mix(in oklab, var(--brand-moss) 9%, transparent);
+  /* 纸面颗粒：很轻，只在空白处被看见，不压字。 */
+  --paper-texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.035'/%3E%3C/svg%3E");
+  /* 计划模式的状态色：低饱和蓝灰，保持区分度但不抢正文。 */
+  --mode-plan: #5f7d8a;
+
+  --elev-2xs: 0 1px 1px rgb(20 20 18 / 0.02);
+  --elev-xs: 0 1px 2px rgb(20 20 18 / 0.03);
+  --elev-sm: 0 2px 8px -4px rgb(20 20 18 / 0.06);
+  --elev-md: 0 10px 28px -22px rgb(20 20 18 / 0.18);
+  --elev-lg: 0 20px 44px -28px rgb(20 20 18 / 0.2);
+  --elev-xl: 0 28px 64px -32px rgb(20 20 18 / 0.22);
+
   color-scheme: light;
 }
 
+/* ── 深色：无光墨面 ─────────────────────────────────────────────
+   不用玻璃折射，靠近黑底色、稍亮的面和 1px 边界分层。 */
 .dark,
 :root[data-theme="dark"] {
-  --background: #141413;
-  --foreground: #f1efe9;
-  --card: #1b1a18;
-  --popover: #211f1c;
-  --secondary: #262420;
-  --secondary-foreground: #f1efe9;
-  --muted: #23211e;
-  --muted-foreground: #a8a299;
-  --destructive: #e06459;
-  --border: #312f2a;
-  --input: #3a3731;
-  --sidebar: #181715;
-  --sidebar-foreground: #ebe8e2;
-  --sidebar-accent: #24221f;
-  --sidebar-border: #2c2a26;
-  --brand-primary: #e06d48;
-  --brand-secondary: #71ab91;
-  --brand-accent: #c2a467;
-  --brand-on-primary: #1d0d08;
-  --brand-highlight: #3a2b24;
-  --brand-highlight-soft: #2d2520;
-  --purple: #9295c7;
+  --background: #0c0c0d;
+  --foreground: #f1f1ed;
+  --card: #151517;
+  --popover: #19191c;
+  --secondary: #202023;
+  --secondary-foreground: #f1f1ed;
+  --muted: #1c1c1f;
+  --muted-foreground: #9a9a94;
+  --destructive: #e06a5e;
+  --border: color-mix(in oklab, #ffffff 9%, transparent);
+  --input: color-mix(in oklab, #ffffff 13%, transparent);
+
+  --sidebar: #0a0a0b;
+  --sidebar-foreground: #e8e8e3;
+  --sidebar-accent: #1e1e21;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: color-mix(in oklab, #ffffff 7%, transparent);
+
+  --brand-primary: #ecece8;
+  --brand-secondary: #7fb39d;
+  --brand-accent: #c0a377;
+  --brand-on-primary: #161616;
+  --brand-highlight: #262629;
+  --brand-highlight-soft: #1e1e21;
+  --brand-coral: #e0946e;
+  --brand-gold: #d6b078;
+  --brand-moss: #8fb8a2;
+  --brand-slate: #8eb0ba;
+  --page-wash-gold: color-mix(in oklab, var(--brand-gold) 6%, transparent);
+  --page-wash-moss: color-mix(in oklab, var(--brand-moss) 5%, transparent);
+  --paper-texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.045'/%3E%3C/svg%3E");
+  --mode-plan: #8fb0bd;
+
+  --elev-2xs: 0 1px 1px rgb(0 0 0 / 0.35);
+  --elev-xs: 0 1px 2px rgb(0 0 0 / 0.4);
+  --elev-sm: 0 2px 10px -6px rgb(0 0 0 / 0.55);
+  --elev-md: 0 12px 30px -22px rgb(0 0 0 / 0.7);
+  --elev-lg: 0 22px 48px -28px rgb(0 0 0 / 0.75);
+  --elev-xl: 0 30px 68px -32px rgb(0 0 0 / 0.8);
+
   color-scheme: dark;
 }
 
 :root[data-brand="ink"] {
-  --brand-primary: #3e3d3a;
-  --brand-secondary: #696964;
-  --brand-accent: #7d776d;
-  --brand-highlight: #ece9e2;
-  --brand-highlight-soft: #f2f0eb;
+  --brand-primary: #4a443c;
+  --brand-secondary: #777268;
+  --brand-accent: #8a7d6a;
+  --brand-highlight: #eae7df;
+  --brand-highlight-soft: #f1efe9;
 }
 :root[data-theme="dark"][data-brand="ink"] {
-  --brand-primary: #d8d3ca;
-  --brand-secondary: #aaa59b;
-  --brand-accent: #b0a79d;
-  --brand-highlight: #34312c;
-  --brand-highlight-soft: #2a2824;
+  --brand-primary: #d8d1c6;
+  --brand-secondary: #aaa398;
+  --brand-accent: #b6a78f;
+  --brand-highlight: #322f2a;
+  --brand-highlight-soft: #282622;
 }
 :root[data-brand="moss"] {
-  --brand-primary: #477553;
-  --brand-secondary: #3f8274;
-  --brand-accent: #96713a;
-  --brand-highlight: #e7efe4;
-  --brand-highlight-soft: #eff4ed;
+  --brand-primary: #416b4d;
+  --brand-secondary: #3d7a6d;
+  --brand-accent: #8d6c3d;
+  --brand-highlight: #e6eee3;
+  --brand-highlight-soft: #eef3ec;
 }
 :root[data-theme="dark"][data-brand="moss"] {
-  --brand-primary: #79ab88;
-  --brand-secondary: #63a998;
-  --brand-accent: #c2a467;
-  --brand-highlight: #26332a;
-  --brand-highlight-soft: #202b24;
+  --brand-primary: #82b591;
+  --brand-secondary: #6aab9a;
+  --brand-accent: #c7aa73;
+  --brand-highlight: #253228;
+  --brand-highlight-soft: #1f2a23;
 }
 
 :root {
@@ -152,19 +220,8 @@
   --chart-1: var(--primary);
   --chart-2: var(--brand-secondary);
   --chart-3: var(--brand-accent);
-  --chart-4: var(--purple);
+  --chart-4: var(--mode-plan);
   --chart-5: var(--muted-foreground);
-  --bg-deep: var(--background);
-  --bg-panel: var(--card);
-  --bg-elev: var(--popover);
-  --bg-input: var(--muted);
-  --text-1: var(--foreground);
-  --text-2: var(--foreground);
-  --text-3: var(--muted-foreground);
-  --text-4: var(--muted-foreground);
-  --teal: var(--brand-secondary);
-  --orange: var(--brand-accent);
-  --red: var(--destructive);
 }
 
 @layer base {
@@ -173,8 +230,116 @@
   }
   body {
     @apply bg-background text-foreground;
+    background-image:
+      radial-gradient(64rem 38rem at 12% -12%, var(--page-wash-gold), transparent 68%),
+      radial-gradient(52rem 34rem at 96% 6%, var(--page-wash-moss), transparent 72%), var(--paper-texture);
+    background-size:
+      auto,
+      auto,
+      160px 160px;
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  @media (max-width: 640px) {
+    body {
+      background-attachment: scroll;
+    }
   }
   html {
     @apply font-sans;
+    scrollbar-color: color-mix(in oklab, var(--foreground) 16%, transparent) transparent;
   }
+  ::selection {
+    background: color-mix(in oklab, var(--foreground) 14%, transparent);
+  }
+  /* 细滚动条：内容不被一条灰轨子抢视线 */
+  * {
+    scrollbar-width: thin;
+  }
+  /* 原生文件选择器：别让浏览器默认的灰按钮破坏整体观感 */
+  input[type="file"] {
+    font-size: 0.8125rem;
+    color: var(--muted-foreground);
+  }
+  input[type="file"]::file-selector-button {
+    margin-right: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: var(--card);
+    color: var(--secondary-foreground);
+    padding: 0.375rem 0.875rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 150ms ease;
+  }
+  input[type="file"]::file-selector-button:hover {
+    background: var(--secondary);
+  }
+}
+
+/* ── 品牌与表面 ───────────────────────────────────────────────
+   扁平不是把一切都磨平：留白、字体对比、一个笔触记号和很轻的纸面层次，
+   比给每张卡都加阴影更接近 Freehand 的克制。 */
+.workspace-canvas {
+  background-color: transparent;
+  background-image:
+    radial-gradient(76rem 42rem at 6% -14%, var(--page-wash-gold), transparent 66%),
+    radial-gradient(56rem 34rem at 100% 0%, var(--page-wash-moss), transparent 72%);
+  background-attachment: fixed;
+}
+@media (max-width: 640px) {
+  .workspace-canvas {
+    background-attachment: scroll;
+  }
+}
+
+.sidebar-surface {
+  background-image: linear-gradient(180deg, color-mix(in oklab, var(--brand-gold) 3.5%, transparent), transparent 24%);
+}
+
+[data-sidebar="menu-button"][data-active="true"] {
+  background-image: linear-gradient(92deg, color-mix(in oklab, var(--brand-gold) 13%, var(--sidebar-accent)), var(--sidebar-accent) 68%);
+}
+
+[data-slot="tabs"][data-orientation="vertical"] [data-slot="tabs-trigger"]::after {
+  background: linear-gradient(180deg, var(--brand-gold), var(--brand-moss));
+}
+
+.hero-halo {
+  background:
+    radial-gradient(50% 58% at 34% 46%, color-mix(in oklab, var(--brand-gold) 10%, transparent), transparent 78%),
+    radial-gradient(42% 54% at 70% 56%, color-mix(in oklab, var(--brand-moss) 8%, transparent), transparent 80%);
+  filter: blur(26px);
+}
+.dark .hero-halo {
+  opacity: 0.62;
+}
+
+.surface-sheet {
+  background-image: linear-gradient(180deg, color-mix(in oklab, #ffffff 92%, var(--brand-gold) 2%), var(--card));
+  box-shadow:
+    0 24px 60px -46px rgb(35 28 20 / 0.42),
+    0 1px 0 rgb(255 255 255 / 0.8) inset;
+}
+.dark .surface-sheet {
+  background-image: linear-gradient(180deg, color-mix(in oklab, var(--card) 92%, #ffffff 2%), var(--card));
+  box-shadow:
+    0 24px 64px -42px rgb(0 0 0 / 0.8),
+    0 1px 0 rgb(255 255 255 / 0.045) inset;
+}
+
+/* 卡片仍以纸面为主，只留一层几乎看不见的托底，避免整页像贴纸拼平。 */
+[data-slot="card"] {
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.65) inset,
+    0 16px 40px -38px rgb(38 30 20 / 0.38);
+}
+.dark [data-slot="card"] {
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.035) inset,
+    0 16px 40px -34px rgb(0 0 0 / 0.9);
 }

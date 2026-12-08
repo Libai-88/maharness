@@ -44,7 +44,6 @@ export function useApprovals(opts: {
   activeIdRef.current = activeId;
   // 已提示过"审批超时作废"的 id（否则每秒重复插系统消息）
   const expiredNotifiedRef = useRef(new Set<string>());
-
   /**
    * 合并一条挂起。已存在时**只补齐缺失字段**（凭据/时限），不整条替换——
    * 同一 id 会先后从三个来源到达（先 SSE 后清单、或反之），整条替换会把先到的
@@ -60,31 +59,41 @@ export function useApprovals(opts: {
         name: incoming.name ?? cur.name,
         summary: incoming.summary ?? cur.summary,
         sessionId: incoming.sessionId ?? cur.sessionId,
+        runId: incoming.runId ?? cur.runId,
+        parentRunId: incoming.parentRunId ?? cur.parentRunId,
+        approvalSource: incoming.approvalSource ?? cur.approvalSource,
         createdAt: incoming.createdAt ?? cur.createdAt,
         expiresAt: incoming.expiresAt ?? cur.expiresAt,
         approvalToken: incoming.approvalToken ?? cur.approvalToken,
       };
-      if (
-        next === cur ||
-        (next.name === cur.name &&
-          next.summary === cur.summary &&
-          next.sessionId === cur.sessionId &&
-          next.createdAt === cur.createdAt &&
-          next.expiresAt === cur.expiresAt &&
-          next.approvalToken === cur.approvalToken)
-      )
-        return prev;
+      // 只比本 hook 维护的字段；重复事件直接返回原状态。
+      if ((Object.keys(next) as (keyof ApprovalItem)[]).every((k) => next[k] === cur[k])) return prev;
       const out = prev.slice();
       out[i] = next;
       return out;
     });
   }, []);
 
-  /** 来源 1：会话 SSE */
+  /** 来源 1：会话 SSE（run 事件流已补 runId / parentRunId / approvalSource，直接带入归属） */
   const onApprovalRequired = useCallback(
-    (id: string, name: string, summary: string, approvalToken?: string) => {
+    (
+      id: string,
+      name: string,
+      summary: string,
+      approvalToken?: string,
+      meta?: Pick<ApprovalItem, 'runId' | 'parentRunId' | 'approvalSource' | 'createdAt'>,
+    ) => {
       if (!id) return;
-      merge({ id, name, summary, approvalToken });
+      merge({
+        id,
+        name,
+        summary,
+        approvalToken,
+        runId: meta?.runId,
+        parentRunId: meta?.parentRunId,
+        approvalSource: meta?.approvalSource,
+        createdAt: meta?.createdAt,
+      });
     },
     [merge],
   );
@@ -112,16 +121,7 @@ export function useApprovals(opts: {
         const byId = new Map(kept.map((a) => [a.id, a]));
         for (const p of r.pending) {
           const known = byId.get(p.id);
-          byId.set(p.id, {
-            id: p.id,
-            name: p.name,
-            summary: p.summary,
-            sessionId: p.sessionId,
-            createdAt: p.createdAt,
-            expiresAt: p.expiresAt,
-            // 本地没有凭据时才用清单补上（本地那份可能更新鲜）
-            approvalToken: known?.approvalToken ?? p.approvalToken,
-          });
+          byId.set(p.id, { ...p, approvalToken: known?.approvalToken ?? p.approvalToken });
         }
         return [...byId.values()];
       });

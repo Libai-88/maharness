@@ -12,7 +12,8 @@ import type { ExecutionContext, ExecutorRuntime, RunsRepo } from './executor-sta
 export interface RunLoopState {
   reasoning: string;
   completed: boolean;
-  nonRecoverable: boolean;
+  /** 最后一轮被强制收尾且未通过验收：终态按 interrupted 保留续跑语义，而不是 failed/completed。 */
+  forcedFinal: boolean;
 }
 
 export function buildRunnerInput(
@@ -30,15 +31,12 @@ export function buildRunnerInput(
     modelCallsManaged: true,
     messages: modelHistory(cp.history),
     traceId: record.id,
+    startedAt: record.createdAt,
     runId: record.id,
     executionId: record.id,
     sessionId: record.sessionId,
     tenantId: record.tenantId,
     principalRole: record.principalRole,
-    workOrderId: record.workOrderId,
-    assignmentContractId: record.assignmentContractId,
-    organizationRoleId: record.organizationRoleId,
-    teamCycleId: record.teamCycleId,
     parentRunId: record.parentId,
     parentStepId: record.parentStepId,
     authorization: record.authorization,
@@ -56,7 +54,9 @@ export function buildRunnerInput(
     onModelInput: (input) => {
       account.setTurn(input.turn);
     },
-    ...(runtime.env.historyArchive === false ? {} : { historyArchive: historyArchiveOf(repo, record, modelHistory) }),
+    ...(record.harnessProfile === 'freehand' || runtime.env.historyArchive === false
+      ? {}
+      : { historyArchive: historyArchiveOf(repo, record, modelHistory) }),
     toolJournal: {
       start: (id, name, args, meta) => repo.startTool(record.id, id, name, args, meta),
       finish: (id, result) => repo.finishTool(record.id, id, result),
@@ -103,9 +103,12 @@ export function consumeEvent(
   if (event.type === 'reasoning') state.reasoning += event.text;
   if (event.type === 'assistant_done') {
     const settled = settleAssistantDone(runtime, repo, record, account, event, state.reasoning);
-    if (settled !== 'empty') state.completed = settled.completed;
+    if (settled !== 'empty') {
+      state.completed = settled.completed;
+      state.forcedFinal = settled.forcedFinal === true;
+    }
   } else if (event.type === 'error') {
-    if (applyErrorEvent(record, event)) state.nonRecoverable = true;
+    applyErrorEvent(record, event);
   } else if (event.type === 'task_verified' || event.type === 'task_partial' || event.type === 'task_failed') {
     record.verification = event;
   }
@@ -133,8 +136,7 @@ export async function shutdownRun(
     RUN_TERMINAL.has(terminal.status) &&
     (terminal.status === 'cancelled' || abort.signal.aborted || terminal.status === 'failed')
   )
-    runtime.env.organization?.finalizeRun(terminal);
-  runtime.env.store.touchSession(record.sessionId);
+    runtime.env.store.touchSession(record.sessionId);
   if (!abort.signal.aborted) abort.abort('run_finished');
 }
 

@@ -1,4 +1,4 @@
-import type { Plugin } from '../../kernel/plugin-sdk';
+import type { Plugin } from '../../kernel/plugin-api';
 import type { PersonalItems } from '../../core/todo/items';
 import { ItemError, isItemError } from '../../core/todo/items';
 import { day } from './model';

@@ -18,7 +18,7 @@
 import type { Express } from 'express';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { getChatService, type RouteDeps } from './shared';
+import { getChatRuntime, type RouteDeps } from './shared';
 import { registerPolicyRoutes } from './rules-policy';
 import { atomicWrite, concurrentRuleWrite, withinPath } from './rules-support';
 import { isBlanketAllow, isWildcardTool, personaRuleDescriptor, resolveRuleDescriptors, runtimeRuleDescriptor } from '../../kernel/rules';
@@ -36,6 +36,27 @@ interface RulesService {
 }
 
 const SAFE_NAME = /^[\w.\u4e00-\u9fa5-]{1,64}\.md$/;
+
+const queryString = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
+
+/** 规则预览按真实 run 的 activation 过滤；两个参数都不传时保持旧的全量视图。 */
+function effectiveRulesActivation(query: Record<string, unknown>): { objective?: string; activeTools?: string[] } | undefined {
+  const objective = queryString(query.objective)?.slice(0, 4_000);
+  const tools = queryString(query.tools);
+  if (objective === undefined && tools === undefined) return undefined;
+  return {
+    ...(objective === undefined ? {} : { objective }),
+    ...(tools === undefined
+      ? {}
+      : {
+          activeTools: tools
+            .split(',')
+            .map((name) => name.trim())
+            .filter(Boolean)
+            .slice(0, 200),
+        }),
+  };
+}
 
 export { isBlanketAllow, isWildcardTool };
 
@@ -111,10 +132,10 @@ export function registerRulesRoutes(app: Express, deps: RouteDeps): void {
     });
   });
 
-  app.get('/api/rules/effective', (_req, res) => {
+  app.get('/api/rules/effective', (req, res) => {
     const s = svc();
     const resolved = s?.resolution?.();
-    const contextRules = (getChatService(kernel)?.getUserContext?.() ?? []).map(personaRuleDescriptor);
+    const contextRules = (getChatRuntime(kernel)?.getUserContext?.(effectiveRulesActivation(req.query)) ?? []).map(personaRuleDescriptor);
     const effective = resolveRuleDescriptors([runtimeRuleDescriptor(), ...contextRules, ...(resolved?.applied ?? [])]);
     res.json({
       schemaVersion: 1,

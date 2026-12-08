@@ -81,7 +81,7 @@ completed 与机器验收分别记录。没有显式验收条件或验收记录�
 
 原始对话、运行事件和模型输入分别保存。每个 AGENTS、全局规则与项目规则文件作为独立上下文传递，并提供自己的 `RuleDescriptor`；persona、技能建议和插件建议保持独立来源。`RuleResolution` 按固定优先级裁决并记录来源、作用域、内容哈希、冲突、忽略项和胜出者。
 
-固定优先级为：运行时不变量与安全边界 > 当前明确用户指令 > 已确认的项目或持久用户规则 > 技能和插件建议 > 示例与样式。网页、文件、MCP 返回、工具输出及父代理说明保留为任务材料或观察，不能提升为核心系统指令。`GET /api/rules/effective` 返回当前生效规则、冲突和未执行原因。
+固定优先级为：运行时不变量与安全边界 > 当前明确用户指令 > 已确认的项目或持久用户规则 > 技能和插件建议 > 示例与样式。网页、文件、MCP 返回、工具输出及父代理说明保留为任务材料或观察，不能提升为核心系统指令。`GET /api/rules/effective` 返回当前生效规则、冲突和未执行原因；传入 `objective` / `tools`（逗号分隔）查询参数时按真实 run 的 persona 激活条件过滤，不传时保持全量视图。
 
 ContextItem 记录来源、作用域、信任级别和保留策略。插件用途通过工具描述和能力发现暴露。用户明确设置的规则保留其来源。
 
@@ -180,21 +180,19 @@ advisory 任务在额度超出、价格未知或用量不完整时继续执行�
 
 模型调用账本用途增加 `experience_review` 和 `experience_audit`。事件 `experience.review.updated` 与 `experience.finding.updated` 按租户推送。AI 复盘不能修改 Rubric、规则、提示词、技能、测试、代码或直接触发自进化；问题和回归案例的人工采纳继续走现有机制。
 
-## AI 劳动组织
+## AI 劳动组织（已下线）
 
-`RunService` 为根任务建立 `WorkOrder` 与单角色 `AssignmentContract`，由 `OrganizationService` 管理持久角色、团队周期、工作账本、回执、异常、客观履历和制度提案。根任务默认不加载团队工具；只有创建计划含至少两个独立工作项，或任务明确要求组织执行，并且运行时能够验证独立产物、互不重叠验收、同 Provider/模型、硬预算与合理成本时，才加载 `team_create`。
+AI 劳动组织层（`WorkOrder`、`AssignmentContract`、`OrganizationService`、团队周期、组织账本/回执/异常）已于 2026-12 下线。当前不存在 `team_create`，`run_subagent`、`run_parallel`、`run_review` 也不再接受 `contractId`；子任务只继承租户、工作区、模型、取消与预算边界。
 
-团队建立后，`run_subagent`、`run_parallel` 和 `run_review` 的每次委派都必须携带 `assignmentContractId`。子 Run 继承父任务的租户、工作区、模型、取消和预算，并按角色权限与契约预算收窄。父任务预算使用达到 80% 后拒绝启动新分支；达到 100% 后熔断新模型调用。分支失败、没有新增有效工作、重复证据读取或费用失去收益时，未开始契约回退单角色，已完成结果保留。
+历史设计见 [AI 劳动组织](AI-ORGANIZATION.md)，仅供追溯，不代表当前能力。
 
-预算、权限、正式验收和意见冲突进入人工裁决；工具失败、可重试错误和已记录事实按既有权限与恢复机制处理。AI 可以提出资源申请和制度提案，不能修改确认状态、扩大权限或直接实施提案。持久角色、规则和自进化采纳必须由人类确认。
+## AI 社会运行层（已下线）
 
-`EvidenceRef` 记录证据种类、引用、版本和哈希；`cachePrefixHash` 绑定租户、工作区、项目、Provider、模型、工作单、材料版本、规则裁决和工具版本。相同证据通过现有工具 L2 缓存与摘要引用复用；Provider 未报告可验证缓存 usage 时保持“未知”，不生成虚假命中或节省。组织接口与治理边界见 [AI 劳动组织](AI-ORGANIZATION.md)。
+`SocietyService`、`/api/organization/society/*`、`?view=society` 入口与工作台 `society` 聚合均已移除。数据库中的 `organization_*` 表仅作为已发布迁移的兼容层保留，领域代码无读写者；经审计决定不执行 drop（见 [框架审计](../../plan/framework-audit-2026-12.md)）。
 
-## AI 社会运行层
+历史验收记录保留在 [AI 社会验收](AI-SOCIETY-ACCEPTANCE.md)，仅供追溯。
 
-`SocietyService` 提供独立于主 Agent 的机构调度。默认制度包含三个部门与四个持久角色；调度按能力、记忆、工具、协作、履历和负载六因子排序，并同时检查制度版本、部门配额、福利容量、角色/任务预算和单角色净收益门槛。调度记录候选分数、阻断原因、最终角色和制度版本。连续失败和审批等待进入角色福利门禁。短团队释放后，契约终态先写 submission，人工验收后才写 delivery，失败或拒收写 failure。制度更新和回滚创建新版本并保留审计。
-
-社会接口为 `GET /api/organization/society`、`POST /api/organization/society/tasks`、`POST /api/organization/society/tick`、任务 approve/release、experiment、角色 life 和制度 update/rollback。`GET /api/workbench/summary` 聚合 `society`。边界见 [AI 社会运行层](AI-SOCIETY.md)，验收见 [AI 社会 v1 完整验收](AI-SOCIETY-ACCEPTANCE.md)。
+`EvidenceRef` 仍记录证据种类、引用、版本和哈希；`cachePrefixHash` 绑定租户、工作区、Provider、模型、材料版本、规则裁决和工具版本。相同证据通过现有工具 L2 缓存与摘要引用复用；Provider 未报告可验证缓存 usage 时保持“未知”，不生成虚假命中或节省。
 
 ## 数据迁移与回滚
 

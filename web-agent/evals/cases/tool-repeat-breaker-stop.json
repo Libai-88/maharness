@@ -1,0 +1,57 @@
+{
+  "name": "tool-repeat-breaker-stop",
+  "description": "harness 熔断：连续 3 次同工具、同参数、同结果 → 停止，不再发起第 4 次模型调用",
+  "sandbox": {
+    "files": {}
+  },
+  "messages": [{ "role": "user", "content": "请帮我查看 no-such-file.txt 并处理其中的任务" }],
+  "requests": [
+    {
+      "chunks": [
+        {
+          "type": "tool_call",
+          "toolCall": {
+            "id": "call_f1",
+            "type": "function",
+            "function": { "name": "read_file", "arguments": "{\"path\":\"no-such-file.txt\"}" }
+          }
+        },
+        { "type": "usage", "input": 120, "output": 20 },
+        { "type": "done" }
+      ]
+    },
+    {
+      "chunks": [
+        {
+          "type": "tool_call",
+          "toolCall": {
+            "id": "call_f2",
+            "type": "function",
+            "function": { "name": "read_file", "arguments": "{\"path\":\"no-such-file.txt\"}" }
+          }
+        },
+        { "type": "usage", "input": 200, "output": 20 },
+        { "type": "done" }
+      ]
+    },
+    {
+      "chunks": [
+        {
+          "type": "tool_call",
+          "toolCall": {
+            "id": "call_f3",
+            "type": "function",
+            "function": { "name": "read_file", "arguments": "{\"path\":\"no-such-file.txt\"}" }
+          }
+        },
+        { "type": "usage", "input": 280, "output": 20 },
+        { "type": "done" }
+      ]
+    }
+  ],
+  "expect": {
+    "toolSequence": ["read_file", "read_file", "read_file"],
+    "llmCalls": 3,
+    "noErrors": false
+  }
+}

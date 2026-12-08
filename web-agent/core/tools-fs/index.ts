@@ -22,7 +22,7 @@ import {
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve, relative } from 'node:path';
 import { spawn } from 'node:child_process';
-import type { CacheLike, Plugin, ToolContext, ToolResult, TraceLike } from '../../kernel/plugin-sdk';
+import type { CacheLike, Plugin, ToolContext, ToolResult, TraceLike } from '../../kernel/plugin-api';
 import {
   contractArtifactPath,
   resolveInSandbox,
@@ -30,10 +30,10 @@ import {
   isDeniedReadPath,
   readTextSmart,
   isApprovalRequiredWritePath,
-} from '../../kernel/plugin-sdk';
-import type { ReadResult } from '../../kernel/plugin-sdk';
-import {
   matchesGlob,
+  type ReadResult,
+} from '../../kernel/core-sdk/content';
+import {
   grepFiles,
   sliceLines,
   applyEdits,
@@ -42,9 +42,9 @@ import {
   directoryFingerprint,
   fileFingerprint,
   treeFingerprint,
-} from '../../kernel/plugin-sdk';
-import type { EditOp } from '../../kernel/plugin-sdk';
-import { reviewPluginWrite } from '../../kernel/plugin-sdk';
+} from './fssearch';
+import type { EditOp } from './fssearch';
+import { reviewPluginWrite } from '../../kernel/core-sdk/plugins';
 
 export { resolveInSandbox, isProtectedWritePath, isDeniedReadPath, readTextSmart };
 export type { ReadResult };
@@ -735,8 +735,16 @@ export default {
           } catch (error) {
             return { ok: false, error: error instanceof Error ? error.message : String(error) };
           }
-          mkdirSync(resolve(file, '..'), { recursive: true });
-          atomicWrite(file, args.content);
+          try {
+            mkdirSync(resolve(file, '..'), { recursive: true });
+            atomicWrite(file, args.content);
+          } catch (error) {
+            return {
+              ok: false,
+              error: `写入失败（${relative(tctx.sandboxRoot, file)}）：${error instanceof Error ? error.message : String(error)}`,
+              failure: { code: 'WRITE_TARGET_INVALID', retryable: false, outcome: 'not_started' },
+            };
+          }
           tctx.quota?.invalidate?.();
           invalidateFileCaches(tctx);
           const relPath = relative(tctx.sandboxRoot, file);

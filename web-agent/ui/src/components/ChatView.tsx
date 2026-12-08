@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ApprovalItem, ChatMessage, CheckpointInfo, PlanState, TodoCard } from '../types';
 import { buildChatTimeline } from '../chat/model';
 import { useChatComposer } from '../hooks/useChatComposer';
+import { approvalOwnerLabel } from '../approval-owner';
 import { AGENT_NAME, approvalHead, money, sys, tidySentence } from '../voice';
 import ChatThread from './chat/ChatThread';
 import LegacyCheckpoint from './LegacyCheckpoint';
@@ -133,7 +134,6 @@ export default function ChatView({
   }, [approvals.length]);
 
   useEffect(() => () => window.clearTimeout(patTimerRef.current), []);
-
   const resend = useCallback(
     (text: string) => {
       if (text.trim() && !streaming) onSend(text);
@@ -184,7 +184,7 @@ export default function ChatView({
   return (
     <section aria-label="聊天" className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {(providerAuthFailed || role || (checkpoint?.exists && !streaming) || budgetHit) && (
-        <div className="mx-auto flex w-full max-w-3xl min-w-0 max-h-[min(18dvh,10rem)] shrink-0 flex-col gap-2 overflow-y-auto px-4 pt-3 sm:px-6">
+        <div className="mx-auto flex w-full max-w-3xl min-w-0 max-h-[min(18dvh,10rem)] shrink-0 flex-col gap-2 overflow-y-auto px-5 pt-3 sm:px-8">
           {providerAuthFailed && (
             <Alert title={providerAuthFailed.lastError}>
               <IconLock />
@@ -291,11 +291,13 @@ export default function ChatView({
                 <ItemContent className="min-w-0">
                   <ItemTitle className="flex-wrap">
                     {approvalHead(approval.name).title} · {approvalHead(approval.name).sub}
-                    {typeof approval.createdAt === 'number' && (
+                    {(approvalOwnerLabel(approval) || typeof approval.createdAt === 'number') && (
                       <Badge variant="secondary" className="font-normal">
-                        {nowTick - approval.createdAt < 60_000
-                          ? `等了 ${Math.max(1, Math.round((nowTick - approval.createdAt) / 1000))} 秒`
-                          : `等了 ${Math.floor((nowTick - approval.createdAt) / 60_000)} 分钟`}
+                        {approvalOwnerLabel(approval)}
+                        {typeof approval.createdAt === 'number' &&
+                          (nowTick - approval.createdAt < 60_000
+                            ? `等了 ${Math.max(1, Math.round((nowTick - approval.createdAt) / 1000))} 秒`
+                            : `等了 ${Math.floor((nowTick - approval.createdAt) / 60_000)} 分钟`)}
                         {typeof approval.expiresAt === 'number' && approval.expiresAt > nowTick
                           ? ` · 还剩 ${Math.max(1, Math.ceil((approval.expiresAt - nowTick) / 60_000))} 分钟`
                           : ''}
@@ -333,7 +335,6 @@ export default function ChatView({
             ))}
           </ItemGroup>
         )}
-
         {(plan || todos.length > 0) && (
           <div className="min-w-0">
             <Trace data-testid="goal-plan">

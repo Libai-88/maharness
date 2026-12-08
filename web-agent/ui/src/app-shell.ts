@@ -39,7 +39,6 @@ export function dingOnce() {
 export function preloadSecondaryViews() {
   void import('./components/FilesView');
   void import('./components/WorkbenchView');
-  void import('./components/SocietyView');
   void import('./components/AutomationsView');
   void import('./components/PluginsView');
   void import('./components/StatsView');

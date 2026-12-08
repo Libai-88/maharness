@@ -13,11 +13,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import BrandMark from '@/brand/BrandMark';
+import BrandStroke from '@/brand/BrandStroke';
+import BrandWordmark from '@/brand/BrandWordmark';
 import type { Session } from '../types';
 import { AGENT_NAME, APP_VERSION, chatTime, displayTitle, previewOf } from '../voice';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
@@ -68,7 +68,6 @@ export const BUILTIN_TABS: TabDef[] = [
   { key: 'chat', label: '会话', icon: <MessageCircle /> },
   { key: 'files', label: '文件', icon: <Folder /> },
   { key: 'workbench', label: '工作台', icon: <BriefcaseBusiness /> },
-  { key: 'society', label: 'AI 社会', icon: <ListChecks /> },
   { key: 'automations', label: '自动化', icon: <CalendarClock /> },
 ];
 
@@ -220,13 +219,7 @@ export default memo(function Sidebar({
     if (editingId === s.id) {
       return (
         <SidebarMenuItem key={s.id}>
-          <div className="flex min-h-14 items-center gap-2.5 rounded-md px-2 py-2">
-            <span
-              className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-accent text-sidebar-accent-foreground"
-              aria-hidden
-            >
-              <BrandMark size={18} />
-            </span>
+          <div className="flex min-h-[56px] items-center gap-2 rounded-lg px-3 py-2.5">
             <Input
               className="min-w-0 flex-1"
               aria-label="重命名会话"
@@ -266,7 +259,10 @@ export default memo(function Sidebar({
         <SidebarMenuButton
           isActive={managing ? selected.has(s.id) : active}
           size="lg"
-          className={cn('h-auto min-h-14 items-start gap-2.5 py-2 pr-8', managing && 'pl-9')}
+          className={cn(
+            'h-auto min-h-[56px] items-start gap-2.5 rounded-lg px-3 py-2.5 pr-9 data-[active=true]:bg-sidebar-accent',
+            managing && 'pl-9',
+          )}
           onClick={() => {
             if (managing) toggleSelect(s.id);
             else {
@@ -291,25 +287,17 @@ export default memo(function Sidebar({
           title={s.title || '新会话'}
           aria-current={active ? 'page' : undefined}
         >
-          {!managing && (
-            <span
-              className="relative flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-accent text-sidebar-accent-foreground"
-              aria-hidden
-            >
-              <BrandMark size={18} />
-              {unread && <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full border-2 border-sidebar bg-primary" />}
+          <span className="flex min-w-0 flex-1 flex-col gap-1 text-left">
+            <span className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-[14px] font-medium tracking-[-0.01em]">{displayTitle(s.title)}</span>
+              {unread && <span className="size-1.5 shrink-0 rounded-full bg-[var(--brand-secondary)]" role="img" aria-label="未读" />}
+              <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{chatTime(s.updatedAt)}</span>
             </span>
-          )}
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
-            <span className="flex items-baseline gap-2">
-              <span className="min-w-0 flex-1 truncate text-[13px] font-medium tracking-[-0.01em]">{displayTitle(s.title)}</span>
-              <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">{chatTime(s.updatedAt)}</span>
-            </span>
-            <span className="min-h-4 truncate text-[11px] leading-4 text-foreground/70">
+            <span className="min-h-4 truncate text-[12px] leading-5 text-muted-foreground">
               {typing ? (
                 <span className="text-sidebar-foreground">{AGENT_NAME}正在输入…</span>
               ) : preview ? (
-                <span className={cn(s.lastRole === 'user' && 'text-foreground/65')}>{preview}</span>
+                <span>{preview}</span>
               ) : s.role ? (
                 <span>{s.role} 接手了</span>
               ) : modeText ? (
@@ -352,14 +340,14 @@ export default memo(function Sidebar({
   };
 
   return (
-    <SidebarRoot collapsible="offcanvas" className="border-r border-sidebar-border">
-      <SidebarHeader className="h-16 flex-row items-center gap-2.5 px-3">
-        <div className="flex size-9 items-center justify-center overflow-hidden rounded-xl bg-[#fff8ed] shadow-sm ring-1 ring-black/5">
-          <BrandMark size={30} />
-        </div>
+    <SidebarRoot collapsible="offcanvas" className="sidebar-surface border-r border-sidebar-border">
+      <SidebarHeader className="h-14 flex-row items-center gap-2.5 px-4">
+        <BrandStroke size={28} />
         <div className="min-w-0">
-          <div className="truncate text-[15px] font-semibold tracking-[-0.02em]">maharness</div>
-          <div className="text-[11px] text-muted-foreground">Agent workspace</div>
+          <div className="truncate">
+            <BrandWordmark className="text-[27px]" />
+          </div>
+          <div className="mt-1 text-[9px] leading-none tracking-[0.16em] text-muted-foreground uppercase">Agent workspace</div>
         </div>
       </SidebarHeader>
 
@@ -387,9 +375,10 @@ export default memo(function Sidebar({
 
         <SidebarGroup>
           <SidebarGroupLabel>对话</SidebarGroupLabel>
-          <div className="flex gap-2 px-2 pb-2">
+          <div className="flex gap-2 px-3 pb-2">
             <Button
-              className="flex-1 justify-start"
+              variant="secondary"
+              className="h-9 flex-1 justify-start rounded-lg bg-sidebar-accent px-3.5 text-sm text-sidebar-accent-foreground shadow-none hover:bg-sidebar-accent/80"
               disabled={managing}
               onClick={() => {
                 onCreate();
@@ -402,6 +391,7 @@ export default memo(function Sidebar({
             <Button
               variant="outline"
               size="icon"
+              className="size-9 rounded-lg bg-transparent"
               onClick={() => {
                 if (managing) exitManage();
                 else setManaging(true);
@@ -465,7 +455,7 @@ export default memo(function Sidebar({
         )}
       </SidebarContent>
 
-      <SidebarFooter className="border-t border-sidebar-border p-2">
+      <SidebarFooter className="border-t border-sidebar-border p-3">
         {managing ? (
           <div className="flex gap-2">
             <Button variant="outline" size="sm" className="flex-1" onClick={doBatchArchive} disabled={!selected.size}>
@@ -482,11 +472,12 @@ export default memo(function Sidebar({
           </div>
         ) : (
           <>
-            <div className="mb-2 flex items-center justify-between px-0.5">
-              <Badge variant="secondary" className="h-5 rounded-md px-1.5 text-[10px] font-medium text-muted-foreground">
+            <div className="mb-2.5 flex items-center justify-between px-1 text-[11px] text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-1.5 rounded-full bg-[var(--brand-secondary)]" />
                 {pluginRunning} 个插件运行中
-              </Badge>
-              <span className="font-mono text-[10px] text-muted-foreground">v{version ?? APP_VERSION}</span>
+              </span>
+              <span className="font-mono">v{version ?? APP_VERSION}</span>
             </div>
             <SidebarMenu>
               <SidebarMenuItem>

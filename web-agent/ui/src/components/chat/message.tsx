@@ -2,17 +2,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { ChatMessage, ToolStep } from '../../types';
 import { isSubagentTool, subagentLabel } from '../../types';
-import {
-  AGENT_ID,
-  AGENT_NAME,
-  describeToolOutcome,
-  money,
-  stepLine,
-  sys,
-  tidySentence,
-  toolDisplayName,
-  toolOutcomeText,
-} from '../../voice';
+import { AGENT_NAME, describeToolOutcome, money, stepLine, sys, tidySentence, toolDisplayName, toolOutcomeText } from '../../voice';
 import type { ChatPart, ChatRun } from '../../chat/model';
 import Markdown from '../Markdown';
 import BrandMark, { BRAND_MARK_SRC } from '@/brand/BrandMark';
@@ -366,7 +356,6 @@ function ReasoningTrace({ part }: { part: Extract<ChatPart, { kind: 'reasoning' 
         <TraceLine status={part.streaming ? 'running' : undefined}>
           <TraceIcon>{part.streaming ? <Spinner className="size-3.5" /> : <IconBrain />}</TraceIcon>
           <TraceTitle>{part.streaming ? '正在思考' : '思考过程'}</TraceTitle>
-          <TraceDescription>{open ? '收起' : '展开'}</TraceDescription>
         </TraceLine>
       </TraceCollapsibleTrigger>
       <TraceCollapsibleContent>
@@ -517,7 +506,7 @@ export function UserMessage({
     <>
       <Message align="end">
         <MessageContent className="min-w-0 items-end">
-          <Bubble align="end" variant="muted" className="max-w-[86%]">
+          <Bubble align="end" variant="secondary" className="max-w-[82%]">
             <MessageMenu message={message} canResend={canResend} onResend={onResend} onQuote={onQuote} onRemove={onRemove}>
               <BubbleContent data-testid="msg-bubble-user" tabIndex={0} aria-label="你发送的消息，按 Enter 打开操作菜单">
                 <span className="whitespace-pre-wrap">{message.content}</span>
@@ -578,14 +567,14 @@ export const AssistantRun = memo(function AssistantRun({
       <Message align="start" className={cn('min-w-0')}>
         <MessageAvatar
           className={cn(
-            'mt-0.5 self-start transition-transform group-has-data-[slot=message-footer]/message:translate-y-0',
+            'mt-0.5 size-6 min-w-6 self-start rounded-full transition-transform group-has-data-[slot=message-footer]/message:translate-y-0',
             patted && 'animate-bounce',
           )}
           onDoubleClick={onPat}
           title="双击拍一拍"
         >
           <Avatar size="sm">
-            <AvatarImage src={BRAND_MARK_SRC} alt="" className="bg-[#fff8ed] p-0.5" />
+            <AvatarImage src={BRAND_MARK_SRC} alt="" className="bg-transparent p-0" />
             <AvatarFallback>
               <BrandMark size={14} />
             </AvatarFallback>
@@ -593,13 +582,13 @@ export const AssistantRun = memo(function AssistantRun({
         </MessageAvatar>
         <MessageContent className="min-w-0">
           <MessageHeader className="gap-2">
-            <span>{AGENT_ID}</span>
-            <Badge variant="outline">{modelTag || 'AI'}</Badge>
+            <span className="text-[13px] font-medium text-foreground">{AGENT_NAME}</span>
+            <span className="font-mono text-[11px] font-normal text-muted-foreground">{modelTag || 'AI'}</span>
             {!run.streaming && run.cached && (
-              <Badge variant="secondary">
-                <IconBolt />
+              <span className="inline-flex items-center gap-0.5 text-[11px] font-normal text-muted-foreground">
+                <IconBolt size={11} />
                 秒回
-              </Badge>
+              </span>
             )}
           </MessageHeader>
 
@@ -614,7 +603,7 @@ export const AssistantRun = memo(function AssistantRun({
                   data-testid="msg-bubble-assistant"
                   tabIndex={0}
                   aria-label={`${AGENT_NAME}的消息，按 Enter 打开操作菜单`}
-                  className="w-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                  className="w-full outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
                 >
                   <MessageContentText text={text.text} />
                 </BubbleContent>

@@ -7,8 +7,8 @@
  *       默认只读工具白名单（子代理不改世界，只侦查与计算），轮数由委派参数控制。
  */
 import { randomUUID } from 'node:crypto';
-import { makeRunner } from '../../kernel/plugin-sdk';
-import type { Plugin, ProviderDef, ToolContext, ToolDef } from '../../kernel/plugin-sdk';
+import { makeRunner } from '../../kernel/core-sdk/runtime';
+import type { Plugin, ProviderDef, ToolContext, ToolDef } from '../../kernel/plugin-api';
 
 /** 只读白名单：子代理默认只能侦查世界，不能改变世界。
  *  M4 防递归：不含 run_subagent/run_parallel——子代理不得再开子代理
@@ -163,14 +163,10 @@ export default {
             tools: { type: 'string', enum: ['read', 'all'], description: '工具白名单：read=只读（默认），all=全部工具' },
             maxTurns: { type: 'integer', minimum: 1, maximum: 24, description: '最大轮数（默认 12）' },
             plugins: { type: 'array', items: { type: 'string' }, description: '显式继承的父任务活动插件 ID；需要 tools=all 和写入授权' },
-            contractId: { type: 'string', description: '团队模式下由 team_create 返回的分工契约 ID' },
           },
           required: ['objective'],
         },
-        async handler(
-          args: { objective?: string; tools?: string; maxTurns?: number; plugins?: string[]; contractId?: string },
-          tctx: ToolContext,
-        ) {
+        async handler(args: { objective?: string; tools?: string; maxTurns?: number; plugins?: string[] }, tctx: ToolContext) {
           const objective = String(args.objective ?? '').trim();
           if (!objective) return { ok: false, error: '缺少 objective' };
           if (objective.length > 800) return { ok: false, error: 'objective 过长（≤800 字符）' };
@@ -183,7 +179,6 @@ export default {
                 maxTurns,
                 instructions: SUB_SYSTEM_PROMPT,
                 plugins: args.plugins,
-                ...(args.contractId ? { assignmentContractId: args.contractId } : {}),
               },
               tctx.signal,
             );
@@ -195,7 +190,6 @@ export default {
               data: { ...result, subagentCost: { cost: result.cost, tokensIn: result.tokensIn, tokensOut: result.tokensOut } },
             };
           }
-
           // 复用主代理的 provider 配置（chat 服务第一个启用的 provider；反应性注入保持新鲜）
           const route = chatSvc?.routeForTask?.(
             objective,
@@ -205,7 +199,6 @@ export default {
           const provider = route?.provider ?? chatSvc?.providers?.[0];
           if (!provider) return { ok: false, error: 'chat 服务不可用（未配置 LLM Provider 或对话引擎未加载），无法委派子代理' };
           const model = route?.model ?? provider.defaultModel;
-
           const allTools = ctx.kernel.plugins
             .capabilities('tool')
             .map((c) => c.tool)
@@ -249,6 +242,8 @@ export default {
               systemPrompt: withUserRules(SUB_SYSTEM_PROMPT),
               tools,
               traceId,
+              runId: tctx.runId,
+              approvalSource: 'subagent',
               maxTurns,
               parentStepId: tctx.stepId, // span 树：子代理全部步骤挂到 run_subagent 工具步骤下
               signal: tctx.signal,
@@ -360,11 +355,10 @@ export default {
           properties: {
             target: { type: 'string', description: '要审查的产出内容或说明（≤2000 字符；涉及文件时给出路径，审查者会自己读取核验）' },
             criteria: { type: 'string', description: '可选：审查标准（默认：正确性与需求符合度）' },
-            contractId: { type: 'string', description: '团队模式下由 team_create 返回的分工契约 ID' },
           },
           required: ['target'],
         },
-        async handler(args: { target?: string; criteria?: string; contractId?: string }, tctx: ToolContext) {
+        async handler(args: { target?: string; criteria?: string }, tctx: ToolContext) {
           const target = String(args.target ?? '').trim();
           if (!target) return { ok: false, error: '缺少 target' };
           if (target.length > 2000) return { ok: false, error: 'target 过长（≤2000 字符）；文件内容请用路径引用，审查者会自己读取' };
@@ -375,7 +369,6 @@ export default {
                 tools: 'read',
                 maxTurns: 8,
                 instructions: REVIEWER_SYSTEM_PROMPT,
-                ...(args.contractId ? { assignmentContractId: args.contractId } : {}),
               },
               tctx.signal,
             );

@@ -1,7 +1,10 @@
 /**
- * server/routes/chat-service.ts —— 对话能力层的端口解析与热刷新
- * server 不直接 import core/chat：这里只按服务接口解析"当前激活的提供者"，并把 DB 里的
- * Provider / 人设热刷新进去。解析不到就返回 undefined，由调用方给出可读错误。
+ * server/http/chat-service.ts —— 对话能力层的宿主端口与热刷新
+ *
+ * server 不直接 import core/chat：这里只暴露路由真正需要的窄端口。
+ * - ChatRuntimePort：请求路径上的 providers / prompt / context / approvals / compact / annotate；
+ * - ChatAdminPort：启动与热刷新用的 setProviders / setPersonas。
+ * 对话插件的策略常量、任务路由与检查点校验留在插件内部，不再穿过宿主边界。
  */
 import type { Kernel } from '../../kernel';
 import type { LLMMessage, ModelCapability, ProviderDef, ToolDef } from '../../kernel/types';
@@ -14,43 +17,80 @@ import type { Store } from '../db';
 /** 刷新对话 Provider 所需的最小读取面（端口化后由 ProviderStore 结构性满足） */
 export type ProviderChatSource = Pick<Store, 'listProviders' | 'listModels' | 'getProvider'>;
 
-export interface ChatService {
-  providers: ProviderDef[];
-  setProviders: (cfgs: ProviderConfig[]) => void;
-  setPersonas: (list: { name: string; content: string }[]) => void;
-  getSystemPrompt: () => string;
-  getRuntimePrompt?: () => string;
-  getUserContext?: () => LLMMessage[];
-  /** 挂起审批清单（可按会话过滤）：刷新页面后审批卡原位复原 */
-  listApprovals: (
-    sessionId?: string,
-  ) => { id: string; name: string; summary: string; args?: unknown; sessionId?: string; createdAt: number; expiresAt: number }[];
-  // 对话能力层共享方法（server 经服务接口访问，不直接 import core/chat 实现——
-  // 接口与 core/chat/index.ts 导出的 service 对象保持一致）
-  compactHistory: (history: LLMMessage[], maxTokens: number, opts?: CompactOptions) => Promise<CompactResult>;
-  annotateToolDef: (t: ToolDef) => ToolDef;
-  routeForTask: (
-    taskText: string,
-    routing: Record<string, string>,
-    providers: ProviderDef[],
-  ) =>
-    | {
-        provider: ProviderDef;
-        model: string;
-        reason: string;
-        candidates: { providerId: string; model: string; score?: number; accepted: boolean; reasons: string[] }[];
-      }
-    | undefined;
-  MODE_PROMPTS: Record<string, string>;
-  ROLE_READONLY_TOOLS: ReadonlySet<string>;
-  validateCheckpointHistory: (
-    history: { role: string; content: string | null; tool_calls?: unknown; tool_call_id?: string }[],
-  ) => string | null;
+/** 只透传 run 目标与首轮工具名，不让 server 依赖 core/chat 的内部类型。 */
+type PersonaActivationContext = { objective?: string; activeTools?: readonly string[] };
+
+export interface PendingApproval {
+  id: string;
+  name: string;
+  summary: string;
+  args?: unknown;
+  sessionId?: string;
+  runId?: string;
+  parentRunId?: string;
+  approvalSource?: 'subagent' | 'parallel';
+  createdAt: number;
+  expiresAt: number;
 }
 
-export function getChatService(kernel: Kernel): ChatService | undefined {
-  // 共效应解析（v2）：依赖注册表按 key 解析，只返回 ACTIVE 提供者的绑定——比扫描能力表更直接
-  return kernel.plugins.resolveService('service:chat') as ChatService | undefined;
+/**
+ * 对话运行时端口：路由真正需要的读取/执行面。
+ *
+ * `getPrompt` 把 chat 内部的 system/runtime prompt 合并成一个宿主可见的语义；
+ * 路由不再知道两个 prompt 的存在，也不再拿到对话插件的策略常量。
+ */
+export interface ChatRuntimePort {
+  readonly providers: ProviderDef[];
+  getPrompt: () => string;
+  getUserContext?: (activation?: PersonaActivationContext) => LLMMessage[];
+  listApprovals: (sessionId?: string) => PendingApproval[];
+  compactHistory: (history: LLMMessage[], maxTokens: number, opts?: CompactOptions) => Promise<CompactResult>;
+  annotateToolDef: (t: ToolDef) => ToolDef;
+}
+
+/** 对话管理端口：只用于启动/热刷新，不进入请求路径。 */
+export interface ChatAdminPort {
+  setProviders: (cfgs: ProviderConfig[]) => void;
+  setPersonas: (list: { name: string; content: string }[]) => void;
+}
+
+interface ChatBackend extends ChatAdminPort {
+  providers: ProviderDef[];
+  getSystemPrompt: () => string;
+  getRuntimePrompt?: () => string;
+  getUserContext?: (activation?: PersonaActivationContext) => LLMMessage[];
+  listApprovals: (sessionId?: string) => PendingApproval[];
+  compactHistory: (history: LLMMessage[], maxTokens: number, opts?: CompactOptions) => Promise<CompactResult>;
+  annotateToolDef: (t: ToolDef) => ToolDef;
+}
+
+function resolveChatBackend(kernel: Kernel): ChatBackend | undefined {
+  return kernel.plugins.resolveService('service:chat') as ChatBackend | undefined;
+}
+
+export function getChatRuntime(kernel: Kernel): ChatRuntimePort | undefined {
+  const chat = resolveChatBackend(kernel);
+  if (!chat) return undefined;
+  const readUserContext = chat.getUserContext;
+  return {
+    get providers() {
+      return chat.providers;
+    },
+    getPrompt: () => chat.getRuntimePrompt?.() ?? chat.getSystemPrompt(),
+    getUserContext: readUserContext ? (activation) => readUserContext.call(chat, activation) : undefined,
+    listApprovals: (sessionId) => chat.listApprovals(sessionId),
+    compactHistory: (history, maxTokens, opts) => chat.compactHistory(history, maxTokens, opts),
+    annotateToolDef: (tool) => chat.annotateToolDef(tool),
+  };
+}
+
+export function getChatAdmin(kernel: Kernel): ChatAdminPort | undefined {
+  const chat = resolveChatBackend(kernel);
+  if (!chat) return undefined;
+  return {
+    setProviders: (cfgs) => chat.setProviders(cfgs),
+    setPersonas: (list) => chat.setPersonas(list),
+  };
 }
 
 /**
@@ -64,7 +104,7 @@ export function getRunner(kernel: Kernel): AgentLoop | undefined {
 
 /** 用 DB 中的启用 Provider 刷新对话服务（热生效，无需重启）；一并带上协议与模型能力 */
 export function refreshChatProviders(kernel: Kernel, store: ProviderChatSource): void {
-  const chat = getChatService(kernel);
+  const chat = getChatAdmin(kernel);
   if (!chat) return;
   const rows = store.listProviders().filter((r) => r.enabled);
   const allModels = store.listModels();
@@ -114,7 +154,7 @@ function capabilitiesOf(providerId: string, defaultModel: string, rows: ReturnTy
 
 /** 用 DB 中的启用人设刷新对话服务（L1 层，热生效） */
 export function refreshChatPersonas(kernel: Kernel, store: Store): void {
-  const chat = getChatService(kernel);
+  const chat = getChatAdmin(kernel);
   if (!chat) return;
   const rows = store.listPersonas().filter((r) => r.enabled);
   chat.setPersonas(rows.map((r) => ({ name: r.name, content: r.content })));
