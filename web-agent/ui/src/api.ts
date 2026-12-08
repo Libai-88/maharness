@@ -309,7 +309,7 @@ export const sessionApi = {
 export interface CommandResult {
   ok: boolean;
   type?: 'action' | 'message';
-  data?: { action?: string; mode?: string; provider?: string; model?: string; text?: string };
+  data?: { action?: string; mode?: string; provider?: string; model?: string; text?: string; roleReset?: boolean };
   error?: string;
 }
 

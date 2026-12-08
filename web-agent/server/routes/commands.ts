@@ -17,6 +17,15 @@ const BUILTIN_COMMANDS: [string, string, string][] = [
   ['model', '<名称>', '切换模型（如 /model deepseek-chat）'],
 ];
 
+/** 按 Provider 标识/名称或已启用模型名解析 /model 参数 */
+function resolveModel(providers: NonNullable<ReturnType<typeof getChatRuntime>>['providers'] | undefined, arg: string) {
+  const provider = providers?.find((x) => x.id === arg || x.label.toLowerCase() === arg.toLowerCase());
+  if (provider) return { provider, model: provider.defaultModel };
+  return providers
+    ?.flatMap((x) => (x.models ?? []).filter((m) => m.enabled).map((m) => ({ provider: x, model: m.modelId })))
+    .find((x) => x.model === arg);
+}
+
 export function registerCommandRoutes(app: Express, deps: RouteDeps): void {
   const { kernel, store } = deps;
 
@@ -69,10 +78,10 @@ export function registerCommandRoutes(app: Express, deps: RouteDeps): void {
         if (!sessionId) return fail('缺少会话');
         if (!store.getSession(sessionId, tenantIdOf(req))) return fail('会话不存在', 404);
         const chat = getChatRuntime(kernel);
-        const p = chat?.providers.find((x) => x.defaultModel === arg || x.label === arg.toUpperCase() || x.id === arg);
-        if (!p) return fail(`未找到模型: ${arg}（用 /help 查看，或查看右上角模型列表）`);
-        store.updateSession(sessionId, { model: p.defaultModel });
-        return res.json({ ok: true, type: 'action', data: { action: 'set_model', provider: p.id, model: p.defaultModel } });
+        const hit = resolveModel(chat?.providers, arg);
+        if (!hit) return fail(`未找到模型: ${arg}（用 /help 查看，或查看右上角模型列表）`);
+        store.updateSession(sessionId, { model: hit.model, provider: hit.provider.id });
+        return res.json({ ok: true, type: 'action', data: { action: 'set_model', provider: hit.provider.id, model: hit.model } });
       }
       default: {
         const cmd = kernel.plugins.capabilities('command').find((c) => c.command.name === name);

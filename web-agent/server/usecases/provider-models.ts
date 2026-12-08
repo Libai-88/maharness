@@ -5,6 +5,7 @@ import { assertProviderBaseUrl } from '../http/security';
 import { refreshChatProviders } from '../http/chat-service';
 import { UsecaseError } from './error';
 import { capabilitiesOfPulled, fetchProviderModels, isConcurrentStoreWrite, PROTOCOLS } from './provider-support';
+import { priceOf } from './provider-price';
 import type { ProviderDeps } from './providers';
 import type { ProviderProtocol, PulledModel } from './provider-support';
 
@@ -90,8 +91,8 @@ export function updateModelProfile(deps: ProviderDeps, providerId: string, query
         vision: body.vision === undefined ? prev.vision : body.vision ? 1 : 0,
         tools: body.tools === undefined ? prev.tools : body.tools ? 1 : 0,
         reasoning: body.reasoning === undefined ? prev.reasoning : body.reasoning ? 1 : 0,
-        priceIn: body.priceIn === undefined ? prev.priceIn : Number(body.priceIn),
-        priceOut: body.priceOut === undefined ? prev.priceOut : Number(body.priceOut),
+        priceIn: body.priceIn === undefined ? prev.priceIn : priceOf(body.priceIn, '输入价格'),
+        priceOut: body.priceOut === undefined ? prev.priceOut : priceOf(body.priceOut, '输出价格'),
         enabled: body.enabled === undefined ? prev.enabled : body.enabled ? 1 : 0,
         source: 'manual',
         latencyMs: body.latencyMs === undefined ? prev.latencyMs : Number(body.latencyMs) || null,

@@ -64,7 +64,6 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
   const [inputHist, setInputHist] = useState<string[]>([]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const histIdxRef = useRef(-1);
-
   useEffect(() => {
     commandsApi
       .list()
@@ -86,7 +85,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
       input.startsWith('/')
         ? commands.filter((command) => {
             const query = input.slice(1).toLowerCase();
-            return !query || command.name.startsWith(query) || query.startsWith(command.name);
+            return !query || command.name.startsWith(query);
           })
         : [],
     [commands, input],
@@ -95,8 +94,8 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
   const submit = useCallback(
     (textOverride?: string) => {
       const text = (textOverride ?? input).trim();
-      if (!text || streaming || uploading || !sessionKey) return;
-      const full = quote ? `【引用 ${quote.author}】\n${quote.text}\n\n${text}` : text;
+      if (!text || streaming || uploading || (!sessionKey && !text.startsWith('/'))) return;
+      const full = text.startsWith('/') || !quote ? text : `【引用 ${quote.author}】\n${quote.text}\n\n${text}`; // 命令不带引用
       if (textOverride === undefined && text) {
         setInputHist((previous) => [text, ...previous].slice(0, 30));
         histIdxRef.current = -1;
@@ -105,10 +104,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
       setQuote(null);
       setCmdOpen(false);
       setEmojiOpen(false);
-      onSend(
-        full,
-        materials.map(({ id, version }) => ({ id, version })),
-      );
+      onSend(full, text.startsWith('/') ? undefined : materials.map(({ id, version }) => ({ id, version })));
       setMaterials([]);
     },
     [input, onSend, quote, streaming, sessionKey, materials, uploading],
@@ -144,6 +140,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
     (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
       if (event.nativeEvent.isComposing || event.keyCode === 229) return;
       if (cmdOpen && matched.length > 0) {
+        const selected = matched[Math.min(cmdIdx, matched.length - 1)];
         if (event.key === 'ArrowDown') {
           event.preventDefault();
           setCmdIdx((index) => (index + 1) % matched.length);
@@ -161,12 +158,12 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
         }
         if (event.key === 'Tab') {
           event.preventDefault();
-          applyCommand(matched[cmdIdx], false);
+          applyCommand(selected, false);
           return;
         }
         if (event.key === 'Enter' && !event.shiftKey) {
           event.preventDefault();
-          applyCommand(matched[cmdIdx]);
+          applyCommand(selected);
           return;
         }
       }

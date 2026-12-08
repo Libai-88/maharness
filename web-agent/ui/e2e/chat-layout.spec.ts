@@ -156,6 +156,105 @@ test('斜杠命令支持方向键和 Tab，选择后焦点保留在消息框', a
   expect(requests).toHaveLength(0);
 });
 
+test('斜杠命令结果收窄时不会执行越界候选', async ({ page }) => {
+  await setup(page);
+  const input = page.getByRole('textbox', { name: '消息', exact: true });
+  await input.fill('/');
+  await input.press('ArrowDown');
+  await input.fill('/h');
+  await expect(page.getByRole('option', { name: /\/help/ })).toBeVisible();
+  await input.press('Tab');
+  await expect(input).toHaveValue('/help ');
+});
+
+test('引用消息时执行斜杠命令不会把引用前缀带进命令', async ({ page }) => {
+  await setup(page);
+  const requests = await mockReply(page);
+  await page.route('**/api/commands', (route) => route.fulfill({ json: { ok: true, type: 'message', data: { text: '可用命令：/help' } } }));
+  await page.getByTestId('msg-bubble-assistant').last().click({ button: 'right' });
+  await page.getByTestId('menu-quote').click();
+  await expect(page.getByTestId('quote-bar')).toBeVisible();
+  const input = page.getByRole('textbox', { name: '消息', exact: true });
+  await input.fill('/help');
+  await expect(page.getByRole('option', { name: /\/help/ })).toBeVisible();
+  await input.press('Enter');
+  await expect(page.getByText('可用命令：/help')).toBeVisible();
+  await expect(page.getByTestId('msg-bubble-user')).toHaveCount(1);
+  await expect(page.getByTestId('quote-bar')).toHaveCount(0);
+  expect(requests).toHaveLength(0);
+});
+
+test('带参数的斜杠命令带引用时仍按命令执行', async ({ page }) => {
+  await setup(page);
+  const requests = await mockReply(page);
+  await page.route('**/api/commands', (route) =>
+    route.fulfill({ json: { ok: true, type: 'action', data: { action: 'set_model', provider: 'demo', model: 'other' } } }),
+  );
+  await page.getByTestId('msg-bubble-assistant').last().click({ button: 'right' });
+  await page.getByTestId('menu-quote').click();
+  const input = page.getByRole('textbox', { name: '消息', exact: true });
+  await input.fill('/model');
+  await expect(page.getByRole('option', { name: /\/model/ })).toBeVisible();
+  await input.press('Tab');
+  await expect(input).toHaveValue('/model ');
+  await input.pressSequentially('other');
+  await input.press('Enter');
+  await expect(page.getByText('换用 other 来想事情')).toBeVisible();
+  await expect(page.getByTestId('msg-bubble-user')).toHaveCount(1);
+  await expect(page.getByTestId('quote-bar')).toHaveCount(0);
+  expect(requests).toHaveLength(0);
+});
+
+test('没有活动会话时斜杠命令仍可执行', async ({ page }) => {
+  await setup(page, []);
+  await page.route('**/api/sessions', (route) => route.fulfill({ json: [] }));
+  await page.reload();
+  await expect(page.getByTestId('chat-welcome')).toBeVisible();
+  let body: Record<string, unknown> | undefined;
+  await page.route('**/api/commands', (route) => {
+    body = route.request().postDataJSON() as Record<string, unknown>;
+    return route.fulfill({ json: { ok: true, type: 'message', data: { text: '可用命令：/help' } } });
+  });
+  const input = page.getByRole('textbox', { name: '消息', exact: true });
+  await input.fill('/help');
+  await input.press('Enter');
+  await expect(page.getByText('可用命令：/help')).toBeVisible();
+  expect(body).toMatchObject({ input: '/help', sessionId: '' });
+});
+
+test('删除当前会话后自动切到剩余会话，不把状态留在已删除会话', async ({ page }) => {
+  await setup(page);
+  let deleted = false;
+  await page.route('**/api/sessions/chat-layout-0', (route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback();
+    deleted = true;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.getByRole('button', { name: '管理会话 设计核对' }).click();
+  await page.getByRole('menuitem', { name: '删除', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: '删除', exact: true }).click();
+  expect(deleted).toBe(true);
+  await expect(page.locator('[aria-current="page"]')).toContainText('历史对话');
+  await expect(page.getByRole('button', { name: '管理会话 设计核对' })).toHaveCount(0);
+});
+
+test('切换回普通模式时同步清除会话接管角色', async ({ page }) => {
+  await setup(page);
+  let patched: Record<string, unknown> | undefined;
+  await page.route('**/api/sessions/chat-layout-0', (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    patched = route.request().postDataJSON() as Record<string, unknown>;
+    return route.fulfill({ json: { ...sessions[0], ...patched } });
+  });
+  await page.getByRole('combobox', { name: '会话模式' }).click();
+  await page.getByRole('option', { name: '计划模式' }).click();
+  await expect.poll(() => patched?.mode).toBe('plan');
+  await page.getByRole('combobox', { name: '会话模式' }).click();
+  await page.getByRole('option', { name: '普通模式' }).click();
+  await expect.poll(() => patched?.mode).toBe('normal');
+  expect(patched?.role).toBe('');
+});
+
 test('流式活动共用 Trace，滚动阅读历史后可回到最新', async ({ page }) => {
   await setup(page, history(12));
   await mockLiveTaskEvents(page);

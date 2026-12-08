@@ -27,6 +27,7 @@ import type {
 import { toolActivityLabel } from './types';
 // 演出重建：DB 行 → 界面消息（刷新前后同一形态）；文案中心：所有系统话术统一出口
 import { collectMembers, replayMessages } from './replay';
+import { resolveSessionModel } from './chat/modelSelection';
 import { humanizeError, sys } from './voice';
 import {
   type Brand,
@@ -46,6 +47,15 @@ import { toast } from 'sonner';
 import { applyFavicon } from './brand/favicon';
 import AppView from './components/AppView';
 
+function roleResetOf(value: unknown) {
+  return value === true ? { role: '' } : {};
+}
+
+function sessionModePatch(mode: string) {
+  return { mode, ...roleResetOf(mode === 'normal') };
+}
+
+const sendTarget = (t: string, a: string | null) => (t.trim() && (a || t.trim().startsWith('/')) ? (a ?? '') : null);
 export default function App() {
   const initialView = viewFromLocation();
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -81,8 +91,8 @@ export default function App() {
   useEffect(() => {
     setPendingInference(null);
     const session = sessions.find((item) => item.id === activeId);
-    const match = models.find((m) => m.model === session?.model && (!session?.provider || m.provider === session.provider));
-    if (match) setSel({ provider: match.provider, model: match.model });
+    const resolved = activeId ? resolveSessionModel(session, models) : null;
+    if (activeId) setSel(resolved);
   }, [activeId, sessions, models]);
   // 与后端的常驻事件连接状态：断了要看得见（旧版"实时"灯常亮，数据其实早就不动了）
   const [liveState, setLiveState] = useState<'open' | 'down'>('open');
@@ -214,14 +224,6 @@ export default function App() {
     }
     applyFavicon();
   }, [brand, theme]);
-
-  // 供应商被删除后清理当前选择（防止已删除的 provider 残留在模型下拉/会话里）
-  useEffect(() => {
-    if (sel?.provider && !providers.some((p) => p.id === sel.provider)) {
-      setSel(models.length ? splitModelId(models[0].id) : null);
-    }
-    // 仅在 providers 变化时校正；sel 变化不触发，避免抖动
-  }, [providers]);
 
   // 初始加载
   useEffect(() => {
@@ -414,20 +416,18 @@ export default function App() {
         return;
       }
       toast.success('会话已删除');
-      setSessions((prev) => {
-        const next = prev.filter((s) => s.id !== id);
-        if (activeId === id) {
-          if (next.length) void selectSession(next[0].id);
-          else {
-            setActiveId(null);
-            setMessages([]);
-            clearTraceSteps();
-            traceIdsRef.current.clear();
-            setPlan(null);
-          }
+      const next = sessionsRef.current.filter((s) => s.id !== id);
+      setSessions(next);
+      if (activeId === id) {
+        if (next.length) void selectSession(next[0].id);
+        else {
+          setActiveId(null);
+          setMessages([]);
+          clearTraceSteps();
+          traceIdsRef.current.clear();
+          setPlan(null);
         }
-        return next;
-      });
+      }
     },
     [activeId, selectSession, clearTraceSteps],
   );
@@ -458,9 +458,10 @@ export default function App() {
       if (!ids.length) return;
       try {
         const r = await sessionApi.batchRemove(ids);
-        setSessions(await sessionApi.list());
+        const latest = await sessionApi.list();
+        setSessions(latest);
         if (activeId && ids.includes(activeId)) {
-          const next = sessions.filter((s) => !ids.includes(s.id));
+          const next = latest.filter((s) => !ids.includes(s.id));
           if (next.length) void selectSession(next[0].id);
           else {
             setActiveId(null);
@@ -475,7 +476,7 @@ export default function App() {
         toast.error(`批量删除失败：${err instanceof Error ? err.message : String(err)}`);
       }
     },
-    [activeId, sessions, selectSession, clearTraceSteps],
+    [activeId, selectSession, clearTraceSteps],
   );
 
   /** 批量归档（未归档的标记归档） */
@@ -506,8 +507,8 @@ export default function App() {
     async (mode: string) => {
       if (!activeId) return;
       try {
-        await sessionApi.update(activeId, { mode });
-        setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, mode } : s)));
+        await sessionApi.update(activeId, sessionModePatch(mode));
+        setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, ...sessionModePatch(mode) } : s)));
         const label = mode === 'plan' ? '计划模式' : mode === 'goal' ? '目标模式' : '普通模式';
         toast.success(`已切换到${label}`);
       } catch (err) {
@@ -526,16 +527,20 @@ export default function App() {
         if (!first) return;
         x = { provider: first.provider, model: first.model };
       }
+      const previous = sel;
       setSel(x);
       if (activeId) {
         try {
           await sessionApi.update(activeId, { model: x.model, provider: x.provider });
+          // 本地会话行同步新模型；否则下一次 sessions 刷新会把顶栏拉回旧值。
+          setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, model: x.model, provider: x.provider } : s)));
         } catch (err) {
+          setSel(previous);
           toast.error(`模型切换失败：${err instanceof Error ? err.message : String(err)}`);
         }
       }
     },
-    [models, activeId],
+    [models, activeId, sel],
   );
 
   const pluginAction = useCallback(async (id: string, action: 'enable' | 'disable' | 'reload' | 'uninstall') => {
@@ -769,14 +774,15 @@ export default function App() {
 
   const send = useCallback(
     async (text: string, frameworkChangeId?: string, materials?: MaterialRef[]) => {
-      if (!activeId || !text.trim() || streaming) return;
+      const sid = sendTarget(text, activeId);
       setPendingInference(null);
+      if (streaming || sid === null) return;
 
       if (text.trim().startsWith('/')) {
         const systemMsg = (content: string) =>
           setMessages((prev) => [...prev, { id: `cmd-${Date.now()}`, role: 'system', content, ts: Date.now() }]);
         try {
-          const r = await commandsApi.exec(text.trim(), activeId);
+          const r = await commandsApi.exec(text.trim(), sid);
           if (r.type === 'message') {
             systemMsg(r.data?.text ?? '');
           } else if (r.type === 'action') {
@@ -784,14 +790,18 @@ export default function App() {
             if (a === 'new_session') await createSession();
             else if (a === 'clear') {
               setMessages([]);
+              setCheckpoint(null);
               systemMsg(sys.cleared);
             } else if (a === 'set_mode') {
               const mode = r.data?.mode ?? 'normal';
-              setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, mode } : s)));
+              setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, mode, ...roleResetOf(r.data?.roleReset) } : s)));
               systemMsg(sys.modeSet(mode === 'plan' ? '计划模式' : mode === 'goal' ? '目标模式' : '普通聊天'));
             } else if (a === 'set_model') {
-              setSel({ provider: r.data?.provider ?? '', model: r.data?.model ?? '' });
-              systemMsg(sys.modelSet(r.data?.model ?? ''));
+              const provider = r.data?.provider ?? '';
+              const model = r.data?.model ?? '';
+              setSel({ provider, model });
+              if (activeId) setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, provider, model } : s)));
+              systemMsg(sys.modelSet(model));
             }
           } else if (!r.ok) {
             systemMsg(sys.commandFailed(r.error ?? '说不清为什么'));
@@ -819,7 +829,7 @@ export default function App() {
 
       // provider 一并上送：两个 provider 有同名模型时，服务端按 provider 优先解析才不会答错人
       await streamChat(
-        activeId,
+        sid,
         { message: text, model: sel?.model ?? '', provider: sel?.provider ?? '', frameworkChangeId, materials },
         makeStreamHandlers(assistantMsg.id),
         ac.signal,
