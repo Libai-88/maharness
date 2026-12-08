@@ -117,3 +117,12 @@
 - 本地质量门禁的 CRLF 债务：工作区文件是 CRLF、Git blob 是 LF，只设 `core.autocrlf=false` 不会重写已有工作区，Biome formatter 会对未改动文件报错。处理为 `core.autocrlf=false` + `core.eol=lf`，将跟踪的文本文件统一为 LF，再用 `git add -A` / `git reset` 刷新索引 stat（只保留 3 个真实改动文件），未提交 700 个纯换行文件。
 - 验证：`npm run check:quality` 通过；`npm run check:complexity` 通过（`App.tsx` 1124 行/函数、复杂度 24，基线 1139/25）；UI typecheck 通过；UI 单测 24/24；UI build 通过；Playwright E2E 137/137 通过。已提交 `8494942`，PR #6 合并为 `ad43b54`，CI 全绿；本地与远端 `fix/session-view-cleanup` 已清理。
 - 未纳入本轮：`selectModel` 快速连续切换的晚到响应覆盖、模型画像数值字段的非负/有限校验、Loomy 400 上游瞬态；均需单独复现与回归，不与本次 UI 状态清理混提。
+
+## 追加排查十一（2026-12-09）：模型切换竞态与模型画像数值校验
+
+- `selectModel` 快速连续切换时，每个 PATCH 都会在返回后 `setSessions`；较早请求晚到会用旧模型覆盖后发选择，会话切走后失败回滚也可能写错当前视图。
+- 修复：增加 `modelSwitchSeqRef` 请求序号，只有最后一次 PATCH 且活动会话未变时才同步 `sessions`/回滚；新增可控延迟 E2E，旧构建可复现“后发选择被晚到响应覆盖”，修复后通过。PR #7 合并为 `d88482d`。
+- `updateModelProfile` 的 `contextWindow`、`maxOutput`、`latencyMs` 原来用 `Number(...) || null`：负数、小数、无穷大可能落库或静默变 `null`，`latencyMs: 0` 也会被当成清空。
+- 修复：统一走 `integerOf`，只接受非负安全整数；非法值返回 400，空白/`null` 明确表示清空，`latencyMs: 0` 保留。补单测覆盖非法值、0 和清空语义，失败写入不覆盖原值。PR #8 合并为 `fdf26e0`。
+- 验证：两分支合并后的临时集成分支 `check:quality`、`check:complexity` 通过（`App.tsx` 1129 行/函数、复杂度 24，基线 1139/25；`provider-models.ts` 覆盖率 95.35%）；UI typecheck 通过；UI 单测 24/24；全量 E2E 138/138 通过。PR #7/#8 CI 全绿，本地与远端两个修复分支已清理。
+- 仍未纳入：Loomy 400 上游瞬态；当前无稳定复现，直接加重试可能重复计费，暂不处理。
