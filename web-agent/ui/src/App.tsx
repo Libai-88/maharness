@@ -526,16 +526,20 @@ export default function App() {
         if (!first) return;
         x = { provider: first.provider, model: first.model };
       }
+      const previous = sel;
       setSel(x);
       if (activeId) {
         try {
           await sessionApi.update(activeId, { model: x.model, provider: x.provider });
+          // 本地会话行同步新模型；否则下一次 sessions 刷新会把顶栏拉回旧值。
+          setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, model: x.model, provider: x.provider } : s)));
         } catch (err) {
+          setSel(previous);
           toast.error(`模型切换失败：${err instanceof Error ? err.message : String(err)}`);
         }
       }
     },
-    [models, activeId],
+    [models, activeId, sel],
   );
 
   const pluginAction = useCallback(async (id: string, action: 'enable' | 'disable' | 'reload' | 'uninstall') => {

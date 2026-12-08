@@ -51,6 +51,8 @@ async function setup(page: Page) {
     id: `design-${index}`,
     title,
     mode: 'normal',
+    provider: 'design',
+    model: 'design-model',
     pinned: 0,
     archived: 0,
     updatedAt: Date.now(),
@@ -74,7 +76,11 @@ async function setup(page: Page) {
       data = sessions.find((session) => session.id === path.split('/').pop());
     } else if (/\/messages$/.test(path)) data = [];
     else if (/\/checkpoint$/.test(path)) data = { exists: false };
-    else if (path === '/api/models') data = [{ id: 'design@design-model', provider: 'design', model: 'design-model', label: '设计模型' }];
+    else if (path === '/api/models')
+      data = [
+        { id: 'design@design-model', provider: 'design', model: 'design-model', label: '设计模型' },
+        { id: 'design@design-model-v2', provider: 'design', model: 'design-model-v2', label: '设计模型' },
+      ];
     else if (path === '/api/providers') data = method === 'GET' ? [provider] : { ...provider, ...body };
     else if (path === '/api/providers/models')
       data = {
@@ -222,6 +228,24 @@ test('侧边栏选择当前或其他会话会退出功能页及设置，保留�
   await expect(input).toBeVisible();
   await expect(page.getByRole('tab', { name: '通用', exact: true })).toHaveCount(0);
   await expect(page.getByText('已保存的会话内容', { exact: true })).toBeVisible();
+});
+
+test('切换模型后切走再切回仍保持新模型', async ({ page }) => {
+  const mutations = await setup(page);
+  const picker = page.getByRole('combobox', { name: /切换模型/ });
+  await expect(picker).toHaveAttribute('aria-label', /design-model/);
+
+  await picker.click();
+  await page.getByRole('option', { name: /design-model-v2/ }).click();
+  await expect
+    .poll(() => mutations.find((item) => item.path === '/api/sessions/design-0' && item.body.model)?.body)
+    .toMatchObject({ model: 'design-model-v2', provider: 'design' });
+
+  const sessions = page.locator('[data-sidebar="menu-button"][data-size="lg"]');
+  await sessions.nth(1).click();
+  await expect(picker).toHaveAttribute('aria-label', /design-model(?!-v2)/);
+  await sessions.nth(0).click();
+  await expect(picker).toHaveAttribute('aria-label', /design-model-v2/);
 });
 
 test('固定功能页和设置的关闭按钮直接返回会话', async ({ page }) => {

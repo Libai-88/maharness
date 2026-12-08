@@ -24,3 +24,11 @@
 ## 未归因
 
 - `magpie-99t6` 偶发 `Loomy（讯飞）上游 400`；同一份完整请求体直连网关重放返回 200，重试也能成功，判断为网关上游瞬态，不是 Provider 保存或模型配置链路错误。
+
+## 追加排查（2026-12-08）：切换模型后本地会话状态过期
+
+- 现象：会话 A 从模型 X 切到模型 Y，顶栏先显示 Y，后端也已保存 Y；切到另一个会话再切回 A，顶栏退回 X。刷新页面后才恢复 Y。
+- 根因：`selectModel` 的 PATCH 成功后只更新 `sel`，没有同步本地 `sessions`。顶栏同步 effect 依赖 `sessions`，切回 A 时仍用旧的 X 把 `sel` 覆盖回去。
+- 修复：PATCH 成功后同步更新 `sessions` 中该会话的 `model` 与 `provider`；PATCH 失败时把 `sel` 回滚到切换前的值，避免顶栏显示一个后端没保存的模型。
+- 回归用例：`settings-layout.spec.ts` 新增“切换模型后切走再切回仍保持新模型”。未修复构建上该用例失败（期望 `design-model-v2`，实际 `design-model`），修复后通过。
+- 验证：`npm run check:quality` 通过；`npm test` 1,593 项（1,592 通过 / 1 跳过）；UI E2E 128/128 通过。
