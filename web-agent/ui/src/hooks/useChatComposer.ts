@@ -196,8 +196,9 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
     [applyCommand, cmdIdx, cmdOpen, emojiOpen, input, inputHist, matched, onStop, streaming, submit],
   );
 
+  const text = input.trim();
   return {
-    canSubmit: !!sessionKey && !!input.trim() && !streaming && !uploading,
+    canSubmit: (!!sessionKey || text.startsWith('/')) && !!text && !streaming && !uploading,
     materials,
     setMaterials,
     addMaterial,

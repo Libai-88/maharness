@@ -122,7 +122,9 @@ test('模型选择与表情保持草稿，只有发送按钮提交', async ({ pa
   await page.getByRole('option', { name: /备用模型/ }).click();
   await expect(input).toHaveValue('保留草稿');
   await page.getByTestId('emoji-btn').click();
-  await page.getByTestId('emoji-panel').getByRole('button').first().click();
+  const panel = page.getByTestId('emoji-panel');
+  await expect(panel).toBeVisible();
+  await panel.locator('button').first().click();
   expect(requests).toHaveLength(0);
   await page.keyboard.press('Escape');
   await page.getByTestId('send-btn').click();
@@ -217,9 +219,26 @@ test('没有活动会话时斜杠命令仍可执行', async ({ page }) => {
   });
   const input = page.getByRole('textbox', { name: '消息', exact: true });
   await input.fill('/help');
-  await input.press('Enter');
+  await input.press('Escape');
+  await expect(page.getByTestId('send-btn')).toBeEnabled();
+  await page.getByTestId('send-btn').click();
   await expect(page.getByText('可用命令：/help')).toBeVisible();
   expect(body).toMatchObject({ input: '/help', sessionId: '' });
+});
+
+test('清空会话时同时清掉上一轮运行状态', async ({ page }) => {
+  await setup(page);
+  await mockReply(page);
+  const input = page.getByRole('textbox', { name: '消息', exact: true });
+  await input.fill('先跑一轮');
+  await input.press('Enter');
+  await expect(page.getByTestId('run-controls')).toBeVisible();
+  await page.route('**/api/commands', (route) => route.fulfill({ json: { ok: true, type: 'action', data: { action: 'clear' } } }));
+  await input.fill('/clear');
+  await input.press('Escape');
+  await page.getByTestId('send-btn').click();
+  await expect(page.getByTestId('run-controls')).toHaveCount(0);
+  await expect(page.getByText('这里的记录清空了（服务端历史还在）')).toBeVisible();
 });
 
 test('删除当前会话后自动切到剩余会话，不把状态留在已删除会话', async ({ page }) => {
