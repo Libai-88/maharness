@@ -283,7 +283,7 @@ export function subscribeEvents(onEvent: (e: BusEvent) => void, onState?: (s: 'o
 
 export const sessionApi = {
   list: () => api<Session[]>('/api/sessions'),
-  create: (model: string) => api<Session>('/api/sessions', { method: 'POST', body: JSON.stringify({ model }) }),
+  create: (model: string, provider = '') => api<Session>('/api/sessions', { method: 'POST', body: JSON.stringify({ model, provider }) }),
   rename: (id: string, title: string) => api<Session>(`/api/sessions/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) }),
   update: (
     id: string,

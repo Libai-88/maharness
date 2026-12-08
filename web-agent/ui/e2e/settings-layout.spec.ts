@@ -10,6 +10,8 @@ const provider = {
   baseUrl: 'https://example.test/v1',
   model: 'design-model',
   protocol: 'openai',
+  priceIn: 0,
+  priceOut: 0,
   enabled: true,
   hasKey: true,
   apiKeyMasked: 'sk-***',
@@ -667,6 +669,9 @@ test('Provider 表单有标签、可搜索拉取模型并保留并发版本', as
   await openSettings(page, '模型与 Provider');
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   await expect(page.getByLabel('Provider 名称')).toHaveValue('设计模型');
+  const priceIn = page.getByLabel('输入价格（USD / 1M tokens）');
+  await expect(priceIn).toHaveValue('0');
+  await priceIn.fill('');
   await page.getByRole('button', { name: '拉取模型列表' }).click();
   await page.getByRole('combobox', { name: /选择已拉取的模型/ }).click();
   await page.getByPlaceholder('搜索模型…').fill('vision');
