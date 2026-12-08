@@ -95,7 +95,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
     (textOverride?: string) => {
       const text = (textOverride ?? input).trim();
       if (!text || streaming || uploading || !sessionKey) return;
-      const full = quote ? `【引用 ${quote.author}】\n${quote.text}\n\n${text}` : text;
+      const full = text.startsWith('/') || !quote ? text : `【引用 ${quote.author}】\n${quote.text}\n\n${text}`; // 命令不带引用
       if (textOverride === undefined && text) {
         setInputHist((previous) => [text, ...previous].slice(0, 30));
         histIdxRef.current = -1;
@@ -104,10 +104,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
       setQuote(null);
       setCmdOpen(false);
       setEmojiOpen(false);
-      onSend(
-        full,
-        materials.map(({ id, version }) => ({ id, version })),
-      );
+      onSend(full, text.startsWith('/') ? undefined : materials.map(({ id, version }) => ({ id, version })));
       setMaterials([]);
     },
     [input, onSend, quote, streaming, sessionKey, materials, uploading],

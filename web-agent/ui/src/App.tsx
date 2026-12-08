@@ -47,6 +47,14 @@ import { toast } from 'sonner';
 import { applyFavicon } from './brand/favicon';
 import AppView from './components/AppView';
 
+function roleResetOf(value: unknown) {
+  return value === true ? { role: '' } : {};
+}
+
+function sessionModePatch(mode: string) {
+  return { mode, ...roleResetOf(mode === 'normal') };
+}
+
 export default function App() {
   const initialView = viewFromLocation();
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -83,7 +91,7 @@ export default function App() {
     setPendingInference(null);
     const session = sessions.find((item) => item.id === activeId);
     const resolved = activeId ? resolveSessionModel(session, models) : null;
-    if (resolved) setSel(resolved);
+    if (activeId) setSel(resolved);
   }, [activeId, sessions, models]);
   // 与后端的常驻事件连接状态：断了要看得见（旧版"实时"灯常亮，数据其实早就不动了）
   const [liveState, setLiveState] = useState<'open' | 'down'>('open');
@@ -407,20 +415,18 @@ export default function App() {
         return;
       }
       toast.success('会话已删除');
-      setSessions((prev) => {
-        const next = prev.filter((s) => s.id !== id);
-        if (activeId === id) {
-          if (next.length) void selectSession(next[0].id);
-          else {
-            setActiveId(null);
-            setMessages([]);
-            clearTraceSteps();
-            traceIdsRef.current.clear();
-            setPlan(null);
-          }
+      const next = sessionsRef.current.filter((s) => s.id !== id);
+      setSessions(next);
+      if (activeId === id) {
+        if (next.length) void selectSession(next[0].id);
+        else {
+          setActiveId(null);
+          setMessages([]);
+          clearTraceSteps();
+          traceIdsRef.current.clear();
+          setPlan(null);
         }
-        return next;
-      });
+      }
     },
     [activeId, selectSession, clearTraceSteps],
   );
@@ -451,9 +457,10 @@ export default function App() {
       if (!ids.length) return;
       try {
         const r = await sessionApi.batchRemove(ids);
-        setSessions(await sessionApi.list());
+        const latest = await sessionApi.list();
+        setSessions(latest);
         if (activeId && ids.includes(activeId)) {
-          const next = sessions.filter((s) => !ids.includes(s.id));
+          const next = latest.filter((s) => !ids.includes(s.id));
           if (next.length) void selectSession(next[0].id);
           else {
             setActiveId(null);
@@ -468,7 +475,7 @@ export default function App() {
         toast.error(`批量删除失败：${err instanceof Error ? err.message : String(err)}`);
       }
     },
-    [activeId, sessions, selectSession, clearTraceSteps],
+    [activeId, selectSession, clearTraceSteps],
   );
 
   /** 批量归档（未归档的标记归档） */
@@ -499,8 +506,8 @@ export default function App() {
     async (mode: string) => {
       if (!activeId) return;
       try {
-        await sessionApi.update(activeId, { mode });
-        setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, mode } : s)));
+        await sessionApi.update(activeId, sessionModePatch(mode));
+        setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, ...sessionModePatch(mode) } : s)));
         const label = mode === 'plan' ? '计划模式' : mode === 'goal' ? '目标模式' : '普通模式';
         toast.success(`已切换到${label}`);
       } catch (err) {
@@ -781,10 +788,11 @@ export default function App() {
             if (a === 'new_session') await createSession();
             else if (a === 'clear') {
               setMessages([]);
+              setCheckpoint(null);
               systemMsg(sys.cleared);
             } else if (a === 'set_mode') {
               const mode = r.data?.mode ?? 'normal';
-              setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, mode } : s)));
+              setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, mode, ...roleResetOf(r.data?.roleReset) } : s)));
               systemMsg(sys.modeSet(mode === 'plan' ? '计划模式' : mode === 'goal' ? '目标模式' : '普通聊天'));
             } else if (a === 'set_model') {
               const provider = r.data?.provider ?? '';
