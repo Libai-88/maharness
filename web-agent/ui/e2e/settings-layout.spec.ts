@@ -267,6 +267,25 @@ test('切换模型后切走再切回仍保持新模型', async ({ page }) => {
   await expect(picker).toHaveAttribute('aria-label', /design-model-v2/);
 });
 
+test('快速连续切换模型时晚到的旧响应不覆盖后发选择', async ({ page }) => {
+  await setup(page);
+  const picker = page.getByRole('combobox', { name: /切换模型/ });
+  await page.route('**/api/sessions/design-0', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    const body = route.request().postDataJSON() as { model?: string };
+    if (body.model === 'design-model-v2') await new Promise((resolve) => setTimeout(resolve, 800));
+    return route.fulfill({ json: body });
+  });
+
+  await picker.click();
+  await page.getByRole('option', { name: /design-model-v2/ }).click();
+  await picker.click();
+  await page.getByRole('option', { name: /design-model(?!-v2)/ }).click();
+  await expect(picker).toHaveAttribute('aria-label', /design-model(?!-v2)/);
+  await page.waitForTimeout(1000);
+  await expect(picker).toHaveAttribute('aria-label', /design-model(?!-v2)/);
+});
+
 test('会话模型失效时回退到可用模型而不沿用上一个会话', async ({ page }) => {
   await setup(page);
   await page.route('**/api/sessions', (route) => {

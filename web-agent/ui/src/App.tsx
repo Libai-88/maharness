@@ -114,6 +114,7 @@ export default function App() {
   activeIdRef.current = activeId;
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
+  const modelSwitchSeqRef = useRef(0);
   // 本会话经历过的 traceId：轨迹面板据此只显示"这场对话"的步骤（旧版把别的会话的
   // trace.step 也混进来，你在 A 会话里看到 B 会话正在干什么）
   const traceIdsRef = useRef(new Set<string>());
@@ -524,13 +525,17 @@ export default function App() {
         x = { provider: first.provider, model: first.model };
       }
       const previous = sel;
+      const seq = ++modelSwitchSeqRef.current;
+      const sessionId = activeId;
       setSel(x);
-      if (activeId) {
+      if (sessionId) {
         try {
-          await sessionApi.update(activeId, { model: x.model, provider: x.provider });
+          await sessionApi.update(sessionId, { model: x.model, provider: x.provider });
+          if (seq !== modelSwitchSeqRef.current || activeIdRef.current !== sessionId) return;
           // 本地会话行同步新模型；否则下一次 sessions 刷新会把顶栏拉回旧值。
-          setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, model: x.model, provider: x.provider } : s)));
+          setSessions((prev) => prev.map((s) => (s.id === sessionId ? { ...s, model: x.model, provider: x.provider } : s)));
         } catch (err) {
+          if (seq !== modelSwitchSeqRef.current || activeIdRef.current !== sessionId) return;
           setSel(previous);
           toast.error(`模型切换失败：${err instanceof Error ? err.message : String(err)}`);
         }
