@@ -267,6 +267,47 @@ test('切换模型后切走再切回仍保持新模型', async ({ page }) => {
   await expect(picker).toHaveAttribute('aria-label', /design-model-v2/);
 });
 
+test('会话模型失效时回退到可用模型而不沿用上一个会话', async ({ page }) => {
+  await setup(page);
+  await page.route('**/api/sessions', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    return route.fulfill({
+      json: [
+        {
+          id: 'ghost-0',
+          title: '失效会话',
+          mode: 'normal',
+          provider: 'ghost',
+          model: 'ghost-model',
+          pinned: 0,
+          archived: 0,
+          updatedAt: Date.now(),
+          createdAt: Date.now(),
+        },
+        {
+          id: 'design-0',
+          title: '设计检查',
+          mode: 'normal',
+          provider: 'design',
+          model: 'design-model',
+          pinned: 0,
+          archived: 0,
+          updatedAt: Date.now(),
+          createdAt: Date.now(),
+        },
+      ],
+    });
+  });
+  await page.reload();
+  const picker = page.getByRole('combobox', { name: /切换模型/ });
+  await expect(picker).toHaveAttribute('aria-label', /design-model(?!-v2)/);
+
+  const sessions = page.locator('[data-sidebar="menu-button"][data-size="lg"]');
+  await sessions.nth(1).click();
+  await sessions.nth(0).click();
+  await expect(picker).toHaveAttribute('aria-label', /design-model(?!-v2)/);
+});
+
 test('/model 命令后切走再切回仍保持新模型', async ({ page }) => {
   await setup(page);
   const picker = page.getByRole('combobox', { name: /切换模型/ });

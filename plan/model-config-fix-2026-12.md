@@ -40,3 +40,11 @@
 - 另一个输入链路缺陷：命令匹配原来包含 `query.startsWith(command.name)`，输入 `/model design-model-v2` 时菜单一直匹配 `/model`，Enter 被 `applyCommand` 截获并把输入重置成 `/model `，命令实际没有执行。改为只按命令名前缀匹配，带参数时菜单收起，Enter 直接提交。
 - 回归：新增 `server/tests/commands.spec.ts` 验证 provider 落库与未知模型不写入；E2E 新增 `/model` 命令后切走再切回仍保持新模型。修复前该 E2E 失败（顶栏仍是 `design-model`），修复后通过。
 - 验证：`npm run check:quality` 通过；`npm test` 1,595 项（1,594 通过 / 1 跳过）；UI E2E 129/129 通过。
+
+## 追加排查三（2026-12-08）：失效会话模型导致顶栏沿用错误选择
+
+- 现象：会话原本使用的 Provider 被删除、或模型被移出列表后，切到该会话时顶栏可能空白，也可能继续显示上一个会话的模型；此时发送会用着错误的选择。
+- 根因：顶层同步 effect 只在找到精确匹配时 `setSel`，匹配不到时不清空/回退；旧的 Provider 清理 effect 只覆盖“运行中删除 Provider”且只改 `sel`，不覆盖初始加载和会话切换。
+- 修复：新增纯函数 `resolveSessionModel`，按“会话精确模型 → 同 Provider 可用模型 → 全局第一个模型”解析；顶栏只在有活动会话时套用结果，草稿态保留用户选择。删除旧的 `providers` 清理 effect。
+- 回归：`ui/src/chat/tests/selection.spec.ts` 覆盖精确匹配、同 Provider 回退、Provider 删除、无会话/无模型；E2E 用失效会话验证初始加载和切会话后都不沿用上一个会话。
+- 验证：`npm run check:quality` 通过；UI 单测 24/24；UI E2E 130/130 通过。

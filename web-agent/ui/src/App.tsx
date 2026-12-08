@@ -27,6 +27,7 @@ import type {
 import { toolActivityLabel } from './types';
 // 演出重建：DB 行 → 界面消息（刷新前后同一形态）；文案中心：所有系统话术统一出口
 import { collectMembers, replayMessages } from './replay';
+import { resolveSessionModel } from './chat/modelSelection';
 import { humanizeError, sys } from './voice';
 import {
   type Brand,
@@ -81,8 +82,8 @@ export default function App() {
   useEffect(() => {
     setPendingInference(null);
     const session = sessions.find((item) => item.id === activeId);
-    const match = models.find((m) => m.model === session?.model && (!session?.provider || m.provider === session.provider));
-    if (match) setSel({ provider: match.provider, model: match.model });
+    const resolved = activeId ? resolveSessionModel(session, models) : null;
+    if (resolved) setSel(resolved);
   }, [activeId, sessions, models]);
   // 与后端的常驻事件连接状态：断了要看得见（旧版"实时"灯常亮，数据其实早就不动了）
   const [liveState, setLiveState] = useState<'open' | 'down'>('open');
@@ -214,14 +215,6 @@ export default function App() {
     }
     applyFavicon();
   }, [brand, theme]);
-
-  // 供应商被删除后清理当前选择（防止已删除的 provider 残留在模型下拉/会话里）
-  useEffect(() => {
-    if (sel?.provider && !providers.some((p) => p.id === sel.provider)) {
-      setSel(models.length ? splitModelId(models[0].id) : null);
-    }
-    // 仅在 providers 变化时校正；sel 变化不触发，避免抖动
-  }, [providers]);
 
   // 初始加载
   useEffect(() => {
