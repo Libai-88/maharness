@@ -149,6 +149,17 @@ test('updateModelProfile：版本必填、模型未登记、成功改能力位�
   assert.equal(updated?.tools, 1);
   assert.equal(updated?.priceIn, 3);
   assert.equal(updated?.source, 'manual');
+  const current = store.listModels('pm-provider').find((m) => m.modelId === modelId);
+  assert.ok(current);
+  assert.throws(
+    () => updateModelProfile(deps, 'pm-provider', { model: modelId }, { expectedUpdatedAt: current.updatedAt, priceIn: 'abc' }),
+    (error: UsecaseError) => {
+      assert.equal(error.status, 400);
+      assert.match(error.message, /输入价格必须是非负数字/);
+      return true;
+    },
+  );
+  assert.equal(store.listModels('pm-provider').find((m) => m.modelId === modelId)?.priceIn, 3);
   // 用过期版本再写一次必须 409，防止静默覆盖别人的画像
   assert.throws(
     () => updateModelProfile(deps, 'pm-provider', { model: modelId }, { expectedUpdatedAt: rows[0].updatedAt, vision: false }),

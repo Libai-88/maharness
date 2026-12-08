@@ -35,6 +35,16 @@ async function expectUsecase(promise: Promise<unknown> | (() => unknown), status
 test('createProvider：必填校验、协议白名单拦截与 ollama 免 Key', async () => {
   await expectUsecase(createProvider(deps, { baseUrl: 'https://example.com' }), 400, /均为必填/);
   await expectUsecase(createProvider(deps, { label: 'x', baseUrl: 'file:///etc/passwd', apiKey: 'k', model: 'm' }), 400, /http|地址/);
+  await expectUsecase(
+    createProvider(deps, { label: 'x', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'm', priceIn: 'abc' }),
+    400,
+    /输入价格必须是非负数字/,
+  );
+  await expectUsecase(
+    createProvider(deps, { label: 'x', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k', model: 'm', priceOut: '-1' }),
+    400,
+    /输出价格必须是非负数字/,
+  );
   const created = await createProvider(deps, {
     label: '测试供应商',
     baseUrl: 'http://127.0.0.1:9/v1',
@@ -68,6 +78,8 @@ test('updateProvider：404 / 428 / 成功改字段 / 过期版本 409', async ()
   const row = store.getProvider('pm-ok')!;
   assert.equal(row.apiKey, 'sk-old', 'Key 留空不得被清掉');
   assert.equal(row.enabled, 0);
+  await expectUsecase(updateProvider(deps, 'pm-ok', { expectedUpdatedAt: row.updatedAt, priceIn: 'abc' }), 400, /输入价格必须是非负数字/);
+  assert.equal(store.getProvider('pm-ok')?.priceIn ?? null, null, '非法价格不得写入');
   await expectUsecase(updateProvider(deps, 'pm-ok', { expectedUpdatedAt: before.updatedAt, label: 'again' }), 409, /其他写入者/);
 });
 

@@ -14,6 +14,7 @@ import { buildModelToolCheck, modelCheckFingerprint } from '../model-tool-check'
 import { assertProviderBaseUrl, fetchWithPublicRedirects, maskKey } from '../http/security';
 import { getChatRuntime, refreshChatProviders } from '../http/chat-service';
 import { UsecaseError } from './error';
+import { priceOf } from './provider-price';
 import {
   buildPing,
   buildProviderDiagnostics,
@@ -118,8 +119,8 @@ export async function createProvider(deps: ProviderDeps, body: Record<string, un
     apiKey: (apiKey ?? '').trim(),
     model: model.trim(),
     protocol,
-    priceIn: priceIn === '' || priceIn == null ? undefined : Number(priceIn),
-    priceOut: priceOut === '' || priceOut == null ? undefined : Number(priceOut),
+    priceIn: priceOf(priceIn, '输入价格'),
+    priceOut: priceOf(priceOut, '输出价格'),
   });
   refreshChatProviders(kernel, store);
   return summarize(store.getProvider(id)!);
@@ -149,8 +150,8 @@ export async function updateProvider(deps: ProviderDeps, id: string, body: Recor
       apiKey: typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : existing.apiKey,
       model: typeof model === 'string' && model.trim() ? model.trim() : existing.model,
       protocol,
-      priceIn: priceIn === undefined ? (existing.priceIn ?? undefined) : priceIn === '' ? undefined : Number(priceIn),
-      priceOut: priceOut === undefined ? (existing.priceOut ?? undefined) : priceOut === '' ? undefined : Number(priceOut),
+      priceIn: priceIn === undefined ? (existing.priceIn ?? undefined) : priceOf(priceIn, '输入价格'),
+      priceOut: priceOut === undefined ? (existing.priceOut ?? undefined) : priceOf(priceOut, '输出价格'),
       enabled: enabled === undefined ? existing.enabled : enabled ? 1 : 0,
       expectedUpdatedAt: Number(body.expectedUpdatedAt),
     });
