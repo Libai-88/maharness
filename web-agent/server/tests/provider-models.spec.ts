@@ -169,3 +169,36 @@ test('updateModelProfile：版本必填、模型未登记、成功改能力位�
     },
   );
 });
+
+test('updateModelProfile：数值字段拒绝非法值，0 与空白按明确语义落库', () => {
+  const modelId = store.listModels('pm-provider')[0].modelId;
+  const current = () => store.listModels('pm-provider').find((m) => m.modelId === modelId)!;
+  const update = (body: Record<string, unknown>) =>
+    updateModelProfile(deps, 'pm-provider', { model: modelId }, { expectedUpdatedAt: current().updatedAt, ...body });
+
+  for (const [field, value] of [
+    ['contextWindow', -1],
+    ['contextWindow', 1.5],
+    ['maxOutput', 'abc'],
+    ['latencyMs', Number.POSITIVE_INFINITY],
+  ] as const) {
+    assert.throws(
+      () => update({ [field]: value }),
+      (error: UsecaseError) => {
+        assert.equal(error.status, 400);
+        assert.match(error.message, /必须是非负整数/);
+        return true;
+      },
+    );
+  }
+
+  update({ contextWindow: 128000, maxOutput: 8192, latencyMs: 0 });
+  assert.equal(current().contextWindow, 128000);
+  assert.equal(current().maxOutput, 8192);
+  assert.equal(current().latencyMs, 0);
+
+  update({ contextWindow: '', maxOutput: null, latencyMs: ' ' });
+  assert.equal(current().contextWindow, null);
+  assert.equal(current().maxOutput, null);
+  assert.equal(current().latencyMs, null);
+});
