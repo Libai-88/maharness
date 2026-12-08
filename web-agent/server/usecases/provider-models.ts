@@ -9,6 +9,15 @@ import { priceOf } from './provider-price';
 import type { ProviderDeps } from './providers';
 import type { ProviderProtocol, PulledModel } from './provider-support';
 
+/** 模型画像数值字段：null/空白表示清空；其余必须是非负安全整数。 */
+function integerOf(value: unknown, label: string): number | null {
+  if (value === null || (typeof value === 'string' && !value.trim())) return null;
+  if (typeof value !== 'number' && typeof value !== 'string') throw new UsecaseError(400, `${label}必须是非负整数`);
+  const number = Number(value);
+  if (!Number.isSafeInteger(number) || number < 0) throw new UsecaseError(400, `${label}必须是非负整数`);
+  return number;
+}
+
 /** 拉取模型列表（openai / anthropic / ollama 三协议），并落 models 表。
  *  persist=false 时只返回不落库（新增供应商尚未保存的场景）。 */
 export async function pullModels(deps: ProviderDeps, body: Record<string, unknown>) {
@@ -86,8 +95,8 @@ export function updateModelProfile(deps: ProviderDeps, providerId: string, query
     store.updateModel(
       {
         ...prev,
-        contextWindow: body.contextWindow === undefined ? prev.contextWindow : Number(body.contextWindow) || null,
-        maxOutput: body.maxOutput === undefined ? prev.maxOutput : Number(body.maxOutput) || null,
+        contextWindow: body.contextWindow === undefined ? prev.contextWindow : integerOf(body.contextWindow, '上下文窗口'),
+        maxOutput: body.maxOutput === undefined ? prev.maxOutput : integerOf(body.maxOutput, '最大输出'),
         vision: body.vision === undefined ? prev.vision : body.vision ? 1 : 0,
         tools: body.tools === undefined ? prev.tools : body.tools ? 1 : 0,
         reasoning: body.reasoning === undefined ? prev.reasoning : body.reasoning ? 1 : 0,
@@ -95,7 +104,7 @@ export function updateModelProfile(deps: ProviderDeps, providerId: string, query
         priceOut: body.priceOut === undefined ? prev.priceOut : priceOf(body.priceOut, '输出价格'),
         enabled: body.enabled === undefined ? prev.enabled : body.enabled ? 1 : 0,
         source: 'manual',
-        latencyMs: body.latencyMs === undefined ? prev.latencyMs : Number(body.latencyMs) || null,
+        latencyMs: body.latencyMs === undefined ? prev.latencyMs : integerOf(body.latencyMs, '延迟'),
         privacyTier:
           body.privacyTier === undefined
             ? prev.privacyTier
