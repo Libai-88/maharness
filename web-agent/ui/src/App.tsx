@@ -117,6 +117,21 @@ export default function App() {
   // 本会话经历过的 traceId：轨迹面板据此只显示"这场对话"的步骤（旧版把别的会话的
   // trace.step 也混进来，你在 A 会话里看到 B 会话正在干什么）
   const traceIdsRef = useRef(new Set<string>());
+  // 会话视图重置：切会话、建会话、删掉最后一个会话、/clear 都走同一套，避免漏清残留状态
+  const resetSessionView = useCallback(() => {
+    abortRef.current?.abort();
+    setStreaming(false);
+    setCurrentRun(null);
+    setMessages([]);
+    clearTraceSteps();
+    traceIdsRef.current.clear();
+    setPlan(null);
+    setCheckpoint(null);
+    setBudgetHit(null);
+    setSessionCost(0);
+    setStreamStatus(null);
+    setPendingInference(null);
+  }, [clearTraceSteps]);
   // 审批状态机（挂起集合的三个来源 + 超时撤卡 + 回答）：见 hooks/useApprovals.ts
   const pushSystemMessage = useCallback(
     (id: string, text: string) => {
@@ -367,45 +382,32 @@ export default function App() {
     }
   }
 
-  const selectSession = useCallback(async (id: string) => {
-    setActiveTab('chat');
-    setSettingsOpen(false);
-    writeViewLocation('chat', id);
-    if (id === activeIdRef.current) return;
-    abortRef.current?.abort();
-    setStreaming(false);
-    setCurrentRun(null);
-    setActiveId(id);
-    setMessages([]);
-    clearTraceSteps();
-    traceIdsRef.current = new Set(); // 换会话 = 换 trace 域：旧会话的步骤不再串进面板
-    setStreamStatus(null);
-    setPlan(null);
-    setCheckpoint(null);
-    setBudgetHit(null);
-    setSessionCost(0);
-  }, []);
+  const selectSession = useCallback(
+    async (id: string) => {
+      setActiveTab('chat');
+      setSettingsOpen(false);
+      writeViewLocation('chat', id);
+      if (id === activeIdRef.current) return;
+      resetSessionView();
+      setActiveId(id);
+    },
+    [resetSessionView],
+  );
 
   const createSession = useCallback(async () => {
     try {
       const s = await sessionApi.create(sel?.model ?? '', sel?.provider ?? '');
       setSessions((prev) => [s, ...prev]);
+      resetSessionView();
       setActiveId(s.id);
       setActiveTab('chat');
       setSettingsOpen(false);
       writeViewLocation('chat', s.id);
-      setMessages([]);
-      clearTraceSteps();
-      traceIdsRef.current.clear();
-      setPlan(null);
-      setCheckpoint(null);
-      setBudgetHit(null);
-      setSessionCost(0);
       toast.success('已创建新会话');
     } catch (err) {
       toast.error(`新建会话失败：${err instanceof Error ? err.message : String(err)}`);
     }
-  }, [sel, clearTraceSteps]);
+  }, [sel, resetSessionView]);
 
   const deleteSession = useCallback(
     async (id: string) => {
@@ -422,14 +424,11 @@ export default function App() {
         if (next.length) void selectSession(next[0].id);
         else {
           setActiveId(null);
-          setMessages([]);
-          clearTraceSteps();
-          traceIdsRef.current.clear();
-          setPlan(null);
+          resetSessionView();
         }
       }
     },
-    [activeId, selectSession, clearTraceSteps],
+    [activeId, selectSession, resetSessionView],
   );
 
   const archiveSession = useCallback(async (id: string, archived: boolean) => {
@@ -465,10 +464,7 @@ export default function App() {
           if (next.length) void selectSession(next[0].id);
           else {
             setActiveId(null);
-            setMessages([]);
-            clearTraceSteps();
-            traceIdsRef.current.clear();
-            setPlan(null);
+            resetSessionView();
           }
         }
         toast.success(`已删除 ${r.removed ?? ids.length} 个会话`);
@@ -476,7 +472,7 @@ export default function App() {
         toast.error(`批量删除失败：${err instanceof Error ? err.message : String(err)}`);
       }
     },
-    [activeId, selectSession, clearTraceSteps],
+    [activeId, selectSession, resetSessionView],
   );
 
   /** 批量归档（未归档的标记归档） */
@@ -789,8 +785,7 @@ export default function App() {
             const a = r.data?.action;
             if (a === 'new_session') await createSession();
             else if (a === 'clear') {
-              setMessages([]);
-              setCheckpoint(null);
+              resetSessionView();
               systemMsg(sys.cleared);
             } else if (a === 'set_mode') {
               const mode = r.data?.mode ?? 'normal';
@@ -841,7 +836,7 @@ export default function App() {
         /* 会话列表刷新失败不影响本次回复 */
       }
     },
-    [activeId, sel, streaming, createSession, makeStreamHandlers],
+    [activeId, sel, streaming, createSession, makeStreamHandlers, resetSessionView],
   );
 
   const confirmInference = useCallback(
