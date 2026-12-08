@@ -115,5 +115,5 @@
 - 回归：欢迎态命令用例改为先 Escape 关闭命令面板，再断言发送按钮可用并点击；新增“清空会话时同时清掉上一轮运行状态”，先确认 `run-controls` 出现，再 `/clear` 并断言运行卡片消失、清空提示出现。
 - 全量 E2E 暴露一条既有测试抖动：表情面板用例用 `getByTestId('emoji-panel').getByRole('button').first()`，全量跑时点击目标反复 detached，重试 45 秒后失败；单独跑和直接 `panel.locator('button').first()` 均通过。改为先 `await expect(panel).toBeVisible()`，再用 `panel.locator('button').first()`，避免角色查询命中面板重渲染期间的不稳定节点。
 - 本地质量门禁的 CRLF 债务：工作区文件是 CRLF、Git blob 是 LF，只设 `core.autocrlf=false` 不会重写已有工作区，Biome formatter 会对未改动文件报错。处理为 `core.autocrlf=false` + `core.eol=lf`，将跟踪的文本文件统一为 LF，再用 `git add -A` / `git reset` 刷新索引 stat（只保留 3 个真实改动文件），未提交 700 个纯换行文件。
-- 验证：`npm run check:quality` 通过；`npm run check:complexity` 通过（`App.tsx` 1124 行/函数、复杂度 24，基线 1139/25）；UI typecheck 通过；UI 单测 24/24；UI build 通过；Playwright E2E 137/137 通过。当前 3 个代码改动文件 + 本规划记录未提交。
+- 验证：`npm run check:quality` 通过；`npm run check:complexity` 通过（`App.tsx` 1124 行/函数、复杂度 24，基线 1139/25）；UI typecheck 通过；UI 单测 24/24；UI build 通过；Playwright E2E 137/137 通过。已提交 `8494942`，PR #6 合并为 `ad43b54`，CI 全绿；本地与远端 `fix/session-view-cleanup` 已清理。
 - 未纳入本轮：`selectModel` 快速连续切换的晚到响应覆盖、模型画像数值字段的非负/有限校验、Loomy 400 上游瞬态；均需单独复现与回归，不与本次 UI 状态清理混提。
