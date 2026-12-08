@@ -19,7 +19,21 @@ function setup() {
     plugins: {
       resolveService: (name: string) =>
         name === 'service:chat'
-          ? { providers: [{ id: 'other', label: 'OTHER', defaultModel: 'other-model', protocol: 'openai' }] }
+          ? {
+              providers: [
+                {
+                  id: 'other',
+                  label: 'OTHER',
+                  defaultModel: 'other-model',
+                  protocol: 'openai',
+                  models: [
+                    { modelId: 'other-model', enabled: true },
+                    { modelId: 'alt-model', enabled: true },
+                    { modelId: 'disabled-model', enabled: false },
+                  ],
+                },
+              ],
+            }
           : undefined,
     },
   };
@@ -62,10 +76,19 @@ describe('/model 命令', () => {
     });
   });
 
-  test('找不到模型时不写入会话', async () => {
+  test('支持切换到 Provider 下已启用的非默认模型', async () => {
     const routes = setup();
-    const response = await invoke(routes.handler, { input: '/model missing', sessionId: 'session-1' });
-    assert.equal(response.status, 400);
+    const response = await invoke(routes.handler, { input: '/model alt-model', sessionId: 'session-1' });
+    assert.equal(response.status, 200);
+    assert.deepEqual(routes.updates, [{ id: 'session-1', patch: { model: 'alt-model', provider: 'other' } }]);
+  });
+
+  test('拒绝未启用或未找到的模型', async () => {
+    const routes = setup();
+    for (const name of ['disabled-model', 'missing']) {
+      const response = await invoke(routes.handler, { input: `/model ${name}`, sessionId: 'session-1' });
+      assert.equal(response.status, 400);
+    }
     assert.equal(routes.updates.length, 0);
   });
 });

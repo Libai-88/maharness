@@ -48,3 +48,12 @@
 - 修复：新增纯函数 `resolveSessionModel`，按“会话精确模型 → 同 Provider 可用模型 → 全局第一个模型”解析；顶栏只在有活动会话时套用结果，草稿态保留用户选择。删除旧的 `providers` 清理 effect。
 - 回归：`ui/src/chat/tests/selection.spec.ts` 覆盖精确匹配、同 Provider 回退、Provider 删除、无会话/无模型；E2E 用失效会话验证初始加载和切会话后都不沿用上一个会话。
 - 验证：`npm run check:quality` 通过；UI 单测 24/24；UI E2E 130/130 通过。
+
+## 追加排查四（2026-12-08）：`/model` 无法切换到非默认模型
+
+- 现象：`/model` 只按 `defaultModel`、Provider 标签或 Provider id 匹配；顶栏列出的同一 Provider 下其他已启用模型（如 `/model auto/deepseek-v4.1-flash`）会返回“未找到模型”。README 将命令写作 `/model <名称>`，与“切换模型”的语义不一致。
+- 根因：`server/routes/commands.ts` 把参数当成 Provider 标识解析，没有查询 Provider 的 `models` 能力列表。
+- 修复：新增 `resolveModel`：先按 Provider id/标签解析并取默认模型，否则在全部 Provider 的已启用模型中按模型名精确匹配；`/model` 写入解析出的 `provider` 与 `model`。禁用模型仍被拒绝。
+- 回归：`server/tests/commands.spec.ts` 新增“切换到已启用的非默认模型”“拒绝禁用/未知模型”。
+- 验证：`npm run check:quality` 通过（首次因 `commands.ts` 复杂度 24→25 失败，抽出 `resolveModel` 后恢复基线）；`npm test` 1,596 项（1,595 通过 / 1 跳过）；UI 单测 24/24；UI E2E 130/130 通过。
+
