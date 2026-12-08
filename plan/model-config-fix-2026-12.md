@@ -65,4 +65,38 @@
 - 回归：`ui/e2e/chat-layout.spec.ts` 新增“斜杠命令结果收窄时不会执行越界候选”。
 - 验证：`npm run check:quality` 通过；UI 单测 24/24；UI E2E 131/131 通过。
 
+## 追加排查六（2026-12-08）：Provider 价格可被静默写成 NULL 或负数
+
+- 现象：设置页 Provider 的“输入价格/输出价格”只是普通文本输入，前端只设 `inputMode="decimal"`，没有合法性校验。后端 `createProvider` / `updateProvider` 直接用 `Number(priceIn)`：
+  - `abc` → `NaN`，better-sqlite3 绑定到 SQLite 时实际落为 `NULL`，接口仍返回成功；
+  - `-1` → 原样保存负数，成本统计/预算计算会得到负成本；
+  - `null` → `Number(null) === 0`，不是“清空”；
+  - 纯空白字符串 → `0`，会把空输入静默写成免费。
+- 根因：价格字段只在表单层是字符串，用例层没有 finite / 非负校验，也没有区分“未传、空字符串、非法值”。
+- 修复：新增 `server/usecases/provider-price.ts` 共用 `priceOf`：`undefined` / `null` / 空白字符串返回 `undefined`；非 number/string 或 `NaN` / `Infinity` / 负数返回 400；`createProvider`、`updateProvider` 与模型画像 `updateModelProfile` 统一使用。更新时字段为 `undefined` 继续保留旧值。
+- 回归：`server/tests/provider-usecases.spec.ts` 覆盖新建 `priceIn: 'abc'`、`priceOut: '-1'` 返回 400；更新 `priceIn: 'abc'` 返回 400 且数据库价格未写入；`server/tests/provider-models.spec.ts` 覆盖模型画像价格非法时 400 且原价保留。
+- 验证：`npm run check:quality` 通过；`npm test` 1,596 项（1,595 通过 / 1 跳过）；UI 单测 24/24；UI E2E 133/133 通过。
+
+## 追加排查七（2026-12-08）：带引用/附件时斜杠命令被当成普通消息
+
+- 现象：先引用一条消息（或挂上附件），再执行 `/help` 或 `/model other`，`submit` 会把 `【引用 …】` 前缀拼到命令前面；后端收到的正文不再以 `/` 开头，命令被当成普通聊天发送，引用块和附件也被一起带上。无参数命令和带参数命令都有此问题。
+- 根因：`useChatComposer.submit` 对所有发送统一拼引用前缀；`applyCommand` 只是用 `submit('/name')` 触发命令，没有区分“命令正文”和“普通消息正文”。
+- 修复：`submit` 先判断 `text.startsWith('/')`；命令正文不拼引用前缀，也不携带附件；普通消息保持原有引用与附件行为。覆盖 Tab 补全后的 `/model ` 再输入参数、以及直接回车执行两种路径。
+- 回归：`ui/e2e/chat-layout.spec.ts` 新增“引用消息时执行斜杠命令不会把引用前缀带进命令”和“带参数的斜杠命令带引用时仍按命令执行”；断言命令接口被调用、没有创建聊天任务、引用条清理。
+- 验证：`npm run check:quality` 通过（首次因 hook 函数行数 212→214 失败，压缩发送分支后恢复基线）；`npm test` 1,596 项（1,595 通过 / 1 跳过）；UI 单测 24/24；UI E2E 133/133 通过。
+
+## 追加排查八（2026-12-08）：删除会话与模式/清空命令的本地状态不同步
+
+- 删除当前会话时，`deleteSession` 在 `setSessions(prev => ...)` 的 updater 内调用 `selectSession`（内部还会 `setActiveId`、`setMessages`、写 location、abort 请求）。updater 应是纯函数，StrictMode 下可能重复执行，属于渲染期副作用。
+- 批量删除在 `await sessionApi.list()` 之后仍用旧的 `sessions` 闭包计算“下一个会话”，并发删除时可能选中已删会话。
+- UI 的模式下拉切回普通模式时只 PATCH `{ mode }`，没有像 `/normal` 命令那样清除接管角色；`/normal` 命令返回 `roleReset` 后 UI 也忽略，侧栏和会话头会保留“XX 接手了”直到刷新。`/clear` 后端会删除 checkpoint，但 UI 只清消息，断点横幅仍留在页面上。
+- 修复：
+  - `deleteSession` 改为先按 `sessionsRef.current` 计算 `next`，再 `setSessions(next)`，updater 外再决定是否 `selectSession`。
+  - `batchDelete` 改用刚拉取的 `latest` 计算下一个会话，去掉对旧 `sessions` 的依赖。
+  - 抽出文件级 `roleResetOf` / `sessionModePatch`：模式下拉切 `normal` 时同时提交并本地清除 `role`；`set_mode` 命令按返回的 `roleReset` 同步清除。
+  - `/clear` 同时 `setCheckpoint(null)`。
+  - 顶栏模型同步改为“有活动会话时 `setSel(resolved)`”，无可用模型时清空而不是继续显示上一个模型。
+- 回归：新增“删除当前会话”“模式切回普通清除角色”两条 E2E；修复过程中首次模式用例选“普通模式”时因当前已是 normal 不触发 PATCH，改为先切计划模式再切普通模式。
+- 验证：`npm run check:quality` 通过（复杂度一度从 25→26，抽出文件级 helper 后恢复到 25 / 1128 行基线）；UI 单测 24/24；UI E2E 135/135 通过。
+
 
