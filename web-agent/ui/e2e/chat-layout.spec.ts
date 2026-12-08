@@ -156,6 +156,17 @@ test('斜杠命令支持方向键和 Tab，选择后焦点保留在消息框', a
   expect(requests).toHaveLength(0);
 });
 
+test('斜杠命令结果收窄时不会执行越界候选', async ({ page }) => {
+  await setup(page);
+  const input = page.getByRole('textbox', { name: '消息', exact: true });
+  await input.fill('/');
+  await input.press('ArrowDown');
+  await input.fill('/h');
+  await expect(page.getByRole('option', { name: /\/help/ })).toBeVisible();
+  await input.press('Tab');
+  await expect(input).toHaveValue('/help ');
+});
+
 test('流式活动共用 Trace，滚动阅读历史后可回到最新', async ({ page }) => {
   await setup(page, history(12));
   await mockLiveTaskEvents(page);

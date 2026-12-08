@@ -57,3 +57,12 @@
 - 回归：`server/tests/commands.spec.ts` 新增“切换到已启用的非默认模型”“拒绝禁用/未知模型”。
 - 验证：`npm run check:quality` 通过（首次因 `commands.ts` 复杂度 24→25 失败，抽出 `resolveModel` 后恢复基线）；`npm test` 1,596 项（1,595 通过 / 1 跳过）；UI 单测 24/24；UI E2E 130/130 通过。
 
+## 追加排查五（2026-12-08）：斜杠命令候选收窄后索引越界
+
+- 现象：在 `/` 命令面板里用方向键移到某条候选，再继续输入字符把候选列表收窄（如先按 ↓ 选到 `/model`，再输入 `/h` 只剩 `/help`），按 Tab 或 Enter 会执行 `matched[cmdIdx]`，此时 `cmdIdx` 已越界为 `undefined`，前端抛错，命令既没补全也没提交。
+- 根因：`useChatComposer` 的键盘处理直接用 `matched[cmdIdx]`，没有在候选数量变化时收敛索引。
+- 修复：键盘处理前先取 `matched[Math.min(cmdIdx, matched.length - 1)]`，越界时自动落到最后一条有效候选。
+- 回归：`ui/e2e/chat-layout.spec.ts` 新增“斜杠命令结果收窄时不会执行越界候选”。
+- 验证：`npm run check:quality` 通过；UI 单测 24/24；UI E2E 131/131 通过。
+
+

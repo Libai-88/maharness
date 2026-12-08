@@ -64,7 +64,6 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
   const [inputHist, setInputHist] = useState<string[]>([]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const histIdxRef = useRef(-1);
-
   useEffect(() => {
     commandsApi
       .list()
@@ -144,6 +143,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
     (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
       if (event.nativeEvent.isComposing || event.keyCode === 229) return;
       if (cmdOpen && matched.length > 0) {
+        const selected = matched[Math.min(cmdIdx, matched.length - 1)];
         if (event.key === 'ArrowDown') {
           event.preventDefault();
           setCmdIdx((index) => (index + 1) % matched.length);
@@ -161,12 +161,12 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
         }
         if (event.key === 'Tab') {
           event.preventDefault();
-          applyCommand(matched[cmdIdx], false);
+          applyCommand(selected, false);
           return;
         }
         if (event.key === 'Enter' && !event.shiftKey) {
           event.preventDefault();
-          applyCommand(matched[cmdIdx]);
+          applyCommand(selected);
           return;
         }
       }
