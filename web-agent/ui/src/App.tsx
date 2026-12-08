@@ -80,7 +80,10 @@ export default function App() {
   const [pendingInference, setPendingInference] = useState<{ objective: string; rationale: string; confidence: number } | null>(null);
   useEffect(() => {
     setPendingInference(null);
-  }, [activeId]);
+    const session = sessions.find((item) => item.id === activeId);
+    const match = models.find((m) => m.model === session?.model && (!session?.provider || m.provider === session.provider));
+    if (match) setSel({ provider: match.provider, model: match.model });
+  }, [activeId, sessions, models]);
   // 与后端的常驻事件连接状态：断了要看得见（旧版"实时"灯常亮，数据其实早就不动了）
   const [liveState, setLiveState] = useState<'open' | 'down'>('open');
   // 并行小队进度（parallel.progress 广播）：按会话归集，渲染成"小队"气泡上的进度行。
@@ -346,22 +349,9 @@ export default function App() {
       setPlugins(pl);
       setPluginDiagnostics(diagnostics);
       setProviders(pvs);
-      if (ms.length)
-        setSel((prev) => {
-          if (prev) return prev;
-          // 优先用第一个会话保存的 provider + model（如果该 provider 存在且该模型属于它）
-          const firstSession = ss[0];
-          if (firstSession?.provider && firstSession.model) {
-            const m = ms.find((x) => x.provider === firstSession.provider && x.model === firstSession.model);
-            if (m) return { provider: m.provider, model: m.model };
-            const any = ms.find((x) => x.provider === firstSession.provider);
-            if (any) return { provider: any.provider, model: any.model };
-          }
-          return splitModelId(ms[0].id);
-        });
       let initialId: string | null = null;
       if (!ss.length) {
-        const created = await sessionApi.create(ms[0]?.model ?? '');
+        const created = await sessionApi.create(ms[0]?.model ?? '', ms[0]?.provider ?? '');
         setSessions([created]);
         initialId = created.id;
       } else {
@@ -396,7 +386,7 @@ export default function App() {
 
   const createSession = useCallback(async () => {
     try {
-      const s = await sessionApi.create(sel?.model ?? '');
+      const s = await sessionApi.create(sel?.model ?? '', sel?.provider ?? '');
       setSessions((prev) => [s, ...prev]);
       setActiveId(s.id);
       setActiveTab('chat');

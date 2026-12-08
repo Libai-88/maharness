@@ -85,8 +85,8 @@ export default function ProvidersSection({ providers, onChanged }: { providers: 
       apiKey: '',
       model: p.model,
       protocol: p.protocol ?? 'openai',
-      priceIn: p.priceIn ? String(p.priceIn) : '',
-      priceOut: p.priceOut ? String(p.priceOut) : '',
+      priceIn: p.priceIn != null ? String(p.priceIn) : '',
+      priceOut: p.priceOut != null ? String(p.priceOut) : '',
     });
   };
 
@@ -169,13 +169,13 @@ export default function ProvidersSection({ providers, onChanged }: { providers: 
       const vision = list.filter((m) => m.vision).length;
       setMsg({ ok: true, text: `已拉取 ${list.length} 个模型（其中 ${vision} 个支持视觉）——选择模型即自动带入能力与价格` });
       setTimeout(() => setMsg(null), 6000);
+      onChanged();
     } catch (err) {
       await refresh(false, err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(null);
     }
   };
-
   const toggle = async (p: ProviderInfo) => {
     if (togglingId) return;
     setTogglingId(p.id);

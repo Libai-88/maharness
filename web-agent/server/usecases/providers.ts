@@ -296,22 +296,23 @@ export function listChatModels(deps: ProviderDeps) {
   const chat = getChatRuntime(kernel);
   if (!chat) return [];
   return chat.providers.flatMap((p) => {
-    const list = p.models?.length
-      ? p.models
-      : [
-          {
-            modelId: p.defaultModel,
-            enabled: true,
-            contextWindow: 0,
-            maxOutput: 0,
-            vision: false,
-            tools: false,
-            reasoning: false,
-            priceIn: 0,
-            priceOut: 0,
-            source: 'inferred',
-          },
-        ];
+    const inferred = {
+      modelId: p.defaultModel,
+      enabled: true,
+      contextWindow: 0,
+      maxOutput: 0,
+      vision: false,
+      tools: false,
+      reasoning: false,
+      priceIn: 0,
+      priceOut: 0,
+      source: 'inferred',
+    };
+    // 手填的默认模型不一定出现在拉取列表里；仍放进选择器，否则顶栏切不过去。
+    const base = p.models ?? [];
+    let list = base;
+    if (p.defaultModel && !base.some((m) => m.modelId === p.defaultModel)) list = [inferred, ...base];
+    if (!list.length) list = [inferred];
     return list
       .filter((m) => m.enabled)
       .map((m) => ({
