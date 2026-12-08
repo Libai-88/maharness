@@ -794,8 +794,11 @@ export default function App() {
               setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, mode } : s)));
               systemMsg(sys.modeSet(mode === 'plan' ? '计划模式' : mode === 'goal' ? '目标模式' : '普通聊天'));
             } else if (a === 'set_model') {
-              setSel({ provider: r.data?.provider ?? '', model: r.data?.model ?? '' });
-              systemMsg(sys.modelSet(r.data?.model ?? ''));
+              const provider = r.data?.provider ?? '';
+              const model = r.data?.model ?? '';
+              setSel({ provider, model });
+              if (activeId) setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, provider, model } : s)));
+              systemMsg(sys.modelSet(model));
             }
           } else if (!r.ok) {
             systemMsg(sys.commandFailed(r.error ?? '说不清为什么'));

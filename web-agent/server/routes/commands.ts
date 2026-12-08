@@ -71,7 +71,7 @@ export function registerCommandRoutes(app: Express, deps: RouteDeps): void {
         const chat = getChatRuntime(kernel);
         const p = chat?.providers.find((x) => x.defaultModel === arg || x.label === arg.toUpperCase() || x.id === arg);
         if (!p) return fail(`未找到模型: ${arg}（用 /help 查看，或查看右上角模型列表）`);
-        store.updateSession(sessionId, { model: p.defaultModel });
+        store.updateSession(sessionId, { model: p.defaultModel, provider: p.id });
         return res.json({ ok: true, type: 'action', data: { action: 'set_model', provider: p.id, model: p.defaultModel } });
       }
       default: {

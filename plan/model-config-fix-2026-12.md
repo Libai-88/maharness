@@ -32,3 +32,11 @@
 - 修复：PATCH 成功后同步更新 `sessions` 中该会话的 `model` 与 `provider`；PATCH 失败时把 `sel` 回滚到切换前的值，避免顶栏显示一个后端没保存的模型。
 - 回归用例：`settings-layout.spec.ts` 新增“切换模型后切走再切回仍保持新模型”。未修复构建上该用例失败（期望 `design-model-v2`，实际 `design-model`），修复后通过。
 - 验证：`npm run check:quality` 通过；`npm test` 1,593 项（1,592 通过 / 1 跳过）；UI E2E 128/128 通过。
+
+## 追加排查二（2026-12-08）：`/model` 命令与命令面板
+
+- `/model <provider>` 后端只把构造出的默认模型写进会话，没有把 `provider` 一起落库。实测临时会话在命令前是 `magpie-99t6/group/never-stuck`，`/model newapi` 后模型变成 `claude-sonnet-4-5:free`，供应商仍是 `magpie-99t6`；刷新或切会话后顶栏与实际请求目标不一致。
+- 修复：`server/routes/commands.ts` 的 `updateSession` 同时写入 `provider: p.id`；UI 收到 `set_model` 后同步本地 `sessions` 的 `provider` 与 `model`，避免顶层同步 effect 用旧会话数据覆盖顶栏。
+- 另一个输入链路缺陷：命令匹配原来包含 `query.startsWith(command.name)`，输入 `/model design-model-v2` 时菜单一直匹配 `/model`，Enter 被 `applyCommand` 截获并把输入重置成 `/model `，命令实际没有执行。改为只按命令名前缀匹配，带参数时菜单收起，Enter 直接提交。
+- 回归：新增 `server/tests/commands.spec.ts` 验证 provider 落库与未知模型不写入；E2E 新增 `/model` 命令后切走再切回仍保持新模型。修复前该 E2E 失败（顶栏仍是 `design-model`），修复后通过。
+- 验证：`npm run check:quality` 通过；`npm test` 1,595 项（1,594 通过 / 1 跳过）；UI E2E 129/129 通过。

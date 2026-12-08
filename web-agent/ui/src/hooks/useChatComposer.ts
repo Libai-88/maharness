@@ -86,7 +86,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
       input.startsWith('/')
         ? commands.filter((command) => {
             const query = input.slice(1).toLowerCase();
-            return !query || command.name.startsWith(query) || query.startsWith(command.name);
+            return !query || command.name.startsWith(query);
           })
         : [],
     [commands, input],
