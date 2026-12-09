@@ -2,7 +2,8 @@
  * scripts/probe-surface.ts —— 模型面预算探针（只读，不写业务数据）
  * 用法：npm run probe:surface
  * 输出：授权工具数、首轮可见工具数与其 schema token 开销、persona 条数与字符数。
- * 判定：见 docs/CAPABILITY-BUDGET.md（首轮工具 ≤ 12；persona ≤ 4,200 字符）。
+ * 判定：见 docs/CAPABILITY-BUDGET.md（首轮工具 ≤ 12；persona 总池 ≤ 4,200 字符；
+ * 默认注入 persona ≤ 600 tokens）。
  */
 import { Kernel } from '../kernel';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
@@ -40,7 +41,9 @@ const activePersonae = freehand
   ? []
   : personae.filter((persona) => isPersonaActive(persona, { activeTools: active.map((tool) => tool.name) }));
 const activePersonaChars = activePersonae.reduce((sum, persona) => sum + (persona.content ?? '').length, 0);
+const activePersonaTokens = activePersonae.reduce((sum, persona) => sum + estimateTokens(persona.content ?? ''), 0);
 const personaBudget = 4200;
+const activePersonaBudget = 600;
 
 const surfaceNames = active.map((tool) => tool.name).sort();
 const maxTools = freehand ? 2 : 12;
@@ -57,12 +60,15 @@ const report = {
   personaChars,
   activePersonaCount: activePersonae.length,
   activePersonaChars,
+  activePersonaTokens,
   personaBudget,
   exceededPersonaBudget: personaChars > personaBudget,
+  activePersonaBudget,
+  exceededActivePersonaBudget: activePersonaTokens > activePersonaBudget,
   surfaceNames,
 };
 
 console.log(JSON.stringify(report, null, 1));
 await kernel.stop?.();
 rmSync(dataDir, { recursive: true, force: true });
-process.exit(report.exceededBudget || report.exceededPersonaBudget ? 1 : 0);
+process.exit(report.exceededBudget || report.exceededPersonaBudget || report.exceededActivePersonaBudget ? 1 : 0);

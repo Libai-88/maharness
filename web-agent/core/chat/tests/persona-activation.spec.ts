@@ -31,4 +31,28 @@ describe('persona 激活条件', () => {
     assert.equal(isPersonaActive({ id: 'document-rules' }, { objective: '修一个 TypeScript 类型错误' }), false);
     assert.equal(isPersonaActive({ id: 'vision-rules' }, { activeTools: ['analyze_image'] }), true);
   });
+
+  it('功能型 persona 默认不注入，命中任务或工具后再注入', () => {
+    const generic = { objective: '修一个 TypeScript 类型错误', activeTools: ['read_file', 'powershell_execute'] };
+
+    assert.equal(isPersonaActive({ id: 'academic-routing' }, generic), false);
+    assert.equal(isPersonaActive({ id: 'academic-routing' }, { objective: '帮我读这篇论文并核对参考文献' }), true);
+
+    assert.equal(isPersonaActive({ id: 'self-extend-rules' }, generic), false);
+    assert.equal(isPersonaActive({ id: 'self-extend-rules' }, { objective: '给项目做一个插件' }), true);
+    assert.equal(isPersonaActive({ id: 'self-extend-rules' }, { activeTools: ['create_plugin'] }), true);
+
+    assert.equal(isPersonaActive({ id: 'search-rules' }, generic), false);
+    assert.equal(isPersonaActive({ id: 'search-rules' }, { activeTools: ['web_search'] }), true);
+
+    assert.equal(isPersonaActive({ id: 'personal-items-rules' }, generic), false);
+    assert.equal(isPersonaActive({ id: 'personal-items-rules' }, { objective: '帮我记一下明天的安排' }), true);
+    assert.equal(isPersonaActive({ id: 'personal-items-rules' }, { activeTools: ['item_add'] }), true);
+
+    assert.equal(isPersonaActive({ id: 'subagent-rules' }, generic), false);
+    assert.equal(isPersonaActive({ id: 'subagent-rules' }, { activeTools: ['run_subagent'] }), true);
+
+    assert.equal(isPersonaActive({ id: 'todo-rules' }, generic), false);
+    assert.equal(isPersonaActive({ id: 'todo-rules' }, { activeTools: ['todo_add'] }), true);
+  });
 });
