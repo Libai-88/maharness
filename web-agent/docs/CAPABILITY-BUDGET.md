@@ -64,7 +64,7 @@
 1. **文本收口**：18 条 / 4,033 字符（约 2,395 tokens），较收口前 19 条 / 5,604 字符 / 3,299 tokens 降 **28.0% 字符、27.4% token**；预算上限从 6,000 收紧到 **4,200**。把 `academic-light` 与 `ars-routing` 合并为 `academic-routing`，并把 `self-extend-rules` 的插件契约细节交给 `plugin-authoring` 技能。
 2. **按需注入**：`PersonaDef.activation` 支持 `tools` / `toolPrefixes` / `keywords`。`getUserContext` 按 run objective 与首轮真实工具目录过滤；未声明条件的人设保持始终注入，旧调用方不传上下文时也保持全量，避免 UI 和旧测试误删规则。
 
-默认首轮实际注入 **6 条 / 804 字符 / 494 tokens**；`academic-routing`、`self-extend-rules`、`evolve-rules`、`personal-items-rules`、`subagent-rules`、`search-rules`、`parallel-rules`、`todo-rules`、`blackboard-rules` 在任务未命中关键词且对应工具未进入工具面时不注入。真实需要时（如目标含「论文」「插件」「搜索」「子代理」，或首轮工具包含 `web_search` / `run_subagent` / `todo_add` / `item_*`）恢复对应规则。`document-rules`、`mcp-rules`、`vision-rules` 仍按原有工具/关键词条件激活。所有条件集中登记在 `core/chat/persona-activation.ts`，避免继续膨胀各插件文件；第三方插件仍可用 `PersonaDef.activation` 内联声明。总池仍是 18 条 / 4,033 字符，预算按总池守 4,200；默认注入另守 **600 tokens**，由 `audit:persona` 与 `probe:surface` 双重门禁。
+默认首轮实际注入 **6 条 / 804 字符 / 494 tokens**；`academic-routing`、`self-extend-rules`、`evolve-rules`、`personal-items-rules`、`subagent-rules`、`search-rules`、`parallel-rules`、`todo-rules`、`blackboard-rules`、`workbench-rules` 在任务未命中关键词且对应工具未进入工具面时不注入。真实需要时（如目标含「论文」「插件」「搜索」「子代理」，或首轮工具包含 `web_search` / `run_subagent` / `todo_add` / `item_*`）恢复对应规则。`document-rules`、`mcp-rules`、`vision-rules` 仍按原有工具/关键词条件激活。所有条件集中登记在 `core/chat/persona-activation.ts`，避免继续膨胀各插件文件；第三方插件仍可用 `PersonaDef.activation` 内联声明。总池仍是 18 条 / 4,033 字符，预算按总池守 4,200；默认注入另守 **600 tokens**，由 `audit:persona` 与 `probe:surface` 双重门禁。
 
 它比工具面更难动：规则里包含 skill 路由、文件边界、审批语义，删错会直接改变行为。因此**没有配置开关，也不允许凭感觉删**——调整前必须先跑 `npm run audit:persona`、`npm run eval:ci` 与 `replay-v2-baseline.json` 对比，得分下降超过 2 分即回滚。没有 eval 数据就不改默认值，这是本文档的硬规定。
 

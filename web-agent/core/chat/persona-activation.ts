@@ -69,6 +69,10 @@ const CORE_PERSONA_ACTIVATION: Record<string, PersonaActivation> = {
     tools: ['blackboard_put', 'blackboard_get', 'blackboard_list', 'blackboard_delete'],
     keywords: ['黑板', '共享', '协作', 'blackboard'],
   },
+  'workbench-rules': {
+    toolPrefixes: ['item_', 'workbench_'],
+    keywords: ['工作台', '个人事项', '待办', '安排', '日程', '笔记', '日记'],
+  },
   'document-rules': {
     tools: [
       'read_document',

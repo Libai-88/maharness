@@ -54,5 +54,9 @@ describe('persona 激活条件', () => {
 
     assert.equal(isPersonaActive({ id: 'todo-rules' }, generic), false);
     assert.equal(isPersonaActive({ id: 'todo-rules' }, { activeTools: ['todo_add'] }), true);
+
+    assert.equal(isPersonaActive({ id: 'workbench-rules' }, generic), false);
+    assert.equal(isPersonaActive({ id: 'workbench-rules' }, { objective: '打开工作台看今天的安排' }), true);
+    assert.equal(isPersonaActive({ id: 'workbench-rules' }, { activeTools: ['item_list'] }), true);
   });
 });
