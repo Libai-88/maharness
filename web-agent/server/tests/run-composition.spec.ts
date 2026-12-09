@@ -22,13 +22,13 @@ for (const largeCatalog of [false, true])
     const plugins = new TaskPlugins(kernel);
     const source = `export default {id:'calculator',name:'calculator',version:'1.0.0',onLoad(ctx:import('../../kernel/types').PluginContext){ctx.register({kind:'tool',tool:{name:'answer_value',description:'Return value',version:'2.0.0',permissions:[],parameters:{type:'object'},outputSchema:{type:'object'},sideEffect:'none',async handler(){return {ok:true,data:{value:42}};}}});}};`;
     const actions = [
-      ...(largeCatalog ? ([['enable_tools', { names: ['create_plugin', 'enable_plugin'] }]] as const) : []),
+      ...(largeCatalog ? ([['manage_tools', { action: 'enable', names: ['create_plugin', 'enable_plugin'] }]] as const) : []),
       ['create_plugin', { id: 'calculator', source }],
       ['enable_plugin', { id: 'calculator' }],
       ...(largeCatalog
         ? ([
-            ['discover_tools', { query: 'answer_value' }],
-            ['enable_tools', { names: ['answer_value'] }],
+            ['manage_tools', { action: 'search', query: 'answer_value' }],
+            ['manage_tools', { action: 'enable', names: ['answer_value'] }],
           ] as const)
         : []),
       ['answer_value', {}],

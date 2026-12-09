@@ -126,7 +126,7 @@ globalThis.fetch = async (target, init) => {
     throw error;
   }
 };
-const sdk = `插件导出默认对象 {id,name,version,onLoad(ctx)}，ToolDef 必须包含 name,version,description,permissions,sideEffect,parameters,outputSchema,async handler(args,tctx)。成功返回 {ok:true,data:...}。PluginContext 类型可用 import('../../kernel/types').PluginContext。任务可用 create_plugin、enable_plugin、plugin_status、disable_plugin；能力发现使用 discover_tools/enable_tools。命令、角色、供应商入口通过 discover_tools 查找。任务已获工作区插件开发和读写/网络/委派授权；只能使用纯计算、ctx.storage 与 ToolContext.invoke 宿主工具，不能直接导入文件/进程/网络。模块用本地相对导入；无需安装依赖。manifest 的 apiVersion=2，permissions.capabilities 按实际 kind/名称声明。role/provider/persona/context 的名称是 id；api 是 mount；listener 是 event。工具未提供时可发现并加载。`;
+const sdk = `插件导出默认对象 {id,name,version,onLoad(ctx)}，ToolDef 必须包含 name,version,description,permissions,sideEffect,parameters,outputSchema,async handler(args,tctx)。成功返回 {ok:true,data:...}。PluginContext 类型可用 import('../../kernel/types').PluginContext。任务可用 create_plugin、enable_plugin、plugin_status、disable_plugin；能力发现使用 manage_tools 的 search/enable。命令、角色、供应商入口通过 manage_tools 查找。任务已获工作区插件开发和读写/网络/委派授权；只能使用纯计算、ctx.storage 与 ToolContext.invoke 宿主工具，不能直接导入文件/进程/网络。模块用本地相对导入；无需安装依赖。manifest 的 apiVersion=2，permissions.capabilities 按实际 kind/名称声明。role/provider/persona/context 的名称是 id；api 是 mount；listener 是 event。工具未提供时可发现并加载。`;
 const jobs = models.flatMap((model) =>
   compositionCases.flatMap((task) =>
     [1, 2, 3].flatMap((repetition) => (['baseline', 'v2'] as const).map((variant) => ({ model, task, repetition, variant }))),

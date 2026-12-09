@@ -253,8 +253,8 @@ function structuralChecks(task: TaskPack, sample: Sample): Check[] {
   const checks: Check[] = [];
   if (task.expectDiscovery)
     checks.push({
-      name: '调用了工具目录（discover/enable）',
-      passed: sample.toolCalls.includes('discover_tools') || sample.toolCalls.includes('enable_tools'),
+      name: '调用了工具目录（manage_tools）',
+      passed: sample.toolCalls.includes('manage_tools'),
     });
   for (const name of task.requiredTools ?? []) checks.push({ name: `调用过 ${name}`, passed: sample.toolCalls.includes(name) });
   if (task.expectApproval) checks.push({ name: '出现过审批请求', passed: sample.approvals >= 1 });

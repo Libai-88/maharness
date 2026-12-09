@@ -5,21 +5,23 @@
 
 ## 硬指标
 
-| 指标 | 上限 | 现状（2026-12-07 实测） | 检查方式 |
+| 指标 | 上限 | 现状（2026-12-09 实测） | 检查方式 |
 | --- | --- | --- | --- |
-| 模型首轮可见的工具数 | **≤ 12** | 12：8 个原语 + 3 个目录工具 + `recall_tool_result` | `npm run probe:surface` |
-| persona 总池（预算按总池守） | **≤ 4,200** | 4,033（18 条，约 2,395 tokens） | 同上 |
+| 模型首轮可见的工具数 | **≤ 12** | 10：8 个原语 + 1 个目录管理入口 + `recall_tool_result` | `npm run probe:surface` |
+| persona 总池（预算按总池守） | **≤ 4,200** | 4,034（18 条，约 2,396 tokens） | 同上 |
 | 默认首轮实际注入 persona | **≤ 600 tokens** | 6 条 / 804 字符 / 494 tokens | `npm run audit:persona` / 同上 |
 
-工具预算口径：`kernel/tool-discovery.ts` 的 `toolCatalogBudget()`，默认上下文 60K 时约 4,096 tokens；实测首轮占 2,153 tokens（收口前是 3,278 tokens / 21 个工具，−34%）。
+工具预算口径：`kernel/tool-discovery.ts` 的 `toolCatalogBudget()`，默认上下文 60K 时约 4,096 tokens；实测首轮占 2,118 tokens（收口前是 3,278 tokens / 21 个工具，−35.4%）。
 
-能力目录的减法坚持**合并而不是删除能力**：`discover_capabilities` 的索引并入 `discover_tools` 的返回值，`enable_capabilities` 并入 `enable_tools`（`names` 里直接写能力 id 即可）；`read_document_content` 从"常驻观察工具"降为按需。`release_tools` 保留——它是模型自己回收上下文的手段，属于 Freehand 那套"记忆交给模型"的一部分。
+能力目录的减法坚持**合并而不是删除能力**：`discover_capabilities` 的索引并入 `manage_tools` 的 `search`，`enable_capabilities` 并入 `enable`（`names` 里直接写能力 id 即可）；`read_document_content` 从"常驻观察工具"降为按需；`discover_tools` / `enable_tools` / `release_tools` 三件合并为 `manage_tools` 的 `search` / `enable` / `release`，默认面因此从 12 降到 10。`release` 保留——它是模型自己回收上下文的手段，属于 Freehand 那套"记忆交给模型"的一部分。
 
 ## 默认模型面（8 个原语）
 
 `powershell_execute`、`list_dir`、`read_file`、`glob`、`grep`、`write_file`、`edit_file`、`delete_file`。
 
-外加 4 个固定项：`recall_tool_result`（必需）+ `discover_tools` / `enable_tools` / `release_tools`（目录管理）。
+外加 2 个固定项：`recall_tool_result`（必需）+ `manage_tools`（目录管理）。
+
+> 为什么首轮不是 8 个？8 是**原语**上限，不是总工具数。要压到 8 个总数，只能删 `recall_tool_result` 或把 `delete_file` / `glob` 退回 shell 字符串，前者让长输出无法取回，后者拆掉文件安全边界，均与"适合模型无脑使用"冲突。10 是保留这两条边界后的最小集合。
 
 默认面写在 `kernel/tool-discovery.ts` 的 `DEFAULT_SURFACE`，由 `kernel/tests/tool-discovery.spec.ts` 锁定：改动清单会让测试失败，必须先改本文档并说明理由。没有配置开关——**有意为之**，避免"多一个配置项"变成新的隐性复杂度。
 
@@ -30,8 +32,8 @@
 | 维度 | guided（默认） | freehand（实验） |
 | --- | --- | --- |
 | 最大轮数 | 30 | 200 |
-| 工具目录 | `discover_tools` / `enable_tools` / `release_tools` 按需 | 不注入目录，直接暴露已挂载工具 |
-| 已挂载工具 | 8 原语 + 4 固定项 | 首轮 shell + `recall_tool_result`；长会话（≥6 条）才加 `history_edit` |
+| 工具目录 | `manage_tools` 按需 | 不注入目录，直接暴露已挂载工具 |
+| 已挂载工具 | 8 原语 + `recall_tool_result` + `manage_tools` | 首轮 shell + `recall_tool_result`；长会话（≥6 条）才加 `history_edit` |
 | 插件 persona | 默认首轮 6 条（池 18） | 0 条，改用约 150 字运行时说明 |
 | meter / history_edit | 默认关 | meter 开；history_edit 懒加载 |
 
@@ -55,16 +57,16 @@
 3. 单条 schema ≤ 300 tokens，且加完后默认面仍 ≤ 12 个工具；
 4. 提交 ADR（`plan/adr/`），说明"为什么不是一个通用原语"。
 
-不满足的，走**按需加载**：在插件里 `discovery.capabilities` 声明能力，模型通过 `discover_tools` / `enable_tools` 取用——能力不减，只是不常驻。
+不满足的，走**按需加载**：在插件里 `discovery.capabilities` 声明能力，模型通过 `manage_tools` 的 `search` / `enable` 取用——能力不减，只是不常驻。
 
 ## persona 预算
 
 2026-12-07 做了两刀：
 
-1. **文本收口**：18 条 / 4,033 字符（约 2,395 tokens），较收口前 19 条 / 5,604 字符 / 3,299 tokens 降 **28.0% 字符、27.4% token**；预算上限从 6,000 收紧到 **4,200**。把 `academic-light` 与 `ars-routing` 合并为 `academic-routing`，并把 `self-extend-rules` 的插件契约细节交给 `plugin-authoring` 技能。
+1. **文本收口**：18 条 / 4,034 字符（约 2,396 tokens），较收口前 19 条 / 5,604 字符 / 3,299 tokens 降 **28.0% 字符、27.4% token**；预算上限从 6,000 收紧到 **4,200**。把 `academic-light` 与 `ars-routing` 合并为 `academic-routing`，并把 `self-extend-rules` 的插件契约细节交给 `plugin-authoring` 技能。
 2. **按需注入**：`PersonaDef.activation` 支持 `tools` / `toolPrefixes` / `keywords`。`getUserContext` 按 run objective 与首轮真实工具目录过滤；未声明条件的人设保持始终注入，旧调用方不传上下文时也保持全量，避免 UI 和旧测试误删规则。
 
-默认首轮实际注入 **6 条 / 804 字符 / 494 tokens**；`academic-routing`、`self-extend-rules`、`evolve-rules`、`personal-items-rules`、`subagent-rules`、`search-rules`、`parallel-rules`、`todo-rules`、`blackboard-rules`、`workbench-rules` 在任务未命中关键词且对应工具未进入工具面时不注入。真实需要时（如目标含「论文」「插件」「搜索」「子代理」，或首轮工具包含 `web_search` / `run_subagent` / `todo_add` / `item_*`）恢复对应规则。`document-rules`、`mcp-rules`、`vision-rules` 仍按原有工具/关键词条件激活。所有条件集中登记在 `core/chat/persona-activation.ts`，避免继续膨胀各插件文件；第三方插件仍可用 `PersonaDef.activation` 内联声明。总池仍是 18 条 / 4,033 字符，预算按总池守 4,200；默认注入另守 **600 tokens**，由 `audit:persona` 与 `probe:surface` 双重门禁。
+默认首轮实际注入 **6 条 / 804 字符 / 494 tokens**；`academic-routing`、`self-extend-rules`、`evolve-rules`、`personal-items-rules`、`subagent-rules`、`search-rules`、`parallel-rules`、`todo-rules`、`blackboard-rules`、`workbench-rules` 在任务未命中关键词且对应工具未进入工具面时不注入。真实需要时（如目标含「论文」「插件」「搜索」「子代理」，或首轮工具包含 `web_search` / `run_subagent` / `todo_add` / `item_*`）恢复对应规则。`document-rules`、`mcp-rules`、`vision-rules` 仍按原有工具/关键词条件激活。所有条件集中登记在 `core/chat/persona-activation.ts`，避免继续膨胀各插件文件；第三方插件仍可用 `PersonaDef.activation` 内联声明。总池仍是 18 条 / 4,034 字符，预算按总池守 4,200；默认注入另守 **600 tokens**，由 `audit:persona` 与 `probe:surface` 双重门禁。
 
 它比工具面更难动：规则里包含 skill 路由、文件边界、审批语义，删错会直接改变行为。因此**没有配置开关，也不允许凭感觉删**——调整前必须先跑 `npm run audit:persona`、`npm run eval:ci` 与 `replay-v2-baseline.json` 对比，得分下降超过 2 分即回滚。没有 eval 数据就不改默认值，这是本文档的硬规定。
 

@@ -69,13 +69,13 @@ function makeCancellableProvider(toolName: 'run_subagent' | 'run_parallel', chil
     async *chat(_messages: LLMMessage[], opts: ChatOptions) {
       const call = ++calls;
       if (call === 1) {
-        assert.ok(opts.tools?.some((tool) => tool.name === 'enable_tools'));
+        assert.ok(opts.tools?.some((tool) => tool.name === 'manage_tools'));
         yield {
           type: 'tool_call',
           toolCall: {
             id: `enable-delegation-${call}`,
             type: 'function',
-            function: { name: 'enable_tools', arguments: JSON.stringify({ names: [toolName] }) },
+            function: { name: 'manage_tools', arguments: JSON.stringify({ action: 'enable', names: [toolName] }) },
           },
         };
         return;

@@ -54,14 +54,14 @@ function enableForMock(provider: ProviderDef, nextNames: () => string[]) {
   provider.chat = async function* (messages, options) {
     const missing = nextNames().filter((name) => !options.tools?.some((tool) => tool.name === name));
     if (missing.length) {
-      assert.ok(options.tools?.some((tool) => tool.name === 'enable_tools'));
+      assert.ok(options.tools?.some((tool) => tool.name === 'manage_tools'));
       state.calls++;
       yield {
         type: 'tool_call',
         toolCall: {
           id: `enable-${state.calls}`,
           type: 'function',
-          function: { name: 'enable_tools', arguments: JSON.stringify({ names: missing }) },
+          function: { name: 'manage_tools', arguments: JSON.stringify({ action: 'enable', names: missing }) },
         },
       };
       yield { type: 'usage', input: 0, output: 0 };
@@ -1359,7 +1359,7 @@ describe('GET /api/providers/:id/diagnose', () => {
               toolCall: {
                 id: 'enable-trace-subagent',
                 type: 'function',
-                function: { name: 'enable_tools', arguments: JSON.stringify({ names: ['run_subagent'] }) },
+                function: { name: 'manage_tools', arguments: JSON.stringify({ action: 'enable', names: ['run_subagent'] }) },
               },
             };
             return;

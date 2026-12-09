@@ -2,7 +2,7 @@
  * history_edit：让模型自己管理「记忆」——查看、钉住、遗忘、机械摘要。
  *
  * 只改运行时 history 数组，不碰工作区；默认不进首轮工具面（discovery.onDemand），
- * 经 discover_tools / enable_tools 显式加载后才看得到。
+ * 经 manage_tools 的 search/enable 显式加载后才看得到。
  */
 import type { LLMMessage, ToolDef, ToolResult } from '../../kernel/plugin-api';
 import { estimateTokens } from '../../kernel/core-sdk/model';

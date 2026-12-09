@@ -28,7 +28,7 @@ export type TaskPack = {
   approvalPolicy?: ApprovalPolicy;
   /** 结构性断言：这些工具必须被调用过。 */
   requiredTools?: string[];
-  /** 结构性断言：必须调用 discover_tools 或 enable_tools。 */
+  /** 结构性断言：必须调用 manage_tools。 */
   expectDiscovery?: boolean;
   /** 结构性断言：必须出现过审批请求（且按 approvalPolicy 处理）。 */
   expectApproval?: boolean;

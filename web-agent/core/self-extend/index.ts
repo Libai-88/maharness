@@ -136,7 +136,7 @@ export default {
           '自我扩展（万物皆插件：你通过写插件来定义自己）：',
           '需要新工具/命令/事件时，不要绕过限制：先 get_skill("plugin-authoring") 读契约，再用 create_plugin（source 或 files+manifest）或 write_file 直接写 plugins/<id>/。目录名必须等于 id（小写字母/数字/连字符）。',
           '插件默认导出 { id, name, version, onLoad(ctx) }；onLoad 用 ctx.register({kind:"tool", tool:{...}}) 注册工具，handler 返回 {ok:true,data} 或 {ok:false,error}。',
-          '创建后先 plugin_status 看静态审查与能力白名单；新插件默认停用，确认安全后 enable_plugin 试运行；报错读文件修复，目录监听自动重载。任务插件启用后，下次请求用 discover_tools 查找、enable_tools 按需加载。',
+          '创建后先 plugin_status 看静态审查与能力白名单；新插件默认停用，确认安全后 enable_plugin 试运行；报错读文件修复，目录监听自动重载。任务插件启用后，下次请求用 manage_tools 的 search 查找、enable 按需加载。',
           '边界：kernel/ 与 core/chat/ 执行循环不可改；core/ 其余与 ui/ 可按需改。',
         ].join('\n'),
       },

@@ -138,7 +138,11 @@ test('enabled tool schemas survive database reopen and a queued supplement at re
       if (calls === 1)
         yield {
           type: 'tool_call',
-          toolCall: { id: 'enable-1', type: 'function', function: { name: 'enable_tools', arguments: '{"names":["custom_export"]}' } },
+          toolCall: {
+            id: 'enable-1',
+            type: 'function',
+            function: { name: 'manage_tools', arguments: '{"action":"enable","names":["custom_export"]}' },
+          },
         };
       else if (calls === 2) throw new Error('fixture connection interruption');
       else if (calls === 3) {

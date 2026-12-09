@@ -66,7 +66,7 @@ function tool(name: string): ToolDef {
   };
 }
 
-test('toolContext 在 enable_tools 改变工具面后补注入，并只注入一次', async () => {
+test('toolContext 在 manage_tools enable 改变工具面后补注入，并只注入一次', async () => {
   let calls = 0;
   const sent: LLMMessage[][] = [];
   const provider: ProviderDef = {
@@ -82,7 +82,7 @@ test('toolContext 在 enable_tools 改变工具面后补注入，并只注入一
           toolCall: {
             id: `enable-doc-${calls}`,
             type: 'function',
-            function: { name: 'enable_tools', arguments: '{"names":["read_document_content"]}' },
+            function: { name: 'manage_tools', arguments: '{"action":"enable","names":["read_document_content"]}' },
           },
         };
       } else {

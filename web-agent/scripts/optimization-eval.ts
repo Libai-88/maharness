@@ -31,7 +31,7 @@ const visit = (node: ts.Node): void => {
   if (ts.isObjectLiteralExpression(node)) {
     const properties = node.properties.filter(ts.isPropertyAssignment);
     const name = properties.find((item) => item.name.getText(tree) === 'name')?.initializer;
-    if (name && ts.isStringLiteral(name) && ['discover_tools', 'enable_tools', 'release_tools'].includes(name.text)) {
+    if (name && ts.isStringLiteral(name) && name.text === 'manage_tools') {
       const get = (key: string) => literal(properties.find((item) => item.name.getText(tree) === key)!.initializer);
       managers.push({ name: name.text, description: String(get('description')), parameters: get('parameters') });
     }

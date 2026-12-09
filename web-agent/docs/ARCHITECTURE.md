@@ -44,7 +44,7 @@ React 界面 / HTTP API
 
 工具可提供调用级副作用分类；参数不同而风险不同的工具按本次调用进入权限、写锁和恢复路径。分类失败回退静态声明，保持 fail-closed。
 
-工具目录过大时，模型先看到压缩后的能力索引，通过 `discover_capabilities` 按任务意图查找，再用 `enable_capabilities` 加载相应工具。`discover_tools`、`enable_tools` 和 `release_tools` 继续供专家或兼容场景使用。重复能力按稳定优先级去重，冲突与选择依据写入 Run 元数据和 Trace。
+工具目录过大时，模型先看到压缩后的能力索引，通过 `manage_tools` 的 `search` 按任务意图查找，再用 `enable` 加载相应工具，`release` 释放不再需要的 schema。重复能力按稳定优先级去重，冲突与选择依据写入 Run 元数据和 Trace。
 
 规则以 `RuleDescriptor` 分层传递，并按固定优先级裁决：运行时不变量与安全边界 > 当前明确用户指令 > 已确认的项目或持久用户规则 > 技能和插件建议 > 示例与样式。`RuleResolution` 记录来源、作用域、内容哈希、冲突、未生效项和最终裁决。文件和工具输出按资料处理，不能提升为指令。`GET /api/rules/effective` 与运行诊断展示同一份裁决事实；该端点传入 `objective` / `tools` 时按真实 run 的 persona 激活条件过滤，不传时保留全量视图。
 
