@@ -62,7 +62,7 @@ import type {
 } from '../../kernel/plugin-api';
 import { resultStore, sessionKeyOf } from './result-store';
 import { withMeter } from './meter';
-import { resolveFallbackModel, stripThinking, ThinkTagStreamSplitter } from './agent-support';
+import { resolveFallbackModel, stripThinking, ThinkTagStreamSplitter, buildInitialHistory } from './agent-support';
 import { injectToolContext, withHistoryEdit } from './history-edit';
 import { isFinalTurn } from './final-turn';
 import { estimateCost, pricesFor } from './provider';
@@ -70,16 +70,15 @@ import { profileSettings } from './profile';
 import { ToolLoopBreaker } from './repeat-breaker';
 import { noteProviderFailure, noteProviderSuccess, isAbortError, TaskStoppedError, isProviderCircuitOpen } from './provider-health';
 import { type ApprovalBoard, globalApprovalBoard } from './approvals';
-import { sanitizeToolHistory } from './policy';
-export { redactTraceValue };
+import { historyTools } from './history-tools';
 import { ToolExecutor, abortableDelay } from './tool-executor';
 import { assessToolApproval } from './tool-approval';
-import { historyTools } from './history-tools';
 import { createResultTool, isResultTool } from './result-tool';
 import { createToolBroker, forwardToolEvents } from './tool-broker';
 
 // 契约类型对外再导出：既有 `from './agent'` 的引用保持可用（本轮不制造破坏性改动）
 export type { AgentEvent, AgentHookCtx, RunOptions } from '../../kernel/plugin-api';
+export { redactTraceValue };
 
 const DEFAULT_SYSTEM_PROMPT = ['你是具备工具能力的 maharness Agent。基于工具返回回答事实问题，不编造结果。'].join('\n');
 
@@ -135,32 +134,6 @@ export {
 } from './agent-support';
 
 export { assessToolApproval } from './tool-approval';
-
-/** 组装本轮初始 history：系统提示 + 调用方上下文 + 会话消息，统一补来源标记。 */
-function buildInitialHistory(systemPrompt: string, messages: LLMMessage[], contextMessages?: LLMMessage[]): LLMMessage[] {
-  return sanitizeToolHistory([
-    {
-      role: 'system',
-      content: systemPrompt,
-      context: { id: 'runtime', source: 'runtime', scope: 'runtime', trust: 'core', retention: 'required' },
-    },
-    ...(contextMessages ?? []),
-    ...messages.map((message, index) =>
-      message.context
-        ? message
-        : {
-            ...message,
-            context: {
-              id: `message:${index}`,
-              source: message.role === 'user' ? 'user' : 'history',
-              scope: 'history' as const,
-              trust: message.role === 'user' ? ('user' as const) : ('reference' as const),
-              retention: 'summarize' as const,
-            },
-          },
-    ),
-  ]);
-}
 
 /** 包裹工具执行：超时保护，防止工具挂起卡死整轮对话。
  *  超时时调用 onTimeout 发起取消信号（执行器为每次工具调用绑定独立 AbortController，

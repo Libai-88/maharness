@@ -13,6 +13,32 @@ export function normalizeToolHistory(history: LLMMessage[]): LLMMessage[] {
   return sanitizeToolHistory(history);
 }
 
+/** 组装本轮初始 history：系统提示 + 调用方上下文 + 会话消息，统一补来源标记。 */
+export function buildInitialHistory(systemPrompt: string, messages: LLMMessage[], contextMessages?: LLMMessage[]): LLMMessage[] {
+  return sanitizeToolHistory([
+    {
+      role: 'system',
+      content: systemPrompt,
+      context: { id: 'runtime', source: 'runtime', scope: 'runtime', trust: 'core', retention: 'required' },
+    },
+    ...(contextMessages ?? []),
+    ...messages.map((message, index) =>
+      message.context
+        ? message
+        : {
+            ...message,
+            context: {
+              id: `message:${index}`,
+              source: message.role === 'user' ? 'user' : 'history',
+              scope: 'history' as const,
+              trust: message.role === 'user' ? ('user' as const) : ('reference' as const),
+              retention: 'summarize' as const,
+            },
+          },
+    ),
+  ]);
+}
+
 /** 叙述化工具调用检测：模型把工具调用写成正文文本（【工具调用 X】参数/结果 …）而非原生
  *  tool_calls——文本不会被执行。导出供协议诊断与 selftest。 */
 export function detectNarratedToolCall(text: string): boolean {
