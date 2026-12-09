@@ -56,11 +56,11 @@ import type {
   ToolContext,
   ToolDef,
   ToolResult,
-  TraceStep,
   TraceStepInit,
 } from '../../kernel/plugin-api';
 import { resultStore, sessionKeyOf } from './result-store';
 import { withMeter } from './meter';
+import { resolveFallbackModel, stripThinking, ThinkTagStreamSplitter } from './agent-support';
 import { injectToolContext, withHistoryEdit } from './history-edit';
 import { isFinalTurn } from './final-turn';
 import { estimateCost, pricesFor } from './provider';
@@ -90,16 +90,14 @@ const RESULT_STORE_THRESHOLD = 8000;
 /** Context Provider 单轮注入总预算（tokens）：上下文工程——按需组装，杜绝无脑塞入 */
 const CONTEXT_PROVIDER_BUDGET = 1500;
 
-/** 工具协议净化；导出供 selftest 与路由侧复用。 */
-export function normalizeToolHistory(history: LLMMessage[]): LLMMessage[] {
-  return sanitizeToolHistory(history);
-}
-
-/** 叙述化工具调用检测：模型把工具调用写成正文文本（【工具调用 X】参数/结果 …）而非原生
- *  tool_calls——文本不会被执行。导出供协议诊断与 selftest。 */
-export function detectNarratedToolCall(text: string): boolean {
-  if (!text) return false;
-  return /【工具调用\s*[a-zA-Z0-9_-]+\s*】/.test(text) && /(参数|结果)\s*[:：]/.test(text);
+/** 工具标签只描述安全边界与输出格式，避免把插件内部实现塞进模型上下文。 */
+function toolTags(t: ToolDef): string[] {
+  const tags: string[] = [];
+  if (t.risk) tags.push(`风险:${t.risk}`);
+  if (t.sideEffect) tags.push(`副作用:${toolSideEffectLabel(t)}`);
+  if (t.approval) tags.push(t.assessApproval ? '按参数判定是否审批' : '需审批');
+  if (t.limits) tags.push(t.limits);
+  return tags;
 }
 
 /** 能力发现：给 LLM 看的工具描述只附加安全边界与输出格式，保留原生描述的信噪比。 */
@@ -108,15 +106,31 @@ export function annotateToolDef(t: ToolDef): ToolDef {
   const inferred = readOnly && t.idempotent === undefined ? { idempotent: true, retry: t.retry ?? { maxAttempts: 2, backoffMs: 300 } } : {};
   const base = { ...t, ...inferred };
   if (!t.risk && !t.costHint && !t.approval && !t.limits && !t.output && !t.sideEffect) return base;
-  const tags: string[] = [];
-  if (t.risk) tags.push(`风险:${t.risk}`);
-  if (t.sideEffect) tags.push(`副作用:${toolSideEffectLabel(t)}`);
-  if (t.approval) tags.push(t.assessApproval ? '按参数判定是否审批' : '需审批');
-  if (t.limits) tags.push(t.limits);
+  const tags = toolTags(t);
   const head = tags.length ? `【${tags.join('|')}】` : '';
   const tail = t.output ? `\n输出格式: ${t.output}` : '';
   return { ...base, description: `${head}${t.description}${tail}` };
 }
+
+/** 摘要化（Trace 用，防大对象撑爆记录）：先按凭据键脱敏再截断 */
+function summarize(v: unknown, max = 300): string {
+  let s: string;
+  try {
+    s = typeof v === 'string' ? v : (JSON.stringify(redactTraceValue(v)) ?? String(v));
+  } catch {
+    s = String(v);
+  }
+  return s.length > max ? s.slice(0, max) + '…' : s;
+}
+
+/** 能力发现与历史净化由 agent-support 提供；这里 re-export 保持既有导入路径可用。 */
+export {
+  detectNarratedToolCall,
+  normalizeToolHistory,
+  queryTraceSteps,
+  stripThinking,
+  ThinkTagStreamSplitter,
+} from './agent-support';
 
 export { assessToolApproval } from './tool-approval';
 
@@ -1779,148 +1793,6 @@ export class AgentRunner {
       kind: 'max-turns',
     };
   }
-}
-
-/** Failover 模型解析：备用 provider 上原模型不可用（models 列表查不到）时，
- *  退回该 provider 自己可用的模型（列表中首个启用项 → defaultModel），避免
- *  「备用网关收到陌生模型名 → 403 无权访问 → 整条失败链报错」。
- *  三级回退：models 命中原模型 → models 首个启用 → defaultModel → 原样。 */
-function resolveFallbackModel(p: ProviderDef, want: string): string {
-  if (p.models?.length) {
-    if (p.models.some((m) => m.modelId === want && m.enabled !== false)) return want;
-    const first = p.models.find((m) => m.enabled !== false);
-    return first?.modelId ?? p.defaultModel ?? want;
-  }
-  return p.defaultModel || want;
-}
-
-/** 思考标签流式分流器：把 think 类标签（think/thinking/thought/reasoning）等块内文本实时分流到 reasoning 通道，
- *  正文照常通过。跨 chunk 安全（标签碎片会被缓冲，不会误放行半个标签）。
- *  支持：think / thinking / thought / reasoning（大小写不敏感、开闭不成对容忍——
- *  流被截断时未闭合块整体归入思考） */
-export class ThinkTagStreamSplitter {
-  private buf = '';
-  private inside: string | null = null; // 当前所处思考标签名（null = 正文态）
-  onOut: (t: string) => void = () => {};
-  onThink: (t: string) => void = () => {};
-
-  /** 追加一段输出增量（正文/思考各归其位） */
-  push(chunk: string) {
-    this.buf += chunk;
-    this.run(false);
-  }
-
-  /** 流结束：清空缓冲（未闭合的思考块整体归思考） */
-  end() {
-    this.run(true);
-    this.buf = '';
-    this.inside = null;
-  }
-
-  private run(final: boolean) {
-    for (;;) {
-      if (this.inside) {
-        const close = `</${this.inside}`;
-        const lower = this.buf.toLowerCase();
-        const idx = lower.indexOf(close);
-        if (idx >= 0) {
-          this.onThink(this.buf.slice(0, idx));
-          const gt = lower.indexOf('>', idx);
-          this.buf = gt >= 0 ? this.buf.slice(gt + 1) : '';
-          this.inside = null;
-          continue;
-        }
-        if (final) {
-          this.onThink(this.buf);
-          this.buf = '';
-          this.inside = null;
-          return;
-        }
-        // 闭合标签可能跨 chunk：保留可能构成闭合前缀的尾部
-        const keep = close.length - 1;
-        if (this.buf.length > keep) {
-          const safe = this.buf.length - keep;
-          this.onThink(this.buf.slice(0, safe));
-          this.buf = this.buf.slice(safe);
-        }
-        return;
-      }
-      // 正文态：找下一个 '<'
-      const lt = this.buf.indexOf('<');
-      if (lt < 0) {
-        this.onOut(this.buf);
-        this.buf = '';
-        return;
-      }
-      if (lt > 0) {
-        this.onOut(this.buf.slice(0, lt));
-        this.buf = this.buf.slice(lt);
-      }
-      // buf 以 '<' 开头：完整标签？
-      const m = /^<(\/?)([a-z]+)>/i.exec(this.buf);
-      const name = m?.[2]?.toLowerCase();
-      if (m && name && THINK_TAG_NAMES.includes(name)) {
-        if (m[1]) {
-          this.buf = this.buf.slice(m[0].length);
-          continue;
-        } // 正文态孤立闭合标签：丢弃
-        this.inside = name;
-        this.buf = this.buf.slice(m[0].length);
-        if (this.buf.startsWith('\r')) this.buf = this.buf.slice(1);
-        if (this.buf.startsWith('\n')) this.buf = this.buf.slice(1);
-        continue;
-      }
-      // 标签碎片（可能补全成思考标签）→ 缓冲等待更多数据
-      if (!final && THINK_TAG_CANDIDATES.some((c) => c.startsWith(this.buf.toLowerCase()))) return;
-      // 字面 '<'
-      this.onOut('<');
-      this.buf = this.buf.slice(1);
-    }
-  }
-}
-
-const THINK_TAG_NAMES = ['think', 'thinking', 'thought', 'reasoning'];
-const THINK_TAG_CANDIDATES = THINK_TAG_NAMES.flatMap((t) => [`<${t}`, `</${t}`]);
-
-/** 文本完整性：从输出文本中剥离思考标签块（流式分流器之外的最终兜底，
- *  防止不支持原生推理块的模型把思考过程混进 text 推给用户）。
- *  支持：think/thinking/thought/reasoning（闭合块 + 流截断的未闭合块） 、[思考] 、【思考】 ；
- *  剥离出的内容回填 reasoning（如果为空）。全文仅思考时正文为空（思考进 reasoning 通道）。 */
-export function stripThinking(text: string, reasoning: string): { clean: string; extracted: string } {
-  const hasThinking = /<(\/?)(?:think|thinking|thought|reasoning)>/im.test(text) || /^[ \t]*(?:\[思考\]|【思考】)/im.test(text);
-  if (!hasThinking) return { clean: text, extracted: '' };
-  let extracted = '';
-  const clean = text
-    .replace(/<(think|thinking|thought|reasoning)>[\s\S]*?(?:<\/\1>|$)/gim, (m0) => {
-      extracted += m0.replace(/<\/?(?:think|thinking|thought|reasoning)>/gim, '');
-      return '';
-    })
-    .replace(/<\/?(?:think|thinking|thought|reasoning)>/gim, '')
-    .replace(/^[ \t]*(?:\[思考\]|【思考】)[\s\S]*$/gim, (m0) => {
-      extracted += m0;
-      return '';
-    })
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-  extracted = extracted.trim();
-  if (reasoning) return { clean, extracted: '' };
-  return { clean, extracted: extracted.slice(0, 8000) };
-}
-
-/** 摘要化（Trace 用，防大对象撑爆记录）：先按凭据键脱敏再截断 */
-function summarize(v: unknown, max = 300): string {
-  let s: string;
-  try {
-    s = typeof v === 'string' ? v : (JSON.stringify(redactTraceValue(v)) ?? String(v));
-  } catch {
-    s = String(v);
-  }
-  return s.length > max ? s.slice(0, max) + '…' : s;
-}
-
-/** Trace 查询辅助（供 server 使用） */
-export function queryTraceSteps(steps: TraceStep[], traceId: string): TraceStep[] {
-  return steps.filter((s) => s.traceId === traceId);
 }
 
 // ---------- 默认执行循环：注册为 service:runner 的内核级默认实现 ----------

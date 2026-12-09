@@ -233,10 +233,11 @@
 | persona 默认注入再收口（15 条 → 6 条；1,694 → 494 tokens；功能规则按关键词/工具激活） | 完成（2026-12-09） | `4f80bd2` `d30153f` |
 | 模型适配收口（tools=false 不发 schema；推理模型省 temperature；o1/gpt-5 用 max_completion_tokens） | 完成（2026-12-09） | `fca7a91` |
 | 工具管理入口合并（`discover/enable/release` → `manage_tools`，默认面 12→10 件 / 2,118 tokens） | 完成（2026-12-09） | `2c83539` |
+| P3 第一步：思考标签/failover/历史净化抽到 `agent-support.ts`（agent.ts 1,936→1,808 行） | 完成（2026-12-09） | 本次提交 |
 
 当前实测（2026-12-09）：授权工具 87，默认面 **10 件 / 2,118 tokens**（8 原语 + `recall_tool_result` + `manage_tools`），persona 总池 18 条 / 4,034 字符、默认首轮 **6 条 / 804 字符 / 494 tokens**；`academic-routing`、`self-extend-rules`、`evolve-rules`、`personal-items-rules`、`subagent-rules`、`search-rules`、`parallel-rules`、`todo-rules`、`blackboard-rules`、`workbench-rules` 在任务未命中关键词且对应工具未进入工具面时不注入；工具面变化后可按当前目录补注入。`audit:persona` 与 `probe:surface` 新增默认注入 ≤600 tokens 门禁；`eval:ci` 28/28，全量单测 1,602/1,603（1 skip），E2E 138/138。
 
-P2.2 已完成：`manage_tools` 用一个 `action`（search/enable/release）覆盖原三件目录工具，旧名字仍保留在插件保留集里防止覆盖。首轮总数定在 **10**，而不是 8：8 是原语上限，再压两个只能删 `recall_tool_result`（长输出无法取回）或把 `delete_file` / `glob` 退回 shell（拆掉审批与路径边界），都会破坏“适合模型无脑使用”。下一步是 P3 架构拆分：`core/chat/agent.ts` 仍 1,936 行、主函数 1,618 行、复杂度 337，是“极简架构”剩下的最大缺口；拆分必须保持本轮已建立的全绿基线。
+P2.2 已完成：`manage_tools` 用一个 `action`（search/enable/release）覆盖原三件目录工具，旧名字仍保留在插件保留集里防止覆盖。首轮总数定在 **10**，而不是 8：8 是原语上限，再压两个只能删 `recall_tool_result`（长输出无法取回）或把 `delete_file` / `glob` 退回 shell（拆掉审批与路径边界），都会破坏“适合模型无脑使用”。P3 第一步已做：思考标签、failover 模型解析、历史净化、叙述化调用检测移到 `core/chat/agent-support.ts`，`agent.ts` 从 1,936 降到 **1,808 行**；但 `run` 主函数仍是 **1,618 行 / 复杂度 337**，下一刀必须按“上下文组装 / 模型调用 / 工具执行 / 收尾”拆状态机，且保持全绿基线。
 
 **两条验收补丁**：每步必须跑 `npm run ui:typecheck`（`a0f4043` 起的 UI 编译错误就是这样漏掉的），契约检查要额外比对"声明的端点是否真有路由"。
 
