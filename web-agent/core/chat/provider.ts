@@ -11,6 +11,8 @@ import { callEmbedding, estimateTokens, inferCapabilities, ModelResponseError, n
  * 真实命中率只能由 provider 说了算，本地估算不可替代。
  */
 import { LLMHttpError, parseRetryAfterMs } from './provider-health';
+import { openAIRequestBody } from './openai-body';
+export { openAIResponseFormat, serializeMessages } from './openai-body';
 import {
   buildBody as buildAnthropicBody,
   createStreamState as createAnthropicState,
@@ -24,9 +26,7 @@ import type {
   ModelCapability,
   PluginContext,
   ProviderDef,
-  ToolDef,
   ProviderCapabilities,
-  ResponseFormat,
 } from '../../kernel/plugin-api';
 
 /** 各厂商 usage 缓存字段归一化（OpenAI 兼容 + Anthropic 兼容双路）：
@@ -111,19 +111,6 @@ export function adapterCapabilities(protocol: string = 'openai'): ProviderCapabi
   }
 }
 
-export function openAIResponseFormat(format?: ResponseFormat): Record<string, unknown> | undefined {
-  if (!format) return undefined;
-  if (format.type === 'json_object') return { type: 'json_object' };
-  return {
-    type: 'json_schema',
-    json_schema: {
-      name: format.name,
-      schema: format.schema,
-      strict: format.strict ?? true,
-    },
-  };
-}
-
 /** 常见模型价格表（USD / 百万 token；如有出入以 .env 覆盖为准） */
 const PRICE_TABLE: Record<string, { in: number; out: number }> = {
   'deepseek-chat': { in: 0.27, out: 1.1 },
@@ -191,24 +178,6 @@ export function capabilityFor(provider: ProviderDef, model?: string): ModelCapab
   return { modelId: id, ...c, enabled: true, source: 'inferred' };
 }
 
-/** Only protocol fields cross the provider boundary; context metadata stays local. */
-export function serializeMessages(messages: LLMMessage[]): unknown[] {
-  return messages.map((m) => {
-    const out: Record<string, unknown> = {
-      role: m.role,
-      content: !m.images?.length
-        ? m.content
-        : [
-            ...(m.content ? [{ type: 'text', text: m.content }] : []),
-            ...m.images.map((url) => ({ type: 'image_url', image_url: { url } })),
-          ],
-    };
-    if (m.tool_calls?.length) out.tool_calls = m.tool_calls;
-    if (m.tool_call_id) out.tool_call_id = m.tool_call_id;
-    return out;
-  });
-}
-
 /** 由配置创建 ProviderDef（含流式 chat 实现） */
 export function createProvider(cfg: ProviderConfig): ProviderDef {
   const capFor = (model: string): ModelCapability | undefined => cfg.models?.find((m) => m.modelId === model);
@@ -261,23 +230,13 @@ export function createProvider(cfg: ProviderConfig): ProviderDef {
             /* ignore */
           }
         }
-        const body: Record<string, unknown> = {
-          model: opts.model,
-          messages: serializeMessages(messages),
-          stream: true,
-          temperature: opts.temperature ?? 0.7,
-          stream_options: { include_usage: true },
+        const modelCap = capFor(opts.model) ?? {
+          modelId: opts.model,
+          ...inferCapabilities(opts.model, cfg.id),
+          enabled: true,
+          source: 'inferred',
         };
-        if (opts.maxTokens) body.max_tokens = opts.maxTokens;
-        if (opts.reasoningEffort) body.reasoning_effort = opts.reasoningEffort;
-        if (opts.tools?.length) {
-          body.tools = opts.tools.map((t: ToolDef) => ({
-            type: 'function',
-            function: { name: t.name, description: t.description, parameters: t.parameters },
-          }));
-        }
-        const responseFormat = openAIResponseFormat(opts.responseFormat);
-        if (responseFormat) body.response_format = responseFormat;
+        const body = openAIRequestBody(messages, { ...opts, signal: requestSignal }, modelCap);
         if (process.env.TRACE_LLM_BODY === 'on') {
           const { appendFileSync } = await import('node:fs');
           try {

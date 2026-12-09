@@ -231,8 +231,11 @@
 | 组织：23 张表迁移 drop | 未做 | — |
 | persona 收口 + 按需注入 + 工具面变化后逐轮补注入（19 条 → 总池 18 条；默认 15 条） | 完成（2026-12-07） | 此前 |
 | persona 默认注入再收口（15 条 → 6 条；1,694 → 494 tokens；功能规则按关键词/工具激活） | 完成（2026-12-09） | `4f80bd2` `d30153f` |
+| 模型适配收口（tools=false 不发 schema；推理模型省 temperature；o1/gpt-5 用 max_completion_tokens） | 完成（2026-12-09） | 本次提交 |
 
-当前实测（2026-12-09）：授权工具 87，默认面 12 件 / 2,154 tokens，persona 总池 18 条 / 4,033 字符、默认首轮 **6 条 / 804 字符 / 494 tokens**；`academic-routing`、`self-extend-rules`、`evolve-rules`、`personal-items-rules`、`subagent-rules`、`search-rules`、`parallel-rules`、`todo-rules`、`blackboard-rules` 在任务未命中关键词且对应工具未进入工具面时不注入；工具面变化后可按当前目录补注入。`audit:persona` 与 `probe:surface` 新增默认注入 ≤600 tokens 门禁；`eval:ci` 28/28，全量单测 1,597/1,598（1 skip），E2E 138/138。
+当前实测（2026-12-09）：授权工具 87，默认面 12 件 / 2,154 tokens，persona 总池 18 条 / 4,033 字符、默认首轮 **6 条 / 804 字符 / 494 tokens**；`academic-routing`、`self-extend-rules`、`evolve-rules`、`personal-items-rules`、`subagent-rules`、`search-rules`、`parallel-rules`、`todo-rules`、`blackboard-rules` 在任务未命中关键词且对应工具未进入工具面时不注入；工具面变化后可按当前目录补注入。`audit:persona` 与 `probe:surface` 新增默认注入 ≤600 tokens 门禁；`eval:ci` 28/28，全量单测 1,601/1,602（1 skip），E2E 138/138。
+
+P2.2 仍待做：把 `discover_tools` / `enable_tools` / `release_tools` 合并成一个管理入口，默认面才能从 12 继续降到 10 或 8；不直接删 `glob` / `delete_file`，否则文件操作会被迫退回 shell，反而破坏“无脑使用”和安全边界。
 
 **两条验收补丁**：每步必须跑 `npm run ui:typecheck`（`a0f4043` 起的 UI 编译错误就是这样漏掉的），契约检查要额外比对"声明的端点是否真有路由"。
 
