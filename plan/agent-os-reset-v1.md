@@ -233,7 +233,7 @@
 | persona 默认注入再收口（15 条 → 6 条；1,694 → 494 tokens；功能规则按关键词/工具激活） | 完成（2026-12-09） | `4f80bd2` `d30153f` |
 | 模型适配收口（tools=false 不发 schema；推理模型省 temperature；o1/gpt-5 用 max_completion_tokens） | 完成（2026-12-09） | `fca7a91` |
 | 工具管理入口合并（`discover/enable/release` → `manage_tools`，默认面 12→10 件 / 2,118 tokens） | 完成（2026-12-09） | `2c83539` |
-| P3 第一步：外围纯函数与 run 初始化拆出（run 1,618→1,545 行；复杂度 337→325） | 完成（2026-12-09） | `356c88c` + 本次提交 |
+| P3 第一步：外围纯函数与 run 初始化拆出（run 1,618→1,545 行；复杂度 337→325） | 完成（2026-12-09） | `356c88c` `6298a26` |
 
 当前实测（2026-12-09）：授权工具 87，默认面 **10 件 / 2,118 tokens**（8 原语 + `recall_tool_result` + `manage_tools`），persona 总池 18 条 / 4,034 字符、默认首轮 **6 条 / 804 字符 / 494 tokens**；`academic-routing`、`self-extend-rules`、`evolve-rules`、`personal-items-rules`、`subagent-rules`、`search-rules`、`parallel-rules`、`todo-rules`、`blackboard-rules`、`workbench-rules` 在任务未命中关键词且对应工具未进入工具面时不注入；工具面变化后可按当前目录补注入。`audit:persona` 与 `probe:surface` 新增默认注入 ≤600 tokens 门禁；`eval:ci` 28/28，全量单测 1,602/1,603（1 skip），E2E 138/138。
 
