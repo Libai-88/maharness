@@ -239,11 +239,11 @@
 | P3 第四步：工具调用拆成 preflight / invoke / result 三段（`agent-tool-*.ts`），run 963→**426 行**，`agent.ts` 1,175 行 | 完成（2026-12-09） | `9100976` |
 | 未知模型工具探测接入运行时（`confirmed` 开、`not_confirmed` 关、`manual` 优先、传输失败不改判定；两条协议都不发 schema） | 完成（2026-12-09） | 待提交 |
 
-当前实测（2026-12-09）：授权工具 87，默认面 **10 件 / 2,118 tokens**（8 原语 + `recall_tool_result` + `manage_tools`），persona 总池 18 条 / 4,034 字符、默认首轮 **6 条 / 804 字符 / 494 tokens**；`academic-routing`、`self-extend-rules`、`evolve-rules`、`personal-items-rules`、`subagent-rules`、`search-rules`、`parallel-rules`、`todo-rules`、`blackboard-rules`、`workbench-rules` 在任务未命中关键词且对应工具未进入工具面时不注入；工具面变化后可按当前目录补注入。`audit:persona` 与 `probe:surface` 新增默认注入 ≤600 tokens 门禁；`eval:ci` 28/28，全量单测 1,604/1,605（1 skip），E2E 138/138。
+当前实测（2026-12-09）：授权工具 87，默认面 **10 件 / 2,118 tokens**（8 原语 + `recall_tool_result` + `manage_tools`），persona 总池 18 条 / 4,034 字符、默认首轮 **6 条 / 804 字符 / 494 tokens**；`academic-routing`、`self-extend-rules`、`evolve-rules`、`personal-items-rules`、`subagent-rules`、`search-rules`、`parallel-rules`、`todo-rules`、`blackboard-rules`、`workbench-rules` 在任务未命中关键词且对应工具未进入工具面时不注入；工具面变化后可按当前目录补注入。`audit:persona` 与 `probe:surface` 新增默认注入 ≤600 tokens 门禁；`eval:ci` 28/28，全量单测 1,605/1,606（1 skip），E2E 138/138。
 
 P2.2 已完成：`manage_tools` 用一个 `action`（search/enable/release）覆盖原三件目录工具，旧名字仍保留在插件保留集里防止覆盖。首轮总数定在 **10**，而不是 8：8 是原语上限，再压两个只能删 `recall_tool_result`（长输出无法取回）或把 `delete_file` / `glob` 退回 shell（拆掉审批与路径边界），都会破坏“适合模型无脑使用”。P3 已做四步：外围纯函数在 `agent-support.ts`，上下文组装在 `agent-context.ts`，模型调用独立为 `AgentRunner.callModelTurn`，收尾独立为 `agent-finish.ts`，工具调用拆成 `agent-tool-preflight.ts`（查找/权限/参数/账本）、`agent-tool-invoke.ts`（执行器/审批）、`agent-tool-turn.ts`（循环/回填/熔断），core-sdk 依赖统一走 `agent-runtime.ts`。`run` 从 **1,618 行 / 复杂度 337** 降到 **426 行**，`agent.ts` 文件 1,175 行；复杂度门禁全绿。**四条验收中的“极简架构”至此收口。**
 
-未知模型工具探测也已接入运行时：`server/model-tool-check.ts` 的 `applyToolCheck` 统一裁决 `confirmed` / `not_confirmed` / `unknown`，`manual` 配置优先；`checkToolCall` 保存结果后立即 `refreshChatProviders`，因此设置页探测不再只是展示状态，而会改变下一轮真实工具面。HTTP 非 2xx 与传输失败只报 502，不把模型误标成 `not_confirmed`；`core/chat/provider.ts` 在协议分支前收敛 `tools=false`，OpenAI 与 Anthropic 都不发送工具 schema。未探测的未知模型仍沿用目录推断值，这是“探测结果优先、未探测保留原默认”的折中。
+未知模型工具探测也已接入运行时：`server/model-tool-check.ts` 的 `applyToolCheck` 统一裁决 `confirmed` / `not_confirmed` / `unknown`，`manual` 配置优先；`checkToolCall` 保存结果后立即 `refreshChatProviders`，因此设置页探测不再只是展示状态，而会改变下一轮真实工具面。HTTP 非 2xx 与传输失败只报 502，不把模型误标成 `not_confirmed`；`core/chat/provider.ts` 在协议分支前收敛 `tools=false`，OpenAI 与 Anthropic 都不发送工具 schema。未探测的未知模型仍沿用目录推断值，这是“探测结果优先、未探测保留原默认”的折中。`server/tests/tool-check-runtime.spec.ts` 用真实 HTTP 依次验证 confirmed 开启、500 不改判定、not_confirmed 关闭运行时工具面。
 
 **两条验收补丁**：每步必须跑 `npm run ui:typecheck`（`a0f4043` 起的 UI 编译错误就是这样漏掉的），契约检查要额外比对"声明的端点是否真有路由"。
 
