@@ -255,6 +255,42 @@ describe('Anthropic 原生端点端到端', () => {
     assert.equal((lastRequest?.body.tools as unknown[] | undefined)?.length, 1);
   });
 
+  it('模型判定不支持工具时，Anthropic 请求不携带 tools schema', async () => {
+    const base = await startMock();
+    sseFrames = [
+      'data: {"type":"content_block_start","index":0,"content_block":{"type":"text"}}\n\n',
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}\n\n',
+      'data: {"type":"content_block_stop","index":0}\n\n',
+      'data: {"type":"message_delta","usage":{"output_tokens":1}}\n\n',
+      'data: {"type":"message_stop"}\n\n',
+    ];
+    const p = createProvider({
+      id: 'anth-no-tools',
+      baseUrl: base,
+      apiKey: 'k',
+      model: 'claude-no-tools',
+      protocol: 'anthropic',
+      models: [
+        {
+          modelId: 'claude-no-tools',
+          contextWindow: 200_000,
+          maxOutput: 8192,
+          vision: true,
+          tools: false,
+          reasoning: false,
+          priceIn: 3,
+          priceOut: 15,
+          enabled: true,
+          source: 'pulled',
+        },
+      ],
+    });
+    await collect(p, [sys, user('只回答文字')], 'claude-no-tools', {
+      tools: [{ name: 'glob', description: 'd', parameters: { type: 'object', properties: {} }, handler: async () => ({ ok: true }) }],
+    });
+    assert.equal(lastRequest?.body.tools, undefined);
+  });
+
   it('图片经原生端点发出：messages[0].content 含 base64 image 块（视觉借道的落点）', async () => {
     const base = await startMock();
     sseFrames = [

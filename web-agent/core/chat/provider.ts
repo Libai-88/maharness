@@ -211,13 +211,21 @@ export function createProvider(cfg: ProviderConfig): ProviderDef {
       const requestSignal = providerRequestSignal(opts.signal, cfg.requestTimeoutMs ?? PROVIDER_REQUEST_TIMEOUT_MS);
       try {
         const protocol = cfg.protocol ?? 'openai';
+        const modelCap = capFor(opts.model) ?? {
+          modelId: opts.model,
+          ...inferCapabilities(opts.model, cfg.id),
+          enabled: true,
+          source: 'inferred',
+        };
+        // 探测判定不支持原生工具时，两条协议都不发工具 schema——不让模型“看见”它调不动的工具。
+        const effectiveOpts = modelCap.tools === false ? { ...opts, tools: undefined } : opts;
         if (protocol === 'anthropic') {
           yield* anthropicStream(
             cfg.id,
             baseUrl,
             cfg.apiKey,
             messages,
-            { ...opts, signal: requestSignal },
+            { ...effectiveOpts, signal: requestSignal },
             cfg.requestTimeoutMs ?? PROVIDER_REQUEST_TIMEOUT_MS,
           );
           return;
@@ -230,13 +238,7 @@ export function createProvider(cfg: ProviderConfig): ProviderDef {
             /* ignore */
           }
         }
-        const modelCap = capFor(opts.model) ?? {
-          modelId: opts.model,
-          ...inferCapabilities(opts.model, cfg.id),
-          enabled: true,
-          source: 'inferred',
-        };
-        const body = openAIRequestBody(messages, { ...opts, signal: requestSignal }, modelCap);
+        const body = openAIRequestBody(messages, { ...effectiveOpts, signal: requestSignal }, modelCap);
         if (process.env.TRACE_LLM_BODY === 'on') {
           const { appendFileSync } = await import('node:fs');
           try {

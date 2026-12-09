@@ -10,19 +10,12 @@ import type { ProviderGateway } from '../../kernel/provider-gateway';
 import type { Kernel } from '../../kernel';
 import { getProviderHealth, isAuthError, LLMHttpError, noteProviderFailure, noteProviderSuccess } from '../host/adapters/chat';
 import type { ProviderStore } from '../store/ports';
-import { buildModelToolCheck, modelCheckFingerprint } from '../model-tool-check';
+import { buildModelToolCheck, modelCheckFingerprint, toolCheckView } from '../model-tool-check';
 import { assertProviderBaseUrl, fetchWithPublicRedirects, maskKey } from '../http/security';
 import { getChatRuntime, refreshChatProviders } from '../http/chat-service';
 import { UsecaseError } from './error';
 import { priceOf } from './provider-price';
-import {
-  buildPing,
-  buildProviderDiagnostics,
-  buildProviderGatewaySnapshot,
-  isConcurrentStoreWrite,
-  protocolOf,
-  toolCheckView,
-} from './provider-support';
+import { buildPing, buildProviderDiagnostics, buildProviderGatewaySnapshot, isConcurrentStoreWrite, protocolOf } from './provider-support';
 import type { ProviderProtocol } from './provider-support';
 
 export interface ProviderDeps {
@@ -230,6 +223,25 @@ export async function testProvider(deps: ProviderDeps, body: Record<string, unkn
   }
 }
 
+/** 读取探测响应（上限 1MB）；只解析，不解释语义。 */
+async function readProbeJson(response: Response): Promise<unknown> {
+  const reader = response.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (reader) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      size += chunk.value.length;
+      if (size > 1_000_000) throw new Error('检测响应超过容量');
+      chunks.push(chunk.value);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } finally {
+    await reader?.cancel().catch(() => undefined);
+  }
+}
+
 /** 原生工具调用检测：只认真实往返结果，transport 失败不改变既有能力判定。 */
 export async function checkToolCall(deps: ProviderDeps, id: string, body: Record<string, unknown>) {
   const { store } = deps;
@@ -259,34 +271,24 @@ export async function checkToolCall(deps: ProviderDeps, id: string, body: Record
         actualModel: parsed.model,
       };
     });
-    let confirmed = false;
-    if (response.ok) {
-      const reader = response.body?.getReader();
-      const chunks: Uint8Array[] = [];
-      let size = 0;
-      try {
-        while (reader) {
-          const chunk = await reader.read();
-          if (chunk.done) break;
-          size += chunk.value.length;
-          if (size > 1_000_000) throw new Error('检测响应超过容量');
-          chunks.push(chunk.value);
-        }
-        confirmed = probe.confirm(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-      } finally {
-        await reader?.cancel().catch(() => undefined);
-      }
-    } else await response.body?.cancel().catch(() => undefined);
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new UsecaseError(502, `工具调用检测失败（HTTP ${response.status}），未改变既有能力判定`);
+    }
+    const confirmed = probe.confirm(await readProbeJson(response));
     const check = {
       status: confirmed ? ('confirmed' as const) : ('not_confirmed' as const),
       checkedAt: Date.now(),
       fingerprint: modelCheckFingerprint(provider),
-      ...(confirmed ? {} : { reason: response.ok ? '此次检测未返回有效原生工具调用；可核对模型与协议后重试' : `HTTP ${response.status}` }),
+      ...(confirmed ? {} : { reason: '此次检测未返回有效原生工具调用；可核对模型与协议后重试' }),
     };
     store.runs.saveModelToolCheck(provider.id, model, check);
+    // 探测结果要立即进入运行时工具面，而不是只停在设置页。
+    refreshChatProviders(deps.kernel, store);
     return toolCheckView(store, provider, model);
-  } catch {
+  } catch (err) {
     // Transport failure cannot establish or revoke model capability.
+    if (err instanceof UsecaseError) throw err;
     throw new UsecaseError(502, '工具调用检测失败，请检查连接后重试');
   }
 }

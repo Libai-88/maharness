@@ -12,10 +12,11 @@ import { inferCapabilities } from '../../kernel/modelCatalog';
 import type { AgentLoop } from '../../kernel/types';
 import { makeRunner } from '../../kernel/types';
 import type { ProviderConfig, CompactOptions, CompactResult } from '../host/adapters/chat';
-import type { Store } from '../db';
+import type { ProviderRow, Store } from '../db';
+import { applyToolCheck, toolCheckView } from '../model-tool-check';
 
 /** 刷新对话 Provider 所需的最小读取面（端口化后由 ProviderStore 结构性满足） */
-export type ProviderChatSource = Pick<Store, 'listProviders' | 'listModels' | 'getProvider'>;
+export type ProviderChatSource = Pick<Store, 'listProviders' | 'listModels' | 'getProvider' | 'runs'>;
 
 /** 只透传 run 目标与首轮工具名，不让 server 依赖 core/chat 的内部类型。 */
 type PersonaActivationContext = { objective?: string; activeTools?: readonly string[] };
@@ -116,9 +117,10 @@ export function refreshChatProviders(kernel: Kernel, store: ProviderChatSource):
       model: r.model,
       protocol: r.protocol ?? 'openai',
       models: capabilitiesOf(
-        r.id,
+        r,
         r.model,
         allModels.filter((m) => m.providerId === r.id),
+        store,
       ),
       inputPrice: r.priceIn ?? undefined,
       outputPrice: r.priceOut ?? undefined,
@@ -126,16 +128,27 @@ export function refreshChatProviders(kernel: Kernel, store: ProviderChatSource):
   );
 }
 
-/** DB 模型行 → 运行时能力表；默认模型未登记时按目录推断补一条，保证路由永不缺数据 */
-function capabilitiesOf(providerId: string, defaultModel: string, rows: ReturnType<Store['listModels']>): ModelCapability[] {
+/**
+ * DB 模型行 → 运行时能力表；默认模型未登记时按目录推断补一条，保证路由永不缺数据。
+ * 工具能力以真实探测为准：`not_confirmed` 会关闭工具面，`confirmed` 会开启；
+ * 用户手工配置（source=manual）优先，不被探测覆盖。
+ */
+function capabilitiesOf(
+  provider: ProviderRow,
+  defaultModel: string,
+  rows: ReturnType<Store['listModels']>,
+  store: ProviderChatSource,
+): ModelCapability[] {
+  const toolsFor = (modelId: string, inferred: boolean, source?: string) =>
+    applyToolCheck(source, inferred, toolCheckView(store, provider, modelId).status);
   const out: ModelCapability[] = rows.map((m) => {
-    const inferred = inferCapabilities(m.modelId, providerId);
+    const inferred = inferCapabilities(m.modelId, provider.id);
     return {
       modelId: m.modelId,
       contextWindow: m.contextWindow ?? inferred.contextWindow,
       maxOutput: m.maxOutput ?? inferred.maxOutput,
       vision: !!m.vision,
-      tools: !!m.tools,
+      tools: toolsFor(m.modelId, !!m.tools, m.source),
       reasoning: !!m.reasoning,
       priceIn: m.priceIn ?? inferred.priceIn,
       priceOut: m.priceOut ?? inferred.priceOut,
@@ -147,7 +160,14 @@ function capabilitiesOf(providerId: string, defaultModel: string, rows: ReturnTy
     };
   });
   if (defaultModel && !out.some((m) => m.modelId === defaultModel)) {
-    out.push({ modelId: defaultModel, ...inferCapabilities(defaultModel, providerId), enabled: true, source: 'inferred' });
+    const inferred = inferCapabilities(defaultModel, provider.id);
+    out.push({
+      modelId: defaultModel,
+      ...inferred,
+      tools: toolsFor(defaultModel, inferred.tools, 'inferred'),
+      enabled: true,
+      source: 'inferred',
+    });
   }
   return out;
 }

@@ -1,10 +1,30 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { ProviderRow } from './db';
+import type { ProviderStore } from './store/ports';
 
 export function modelCheckFingerprint(provider: Pick<ProviderRow, 'baseUrl' | 'protocol' | 'apiKey'>): string {
   return createHash('sha256')
     .update(JSON.stringify([provider.baseUrl, provider.protocol, provider.apiKey]))
     .digest('hex');
+}
+
+/** 原生工具调用的持久化判定视图：指纹不一致时视为未检测（模型或地址换过）。 */
+export function toolCheckView(store: Pick<ProviderStore, 'runs'>, provider: ProviderRow, model: string) {
+  const check = store.runs.modelToolCheck(provider.id, model);
+  return check?.fingerprint === modelCheckFingerprint(provider)
+    ? { status: check.status, checkedAt: check.checkedAt, reason: check.reason }
+    : { status: 'unknown' as const };
+}
+
+/**
+ * 运行时工具能力决策：手工配置优先，其次看真实探测结果，未探测才用推断值。
+ * 这样 `not_confirmed` 会真正关闭工具面，而不是只在设置页显示。
+ */
+export function applyToolCheck(source: string | undefined, inferred: boolean, status: 'unknown' | 'confirmed' | 'not_confirmed'): boolean {
+  if (source === 'manual') return inferred;
+  if (status === 'confirmed') return true;
+  if (status === 'not_confirmed') return false;
+  return inferred;
 }
 
 /** A harmless native tool call confirms observed behavior, not every model capability. */

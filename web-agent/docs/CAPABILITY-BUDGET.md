@@ -25,6 +25,8 @@
 
 默认面写在 `kernel/tool-discovery.ts` 的 `DEFAULT_SURFACE`，由 `kernel/tests/tool-discovery.spec.ts` 锁定：改动清单会让测试失败，必须先改本文档并说明理由。没有配置开关——**有意为之**，避免"多一个配置项"变成新的隐性复杂度。
 
+模型是否能看到这份工具面，还受真实能力探测约束：`confirmed` 开启、`not_confirmed` 关闭、`manual` 手工配置优先、HTTP/传输失败不改判定；判定 `tools=false` 时 OpenAI 与 Anthropic 请求都不携带工具 schema。未探测的未知模型仍按目录推断值运行。
+
 ## freehand 实验档（不改变默认）
 
 `core/chat/profile.ts` 新增第二个模型面 `freehand`，只在显式传 `harnessProfile: 'freehand'` 时生效，默认仍是 `guided`：

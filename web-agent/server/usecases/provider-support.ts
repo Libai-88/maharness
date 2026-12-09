@@ -9,9 +9,6 @@ import { MODEL_SCHEMA_VERSION, stableModelIdentity } from '../../kernel/model-sc
 import type { ProviderGateway } from '../../kernel/provider-gateway';
 import type { ProviderHealth } from '../host/adapters/chat';
 import { ConcurrentStoreWriteError } from '../db';
-import type { ProviderRow } from '../db';
-import type { ProviderStore } from '../store/ports';
-import { modelCheckFingerprint } from '../model-tool-check';
 import { fetchWithPublicRedirects } from '../http/security';
 
 /** 支持的协议族（本地/内网地址需 AGENT_ALLOW_PRIVATE_URLS=1） */
@@ -197,14 +194,6 @@ export async function fetchProviderModels(base: string, protocol: ProviderProtoc
   return asArray(j)
     .map(pick)
     .filter((m): m is PulledModel => !!m);
-}
-
-/** 原生工具调用的持久化判定视图：指纹不一致时视为未检测（模型或地址换过）。 */
-export function toolCheckView(store: ProviderStore, provider: ProviderRow, model: string) {
-  const check = store.runs.modelToolCheck(provider.id, model);
-  return check?.fingerprint === modelCheckFingerprint(provider)
-    ? { status: check.status, checkedAt: check.checkedAt, reason: check.reason }
-    : { status: 'unknown' as const };
 }
 
 /** 拉取到的模型 + 能力位（provider 真实字段优先，缺省按内置目录推断）。 */

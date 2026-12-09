@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildModelToolCheck, modelCheckFingerprint } from '../model-tool-check';
+import { applyToolCheck, buildModelToolCheck, modelCheckFingerprint } from '../model-tool-check';
 import { Store } from '../db';
 
 for (const protocol of ['openai', 'anthropic', 'ollama']) {
@@ -39,6 +39,14 @@ test('observed model capability is scoped to endpoint, protocol, credentials and
   } finally {
     store.close();
   }
+});
+
+test('tool checks drive runtime tools unless the model row is manual', () => {
+  assert.equal(applyToolCheck('inferred', true, 'not_confirmed'), false);
+  assert.equal(applyToolCheck('pulled', false, 'confirmed'), true);
+  assert.equal(applyToolCheck('inferred', true, 'unknown'), true);
+  assert.equal(applyToolCheck('manual', false, 'confirmed'), false);
+  assert.equal(applyToolCheck('manual', true, 'not_confirmed'), true);
 });
 
 test('artifact identities survive updates and full tool results remain paged', () => {
