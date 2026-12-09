@@ -230,7 +230,7 @@
 | 组织：run 解耦、域删除、6 件工具下线 | 完成 | `9c08554` |
 | 组织：23 张表迁移 drop | 未做 | — |
 | persona 收口 + 按需注入 + 工具面变化后逐轮补注入（19 条 → 总池 18 条；默认 15 条） | 完成（2026-12-07） | 此前 |
-| persona 默认注入再收口（15 条 → 6 条；1,694 → 494 tokens；功能规则按关键词/工具激活） | 完成（2026-12-09） | 本次提交 |
+| persona 默认注入再收口（15 条 → 6 条；1,694 → 494 tokens；功能规则按关键词/工具激活） | 完成（2026-12-09） | `4f80bd2` `d30153f` |
 
 当前实测（2026-12-09）：授权工具 87，默认面 12 件 / 2,154 tokens，persona 总池 18 条 / 4,033 字符、默认首轮 **6 条 / 804 字符 / 494 tokens**；`academic-routing`、`self-extend-rules`、`evolve-rules`、`personal-items-rules`、`subagent-rules`、`search-rules`、`parallel-rules`、`todo-rules`、`blackboard-rules` 在任务未命中关键词且对应工具未进入工具面时不注入；工具面变化后可按当前目录补注入。`audit:persona` 与 `probe:surface` 新增默认注入 ≤600 tokens 门禁；`eval:ci` 28/28，全量单测 1,597/1,598（1 skip），E2E 138/138。
 
