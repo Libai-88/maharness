@@ -5,8 +5,46 @@
  *
  * 这些逻辑不持有 run 状态，从 agent.ts 抽出后，主执行器只保留循环与状态机。
  */
-import type { LLMMessage, ProviderDef, TraceStep } from '../../kernel/plugin-api';
+import type { AgentRunSummary, LLMMessage, ProviderDef, RunOptions, ToolEvidence, TraceLike, TraceStep } from '../../kernel/plugin-api';
 import { sanitizeToolHistory } from './policy';
+
+/** 一次 run 的计量账本：所有阶段共用同一份引用，避免多处副本漂移。 */
+export interface RunMeter {
+  input: number;
+  output: number;
+  cost: number;
+}
+
+/** 一轮 run 的工具调用统计（自进化事实源）。 */
+export interface RunStats {
+  toolCalls: number;
+  toolFailures: number;
+  denied: number;
+  failedTools: Record<string, number>;
+  toolResults: Array<{ name: string; ok: boolean; evidence?: ToolEvidence[] }>;
+}
+
+/** 收尾阶段输入：只读事实 + 回调，不再碰主循环状态机。 */
+export interface AnswerFinishInput {
+  opts: RunOptions;
+  traceId: string;
+  text: string;
+  q: string;
+  turn: number;
+  finalTurn: boolean;
+  runReasoning: string;
+  llmHistory: LLMMessage[];
+  provider: ProviderDef;
+  model: string;
+  systemPrompt: string;
+  cacheScope: string;
+  sandboxRoot: string;
+  meter: RunMeter;
+  runStats: RunStats;
+  trace: TraceLike;
+  emitFinish: (outcome: AgentRunSummary['outcome'], question: string, answer: string, turns: number) => void;
+  syncHistory: () => void;
+}
 
 /** 工具协议净化；导出供 selftest 与路由侧复用。 */
 export function normalizeToolHistory(history: LLMMessage[]): LLMMessage[] {

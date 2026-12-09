@@ -235,10 +235,11 @@
 | 工具管理入口合并（`discover/enable/release` → `manage_tools`，默认面 12→10 件 / 2,118 tokens） | 完成（2026-12-09） | `2c83539` |
 | P3 第一步：外围纯函数与 run 初始化拆出（run 1,618→1,545 行；复杂度 337→325） | 完成（2026-12-09） | `356c88c` `6298a26` |
 | P3 第二步：发送序列同步游标改为 `AgentRunner.syncHistory`（run 1,545→1,524 行；复杂度 325） | 完成（2026-12-09） | `076c5b9` |
+| P3 第三步：模型调用独立为 `callModelTurn`，收尾独立为 `agent-finish.ts`，core-sdk 依赖收口到 `agent-runtime.ts`（run 1,524→1,103 行；复杂度 325→227） | 完成（2026-12-09） | 待提交 |
 
 当前实测（2026-12-09）：授权工具 87，默认面 **10 件 / 2,118 tokens**（8 原语 + `recall_tool_result` + `manage_tools`），persona 总池 18 条 / 4,034 字符、默认首轮 **6 条 / 804 字符 / 494 tokens**；`academic-routing`、`self-extend-rules`、`evolve-rules`、`personal-items-rules`、`subagent-rules`、`search-rules`、`parallel-rules`、`todo-rules`、`blackboard-rules`、`workbench-rules` 在任务未命中关键词且对应工具未进入工具面时不注入；工具面变化后可按当前目录补注入。`audit:persona` 与 `probe:surface` 新增默认注入 ≤600 tokens 门禁；`eval:ci` 28/28，全量单测 1,602/1,603（1 skip），E2E 138/138。
 
-P2.2 已完成：`manage_tools` 用一个 `action`（search/enable/release）覆盖原三件目录工具，旧名字仍保留在插件保留集里防止覆盖。首轮总数定在 **10**，而不是 8：8 是原语上限，再压两个只能删 `recall_tool_result`（长输出无法取回）或把 `delete_file` / `glob` 退回 shell（拆掉审批与路径边界），都会破坏“适合模型无脑使用”。P3 已做两步：思考标签、failover 模型解析、历史净化、叙述化调用检测移到 `core/chat/agent-support.ts`，钩子派发/初始 history/工具面组装/发送序列同步改成 `AgentRunner` 私有方法；`run` 从 **1,618 行 / 复杂度 337** 降到 **1,524 行 / 325**，文件行数仍约 1,800。下一刀必须按“上下文组装 / 模型调用 / 工具执行 / 收尾”拆状态机，且保持全绿基线。
+P2.2 已完成：`manage_tools` 用一个 `action`（search/enable/release）覆盖原三件目录工具，旧名字仍保留在插件保留集里防止覆盖。首轮总数定在 **10**，而不是 8：8 是原语上限，再压两个只能删 `recall_tool_result`（长输出无法取回）或把 `delete_file` / `glob` 退回 shell（拆掉审批与路径边界），都会破坏“适合模型无脑使用”。P3 已做三步：外围纯函数在 `agent-support.ts`，模型调用独立为 `AgentRunner.callModelTurn`，收尾独立为 `agent-finish.ts`，core-sdk 依赖统一走 `agent-runtime.ts`；`run` 从 **1,618 行 / 复杂度 337** 降到 **1,103 行 / 227**，`agent.ts` 文件 1,883 行。下一刀只剩工具执行段（约 570 行）需要拆成独立阶段文件，才能让 `run` 进入 500 行以内。
 
 **两条验收补丁**：每步必须跑 `npm run ui:typecheck`（`a0f4043` 起的 UI 编译错误就是这样漏掉的），契约检查要额外比对"声明的端点是否真有路由"。
 
