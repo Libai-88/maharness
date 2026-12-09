@@ -55,7 +55,9 @@ import type {
   ToolCall,
   ToolContext,
   ToolDef,
+  ToolEvidence,
   ToolResult,
+  TraceLike,
   TraceStepInit,
 } from '../../kernel/plugin-api';
 import { resultStore, sessionKeyOf } from './result-store';
@@ -163,6 +165,44 @@ function buildInitialHistory(systemPrompt: string, messages: LLMMessage[], conte
 /** 包裹工具执行：超时保护，防止工具挂起卡死整轮对话。
  *  超时时调用 onTimeout 发起取消信号（执行器为每次工具调用绑定独立 AbortController，
  *  支持 signal 的工具据此真正中断；fs 类不响应 signal 的工具仍会跑完——JS 无法强杀）。 */
+
+/** 一次 run 的计量账本：所有阶段共用同一份引用，避免多处副本漂移。 */
+interface RunMeter {
+  input: number;
+  output: number;
+  cost: number;
+}
+
+/** 一轮 run 的工具调用统计（自进化事实源）。 */
+interface RunStats {
+  toolCalls: number;
+  toolFailures: number;
+  denied: number;
+  failedTools: Record<string, number>;
+  toolResults: Array<{ name: string; ok: boolean; evidence?: ToolEvidence[] }>;
+}
+
+/** 收尾阶段输入：只读事实 + 回调，不再碰主循环状态机。 */
+interface AnswerFinishInput {
+  opts: RunOptions;
+  traceId: string;
+  text: string;
+  q: string;
+  turn: number;
+  finalTurn: boolean;
+  runReasoning: string;
+  llmHistory: LLMMessage[];
+  provider: ProviderDef;
+  model: string;
+  systemPrompt: string;
+  cacheScope: string;
+  sandboxRoot: string;
+  meter: RunMeter;
+  runStats: RunStats;
+  trace: TraceLike;
+  emitFinish: (outcome: AgentRunSummary['outcome'], question: string, answer: string, turns: number) => void;
+  syncHistory: () => void;
+}
 
 export class AgentRunner {
   private pendingApprovals: ApprovalBoard;
@@ -290,6 +330,77 @@ export class AgentRunner {
           ...(m.role === 'tool' && m.tool_call_id ? { tool_call_id: m.tool_call_id } : {}),
         })),
     );
+  }
+
+  /** 收尾：最终答复入库、任务验收、答案缓存与完成事件。 */
+  private async *finishAnswer(input: AnswerFinishInput): AsyncGenerator<AgentEvent> {
+    const {
+      opts,
+      traceId,
+      text,
+      q,
+      turn,
+      finalTurn,
+      runReasoning,
+      llmHistory,
+      provider,
+      model,
+      systemPrompt,
+      cacheScope,
+      sandboxRoot,
+      meter,
+      runStats,
+      trace,
+      emitFinish,
+      syncHistory,
+    } = input;
+    // 最终 assistant 消息同步入库（下 run 组装与该轮序列纯追加 → 前缓存延续）
+    syncHistory();
+    const verification = opts.task?.acceptance.length
+      ? verifyTaskContract(opts.task, { answer: text, toolResults: runStats.toolResults, sandboxRoot })
+      : undefined;
+    if (verification) {
+      const verificationStep = trace.startStep({
+        traceId,
+        turn,
+        type: 'system',
+        name: 'task-verification',
+        inputSummary: opts.task!.objective,
+        parentId: opts.parentStepId,
+      });
+      verificationStep[verification.verified ? 'finish' : 'fail'](verification.verified ? '任务验收完成' : '任务验收未完成', {
+        outputSummary: JSON.stringify(verification.checks.map((check) => ({ ok: check.ok, reason: check.reason }))),
+      });
+      const checks =
+        verification.checks.length > 0
+          ? verification.checks.map((c) => ({ ok: c.ok, reason: c.reason }))
+          : [{ ok: false, reason: '任务缺少可检查的验收条件，无法验证完成' }];
+      const evidence = verification.evidence.map((e) => ({ source: e.source, detail: e.detail, traceStepId: verificationStep.id }));
+      yield verification.status === 'verified'
+        ? { type: 'task_verified', objective: opts.task!.objective, checks, evidence }
+        : verification.status === 'partial'
+          ? { type: 'task_partial', objective: opts.task!.objective, checks, evidence }
+          : { type: 'task_failed', objective: opts.task!.objective, checks, evidence };
+    }
+    // 答案缓存仅在用户显式启用时使用。
+    if (this.kernel.config.get<boolean>('cache.semanticAnswers', false) && q.length >= 8 && text.trim()) {
+      // Provider 可能使用相同的模型名但拥有不同的 system 约束、计价和输出行为。
+      // 将 provider 纳入隔离键，避免跨 Provider 复用 L1 答案。
+      const promptKey = createHash('sha256').update(`${provider.id}\0${model}\0${systemPrompt}`).digest('hex').slice(0, 16);
+      const hasInjectedSystem = llmHistory.some((m, i) => i > 0 && m.role === 'system');
+      const scope = llmHistory.some((m) => m.role === 'tool') || hasInjectedSystem || q.length > 2000 ? cacheScope : undefined;
+      void this.kernel.cache.l1Set(q, text, promptKey, scope, opts.tenantId);
+    }
+    this.kernel.budget.recordTask({ type: classifyTask(q), turns: turn + 1, cost: meter.cost, failed: false, ts: Date.now() });
+    yield {
+      type: 'assistant_done',
+      content: text,
+      reasoning: runReasoning,
+      usage: { input: meter.input, output: meter.output },
+      cost: meter.cost,
+      forcedFinal: finalTurn,
+    };
+    emitFinish('answered', q, text, turn + 1);
   }
 
   /** 运行一轮完整对话（直到模型不再调用工具） */
@@ -1120,54 +1231,26 @@ export class AgentRunner {
           yield { type: 'retry', reason: 'attempt', detail: '模型没有返回结果，正在重试' };
           continue;
         }
-        // 最终 assistant 消息同步入库（下 run 组装与该轮序列纯追加 → 前缓存延续）
-        syncHistory();
-        const verification = opts.task?.acceptance.length
-          ? verifyTaskContract(opts.task, { answer: text, toolResults: runStats.toolResults, sandboxRoot })
-          : undefined;
-        const finalText = text;
-        if (verification) {
-          const verificationStep = scopedTrace.startStep({
-            traceId,
-            turn,
-            type: 'system',
-            name: 'task-verification',
-            inputSummary: opts.task!.objective,
-            parentId: opts.parentStepId,
-          });
-          verificationStep[verification.verified ? 'finish' : 'fail'](verification.verified ? '任务验收完成' : '任务验收未完成', {
-            outputSummary: JSON.stringify(verification.checks.map((check) => ({ ok: check.ok, reason: check.reason }))),
-          });
-          const checks =
-            verification.checks.length > 0
-              ? verification.checks.map((c) => ({ ok: c.ok, reason: c.reason }))
-              : [{ ok: false, reason: '任务缺少可检查的验收条件，无法验证完成' }];
-          const evidence = verification.evidence.map((e) => ({ source: e.source, detail: e.detail, traceStepId: verificationStep.id }));
-          yield verification.status === 'verified'
-            ? { type: 'task_verified', objective: opts.task!.objective, checks, evidence }
-            : verification.status === 'partial'
-              ? { type: 'task_partial', objective: opts.task!.objective, checks, evidence }
-              : { type: 'task_failed', objective: opts.task!.objective, checks, evidence };
-        }
-        // 答案缓存仅在用户显式启用时使用。
-        if (this.kernel.config.get<boolean>('cache.semanticAnswers', false) && q.length >= 8 && text.trim()) {
-          // Provider 可能使用相同的模型名但拥有不同的 system 约束、计价和输出行为。
-          // 将 provider 纳入隔离键，避免跨 Provider 复用 L1 答案。
-          const promptKey = createHash('sha256').update(`${provider}\0${model}\0${systemPrompt}`).digest('hex').slice(0, 16);
-          const hasInjectedSystem = llmCtx.history.some((m, i) => i > 0 && m.role === 'system');
-          const scope = llmCtx.history.some((m) => m.role === 'tool') || hasInjectedSystem || q.length > 2000 ? cacheScope : undefined;
-          void this.kernel.cache.l1Set(q, text, promptKey, scope, opts.tenantId);
-        }
-        this.kernel.budget.recordTask({ type: classifyTask(q), turns: turn + 1, cost: totalCost, failed: false, ts: Date.now() });
-        yield {
-          type: 'assistant_done',
-          content: finalText,
-          reasoning: runReasoning,
-          usage: { input: totalIn, output: totalOut },
-          cost: totalCost,
-          forcedFinal: finalTurn,
-        };
-        emitFinish('answered', q, text, turn + 1);
+        yield* this.finishAnswer({
+          opts,
+          traceId,
+          text,
+          q,
+          turn,
+          finalTurn,
+          runReasoning,
+          llmHistory: llmCtx.history,
+          provider,
+          model,
+          systemPrompt,
+          cacheScope,
+          sandboxRoot,
+          meter: { input: totalIn, output: totalOut, cost: totalCost },
+          runStats,
+          trace: scopedTrace,
+          emitFinish,
+          syncHistory,
+        });
         return;
       }
 
