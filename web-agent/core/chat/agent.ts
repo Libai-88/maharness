@@ -268,6 +268,30 @@ export class AgentRunner {
     return { availableTools, toolDefs };
   }
 
+  /** 发送序列快照同步：DB 只追加本 run 新增的 user/assistant/tool 消息，保持前缀可复用。 */
+  private syncHistory(history: LLMMessage[], cursor: { count: number }, onSync: RunOptions['onHistorySync']): void {
+    if (!onSync || history.length <= cursor.count) return;
+    const inc = history.slice(cursor.count);
+    cursor.count = history.length;
+    onSync(
+      inc
+        .filter(
+          (m) =>
+            !m.context ||
+            m.context.source === 'user' ||
+            m.context.source === 'user-supplement' ||
+            m.role === 'assistant' ||
+            m.role === 'tool',
+        )
+        .map((m) => ({
+          role: m.role,
+          content: m.content ?? null,
+          ...(m.role === 'assistant' && m.tool_calls?.length ? { tool_calls: m.tool_calls } : {}),
+          ...(m.role === 'tool' && m.tool_call_id ? { tool_call_id: m.tool_call_id } : {}),
+        })),
+    );
+  }
+
   /** 运行一轮完整对话（直到模型不再调用工具） */
   async *run(opts: RunOptions): AsyncGenerator<AgentEvent> {
     const { provider, model, messages, traceId, signal } = opts;
@@ -335,29 +359,8 @@ export class AgentRunner {
     // 因此 syncedCount 初始化为组装完成时的 history.length：只同步【本 run 新增】
     // 的消息（钩子注入的教训/记忆/英文提醒、assistant 含 tool_calls、tool 结果）。
     // 若从 1 开始会把已入库消息重复写回 → DB 翻倍 → 跨 run 序列与上 run 不同 → 前缀断裂。
-    let syncedCount = history.length;
-    const syncHistory = () => {
-      if (!opts.onHistorySync || history.length <= syncedCount) return;
-      const inc = history.slice(syncedCount);
-      syncedCount = history.length;
-      opts.onHistorySync(
-        inc
-          .filter(
-            (m) =>
-              !m.context ||
-              m.context.source === 'user' ||
-              m.context.source === 'user-supplement' ||
-              m.role === 'assistant' ||
-              m.role === 'tool',
-          )
-          .map((m) => ({
-            role: m.role,
-            content: m.content ?? null,
-            ...(m.role === 'assistant' && m.tool_calls?.length ? { tool_calls: m.tool_calls } : {}),
-            ...(m.role === 'tool' && m.tool_call_id ? { tool_call_id: m.tool_call_id } : {}),
-          })),
-      );
-    };
+    const sync = { count: history.length };
+    const syncHistory = () => this.syncHistory(history, sync, opts.onHistorySync);
 
     // ---- 钩子：输入到达（安全/预处理插件可拦截或改写上下文） ----
     const inputCtx: AgentHookCtx = { traceId, turn: 0, model, history, systemPrompt, tools: toolDefs, scratchpad, ...hookMeta };
@@ -506,7 +509,7 @@ export class AgentRunner {
             });
             if (compacted && compacted !== llmCtx.history) {
               llmCtx.history.splice(0, llmCtx.history.length, ...compacted);
-              syncedCount = llmCtx.history.length;
+              sync.count = llmCtx.history.length;
             }
           } catch (error) {
             if (
