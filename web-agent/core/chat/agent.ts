@@ -16,7 +16,6 @@ import {
   describeModelInput,
   effectiveToolSideEffect,
   estimateTokens,
-  isUserMessage,
   modelOutputBudget,
   redactTraceValue,
   refreshToolCatalog,
@@ -35,6 +34,7 @@ import {
   validateToolArguments,
 } from './agent-runtime';
 import { finishAnswer } from './agent-finish';
+import { prepareTurnContext } from './agent-context';
 import type {
   AgentEvent,
   AgentHookCtx,
@@ -63,7 +63,7 @@ import {
   type RunMeter,
   type RunStats,
 } from './agent-support';
-import { injectToolContext, withHistoryEdit } from './history-edit';
+import { withHistoryEdit } from './history-edit';
 import { isFinalTurn } from './final-turn';
 import { estimateCost, pricesFor } from './provider';
 import { profileSettings } from './profile';
@@ -87,9 +87,6 @@ const TOOL_TIMEOUT_DEFAULT = 30_000;
 
 /** 工具结果回填阈值（字符）：超过则存入结果存储，历史只留摘要+引用（recall_tool_result 重读） */
 const RESULT_STORE_THRESHOLD = 8000;
-
-/** Context Provider 单轮注入总预算（tokens）：上下文工程——按需组装，杜绝无脑塞入 */
-const CONTEXT_PROVIDER_BUDGET = 1500;
 
 /** 工具标签只描述安全边界与输出格式，避免把插件内部实现塞进模型上下文。 */
 function toolTags(t: ToolDef): string[] {
@@ -922,169 +919,29 @@ export class AgentRunner {
       }
 
       history.push(...(opts.takeMessages?.(history, turn) ?? []));
-      // ---- 钩子：调用 LLM 前（记忆注入 / 上下文拼装 / 工具调整） ----
-      const llmCtx: AgentHookCtx = { traceId, turn, model, history, systemPrompt, tools: toolDefs, scratchpad, ...hookMeta };
-      const knownMessages = new Set(llmCtx.history);
-      const requiredMessages = llmCtx.history
-        .filter((message) => message.context?.retention === 'required')
-        .map((message) => structuredClone(message));
-      await emitHook('agent.before_llm', llmCtx);
-      for (let index = 0; index < llmCtx.history.length; index++) {
-        const message = llmCtx.history[index];
-        if (!knownMessages.has(message))
-          llmCtx.history[index] = {
-            ...message,
-            role: message.role === 'system' ? 'user' : message.role,
-            context: {
-              id: `observation:${randomUUID()}`,
-              source: 'plugin-observation',
-              scope: 'run',
-              trust: 'untrusted',
-              retention: 'summarize',
-            },
-          };
-      }
-      for (const required of requiredMessages) {
-        const index = llmCtx.history.findIndex((message) => message.context?.id === required.context?.id);
-        if (index < 0) llmCtx.history.unshift(required);
-        else llmCtx.history[index] = required;
-      }
-      injectToolContext(llmCtx.history, toolDefs, opts.toolContext);
-      opts.historyArchive?.save?.(llmCtx.history);
-      // ---- M1 循环内预算检查：每轮估算 history，超 context.maxTokens → 压缩 ----
-      // compactFn 由 server 注入（compactHistory 实现）；缺失时维持现状。
-      // 压缩 = 序列重写：就地替换（history 与 llmCtx.history 同引用不断链），并重置
-      // 增量同步游标（重写后的序列与 DB 镜像关系由 server 侧协调）。
-      if (opts.compactFn) {
-        const ctxMaxTokens = opts.contextWindow ?? this.kernel.config.get<number>('context.maxTokens', 60_000);
-        const contextBudget = Math.max(0, ctxMaxTokens - modelOutputBudget(provider, model, ctxMaxTokens).limit);
-        const histTokens = countMessageTokens(llmCtx.history, provider.tokenizer);
-        if (histTokens > contextBudget) {
-          try {
-            const compacted = await opts.compactFn(llmCtx.history, ctxMaxTokens, signal, (usage) => {
-              meter.input += usage.input;
-              meter.output += usage.output;
-              meter.cost += usage.cost;
-              opts.onUsage?.({ input: meter.input, output: meter.output, cost: meter.cost });
-            });
-            if (compacted && compacted !== llmCtx.history) {
-              llmCtx.history.splice(0, llmCtx.history.length, ...compacted);
-              sync.count = llmCtx.history.length;
-            }
-          } catch (error) {
-            if (
-              signal?.aborted ||
-              error instanceof ContextCapacityError ||
-              (error as { code?: string })?.code === 'MODEL_BUDGET_UNCERTAIN' ||
-              opts.runId
-            )
-              throw error;
-          }
-        }
-      }
-
-      // ---- Context Provider 注入（上下文工程）：插件按需提供上下文 ----
-      // 与 before_llm 钩子并存：钩子 = 命令式（失败教训注入），context = 声明式。
-      // 全部追加到 history 末尾（前缀稳定，不破坏 L3）；总预算控制，超限丢弃低权重；
-      // 每次注入记入 Trace（context-inject），可观察"谁喂了什么给 LLM"。
-      {
-        for (let i = llmCtx.history.length - 1; i >= 0; i--)
-          if (llmCtx.history[i].context?.source.startsWith('task-plugin-context:')) llmCtx.history.splice(i, 1);
-        const scopedContexts = opts.scopedCapabilities?.('context') ?? [];
-        const scopedIds = new Set(scopedContexts.map((cap) => cap.context.id));
-        const ctxProviders = [...(turn === 0 ? this.kernel.plugins.capabilities('context') : []), ...scopedContexts]
-          .map((c) => c.context)
-          .sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0));
-        let ctxTokens = 0;
-        for (const cp of ctxProviders) {
-          try {
-            const contribution = cp.contentFn({ history: llmCtx.history, systemPrompt, scratchpad, ...hookMeta });
-            if (!contribution) continue;
-            const content = typeof contribution === 'string' ? contribution : contribution.content;
-            const source = typeof contribution === 'string' ? undefined : contribution.source;
-            if (!content) continue;
-            const t = estimateTokens(content);
-            const providerCap = cp.maxTokens ?? Number.POSITIVE_INFINITY;
-            if (ctxTokens + t > CONTEXT_PROVIDER_BUDGET || t > providerCap) continue;
-            ctxTokens += t;
-            llmCtx.history.push({
-              role: 'user',
-              content,
-              context: {
-                id: `context:${cp.id}`,
-                source: scopedIds.has(cp.id) ? `task-plugin-context:${source ?? cp.id}` : (source ?? cp.id),
-                scope: 'run',
-                trust: 'reference',
-                retention: scopedIds.has(cp.id) ? 'ephemeral' : 'summarize',
-              },
-            });
-            const cStep = scopedTrace.startStep({ traceId, turn, parentId: opts.parentStepId, type: 'system', name: 'context-inject' });
-            cStep.finish({
-              outputSummary: `${cp.id}${source ? `/${source}` : ''} 注入 ${t} tokens${cp.description ? `（${cp.description.slice(0, 40)}）` : ''}`,
-            });
-          } catch {
-            /* context provider 自身异常不影响主循环 */
-          }
-        }
-      }
-
-      // ---- L1 语义缓存：问答命中直接返回缓存答案（跳过 LLM 调用，零成本） ----
-      // 命中条件：首轮（turn=0）且最后一条是真实 user 消息，问题 ≥8 字符
-      // （"继续/总结一下"等短问题不参与，避免跨上下文误命中）。
-      // 作用域安全：全局条目（纯问答，不依赖工具观察）任何会话可命中；
-      // 会话条目（答案依赖本会话工具观察，如"这个文件里写了什么"）仅本会话可命中——
-      // 因此即使历史已有工具消息也可安全查询：跨会话不串陈旧观察，会话内换措辞可命中。
-      // promptKey = systemPrompt 指纹：人设/插件规则不同则隔离缓存空间。
-      // 排除 before_llm 钩子注入的记忆/教训消息（【长期记忆】/【失败教训】），避免被当作"问题"
-      const realUsers = llmCtx.history.filter(isUserMessage);
-      const lastUser = realUsers[realUsers.length - 1];
-      q = lastUser?.content ?? '';
-      // 注入完成后、LLM 调用前：把发送序列增量同步入库（教训/记忆/提醒/上一轮工具消息）
-      syncHistory();
-      // 带任务契约的 run 必须经过真实执行与验收；缓存答案没有本次 run 的工具证据，
-      // 不能直接作为已完成结果返回。
-      if (this.kernel.config.get<boolean>('cache.semanticAnswers', false) && turn === 0 && q.length >= 8 && !opts.task) {
-        const promptKey = createHash('sha256').update(`${provider}\0${model}\0${systemPrompt}`).digest('hex').slice(0, 16);
-        const cached = await this.kernel.cache.l1Get(q, promptKey, cacheScope, opts.tenantId);
-        if (cached.hit && cached.answer) {
-          // 命中学习：把当前措辞也回填（沿用来源条目的作用域，缓存簇同域扩展——同义改写可连续命中）
-          void this.kernel.cache.l1Set(q, cached.answer, promptKey, cached.hitScope, opts.tenantId);
-          const tIn = llmCtx.history.reduce((total, m) => total + estimateTokens(m.content ?? ''), 0);
-          const tOut = estimateTokens(cached.answer);
-          // 按 provider 价格估算本次节省的成本（缓存命中 = 省掉的 LLM 调用费用）
-          const saved = (tIn / 1_000_000) * (provider.prices?.in ?? 0) + (tOut / 1_000_000) * (provider.prices?.out ?? 0);
-          this.kernel.cache.recordSavedCost(saved);
-          const step = scopedTrace.startStep({
-            traceId,
-            turn,
-            parentId: opts.parentStepId,
-            type: 'cache_hit',
-            name: 'L1',
-            cacheLayer: 'L1',
-            cacheKey: cached.key ?? '',
-          });
-          const cacheMeta = cached.meta;
-          const provenance = cacheMeta
-            ? `来源=${cacheMeta.match}，作用域=${cacheMeta.scope ?? 'global'}，剩余 ${Math.ceil(cacheMeta.ttlRemainingMs / 60_000)} 分钟，第 ${cacheMeta.hits} 次`
-            : '来源=unknown';
-          step.finish({
-            outputSummary: `L1 语义缓存命中（${provenance}）：${cached.answer.slice(0, 60)}…`,
-            tokensIn: tIn,
-            tokensOut: tOut,
-          });
-          yield { type: 'delta', text: cached.answer };
-          yield {
-            type: 'assistant_done',
-            content: cached.answer,
-            reasoning: '',
-            usage: { input: tIn, output: tOut },
-            cost: 0,
-            cached: true,
-          };
-          emitFinish('cached', q, cached.answer, turn);
-          return;
-        }
-      }
+      const contextTurn = yield* prepareTurnContext(this.kernel, {
+        opts,
+        provider,
+        model,
+        traceId,
+        signal,
+        turn,
+        history,
+        systemPrompt,
+        toolDefs,
+        scratchpad,
+        hookMeta,
+        meter,
+        sync,
+        trace: scopedTrace,
+        cacheScope,
+        emitHook,
+        syncHistory,
+        emitFinish,
+      });
+      if (contextTurn.kind === 'cached') return;
+      const { llmCtx } = contextTurn;
+      q = contextTurn.q;
 
       const modelTurn = yield* this.callModelTurn({
         opts,
