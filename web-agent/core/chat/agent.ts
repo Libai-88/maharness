@@ -134,6 +134,32 @@ export {
 
 export { assessToolApproval } from './tool-approval';
 
+/** 组装本轮初始 history：系统提示 + 调用方上下文 + 会话消息，统一补来源标记。 */
+function buildInitialHistory(systemPrompt: string, messages: LLMMessage[], contextMessages?: LLMMessage[]): LLMMessage[] {
+  return sanitizeToolHistory([
+    {
+      role: 'system',
+      content: systemPrompt,
+      context: { id: 'runtime', source: 'runtime', scope: 'runtime', trust: 'core', retention: 'required' },
+    },
+    ...(contextMessages ?? []),
+    ...messages.map((message, index) =>
+      message.context
+        ? message
+        : {
+            ...message,
+            context: {
+              id: `message:${index}`,
+              source: message.role === 'user' ? 'user' : 'history',
+              scope: 'history' as const,
+              trust: message.role === 'user' ? ('user' as const) : ('reference' as const),
+              retention: 'summarize' as const,
+            },
+          },
+    ),
+  ]);
+}
+
 /** 包裹工具执行：超时保护，防止工具挂起卡死整轮对话。
  *  超时时调用 onTimeout 发起取消信号（执行器为每次工具调用绑定独立 AbortController，
  *  支持 signal 的工具据此真正中断；fs 类不响应 signal 的工具仍会跑完——JS 无法强杀）。 */
@@ -174,19 +200,9 @@ export class AgentRunner {
     return this.pendingApprovals.approve(approvalId, approved);
   }
 
-  /** 运行一轮完整对话（直到模型不再调用工具） */
-  async *run(opts: RunOptions): AsyncGenerator<AgentEvent> {
-    const { provider, model, messages, traceId, signal } = opts;
-    const scopedTrace = {
-      startStep: (partial: TraceStepInit) => this.kernel.trace.startStep({ ...partial, sessionId: opts.sessionId ?? partial.sessionId }),
-      stats: () => this.kernel.trace.stats(),
-    };
-    // L1 会话级缓存作用域：优先使用调用方传入的稳定会话标识（session.id），
-    // 缺省用 traceId（每次 run 唯一 → 天然隔离，子代理不串答案）
-    const cacheScope = opts.scope ?? traceId;
-    const { maxTurns, historyEdit, useCatalog, meterForce } = profileSettings(opts, this.kernel.config); // 模型面档位只补缺省值；显式 maxTurns / 配置优先。
-    const systemPrompt = opts.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
-    const emitHook = async (type: string, data: AgentHookCtx) => {
+  /** 钩子派发：先走本 runner，再走可选的 scopedBus；scopedBus 只能收紧安全标记，不能放开。 */
+  private createEmitHook(opts: RunOptions): (type: string, data: AgentHookCtx) => Promise<void> {
+    return async (type, data) => {
       await this.emitHook(type, data);
       if (!opts.scopedBus) return;
       const safety = {
@@ -220,28 +236,15 @@ export class AgentRunner {
       data.forceApprovalReason = safety.forceApproval ? safety.forceApprovalReason : scoped.forceApprovalReason;
       data.policyApproved = safety.policyApproved && safety.args === JSON.stringify(scoped.tool?.args);
     };
-    const history: LLMMessage[] = sanitizeToolHistory([
-      {
-        role: 'system',
-        content: systemPrompt,
-        context: { id: 'runtime', source: 'runtime', scope: 'runtime', trust: 'core', retention: 'required' },
-      },
-      ...(opts.contextMessages ?? []),
-      ...messages.map((message, index) =>
-        message.context
-          ? message
-          : {
-              ...message,
-              context: {
-                id: `message:${index}`,
-                source: message.role === 'user' ? 'user' : 'history',
-                scope: 'history' as const,
-                trust: message.role === 'user' ? ('user' as const) : ('reference' as const),
-                retention: 'summarize' as const,
-              },
-            },
-      ),
-    ]);
+  }
+
+  /** 组装本轮工具面：授权工具 + history_edit + recall + 历史归档，再按目录预算收口。 */
+  private assembleTools(
+    opts: RunOptions,
+    history: LLMMessage[],
+    historyEdit: boolean,
+    useCatalog: boolean,
+  ): { availableTools: ToolDef[]; toolDefs: ToolDef[] } {
     const tools =
       typeof this.kernel.plugins.tools === 'function'
         ? this.kernel.plugins.tools()
@@ -262,6 +265,24 @@ export class AgentRunner {
           opts.restoredReleasedTools,
         )
       : availableTools.map(annotateToolDef);
+    return { availableTools, toolDefs };
+  }
+
+  /** 运行一轮完整对话（直到模型不再调用工具） */
+  async *run(opts: RunOptions): AsyncGenerator<AgentEvent> {
+    const { provider, model, messages, traceId, signal } = opts;
+    const scopedTrace = {
+      startStep: (partial: TraceStepInit) => this.kernel.trace.startStep({ ...partial, sessionId: opts.sessionId ?? partial.sessionId }),
+      stats: () => this.kernel.trace.stats(),
+    };
+    // L1 会话级缓存作用域：优先使用调用方传入的稳定会话标识（session.id），
+    // 缺省用 traceId（每次 run 唯一 → 天然隔离，子代理不串答案）
+    const cacheScope = opts.scope ?? traceId;
+    const { maxTurns, historyEdit, useCatalog, meterForce } = profileSettings(opts, this.kernel.config); // 模型面档位只补缺省值；显式 maxTurns / 配置优先。
+    const systemPrompt = opts.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
+    const emitHook = this.createEmitHook(opts);
+    const history: LLMMessage[] = buildInitialHistory(systemPrompt, messages, opts.contextMessages);
+    const { availableTools, toolDefs } = this.assembleTools(opts, history, historyEdit, useCatalog);
     const sandboxRoot = opts.sandboxRoot ?? this.kernel.config.get<string>('sandboxRoot', this.kernel.rootDir);
     const hookMeta = {
       sandboxRoot,
