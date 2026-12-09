@@ -15,6 +15,7 @@ const provider = {
   enabled: true,
   hasKey: true,
   apiKeyMasked: 'sk-***',
+  toolCheck: { status: 'unknown' },
   createdAt: 1,
   updatedAt: 8,
 };
@@ -781,6 +782,14 @@ test('备用线路由用户显式开启并保存顺序', async ({ page }) => {
     .poll(() => (mutations.find((item) => item.path === '/api/config')?.body.agent as { fallbackProviders?: string[] })?.fallbackProviders)
     .toEqual(['design']);
   await expect(page.getByText('备用顺序 1')).toBeVisible();
+});
+
+test('Provider 卡片把未探测的工具能力标成未验证', async ({ page }) => {
+  await setup(page);
+  await openSettings(page, '模型与 Provider');
+  await expect(page.getByText('默认模型工具能力：未验证')).toBeVisible();
+  await expect(page.getByText(/默认模型尚未检测/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /检测工具调用/ })).toBeVisible();
 });
 
 test('Provider 表单有标签、可搜索拉取模型并保留并发版本', async ({ page }) => {

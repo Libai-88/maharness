@@ -38,7 +38,7 @@ React 界面 / HTTP API
 
 每次请求前刷新任务能力目录；已发出的调用批次持有原工具版本。启用插件后的能力在下一次模型请求中可发现。释放工具只减少后续输入中的 schema，不取消在途调用或卸载插件。Provider 注册不会自动替换当前任务模型。
 
-模型的原生工具能力以真实往返为准。未知模型先按目录推断值运行；设置页或接口触发 `confirm_tool_support` 探测后，`confirmed` / `not_confirmed` 会经 `refreshChatProviders` 立即进入运行时工具面，`manual` 手工配置优先，URL、协议或密钥指纹变化视为未探测，HTTP/传输失败不改变既有判定。判定 `tools=false` 时 OpenAI 与 Anthropic 两条协议都不发送工具 schema。
+模型的原生工具能力以真实往返为准。未知模型先按目录推断值运行；设置页或接口触发 `confirm_tool_support` 探测后，`confirmed` / `not_confirmed` 会经 `refreshChatProviders` 立即进入运行时工具面，`manual` 手工配置优先，URL、协议或密钥指纹变化视为未探测，HTTP/传输失败不改变既有判定。判定 `tools=false` 时 OpenAI 与 Anthropic 两条协议都不发送工具 schema。设置页把未探测状态显示为“未验证”并提供一次模型请求的检测入口，不把推断值伪装成已确认。
 
 ## 能力发现与规则裁决
 

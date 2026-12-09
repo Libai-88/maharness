@@ -119,7 +119,7 @@ export default function GettingStarted({
                 ? '已确认'
                 : provider?.toolCheck?.status === 'not_confirmed'
                   ? '本次未确认'
-                  : '未知'}
+                  : '未验证'}
             </p>
           </>
         )}
