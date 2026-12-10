@@ -144,7 +144,10 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
       }
       const reopened = new Store(path);
       try {
-        assert.deepEqual(reopened.listMessages(session.id).map((message) => message.content), ['历史答复', '带视图的答复']);
+        assert.deepEqual(
+          reopened.listMessages(session.id).map((message) => message.content),
+          ['历史答复', '带视图的答复'],
+        );
         assert.deepEqual(reopened.listMessages(session.id)[1]?.view, view);
       } finally {
         reopened.close();
