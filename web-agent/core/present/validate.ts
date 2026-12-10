@@ -6,6 +6,7 @@
  */
 import type { ViewAction, ViewPayload, ViewValue } from '../../contracts/ui';
 import {
+  VIEW_CONTAINER_COMPONENTS,
   VIEW_MAX_ACTIONS,
   VIEW_MAX_DEPTH,
   VIEW_MAX_ELEMENTS,
@@ -15,10 +16,7 @@ import {
 } from '../../contracts/ui';
 
 const COMPONENTS = new Set([
-  'Stack',
-  'Grid',
-  'Card',
-  'Tabs',
+  ...VIEW_CONTAINER_COMPONENTS,
   'Text',
   'List',
   'KeyValue',
@@ -36,6 +34,7 @@ const COMPONENTS = new Set([
   'Form',
   'Callout',
 ]);
+const CONTAINERS = new Set<string>(VIEW_CONTAINER_COMPONENTS);
 
 const ACTION_KINDS = new Set(['prompt', 'open', 'copy', 'export']);
 
@@ -102,14 +101,27 @@ function walkValue(value: unknown, state: unknown, issues: string[], path: strin
   for (const [key, child] of Object.entries(value)) walkValue(child, state, issues, `${path}/${key}`);
 }
 
-function validateAction(action: Record<string, unknown>, issues: string[]): void {
+function validateActionKind(action: Record<string, unknown>, issues: string[]): void {
   if (typeof action.kind !== 'string' || !ACTION_KINDS.has(action.kind)) issues.push(`bad_action_kind: ${action.id}`);
-  if (typeof action.label !== 'string' || !action.label) issues.push(`missing_action_label: ${action.id}`);
+}
+
+function validateActionLabel(action: Record<string, unknown>, issues: string[]): void {
+  if (typeof action.label !== 'string' || !action.label.trim()) issues.push(`missing_action_label: ${action.id}`);
+}
+
+function validateActionTarget(action: Record<string, unknown>, issues: string[]): void {
   if (action.kind === 'open' && (typeof action.url !== 'string' || !safeOpenUrl(action.url))) issues.push(`unsafe_open_url: ${action.id}`);
-  if (action.kind === 'prompt' && typeof action.text !== 'string' && action.text !== undefined)
-    issues.push(`bad_prompt_text: ${action.id}`);
+  if (action.kind === 'prompt' && (typeof action.text !== 'string' || !action.text.trim())) issues.push(`bad_prompt_text: ${action.id}`);
   if (action.kind === 'prompt' && typeof action.text === 'string' && action.text.length > 2000)
     issues.push(`prompt_too_long: ${action.id}`);
+  if ((action.kind === 'copy' || action.kind === 'export') && (typeof action.value !== 'string' || !action.value))
+    issues.push(`missing_action_value: ${action.id}`);
+}
+
+function validateAction(action: Record<string, unknown>, issues: string[]): void {
+  validateActionKind(action, issues);
+  validateActionLabel(action, issues);
+  validateActionTarget(action, issues);
 }
 
 function actionList(value: unknown, issues: string[]): ViewAction[] {
@@ -119,16 +131,16 @@ function actionList(value: unknown, issues: string[]): ViewAction[] {
   return actions;
 }
 
-function validateActions(value: unknown, issues: string[]): Set<string> {
+function validateActions(value: unknown, issues: string[]): Map<string, ViewAction['kind']> {
   const actions = actionList(value, issues);
-  const actionIds = new Set<string>();
+  const actionIds = new Map<string, ViewAction['kind']>();
   for (const [index, action] of actions.entries()) {
-    if (!isRecord(action) || typeof action.id !== 'string' || !action.id) {
+    if (!isRecord(action) || typeof action.id !== 'string' || !action.id.trim()) {
       issues.push(`bad_action: ${index}`);
       continue;
     }
     if (actionIds.has(action.id)) issues.push(`duplicate_action: ${action.id}`);
-    actionIds.add(action.id);
+    actionIds.set(action.id, action.kind);
     validateAction(action, issues);
   }
 
@@ -141,7 +153,10 @@ function inspectElement(element: Record<string, unknown>, key: string, state: un
     if (!isRecord(element.props)) issues.push(`bad_props: ${key}`);
     else walkValue(element.props, state, issues, `/${key}/props`);
   }
-  return Array.isArray(element.children) ? element.children : [];
+  const children = Array.isArray(element.children) ? element.children : [];
+  if (element.children !== undefined && !Array.isArray(element.children)) issues.push(`bad_children: ${key}`);
+  if (children.length && typeof element.type === 'string' && !CONTAINERS.has(element.type)) issues.push(`unexpected_children: ${key}`);
+  return children;
 }
 
 function validateTree(elements: Record<string, unknown>, root: string, state: unknown, issues: string[]): void {
@@ -183,12 +198,32 @@ function validateTree(elements: Record<string, unknown>, root: string, state: un
   for (const key of Object.keys(elements)) if (!visited.has(key)) issues.push(`unreachable_element: ${key}`);
 }
 
-function validateActionRefs(elements: Record<string, unknown>, actionIds: Set<string>, issues: string[]): void {
+function resolveProp(value: unknown, state: unknown): unknown {
+  if (!isRecord(value)) return value;
+  return typeof value.$state === 'string' ? readStatePath(state, value.$state) : value.$literal;
+}
+
+function validateFormFields(fields: unknown, key: string, state: unknown, issues: string[]): void {
+  const names = Array.isArray(fields) ? fields.map((field) => (isRecord(field) ? resolveProp(field.name, state) : undefined)) : [];
+  if (!names.length || names.some((name) => typeof name !== 'string' || !name.trim()) || new Set(names).size !== names.length) {
+    issues.push(`invalid_form_fields: ${key}`);
+  }
+}
+
+function validateActionRefs(
+  elements: Record<string, unknown>,
+  actions: Map<string, ViewAction['kind']>,
+  state: unknown,
+  issues: string[],
+): void {
   for (const [key, element] of Object.entries(elements)) {
-    if (!isRecord(element) || !isRecord(element.props)) continue;
-    const action = element.props.action;
-    if (typeof action === 'string' && (element.type === 'Button' || element.type === 'Form') && !actionIds.has(action)) {
-      issues.push(`unknown_action_ref: ${key} -> ${action}`);
+    if (!isRecord(element) || (element.type !== 'Button' && element.type !== 'Form')) continue;
+    const props = isRecord(element.props) ? element.props : {};
+    const action = resolveProp(props.action, state);
+    if (typeof action === 'string' && !actions.has(action)) issues.push(`unknown_action_ref: ${key} -> ${action}`);
+    if (element.type === 'Form') {
+      if (typeof action !== 'string' || actions.get(action) !== 'prompt') issues.push(`form_requires_action: ${key}`);
+      validateFormFields(resolveProp(props.fields, state), key, state, issues);
     }
   }
 }
@@ -232,7 +267,7 @@ export function validateViewPayload(payload: unknown): string[] {
   }
 
   validateTree(elements, root, state, issues);
-  validateActionRefs(elements, actionIds, issues);
+  validateActionRefs(elements, actionIds, state, issues);
 
   return [...new Set(issues)];
 }

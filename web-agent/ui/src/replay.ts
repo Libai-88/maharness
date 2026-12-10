@@ -53,6 +53,7 @@ function applyReplyMetadata(b: ChatMessage, m: Message): void {
   if (m.tokensIn || m.tokensOut) b.usage = { input: m.tokensIn ?? 0, output: m.tokensOut ?? 0 };
   b.cost = m.cost ?? 0;
   b.taskVerification = m.taskVerification;
+  b.runId = m.traceId;
   b.view = m.view;
   b.ts = m.createdAt;
 }
@@ -77,7 +78,7 @@ export function replayMessages(rows: Message[]): ChatMessage[] {
     const hasNarration = (b.narration?.length ?? 0) > 0;
     const hasThink = !!b.reasoning?.trim();
     // 什么都没有的空壳 → 丢掉（这就是那条"空气泡"）
-    if (!hasBody && !hasCards && !hasNarration && !hasThink) return;
+    if (!hasBody && !hasCards && !hasNarration && !hasThink && b.view === undefined) return;
     out.push(b);
   };
 

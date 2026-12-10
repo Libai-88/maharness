@@ -144,7 +144,7 @@ test.describe('可访问性（UX-05）', () => {
     const card = page.getByTestId('approval-card');
     await expect(card).toBeVisible();
     // 键盘可达：审批按钮本身可聚焦（无 tabindex=-1、无 pointer-only 交互）
-    const approveBtn = card.getByRole('button', { name: '可以，去做吧' });
+    const approveBtn = card.getByRole('button', { name: '允许本次' });
     await approveBtn.focus();
     await expect(approveBtn).toBeFocused();
     // 回答走可访问 API（读屏通过 toast aria-live 播报结果）；路由先注册避免误击真实端点

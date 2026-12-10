@@ -173,6 +173,25 @@ test('cloning exact saved revision preserves original and ordered DOCX tables', 
     f.close();
   }
 });
+
+test('DOCX drafts accept section blocks as paragraph-compatible chapter blocks', async () => {
+  const f = fixture();
+  try {
+    const { data } = await f.call('begin_document_draft', { format: 'docx' });
+    const saved = await f.call('update_document_draft', {
+      draftId: data.draftId,
+      version: data.version,
+      operationId: 'section-compatible',
+      parts: [{ id: 'chapter-1', type: 'section', text: '第一章' }],
+    });
+    assert.equal(saved.ok, true, saved.error);
+    assert.equal(saved.data.count, 1);
+    assert.equal((await f.call('read_document_draft', { draftId: data.draftId, partId: 'chapter-1' })).data.content[0].type, 'paragraph');
+  } finally {
+    f.close();
+  }
+});
+
 test('empty, invalid and oversized updates, quota errors and cancellation retain last version', async () => {
   const f = fixture();
   try {

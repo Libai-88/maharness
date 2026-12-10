@@ -21,7 +21,6 @@ import type { ErrorKind } from './api';
 import type {
   BusEvent,
   ChatMessage,
-  CheckpointInfo,
   ModelInfo,
   PlanState,
   PluginDiagnostic,
@@ -89,8 +88,6 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(readTheme);
   const [brand, setBrand] = useState<Brand>(readBrand);
   // 会话状态感知（agent harness 前端特征）：断点可恢复 / 角色接管 / 成本熔断
-  const [checkpoint, setCheckpoint] = useState<CheckpointInfo | null>(null);
-  const [resuming, setResuming] = useState(false);
   const [budgetHit, setBudgetHit] = useState<{ cost: number; budget: number } | null>(null);
   // 会话累计成本（composer 区域实时显示：harness 管理认知资源的可见性）
   const [sessionCost, setSessionCost] = useState(0);
@@ -138,7 +135,6 @@ export default function App() {
     clearTraceSteps();
     traceIdsRef.current.clear();
     setPlan(null);
-    setCheckpoint(null);
     setBudgetHit(null);
     setSessionCost(0);
     setStreamStatus(null);
@@ -588,6 +584,8 @@ export default function App() {
         if (run.sessionId === activeIdRef.current) setCurrentRun(run);
       },
       onStart: (traceId: string) => {
+        if (traceId)
+          setMessages((previous) => previous.map((message) => (message.id === assistantId ? { ...message, runId: traceId } : message)));
         traceIdsRef.current = traceId ? new Set([traceId]) : new Set();
         clearTraceSteps();
         // 新一轮开始：清掉上一轮的小队进度（否则"2/4"会挂在新对话上）
@@ -733,21 +731,12 @@ export default function App() {
         );
         if (!gentle && he.severe) toast.error(he.text);
         if (!gentle && he.hint) toast.warning(he.hint);
-        // 错误结束（如超轮数/熔断/连接中断）→ 同步断点：未完成任务保留「继续任务」入口；
-        // 同时复位全局 streaming——错误路径可能没有后续 'end' 事件（传输层断开），
-        // 不复位则输入区与停止按钮锁死在 streaming 状态
         setStreaming(false);
-        if (activeId)
-          void Promise.resolve(null)
-            .then(setCheckpoint)
-            .catch(() => undefined);
       },
       onEnd: () => {
         flushStreamBuffer();
         setStreamStatus(null);
         setStreaming(false);
-        // 任务正常完成 → 后端已清除断点
-        setCheckpoint(null);
         setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, updatedAt: Date.now() } : s)));
       },
     }),
@@ -836,30 +825,31 @@ export default function App() {
 
   const resumeTask = useCallback(async () => {
     if (!currentRun || streaming || currentRun.status !== 'interrupted') return;
-    setResuming(true);
-    setStreaming(true);
+    const run = await runsApi.resume(currentRun.id);
+    if (run.sessionId !== activeIdRef.current) return;
+    let existing: ChatMessage | undefined;
+    for (const message of messagesRef.current) {
+      if (message.role === 'assistant' && message.runId === run.id) existing = message;
+    }
     const assistantMsg: ChatMessage = {
-      id: `a-${Date.now()}`,
+      id: existing?.id ?? `run-${run.id}`,
+      runId: run.id,
       role: 'assistant',
       content: '',
       streaming: true,
-      tools: [],
-      narration: [],
-      ts: Date.now(),
+      tools: existing?.tools?.filter((tool) => tool.status !== 'running') ?? [],
+      narration: existing?.narration ?? [],
+      ts: existing?.ts ?? Date.now(),
+      view: existing?.view,
     };
-    setMessages((previous) => [...previous, assistantMsg]);
+    setMessages((previous) =>
+      existing ? previous.map((message) => (message.id === existing!.id ? assistantMsg : message)) : [...previous, assistantMsg],
+    );
+    setCurrentRun(run);
+    setStreaming(true);
     const ac = new AbortController();
     abortRef.current = ac;
-    try {
-      const run = await runsApi.resume(currentRun.id);
-      setCurrentRun(run);
-      await subscribeRun(run.id, makeStreamHandlers(assistantMsg.id), ac.signal, run.eventCursor ?? 0);
-    } catch (error) {
-      toast.error(String(error));
-      setStreaming(false);
-    } finally {
-      setResuming(false);
-    }
+    void subscribeRun(run.id, makeStreamHandlers(assistantMsg.id), ac.signal, run.eventCursor ?? 0);
   }, [currentRun, streaming, makeStreamHandlers]);
 
   const stop = useCallback(() => {
@@ -921,7 +911,7 @@ export default function App() {
     void Promise.all([runsApi.list(activeId), sessionApi.messages(activeId), planApi.get(activeId).catch(() => null)])
       .then(async ([rows, msgs, pl]) => {
         if (ac.signal.aborted || activeIdRef.current !== activeId) return;
-        setMessages(replayMessages(msgs));
+        const history = replayMessages(msgs);
         setPlan(pl?.plan ?? null);
         setSessionCost(msgs.reduce((total, message) => total + (message.cost ?? 0), 0));
         const run = rows.find((run) => !run.parentId);
@@ -929,13 +919,28 @@ export default function App() {
         if (run && activeRun(run)) {
           abortRef.current?.abort();
           abortRef.current = ac;
-          const assistantId = `run-${run.id}`;
-          setMessages((previous) => [
-            ...previous,
-            { id: assistantId, role: 'assistant', content: '', streaming: true, tools: [], narration: [], ts: run.createdAt },
-          ]);
+          let existing: ChatMessage | undefined;
+          for (const message of history) {
+            if (message.role === 'assistant' && message.runId === run.id) existing = message;
+          }
+          const assistantId = existing?.id ?? `run-${run.id}`;
+          const bubble: ChatMessage = {
+            id: assistantId,
+            runId: run.id,
+            role: 'assistant',
+            content: '',
+            streaming: true,
+            tools: [],
+            narration: [],
+            ts: existing?.ts ?? run.createdAt,
+            view: existing?.view,
+          };
+          setMessages(existing ? history.map((message) => (message.id === assistantId ? bubble : message)) : [...history, bubble]);
           await subscribeRun(run.id, handlerRef.current(assistantId), ac.signal);
-        } else setStreaming(false);
+        } else {
+          setMessages(history);
+          setStreaming(false);
+        }
       })
       .catch((error) => {
         if (!ac.signal.aborted) {
@@ -1097,7 +1102,6 @@ export default function App() {
       todos={todos}
       theme={theme}
       brand={brand}
-      checkpoint={checkpoint}
       currentRun={currentRun}
       onNewTask={newTask}
       onFrameworkTask={(id, message) => {
@@ -1107,9 +1111,14 @@ export default function App() {
         void send(message, id);
       }}
       onRunChanged={() => {
-        if (currentRun) void runsApi.get(currentRun.id).then(setCurrentRun);
+        if (!currentRun) return;
+        void runsApi
+          .get(currentRun.id)
+          .then((run) => {
+            if (run.id === currentRunRef.current?.id) setCurrentRun(run);
+          })
+          .catch((error) => toast.error(String(error)));
       }}
-      resuming={resuming}
       budgetHit={budgetHit}
       sessionCost={sessionCost}
       streamStatus={streamStatus}
@@ -1145,7 +1154,7 @@ export default function App() {
         void send(text, undefined, materials);
       }}
       onStop={stop}
-      onResume={() => void resumeTask()}
+      onResume={resumeTask}
       onApproval={respondApproval}
       onConfirmInference={confirmInference}
       onRoleReset={() => void handleRoleReset()}

@@ -24,6 +24,9 @@ export const VIEW_MAX_ACTIONS = 12;
 /** 单视图最大嵌套深度（root 为第 1 层）。 */
 export const VIEW_MAX_DEPTH = 6;
 
+/** 接受子节点的组件。其余组件均为叶节点。 */
+export const VIEW_CONTAINER_COMPONENTS = ['Stack', 'Grid', 'Card', 'Tabs'] as const;
+
 /** 可格式化的展示类型；不参与数据语义，只影响显示。 */
 export type ViewFormat = 'percent' | 'currency' | 'number' | 'date';
 

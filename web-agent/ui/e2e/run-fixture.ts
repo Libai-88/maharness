@@ -12,6 +12,13 @@ type Fixture = {
 };
 const fixtures = new WeakMap<Page, Fixture>();
 
+function cancelRun(route: Route, run: RunInfo) {
+  const pause = route.request().postDataJSON()?.resumable === true;
+  run.status = pause ? 'interrupted' : 'cancelled';
+  run.error = pause ? '任务已暂停' : '已停止';
+  return route.fulfill({ json: run });
+}
+
 export async function installRunMocks(page: Page) {
   const existing = fixtures.get(page);
   if (existing) return existing;
@@ -103,11 +110,7 @@ export async function installRunMocks(page: Page) {
         .join('\n\n');
       return route.fulfill({ headers: { 'Content-Type': 'text/event-stream' }, body: `${events}\n\n` });
     }
-    if (parts[5] === 'cancel') {
-      run.status = 'cancelled';
-      run.error = '已停止';
-      return route.fulfill({ json: run });
-    }
+    if (parts[5] === 'cancel') return cancelRun(route, run);
     if (parts[5] === 'messages') return route.fulfill({ status: 202, json: { messageId: 'supplement' } });
     if (parts[5] === 'resume') {
       run.status = 'completed';

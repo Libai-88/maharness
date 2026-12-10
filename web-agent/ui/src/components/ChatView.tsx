@@ -1,10 +1,10 @@
 import type { Material, MaterialRef } from '../material-api';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ApprovalItem, ChatMessage, CheckpointInfo, PlanState, TodoCard } from '../types';
+import type { ApprovalItem, ChatMessage, PlanState, TodoCard } from '../types';
 import { buildChatTimeline } from '../chat/model';
 import { useChatComposer } from '../hooks/useChatComposer';
 import { approvalOwnerLabel } from '../approval-owner';
-import { AGENT_NAME, approvalHead, money, sys, tidySentence } from '../voice';
+import { AGENT_NAME, approvalHead, money, tidySentence } from '../voice';
 import ChatThread from './chat/ChatThread';
 import LegacyCheckpoint from './LegacyCheckpoint';
 import ChatComposer from './chat/ChatComposer';
@@ -14,7 +14,6 @@ import {
   Circle as IconCircle,
   Coins as IconCoin,
   LockKeyhole as IconLock,
-  Pause as IconPause,
   ListChecks as IconPlan,
   Play as IconPlay,
   ArrowLeftRight as IconSwitch,
@@ -23,7 +22,6 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/u
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item';
-import { Marker, MarkerContent, MarkerIcon } from '@/components/ui/marker';
 import { Spinner } from '@/components/ui/spinner';
 import {
   Trace,
@@ -58,9 +56,6 @@ interface Props {
   selectedModelId?: string;
   streamStatus?: string | null;
   squad?: { total: number; done: number; failed: number; running: Record<string, string> };
-  checkpoint?: CheckpointInfo | null;
-  onResume?: () => void;
-  resuming?: boolean;
   role?: string;
   onRoleReset?: () => void;
   budgetHit?: { cost: number; budget: number } | null;
@@ -92,9 +87,6 @@ export default function ChatView({
   selectedModelId,
   streamStatus,
   squad,
-  checkpoint,
-  onResume,
-  resuming = false,
   role,
   onRoleReset,
   budgetHit,
@@ -183,7 +175,7 @@ export default function ChatView({
 
   return (
     <section aria-label="聊天" className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      {(providerAuthFailed || role || (checkpoint?.exists && !streaming) || budgetHit) && (
+      {(providerAuthFailed || role || budgetHit) && (
         <div className="mx-auto flex w-full max-w-3xl min-w-0 max-h-[min(18dvh,10rem)] shrink-0 flex-col gap-2 overflow-y-auto px-5 pt-3 sm:px-8">
           {providerAuthFailed && (
             <Alert title={providerAuthFailed.lastError}>
@@ -198,25 +190,6 @@ export default function ChatView({
                 </Button>
               </AlertAction>
             </Alert>
-          )}
-          {checkpoint?.exists && !streaming && !resuming && (
-            <Marker variant="border" data-testid="resume-banner">
-              <MarkerIcon>
-                <IconPause size={13} />
-              </MarkerIcon>
-              <MarkerContent>上次做到第 {checkpoint.turn + 1} 轮停下了，之前做完的都还在。</MarkerContent>
-              <Button variant="outline" size="xs" onClick={onResume} disabled={resuming}>
-                接着说
-              </Button>
-            </Marker>
-          )}
-          {resuming && (
-            <Marker role="status">
-              <MarkerIcon>
-                <Spinner />
-              </MarkerIcon>
-              <MarkerContent className="shimmer">{sys.resumed}</MarkerContent>
-            </Marker>
           )}
           {role && (
             <Alert data-testid="role-banner">
@@ -252,7 +225,7 @@ export default function ChatView({
         timeline={timeline}
         hasModels={hasModels}
         onSend={onSend}
-        onDraft={composer.setInput}
+        onDraft={(value) => composer.setInput((previous) => [previous.trim(), value].filter(Boolean).join('\n\n'))}
         canResend={!streaming}
         onResend={resend}
         modelTag={modelTag}
@@ -304,7 +277,7 @@ export default function ChatView({
                       </Badge>
                     )}
                   </ItemTitle>
-                  <ItemDescription className="font-mono text-xs">{tidySentence(approval.summary, 200)}</ItemDescription>
+                  <ItemDescription className="line-clamp-none whitespace-pre-wrap break-all text-xs">{approval.summary}</ItemDescription>
                 </ItemContent>
                 <ItemActions className="ml-auto">
                   <Button
@@ -316,7 +289,7 @@ export default function ChatView({
                     }}
                   >
                     {pendingApprovals[approval.id] === 'approve' && <Spinner data-icon="inline-start" />}
-                    可以，去做吧
+                    允许本次
                   </Button>
                   <Button
                     variant="outline"
@@ -328,7 +301,7 @@ export default function ChatView({
                     }}
                   >
                     {pendingApprovals[approval.id] === 'reject' && <Spinner data-icon="inline-start" />}
-                    先别
+                    拒绝
                   </Button>
                 </ItemActions>
               </Item>

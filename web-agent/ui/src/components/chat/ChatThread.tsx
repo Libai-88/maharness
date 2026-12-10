@@ -70,7 +70,7 @@ export default function ChatThread({
   onOpenSettings,
 }: Props) {
   const capabilities = useMaterialCapabilities();
-  const { viewNotice, handleViewAction } = useViewActions(onSend, onDraft);
+  const { viewNotice, handleViewAction } = useViewActions(onDraft);
   return (
     <MessageScrollerProvider defaultScrollPosition="end">
       <MessageScroller className="min-h-0 flex-1">

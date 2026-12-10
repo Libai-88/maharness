@@ -1,5 +1,4 @@
 // ui/src/types.ts —— 前端共享类型
-//
 // 服务端同名的线上类型不再手写第二份：单一来源是 contracts/api.ts（ADR 0009），
 // 下面这行 re-export 指向生成物；本文件只保留 UI 专有类型与纯前端工具函数。
 export type {
@@ -288,6 +287,7 @@ export interface ChatMessage {
   usage?: { input: number; output: number };
   cost?: number;
   cached?: boolean; // L1 语义缓存命中（零 LLM 成本直接回答）
+  runId?: string;
   taskVerification?: TaskVerificationInfo;
   view?: unknown;
   sysKind?: 'join';

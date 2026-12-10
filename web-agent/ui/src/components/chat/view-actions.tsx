@@ -28,7 +28,6 @@ function draftFromView(
   actionText: string | undefined,
   values: Record<string, unknown> | undefined,
   notifyView: (text: string) => void,
-  onSend: (text: string) => void,
   onDraft?: (text: string) => void,
 ): void {
   const fields = values && Object.keys(values).length ? `\n${JSON.stringify(values)}` : '';
@@ -41,25 +40,20 @@ function draftFromView(
     toast.error('视图动作文本超过 2000 字，已拦下');
     return;
   }
-  if (onDraft) {
-    onDraft(text);
-    notifyView('来自视图 · 已填入输入框，按发送继续');
-  } else {
-    onSend(text);
-    notifyView('来自视图 · 已作为消息发送');
-  }
+  if (!onDraft) return;
+  onDraft(text.startsWith('/') ? `继续处理以下请求：\n${text}` : text);
+  notifyView('来自视图 · 已填入输入框，按发送继续');
 }
 
 function runViewAction(
   action: ViewAction,
   values: Record<string, unknown> | undefined,
   notifyView: (text: string) => void,
-  onSend: (text: string) => void,
   onDraft?: (text: string) => void,
 ): void {
   switch (action.kind) {
     case 'prompt':
-      draftFromView(action.text, values, notifyView, onSend, onDraft);
+      draftFromView(action.text, values, notifyView, onDraft);
       break;
     case 'open':
       if (!action.url || !isSafeOpenUrl(action.url)) {
@@ -91,7 +85,7 @@ function runViewAction(
   }
 }
 
-export function useViewActions(onSend: (text: string) => void, onDraft?: (text: string) => void) {
+export function useViewActions(onDraft?: (text: string) => void) {
   const [viewNotice, setViewNotice] = useState<string | null>(null);
   const noticeTimer = useRef<number | null>(null);
   const actionLog = useRef<number[]>([]);
@@ -120,7 +114,7 @@ export function useViewActions(onSend: (text: string) => void, onDraft?: (text: 
   };
 
   const handleViewAction = (action: ViewAction, values?: Record<string, unknown>) => {
-    if (withinRateLimit()) runViewAction(action, values, notifyView, onSend, onDraft);
+    if (withinRateLimit()) runViewAction(action, values, notifyView, onDraft);
   };
 
   return { viewNotice, handleViewAction };

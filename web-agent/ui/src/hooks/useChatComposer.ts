@@ -15,6 +15,18 @@ interface Options {
 
 export type ChatComposerController = ReturnType<typeof useChatComposer>;
 
+async function uploadMaterials(files: File[], isCurrent: () => boolean, addMaterial: (material: Material) => void) {
+  for (const file of files) {
+    if (!isCurrent()) break;
+    try {
+      const material = await materialApi.upload(file);
+      if (isCurrent()) addMaterial(material);
+    } catch (error) {
+      if (isCurrent()) toast.error(`${file.name} 上传失败`, { description: error instanceof Error ? error.message : String(error) });
+    }
+  }
+}
+
 export function useChatComposer({ onSend, onStop, streaming, sessionKey, pendingInference }: Options) {
   const [input, setInput] = useState('');
   const [materials, setMaterials] = useState<Material[]>([]);
@@ -42,12 +54,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
       setUploading(true);
       const current = generation.current;
       try {
-        for (const file of files) {
-          const material = await materialApi.upload(file);
-          if (generation.current === current) addMaterial(material);
-        }
-      } catch (error) {
-        toast.error(String(error));
+        await uploadMaterials(files, () => generation.current === current, addMaterial);
       } finally {
         uploadLock.current = false;
         setUploading(false);

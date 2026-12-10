@@ -30,10 +30,15 @@ test('8 个 recipe 都能编译并通过服务端校验', () => {
   assert.equal(RECIPES.length, 8);
   assert.deepEqual([...RECIPE_IDS], ['dashboard', 'compare', 'timeline', 'review', 'chart', 'sources', 'plan', 'form']);
   for (const recipe of RECIPES) {
-    const compiled = compileRecipe(recipe.id, { title: recipe.name, items: [{ title: '一项' }] });
+    const form = recipe.id === 'form';
+    const compiled = compileRecipe(recipe.id, {
+      title: recipe.name,
+      ...(form ? { fields: [{ name: 'scope', type: 'text' }], actionId: 'submit' } : { items: [{ title: '一项' }] }),
+    });
     const issues = validateViewPayload({
       v: 1,
       spec: compiled.spec,
+      ...(form ? { actions: [{ id: 'submit', kind: 'prompt', label: '提交', text: '提交范围' }] } : {}),
       meta: { generatedBy: 'tool', createdAt: Date.now() },
     });
     assert.deepEqual(issues, [], `${recipe.id} 不应有校验问题`);
@@ -63,6 +68,27 @@ test('dashboard 可用字面量渲染；view 只放在结果顶层', async () =>
   assert.equal((result.data as { elements: number }).elements > 0, true);
   assert.equal((result.view as { v: number }).v, 1);
   assert.equal((result.view as { spec: { root: string } }).spec.root, 'root');
+});
+
+test('自定义 spec 失效时使用通过校验的 recipe，同时校验原动作', async () => {
+  const args = {
+    action: 'render',
+    recipe: 'compare',
+    data: { title: '方案对比', columns: ['选项'], rows: [['保留']] },
+  };
+  for (const spec of [{}, { root: 'root', elements: { root: { type: 'Iframe' } } }]) {
+    const result = await render({ ...args, spec });
+    assert.equal(result.ok, true);
+    assert.equal((result.data as { recipe: string }).recipe, 'compare');
+    assert.deepEqual(validateViewPayload(result.view), []);
+  }
+  const unsafe = await render({
+    ...args,
+    spec: {},
+    actions: [{ id: 'unsafe', kind: 'open', label: '打开', url: 'javascript:alert(1)' }],
+  });
+  assert.equal(unsafe.ok, false);
+  assert.equal(unsafe.view, undefined);
 });
 
 test('sources 按 tool_call_id 回读，state 根是 source key', async () => {
@@ -147,4 +173,27 @@ test('form 的 action 引用必须在 actions 里', async () => {
     actions: [{ id: 'submit', kind: 'prompt', label: '提交', text: '按这个范围继续' }],
   });
   assert.equal(ok.ok, true);
+});
+
+test('绑定字段的表单必须引用 prompt，正文组件不能承载子节点', async () => {
+  const ctx = context({ read: (id) => page(id, { fields: [{ name: 'scope', type: 'text' }] }) });
+  const form = { action: 'render', recipe: 'form', data: { fields: { $state: '/input/fields' } }, sources: { input: 'receipt' } };
+  const missing = await render(form, ctx);
+  assert.equal(missing.ok, false);
+  assert.match(String(missing.error), /form_requires_action/);
+  const valid = await render(
+    {
+      ...form,
+      data: { ...form.data, actionId: 'submit' },
+      actions: [{ id: 'submit', kind: 'prompt', label: '提交', text: '确认范围' }],
+    },
+    ctx,
+  );
+  assert.equal(valid.ok, true, String(valid.error));
+
+  const leaf = await render({
+    action: 'render',
+    spec: { root: 'text', elements: { text: { type: 'Text', children: ['child'] }, child: { type: 'Text' } } },
+  });
+  assert.match(String(leaf.error), /unexpected_children/);
 });

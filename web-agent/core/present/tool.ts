@@ -63,18 +63,8 @@ function buildPayload(
   return { ok: true, payload, recipe };
 }
 
-async function handlePresentView(args: PresentViewArgs, ctx: ToolContext): Promise<ToolResult> {
-  const action = args?.action ?? 'render';
-  if (action === 'catalog') {
-    return { ok: true, data: { catalog: CATALOG_PROMPT, recipes: RECIPES, elements: 0, sources: [] } };
-  }
-  if (action !== 'render') return { ok: false, error: `未知 action: ${String(action)}` };
-
-  const resolved = resolveSources(ctx, args.sources);
-  if (!resolved.ok) return { ok: false, error: resolved.error };
-  const state = resolved.value.state;
-
-  const built = buildPayload(args, resolved.value);
+function renderPayload(args: PresentViewArgs, resolved: ResolvedSources): ToolResult {
+  const built = buildPayload(args, resolved);
   if (!built.ok) return built;
   const { payload, recipe } = built;
 
@@ -92,10 +82,28 @@ async function handlePresentView(args: PresentViewArgs, ctx: ToolContext): Promi
     data: {
       recipe: recipe ?? 'custom',
       elements: Object.keys(payload.spec.elements).length,
-      sources: Object.keys(state),
+      sources: Object.keys(resolved.state),
     },
     view: payload,
   };
+}
+
+async function handlePresentView(args: PresentViewArgs, ctx: ToolContext): Promise<ToolResult> {
+  const action = args?.action ?? 'render';
+  if (action === 'catalog') {
+    return { ok: true, data: { catalog: CATALOG_PROMPT, recipes: RECIPES, elements: 0, sources: [] } };
+  }
+  if (action !== 'render') return { ok: false, error: `未知 action: ${String(action)}` };
+
+  const resolved = resolveSources(ctx, args.sources);
+  if (!resolved.ok) return { ok: false, error: resolved.error };
+
+  const result = renderPayload(args, resolved.value);
+  if (!result.ok && args.spec !== undefined && isRecipeId(args.recipe) && isRecord(args.data)) {
+    const fallback = renderPayload({ ...args, spec: undefined }, resolved.value);
+    if (fallback.ok) return fallback;
+  }
+  return result;
 }
 
 const presentViewDefinition: Omit<ToolDef, 'handler'> = {

@@ -4,6 +4,16 @@
  */
 import type { ChatOptions, LLMMessage, ModelCapability, ResponseFormat, ToolDef } from '../../kernel/plugin-api';
 
+function replayToolCall(call: NonNullable<LLMMessage['tool_calls']>[number]) {
+  try {
+    JSON.parse(call.function.arguments);
+    return call;
+  } catch {
+    // Keep the call ID paired with its result when the provider rejects malformed arguments in history.
+    return { ...call, function: { ...call.function, arguments: '{}' } };
+  }
+}
+
 /** Only protocol fields cross the provider boundary; context metadata stays local. */
 export function serializeMessages(messages: LLMMessage[]): unknown[] {
   return messages.map((m) => {
@@ -16,7 +26,7 @@ export function serializeMessages(messages: LLMMessage[]): unknown[] {
             ...m.images.map((url) => ({ type: 'image_url', image_url: { url } })),
           ],
     };
-    if (m.tool_calls?.length) out.tool_calls = m.tool_calls;
+    if (m.tool_calls?.length) out.tool_calls = m.tool_calls.map(replayToolCall);
     if (m.tool_call_id) out.tool_call_id = m.tool_call_id;
     return out;
   });

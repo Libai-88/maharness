@@ -29,6 +29,14 @@ import { cn } from '@/lib/utils';
 
 const EMOJI = ['😊', '😂', '🥳', '👍', '🙏', '🤝', '🎉', '🔥', '💪', '🤔', '😴', '✅', '❤️', '🐑', '✨', '📌', '☕', '🌙', '👋', '🫡'];
 
+function CancelTaskButton({ onClick }: { onClick: () => void }) {
+  return (
+    <InputGroupButton type="button" variant="destructive" size="icon-sm" onClick={onClick} aria-label="取消任务" title="取消任务">
+      <IconStop />
+    </InputGroupButton>
+  );
+}
+
 interface Props {
   children?: ReactNode;
   composer: ChatComposerController;
@@ -292,9 +300,7 @@ export default function ChatComposer({
                       </PopoverContent>
                     </Popover>
                     {streaming ? (
-                      <InputGroupButton type="button" variant="destructive" size="icon-sm" onClick={onStop} aria-label="停止">
-                        <IconStop />
-                      </InputGroupButton>
+                      <CancelTaskButton onClick={onStop} />
                     ) : (
                       <InputGroupButton
                         type="submit"

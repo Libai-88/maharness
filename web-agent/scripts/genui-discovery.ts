@@ -10,13 +10,14 @@
  *   npm run eval:genui:discovery -- --live --model auto/deepseek-v4-pro --provider magpie-99t6
  *   npm run eval:genui:discovery -- --live --label 247-token-r2 --report evals/reports/genui-discovery/xxx.json
  *
- * 报告同时记录 discovered（调用即算）与 discoveredCompleted / strictDiscoveryRate（仅 completed 才算完整命中）。
+ * 报告记录工具调用、成功渲染并可回放的视图及任务完成状态。
  */
 import 'dotenv/config';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GENUI_DISCOVERY_CASES, type GenUiDiscoveryCase } from '../evals/genui-cases';
+import { validateViewPayload } from '../core/present/validate';
 
 interface RunInfo {
   id: string;
@@ -33,6 +34,7 @@ interface CaseResult {
   category: string;
   expectedRecipe?: string;
   discovered: boolean;
+  replayable: boolean;
   recipe?: string;
   status: string;
   /** 只有 status=completed 才算严格命中；避免把中断前已调用算成完整发现。 */
@@ -170,6 +172,7 @@ async function answerApproval(data: Record<string, unknown>): Promise<void> {
 
 interface RunObservation {
   discovered: boolean;
+  view?: unknown;
   recipe?: string;
   error?: string;
   tools: string[];
@@ -198,18 +201,23 @@ async function collectFrame(block: string, result: RunObservation): Promise<bool
   if (!frame) return false;
   const { event, data } = frame;
   if (event === 'approval_required') await answerApproval(data);
-  if (event === 'tool_start') {
-    const name = String(data.name ?? '');
-    if (name) result.tools.push(name);
-    if (name && traceTools) console.error(`[trace] tool_start ${name}`);
-    if (name === 'present_view') {
-      result.discovered = true;
-      result.recipe = parseToolRecipe(data.args) ?? result.recipe;
-    }
-  }
-  if (event === 'tool_result' && data.name === 'present_view') result.discovered = true;
+  if (event === 'tool_start') collectToolStart(data, result);
+  if (event === 'tool_result') collectToolResult(data, result);
   if (event === 'error') result.error = String(data.error ?? '模型返回错误');
   return event === 'done' || event === 'error';
+}
+
+function collectToolStart(data: Record<string, unknown>, result: RunObservation): void {
+  const name = String(data.name ?? '');
+  if (name) result.tools.push(name);
+  if (name && traceTools) console.error(`[trace] tool_start ${name}`);
+  if (name !== 'present_view') return;
+  result.discovered = true;
+  result.recipe = parseToolRecipe(data.args) ?? result.recipe;
+}
+
+function collectToolResult(data: Record<string, unknown>, result: RunObservation): void {
+  if (data.ok === true && data.view && !validateViewPayload(data.view).length) result.view = data.view;
 }
 
 async function observeRun(runId: string): Promise<RunObservation> {
@@ -248,10 +256,17 @@ async function observeRun(runId: string): Promise<RunObservation> {
   return result;
 }
 
+async function inspectReplay(sessionId: string, runId: string, observed: RunObservation): Promise<boolean> {
+  if (!observed.view) return false;
+  const messages = await api<{ traceId?: string; view?: unknown }[]>(`/api/sessions/${sessionId}/messages`);
+  return messages.some((message) => message.traceId === runId && JSON.stringify(message.view) === JSON.stringify(observed.view));
+}
+
 async function runCase(item: GenUiDiscoveryCase): Promise<CaseResult> {
   const startedAt = Date.now();
   let sessionId = '';
   let discovered = false;
+  let replayable = false;
   let recipe: string | undefined;
   let status = 'unknown';
   let error: string | undefined;
@@ -284,6 +299,7 @@ async function runCase(item: GenUiDiscoveryCase): Promise<CaseResult> {
     status = run.status;
     answerChars = (run.answer ?? '').length;
     if (run.error) error = run.error;
+    replayable = await inspectReplay(sessionId, run.id, observed);
   } catch (caught) {
     status = 'error';
     error = caught instanceof Error ? caught.message : String(caught);
@@ -295,6 +311,7 @@ async function runCase(item: GenUiDiscoveryCase): Promise<CaseResult> {
     category: item.category,
     expectedRecipe: item.expectedRecipe,
     discovered,
+    replayable,
     recipe,
     status,
     completed: status === 'completed',
@@ -310,14 +327,17 @@ for (const item of selected) {
   process.stdout.write(`[genui:discovery] ${item.id} ... `);
   const result = await runCase(item);
   results.push(result);
-  console.log(`${result.discovered ? '发现' : '未发现'}${result.recipe ? ` (${result.recipe})` : ''} ${result.durationMs}ms`);
+  console.log(
+    `${result.discovered ? '调用版式工具' : '未调用版式工具'} · ${result.replayable ? '视图可回放' : '未验证到可回放视图'} · ${result.status} · ${result.durationMs}ms`,
+  );
 }
 
 const hit = results.filter((item) => item.discovered).length;
 const completed = results.filter((item) => item.completed).length;
-const discoveredCompleted = results.filter((item) => item.discovered && item.completed).length;
+const replayable = results.filter((item) => item.replayable).length;
+const replayableCompleted = results.filter((item) => item.replayable && item.completed).length;
 const rate = results.length ? hit / results.length : 0;
-const strictRate = results.length ? discoveredCompleted / results.length : 0;
+const strictRate = results.length ? replayableCompleted / results.length : 0;
 const report = {
   generatedAt: new Date().toISOString(),
   ...(label ? { label } : {}),
@@ -327,11 +347,12 @@ const report = {
   total: results.length,
   completed,
   discovered: hit,
-  discoveredCompleted,
+  replayable,
+  replayableCompleted,
   discoveryRate: Number(rate.toFixed(4)),
   strictDiscoveryRate: Number(strictRate.toFixed(4)),
   threshold: 0.4,
-  passedThreshold: rate >= 0.4,
+  passedThreshold: strictRate >= 0.4,
   cases: results,
 };
 const reportDir = join(rootDir, 'evals', 'reports', 'genui-discovery');
@@ -339,6 +360,6 @@ mkdirSync(reportDir, { recursive: true });
 const reportPath = option('--report') ?? join(reportDir, `${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
 writeFileSync(reportPath, JSON.stringify(report, null, 2), 'utf8');
 console.log(
-  `\n[genui:discovery] ${hit}/${results.length} 发现 · rate=${(rate * 100).toFixed(1)}% · strict ${discoveredCompleted}/${results.length}=${(strictRate * 100).toFixed(1)}% · completed=${completed}/${results.length} · threshold=40% · ${rate >= 0.4 ? 'PASS' : 'BELOW'} · ${reportPath}`,
+  `\n[genui:discovery] 调用 ${hit}/${results.length} · 可回放 ${replayable}/${results.length} · 可回放且完成 ${replayableCompleted}/${results.length} · ${strictRate >= 0.4 ? 'PASS' : 'BELOW'} · ${reportPath}`,
 );
-process.exit(rate >= 0.4 ? 0 : 1);
+process.exit(strictRate >= 0.4 ? 0 : 1);

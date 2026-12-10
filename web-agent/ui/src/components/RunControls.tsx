@@ -40,17 +40,72 @@ export function RunMeta({ run }: { run: RunInfo }) {
   );
 }
 
-export default function RunControls({
-  run,
-  onChanged,
-  onResume,
-  onNew,
-}: {
+function RunExecution({ run, onChanged, onResume }: Pick<RunControlsProps, 'run' | 'onChanged' | 'onResume'>) {
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<{ message: string; code?: string }>();
+  const expired = run.deadlineAt !== undefined && run.deadlineAt <= Date.now();
+  const exhausted = run.budgetPolicy === 'enforce' && run.budgetUsd !== undefined && run.cost >= run.budgetUsd;
+  const resumeBlocked =
+    [
+      'CHECKPOINT_MISSING',
+      'CHECKPOINT_INCOMPLETE',
+      'DEADLINE_EXCEEDED',
+      'BUDGET_EXHAUSTED',
+      'TURN_LIMIT_REACHED',
+      'FILE_VERSION_CONFLICT',
+      'MATERIAL_NOT_FOUND',
+      'EFFECT_OUTCOME_UNKNOWN',
+    ].includes(actionError?.code ?? '') ||
+    expired ||
+    exhausted;
+  const changeExecution = async (action: () => Promise<unknown>) => {
+    setBusy(true);
+    setActionError(undefined);
+    try {
+      await action();
+    } catch (error) {
+      setActionError({
+        message: error instanceof Error ? error.message : String(error),
+        code: (error as { code?: string } | undefined)?.code,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      {actionError && <p role="alert">{actionError.message}</p>}
+      {(run.status === 'running' || run.status === 'waiting_approval') && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="self-start"
+          disabled={busy}
+          onClick={() => void changeExecution(() => runsApi.pause(run.id).then(onChanged))}
+        >
+          暂停任务
+        </Button>
+      )}
+      {run.status === 'interrupted' && !run.parentId && (
+        <>
+          {resumeBlocked && <p>{expired ? '任务截止时间已过。' : exhausted ? '任务剩余额度不足。' : ''}可在下方查看已保存的文件。</p>}
+          <Button size="sm" variant="secondary" disabled={busy || resumeBlocked} onClick={() => void changeExecution(onResume)}>
+            {busy ? '正在恢复…' : '继续任务'}
+          </Button>
+        </>
+      )}
+    </>
+  );
+}
+
+interface RunControlsProps {
   run: RunInfo;
   onChanged: () => void;
-  onResume: () => void;
+  onResume: () => Promise<void>;
   onNew: (message: string) => Promise<void>;
-}) {
+}
+
+export default function RunControls({ run, onChanged, onResume, onNew }: RunControlsProps) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -97,6 +152,7 @@ export default function RunControls({
         )}
         {run.error && <p>{run.error}</p>}
         {run.problem && <p role="status">{run.problem.hint}</p>}
+        <RunExecution run={run} onChanged={onChanged} onResume={onResume} />
         {!!run.supplements?.delivered && <p role="status">补充要求已送达 · {run.supplements.delivered} 条</p>}
         {!!run.supplements?.queued && <p role="status">补充要求待送达 · {run.supplements.queued} 条</p>}
         {activeRun(run) && (
@@ -137,20 +193,6 @@ export default function RunControls({
               </Button>
             </div>
           </div>
-        )}
-        {run.status === 'interrupted' && !run.parentId && (
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={
-              busy ||
-              (run.deadlineAt !== undefined && run.deadlineAt <= Date.now()) ||
-              (run.budgetPolicy === 'enforce' && run.budgetUsd !== undefined && run.cost >= run.budgetUsd)
-            }
-            onClick={onResume}
-          >
-            继续任务
-          </Button>
         )}
         {canRework && (
           <Button size="sm" variant="outline" className="self-start" onClick={() => setExpanded((value) => !value)}>

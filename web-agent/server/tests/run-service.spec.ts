@@ -68,6 +68,44 @@ test('forced final answer is marked interrupted instead of completed', async () 
   }
 });
 
+test('an explicitly requested final document remains resumable after a draft-only answer', async () => {
+  let attempt = 0;
+  const { service, store, session } = setup({
+    approveApproval: () => false,
+    async *run(options) {
+      const final = ++attempt === 2;
+      const id = `document-${attempt}`;
+      const name = final ? 'finalize_document_draft' : 'update_document_draft';
+      store.runs.startTool(options.traceId, id, name, '{}');
+      store.runs.finishTool(options.traceId, id, {
+        ok: true,
+        evidence: [
+          { kind: 'file', label: name, ref: `${id}.docx`, artifact: true, value: { status: final ? 'final' : 'draft', draftId: 'd' } },
+        ],
+      });
+      yield done;
+    },
+  });
+  try {
+    const run = service.create(session, { message: '先保存草稿，检查后交付最终文件。' });
+    await terminal(service, run.id);
+    assert.equal(service.get(run.id, 'default').status, 'interrupted');
+    assert.equal(service.get(run.id, 'default').problem?.code, 'DELIVERY_INCOMPLETE');
+    assert.equal(store.runs.artifacts(run.id)[0].metadata?.status, 'draft');
+    const finished = terminal(service, run.id);
+    assert.equal(service.resume(run.id, 'default').id, run.id);
+    await finished;
+    assert.equal(service.get(run.id, 'default').status, 'completed');
+
+    const draftOnly = service.create(session, { message: '只保存草稿，不要交付最终文件。' });
+    await terminal(service, draftOnly.id);
+    assert.equal(service.get(draftOnly.id, 'default').status, 'completed');
+  } finally {
+    await service.shutdown();
+    store.close();
+  }
+});
+
 test('delegation call cancellation stops only its child while the parent remains usable', async () => {
   const ready = deferred(),
     holdParent = deferred();

@@ -5,6 +5,7 @@
  * 这里只做结构/预算/绑定/动作检查，不执行任何模型生成的代码。
  */
 import {
+  VIEW_CONTAINER_COMPONENTS,
   VIEW_MAX_ACTIONS,
   VIEW_MAX_DEPTH,
   VIEW_MAX_ELEMENTS,
@@ -76,6 +77,7 @@ interface ValidateOptions {
 }
 
 const ACTION_KINDS = new Set(['prompt', 'open', 'copy', 'export']);
+const CONTAINERS = new Set<string>(VIEW_CONTAINER_COMPONENTS);
 
 function bytesOf(value: unknown): number {
   try {
@@ -102,7 +104,7 @@ function validateActionValue(kind: string, raw: Record<string, unknown>, path: s
       issues.push(issue('bad_action', `${path}.url`, 'open 动作只允许 http(s)/mailto/#material='));
     }
   }
-  if ((kind === 'copy' || kind === 'export') && typeof raw.value !== 'string') {
+  if ((kind === 'copy' || kind === 'export') && (typeof raw.value !== 'string' || !raw.value)) {
     issues.push(issue('bad_action', `${path}.value`, `${kind} 动作缺少 value`));
   }
 }
@@ -210,7 +212,7 @@ function inspectElement(
   }
   const childKeys = Array.isArray(children) ? children.filter((child): child is string => typeof child === 'string') : [];
 
-  if (spec.children === 'none' && childKeys.length > 0) {
+  if (!CONTAINERS.has(element.type) && childKeys.length > 0) {
     issues.push(issue('unexpected_children', `${path}.children`, `${element.type} 不接收 children`));
   }
   if (spec.children === 'one-or-more' && childKeys.length === 0) {

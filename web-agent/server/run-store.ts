@@ -1,4 +1,4 @@
-import { latestRunTool, readRunHistory, readRunTool } from './run/tool-results';
+import { latestRunTool, listSessionViews, readRunHistory, readRunTool } from './run/tool-results';
 import type { ModelCallRecord } from '../kernel/model-call';
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
@@ -464,6 +464,9 @@ export class RunRepository {
   }
   eventCursor(runId: string): number {
     return (this.db.prepare('SELECT COALESCE(MAX(seq),0) AS seq FROM run_events_v2 WHERE run_id=?').get(runId) as { seq: number }).seq;
+  }
+  sessionViews(sessionId: string, tenantId: string): { runId: string; createdAt: number; view: unknown }[] {
+    return listSessionViews(this.db, tenantId, sessionId);
   }
   checkpoint(runId: string): RunCheckpoint | undefined {
     const row = this.db.prepare('SELECT data FROM run_checkpoints_v2 WHERE run_id=?').get(runId) as { data: string } | undefined;

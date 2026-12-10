@@ -46,6 +46,38 @@ test('会话与消息行满足契约（含侧栏派生字段）', () => {
   assert.deepEqual(withView.view, view);
 });
 
+test('中断 Run 的工具视图可从事件历史回放', () => {
+  const session = store.createSession('event-model', 'event-provider');
+  const runId = `view-replay-${Date.now()}`;
+  store.runs.create({
+    id: runId,
+    sessionId: session.id,
+    tenantId: session.tenantId ?? 'default',
+    rootId: runId,
+    depth: 0,
+    objective: '审阅文件',
+    providerId: 'event-provider',
+    model: 'event-model',
+    status: 'interrupted',
+    authorization: { workspace: process.cwd(), profile: 'standard', readOnly: true, revision: 0 },
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    cost: 0,
+    tokensIn: 0,
+    tokensOut: 0,
+  });
+  const view = {
+    v: 1,
+    spec: { root: 'root', elements: { root: { type: 'Text', props: { content: '回放视图' } } } },
+    meta: { generatedBy: 'tool', createdAt: Date.now() },
+  };
+  store.runs.append(runId, 'tool_result', { id: 'read-1', name: 'read_file', ok: true, view });
+  const entries = store.runs.sessionViews(session.id, session.tenantId ?? 'default');
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].runId, runId);
+  assert.deepEqual(entries[0].view, view);
+});
+
 test('Provider 列表项满足契约，且密钥只以掩码出现', () => {
   store.upsertProvider({
     id: 'contract-provider',

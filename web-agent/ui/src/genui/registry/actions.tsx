@@ -57,7 +57,7 @@ function readFields(value: unknown): FormField[] {
         step: num(field.step, 1),
       };
     })
-    .filter((field) => field.name);
+    .filter((field) => field.name.trim());
 }
 
 export const Form: GenUiComponent = ({ props }) => {
@@ -66,18 +66,20 @@ export const Form: GenUiComponent = ({ props }) => {
   const actionId = text(props.action);
   const hint = text(props.hint);
   const { actions, run } = useViewAction();
-  const action = actions.find((item) => item.id === actionId);
+  const action = actions.find((item) => item.id === actionId && item.kind === 'prompt');
   const [values, setValues] = useState<Record<string, string | number>>(() =>
     Object.fromEntries(fields.map((field) => [field.name, field.value])),
   );
-  if (fields.length === 0) return <div className="text-sm text-muted-foreground">表单缺少字段</div>;
+  if (!action || fields.length === 0 || new Set(fields.map((field) => field.name)).size !== fields.length) {
+    return <p className="text-sm text-muted-foreground">表单不可提交。请在聊天中补充信息。</p>;
+  }
   const update = (name: string, value: string | number) => setValues((current) => ({ ...current, [name]: value }));
   return (
     <form
       className="flex flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
-        if (action) run(action, values);
+        run(action, values);
       }}
     >
       {fields.map((field) => (
@@ -89,7 +91,7 @@ export const Form: GenUiComponent = ({ props }) => {
         />
       ))}
       <div className="flex flex-wrap items-center gap-2.5">
-        <UIButton type="submit" size="sm" disabled={!action}>
+        <UIButton type="submit" size="sm">
           {submitLabel}
         </UIButton>
         {hint ? <span className="text-[11px] text-muted-foreground">{hint}</span> : null}

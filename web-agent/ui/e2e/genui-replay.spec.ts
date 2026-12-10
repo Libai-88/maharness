@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, rmdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { basename, join } from 'node:path';
@@ -57,96 +57,123 @@ async function startReviewProvider(finish: Promise<void>, reviewPath: string) {
   return { server, baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
 }
 
-test('真实文件读取在最终答复前显示审阅卡片，刷新后从会话历史回放', async ({ page, request }) => {
-  const originalWorkspaces = await request.get('/api/workspaces');
-  await expect(originalWorkspaces).toBeOK();
-  const original = ((await originalWorkspaces.json()) as { path: string; current: boolean }[]).find((entry) => entry.current);
-  if (!original) throw new Error('E2E server has no active workspace');
-  const workspace = await mkdtemp(join(original.path, '.maharness-review-'));
-  const reviewPath = `${basename(workspace)}/review.md`;
-  let releaseAnswer!: () => void;
-  const finish = new Promise<void>((resolve) => {
-    releaseAnswer = resolve;
-  });
-  const { server, baseUrl } = await startReviewProvider(finish, reviewPath);
-  let providerId: string | undefined;
-  let sessionId: string | undefined;
-
-  try {
-    await writeFile(join(workspace, 'review.md'), preview);
-    const provider = await request.post('/api/providers', {
-      data: { label: model, baseUrl, apiKey: 'fixture-key', model, protocol: 'openai' },
+for (const action of ['pause', 'cancel'] as const) {
+  test(`文件审阅卡片在活动中和 ${action} 后均可刷新回放`, async ({ page, request }) => {
+    const originalWorkspaces = await request.get('/api/workspaces');
+    await expect(originalWorkspaces).toBeOK();
+    const original = ((await originalWorkspaces.json()) as { path: string; current: boolean }[]).find((entry) => entry.current);
+    if (!original) throw new Error('E2E server has no active workspace');
+    const workspace = await mkdtemp(join(original.path, '.maharness-review-'));
+    const reviewPath = `${basename(workspace)}/review.md`;
+    let releaseAnswer!: () => void;
+    const finish = new Promise<void>((resolve) => {
+      releaseAnswer = resolve;
     });
-    await expect(provider).toBeOK();
-    providerId = (await provider.json()).id;
-    expect(await (await request.get('/api/providers')).json()).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: providerId, enabled: true, model })]),
-    );
-    expect(await (await request.get('/api/models')).json()).toEqual(
-      expect.arrayContaining([expect.objectContaining({ provider: providerId, model })]),
-    );
-    const check = await request.post(`/api/providers/${providerId}/tool-check`, { data: { model } });
-    await expect(check).toBeOK();
-    expect(await check.json()).toMatchObject({ status: 'confirmed' });
-    const session = await request.post('/api/sessions', { data: { model, provider: providerId } });
-    await expect(session).toBeOK();
-    sessionId = (await session.json()).id;
-    await expect(await request.patch(`/api/sessions/${sessionId}`, { data: { title: '文件审阅 E2E' } })).toBeOK();
+    const { server, baseUrl } = await startReviewProvider(finish, reviewPath);
+    let providerId: string | undefined;
+    let sessionId: string | undefined;
+    let runId: string | undefined;
 
-    await page.goto('/');
-    await page.getByRole('button', { name: /文件审阅 E2E 刚刚/ }).click();
-    const input = page.getByPlaceholder(chatPlaceholder);
-    await input.fill(`审阅 ${reviewPath}`);
-    const send = page.getByTestId('send-btn');
-    await expect(send).toBeEnabled();
-    const runResponsePromise = page.waitForResponse((entry) => entry.url().includes('/api/v2/sessions/') && entry.url().endsWith('/runs'));
-    const requestPromise = page.waitForRequest((entry) => entry.url().includes('/api/v2/sessions/') && entry.url().endsWith('/runs'));
-    await send.click();
-    const runRequest = await requestPromise;
-    expect(runRequest.postDataJSON()).toMatchObject({ message: `审阅 ${reviewPath}`, model, provider: providerId });
-    const runResponse = await runResponsePromise;
-    expect(await runResponse.json()).toMatchObject({ run: { providerId } });
-    await expect(page.getByText(preview, { exact: true })).toBeVisible();
-    await expect(page.getByText('第 1–1 行，共 1 行')).toBeVisible();
-    await expect(page.getByText(answer)).toHaveCount(0);
+    try {
+      await writeFile(join(workspace, 'review.md'), preview);
+      const provider = await request.post('/api/providers', {
+        data: { label: model, baseUrl, apiKey: 'fixture-key', model, protocol: 'openai' },
+      });
+      await expect(provider).toBeOK();
+      providerId = (await provider.json()).id;
+      expect(await (await request.get('/api/providers')).json()).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: providerId, enabled: true, model })]),
+      );
+      expect(await (await request.get('/api/models')).json()).toEqual(
+        expect.arrayContaining([expect.objectContaining({ provider: providerId, model })]),
+      );
+      const check = await request.post(`/api/providers/${providerId}/tool-check`, { data: { model } });
+      await expect(check).toBeOK();
+      expect(await check.json()).toMatchObject({ status: 'confirmed' });
+      const session = await request.post('/api/sessions', { data: { model, provider: providerId } });
+      await expect(session).toBeOK();
+      sessionId = (await session.json()).id;
+      const title = `文件审阅 E2E ${action}`;
+      await expect(await request.patch(`/api/sessions/${sessionId}`, { data: { title } })).toBeOK();
 
-    releaseAnswer();
-    await expect(page.getByText(answer)).toBeVisible();
-    const messagesUrl = `/api/sessions/${sessionId}/messages`;
-    await expect
-      .poll(async () => {
-        const response = await request.get(messagesUrl);
-        if (!response.ok()) return [];
-        const messages = (await response.json()) as { view?: ViewPayload }[];
-        return messages.flatMap((message) => message.view ?? []);
-      })
-      .toEqual([
-        expect.objectContaining({
-          meta: expect.objectContaining({ generatedBy: 'tool', sourceName: 'read_file' }),
-          spec: expect.objectContaining({
-            elements: expect.objectContaining({
-              preview: { type: 'Text', props: { content: preview, variant: 'mono' } },
+      await page.goto('/');
+      await page.getByTitle(title, { exact: true }).click();
+      const input = page.getByPlaceholder(chatPlaceholder);
+      await input.fill(`审阅 ${reviewPath}`);
+      const send = page.getByTestId('send-btn');
+      await expect(send).toBeEnabled();
+      const runResponsePromise = page.waitForResponse(
+        (entry) => entry.url().includes('/api/v2/sessions/') && entry.url().endsWith('/runs'),
+      );
+      const requestPromise = page.waitForRequest((entry) => entry.url().includes('/api/v2/sessions/') && entry.url().endsWith('/runs'));
+      await send.click();
+      const runRequest = await requestPromise;
+      expect(runRequest.postDataJSON()).toMatchObject({ message: `审阅 ${reviewPath}`, model, provider: providerId });
+      const runResponse = await runResponsePromise;
+      const created = await runResponse.json();
+      expect(created).toMatchObject({ run: { providerId } });
+      runId = created.run.id;
+      await expect(page.getByText(preview, { exact: true })).toBeVisible();
+      await expect(page.getByText('第 1–1 行，共 1 行')).toBeVisible();
+      await expect(page.getByText(answer)).toHaveCount(0);
+
+      await page.reload();
+      await expect(page.getByText(preview, { exact: true })).toHaveCount(1);
+      await expect(page.getByTestId('tool-step')).toHaveCount(1);
+      const runUrl = `/api/v2/runs/${runId}`;
+      await page.getByRole('button', { name: action === 'pause' ? '暂停任务' : '取消任务', exact: true }).click();
+      await expect
+        .poll(async () => (await (await request.get(runUrl)).json()).status)
+        .toBe(action === 'pause' ? 'interrupted' : 'cancelled');
+      await page.reload();
+      await expect(page.getByText(preview, { exact: true })).toHaveCount(1);
+
+      if (action === 'pause') {
+        const resumed = page.waitForResponse((entry) => entry.url().endsWith(`${runUrl}/resume`));
+        await page.getByRole('button', { name: '继续任务', exact: true }).click();
+        expect((await resumed).status()).toBe(202);
+        await expect(page.getByText(preview, { exact: true })).toHaveCount(1);
+        releaseAnswer();
+        await expect(page.getByText(answer, { exact: true })).toBeVisible();
+        await expect.poll(async () => (await (await request.get(runUrl)).json()).status).toBe('completed');
+        await page.reload();
+        await expect(page.getByText(answer, { exact: true })).toBeVisible();
+        await expect(page.getByText(preview, { exact: true })).toHaveCount(1);
+      }
+      const messagesUrl = `/api/sessions/${sessionId}/messages`;
+      await expect
+        .poll(async () => {
+          const response = await request.get(messagesUrl);
+          if (!response.ok()) return [];
+          const messages = (await response.json()) as { view?: ViewPayload }[];
+          return messages.flatMap((message) => message.view ?? []);
+        })
+        .toEqual([
+          expect.objectContaining({
+            meta: expect.objectContaining({ generatedBy: 'tool', sourceName: 'read_file' }),
+            spec: expect.objectContaining({
+              elements: expect.objectContaining({
+                preview: { type: 'Text', props: { content: preview, variant: 'mono' } },
+              }),
             }),
           }),
-        }),
-      ]);
-
-    await page.reload();
-    await expect(page.getByTestId('msg-bubble-assistant').getByText(answer, { exact: true })).toBeVisible();
-    await expect(page.getByText(preview, { exact: true })).toBeVisible();
-  } finally {
-    releaseAnswer();
-    server.close();
-    server.closeAllConnections();
-    if (sessionId) await request.delete(`/api/sessions/${sessionId}`);
-    if (providerId) {
-      const providers = (await (await request.get('/api/providers')).json()) as { id: string; updatedAt: number }[];
-      const provider = providers.find((entry) => entry.id === providerId);
-      if (provider) await request.delete(`/api/providers/${providerId}`, { data: { expectedUpdatedAt: provider.updatedAt } });
+        ]);
+    } finally {
+      if (runId) await request.post(`/api/v2/runs/${runId}/cancel`);
+      releaseAnswer();
+      server.close();
+      server.closeAllConnections();
+      if (sessionId) await request.delete(`/api/sessions/${sessionId}`);
+      if (providerId) {
+        const providers = (await (await request.get('/api/providers')).json()) as { id: string; updatedAt: number }[];
+        const provider = providers.find((entry) => entry.id === providerId);
+        if (provider) await request.delete(`/api/providers/${providerId}`, { data: { expectedUpdatedAt: provider.updatedAt } });
+      }
+      await rm(join(workspace, 'review.md'), { force: true });
+      await rmdir(workspace);
     }
-    await rm(workspace, { recursive: true, force: true });
-  }
-});
+  });
+}
 
 const reviewView: ViewPayload = {
   v: 1,
@@ -224,7 +251,10 @@ test('视图 prompt 动作只填入输入框，不会自动创建任务', async 
   await sendTask(page, '检查文件');
   await expect(page.getByRole('button', { name: '继续检查' })).toBeVisible();
   const createCount = fixture.creates;
+  await page.getByPlaceholder(chatPlaceholder).fill('已有草稿');
   await page.getByRole('button', { name: '继续检查' }).click();
-  await expect(page.getByPlaceholder(chatPlaceholder)).toHaveValue('检查剩余文件。');
+  await expect(page.getByPlaceholder(chatPlaceholder)).toHaveValue('已有草稿\n\n检查剩余文件。');
   expect(fixture.creates).toBe(createCount);
+  await page.getByTestId('send-btn').click();
+  await expect.poll(() => fixture.creates).toBe(createCount + 1);
 });

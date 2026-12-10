@@ -109,17 +109,13 @@ export async function api<T>(url: string, opts?: RequestInit): Promise<T> {
     throw new Error('本部署模式要求 API 凭据：请在 设置 → 高级 → 安全 录入服务端 MAHARNESS_API_TOKEN 的值');
   }
   if (!res.ok) {
-    let msg = `HTTP ${res.status}`;
-    try {
-      msg = (await res.json()).error ?? msg;
-    } catch {
-      /* 忽略 */
-    }
+    const body = await res.json().catch(() => null);
+    const msg: string = body?.error ?? `HTTP ${res.status}`;
     // 401 要说清下一步做什么：不是"再试一次"，而是"把服务端设的那个值录进来"
     if (res.status === 401 && !/设置/.test(msg)) {
       throw new Error(`${msg}（若服务端已启用 MAHARNESS_API_TOKEN，请在 设置 → 高级 里录入同一个 token）`);
     }
-    throw new Error(msg);
+    throw Object.assign(new Error(msg), { code: body?.code });
   }
   return res.json() as Promise<T>;
 }

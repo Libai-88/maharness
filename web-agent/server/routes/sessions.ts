@@ -5,6 +5,34 @@ import type { Express } from 'express';
 import { isHiddenMessage } from '../db';
 import { tenantIdOf, type RouteDeps } from './shared';
 
+function sessionMessages(sessionId: string, tenantId: string, deps: RouteDeps) {
+  const session = deps.store.getSession(sessionId, tenantId);
+  if (!session) return undefined;
+  const visible = deps.store.listMessages(session.id).filter((message) => !isHiddenMessage(message.role, message.content));
+  const lastByRun = new Map<string, number>();
+  visible.forEach((message, index) => {
+    if (message.traceId) lastByRun.set(message.traceId, index);
+  });
+  const views = new Map(deps.store.runs.sessionViews(session.id, tenantId).map((entry) => [entry.runId, entry]));
+  return visible.flatMap((message, index) => {
+    const entry = message.traceId ? views.get(message.traceId) : undefined;
+    if (!entry || index !== lastByRun.get(entry.runId)) return [message];
+    if (message.role === 'assistant' && !message.toolCalls?.length) return [{ ...message, view: entry.view }];
+    return [
+      message,
+      {
+        id: `view-${entry.runId}`,
+        sessionId: session.id,
+        role: 'assistant' as const,
+        content: null,
+        traceId: entry.runId,
+        createdAt: entry.createdAt,
+        view: entry.view,
+      },
+    ];
+  });
+}
+
 export function registerSessionRoutes(app: Express, deps: RouteDeps): void {
   const { store } = deps;
 
@@ -24,14 +52,13 @@ export function registerSessionRoutes(app: Express, deps: RouteDeps): void {
   });
 
   app.get('/api/sessions/:id/messages', (req, res) => {
-    const session = store.getSession(req.params.id, tenantIdOf(req));
-    if (!session) return res.status(404).json({ error: '会话不存在' });
     // 前端展示过滤：隐藏发送序列中的注入消息（失败教训/长期记忆/英文提醒/角色移交/续跑提示）
     // ——它们是 harness 内部上下文工程，不是用户可见的对话内容；
     // 组装（chat 端点）保留它们以保证 L3 前缀缓存逐字节延续。
     // 规则与侧栏摘要（db.listSessions 的 lastMsg）同源：HIDDEN_MSG_PREFIXES，避免两处漂移。
-    const visible = store.listMessages(session.id).filter((m) => !isHiddenMessage(m.role, m.content));
-    res.json(visible);
+    const messages = sessionMessages(req.params.id, tenantIdOf(req), deps);
+    if (!messages) return res.status(404).json({ error: '会话不存在' });
+    res.json(messages);
   });
 
   app.patch('/api/sessions/:id', (req, res) => {

@@ -6,7 +6,6 @@ import { isDeniedReadPath, isProtectedWritePath, resolveInSandbox } from '../../
 import { ExecutionPool } from '../../kernel/core-sdk/runtime';
 import { documentService } from './service';
 import type { CreateSpec } from './formats';
-
 type Format = 'md' | 'docx' | 'pptx';
 export interface DraftPart {
   id: string;
@@ -105,12 +104,14 @@ async function checkSources(sources: Source[], ctx: ToolContext, projectRoot: st
     if (digest(await readFile(file)) !== source.version) throw new Error('FILE_VERSION_CONFLICT：来源已变化，请重新读取，旧草稿保留');
   }
 }
+const normalizePartType = (type: DraftPart['type'], format: Format) => (format === 'docx' && type === 'section' ? 'paragraph' : type);
 function validatePart(part: DraftPart, format: Format) {
   safeId(part.id);
+  part.type = normalizePartType(part.type, format);
   if (
     (format === 'md' && part.type !== 'section') ||
     (format === 'pptx' && part.type !== 'slide') ||
-    (format === 'docx' && !['paragraph', 'table'].includes(part.type))
+    (format === 'docx' && !['paragraph', 'section', 'table'].includes(part.type))
   )
     throw new Error('INVALID_DRAFT_PART：内容块类型与格式不匹配');
   if (
@@ -179,7 +180,6 @@ async function atomic(path: string, bytes: string, ctx: ToolContext) {
     await unlink(temp).catch(() => undefined);
   }
 }
-
 export function registerDraftTools(plugin: PluginContext, publish: Publish) {
   const refSchema = {
     type: 'object',

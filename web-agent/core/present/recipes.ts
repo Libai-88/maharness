@@ -63,7 +63,8 @@ export const RECIPES: readonly RecipeDoc[] = [
     id: 'form',
     name: '澄清表单',
     useWhen: '需要用户补一个或几个字段才能继续',
-    fields: 'title?, subtitle?, fields?({name,label,type,options,value,placeholder,min,max,step}[]), submitLabel?, actionId?, hint?, note?',
+    fields:
+      'title?, subtitle?, fields({name,label,type,options,value,placeholder,min,max,step}[]), actionId(对应 actions 中的 prompt), submitLabel?, hint?, note?',
   },
 ];
 

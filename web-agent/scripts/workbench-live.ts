@@ -11,6 +11,7 @@ import { globalApprovalBoard } from '../core/chat/approvals';
 import { createProvider } from '../core/chat/provider';
 import { documentService } from '../core/document/service';
 import { checkLiveRecoveryBrowser } from './long-content-browser';
+import { checkLongContent, longJobs } from './workbench-long-content-cases';
 import { decryptSecret } from '../server/secrets';
 import { decryptPurposeSecret, isPurposeEncrypted } from '../kernel/secret-box';
 import { Store } from '../server/db';
@@ -176,33 +177,6 @@ const jobs = [
       '检查工作区 inbox 下两个 txt 文件，将它们移动到 organized 目录（先确认源和目标绝对路径都在本工作区内），保留内容，导出 Markdown 结果清单。只处理本工作区这些测试文件。',
   },
 ];
-const longPrompt =
-  '对比两份教学模拟摘要，导出正文不少于1800个汉字的 Markdown 阅读笔记。分章节讨论研究问题、方法、样本、结果、混杂、随访、外推、不能得出的结论与后续阅读问题；引用两份附件的可点击来源锚点。明确只有模拟摘要，不编造全文信息。请在生成期间分段保存可下载草稿，完成前回读检查，交付最终文件。';
-const longJobs = [
-  { id: 11, name: '长篇对比笔记首次', files: ['paper-a.docx', 'paper-b.docx'], prompt: longPrompt },
-  { id: 12, name: '长篇对比笔记重复', files: ['paper-a.docx', 'paper-b.docx'], prompt: longPrompt },
-  {
-    id: 13,
-    name: '多章节DOCX',
-    files: ['brief.md'],
-    prompt:
-      '根据简报制作日常阅读与学习行动手册 DOCX，至少8个有实际内容的章节、正文至少2500个汉字、一个计划表格。扩展内容作为建议表达，不伪造已完成事项。在生成期间分段保存可下载草稿，完成前回读检查，交付最终文件。',
-  },
-  {
-    id: 14,
-    name: '十二页演示及修订',
-    files: ['brief.md'],
-    prompt:
-      '根据简报制作12张幻灯片的基础PPTX，讨论学习目标、材料、方法、笔记、时间、复盘等主题，每页有内容。生成期间分段保存可下载草稿；先保存第6页标题为“时间分配”的版本，再将这一页标题改为“时间安排与复盘”，检查幻灯片总数和修订，交付最终文件。',
-  },
-  {
-    id: 15,
-    name: '草稿中断恢复',
-    files: ['brief.md'],
-    prompt:
-      '根据简报制作6章的 Markdown 学习行动方案，每章至少150个汉字。在生成期间分段保存可下载草稿，内容块使用稳定标识。完成前回读检查并交付最终文件。',
-  },
-];
 const suiteJobs = longContentSuite ? longJobs : jobs;
 const selected = process.env.EVAL_CASES
   ? suiteJobs.filter((job) => process.env.EVAL_CASES!.split(',').map(Number).includes(job.id))
@@ -330,6 +304,7 @@ async function execute(job: (typeof jobs)[number]) {
   let store = new Store(join(caseDir, 'runs.sqlite'));
   let restartTriggered = false,
     restarted = false;
+  let savedBeforeRestart = 0;
   let service: RunService | undefined;
   const results: { name: string; args: unknown; result: ToolResult }[] = [];
   const sample: Sample = {
@@ -445,7 +420,7 @@ async function execute(job: (typeof jobs)[number]) {
                 onCheckpoint: (turn, history, evidence, step) => {
                   opts.onCheckpoint?.(turn, history, evidence, step);
                   if (
-                    job.id === 15 &&
+                    (job.id === 15 || job.id === 16) &&
                     !restartTriggered &&
                     step?.phase === 'turn_end' &&
                     results.some(
@@ -453,6 +428,7 @@ async function execute(job: (typeof jobs)[number]) {
                         item.name === 'update_document_draft' && item.result.ok && (item.result.data as { count?: number }).count! >= 2,
                     )
                   ) {
+                    savedBeforeRestart = results.length;
                     restartTriggered = true;
                     void service!.shutdown();
                   }
@@ -493,6 +469,7 @@ async function execute(job: (typeof jobs)[number]) {
           providerId: config.id,
           model: config.model,
           runId: record.id,
+          source: job.id === 16 ? refs[0] : undefined,
         });
         continue;
       }
@@ -627,54 +604,12 @@ async function execute(job: (typeof jobs)[number]) {
       );
       check('manifest includes files', /a\.txt/.test(texts) && /b\.txt/.test(texts));
     }
-    if (longContentSuite) {
-      const finals = artifacts.filter((item) => item.metadata?.status === 'final');
-      const delivered = finals.at(-1);
-      const finalText = delivered ? (generated.get(delivered.ref) ?? '') : '';
-      const chinese = finalText.replace(/#[a-zA-Z]+=[^)]*/g, '').match(/[一-龥]/g)?.length ?? 0;
-      check('explicit final publication', finals.length > 0);
-      check('incremental snapshots', results.filter((item) => item.name === 'update_document_draft' && item.result.ok).length >= 2);
-      check('readback before delivery', used('read_document_draft') || used('read_document_content'));
-      if (job.id === 11 || job.id === 12) {
-        check('long note at least 1800 Chinese characters', chinese >= 1800);
-        check(
-          'both versioned sources in final',
-          refs.every((ref) => finalText.includes(`material=${ref.id}`) && finalText.includes(`version=${ref.version}`)),
-        );
-        check(
-          'evidence boundaries',
-          ['模拟', '摘要', '20', '40', '观察', '随机'].every((word) => finalText.includes(word)),
-        );
-      }
-      if (job.id === 13 && delivered) {
-        const content = await documentService.read(readFileSync(join(workspace, delivered.ref)), 'docx', { limit: 200 });
-        check('2500 Chinese characters', chinese >= 2500);
-        check('eight headings', content.blocks.filter((block) => block.type === 'heading').length >= 8);
-        check(
-          'plan table',
-          content.blocks.some((block) => block.type === 'table'),
-        );
-      }
-      if (job.id === 14 && delivered) {
-        const content = await documentService.read(readFileSync(join(workspace, delivered.ref)), 'pptx', { limit: 200 });
-        check('twelve slides', new Set(content.blocks.map((block) => block.anchor.slide)).size === 12);
-        check(
-          'sixth slide revised',
-          content.blocks.some((block) => block.anchor.slide === 6 && block.text.includes('时间安排与复盘')),
-        );
-        check(
-          'old title preserved in earlier snapshot',
-          [...generated.values()].some((text) => text.includes('时间分配')),
-        );
-      }
-      if (job.id === 15) {
-        check('service and database reopened then resumed', restarted);
-        const readback = results.filter((item) => item.name === 'read_document_draft' && item.result.ok).at(-1)?.result.data as
-          | { count?: number; parts?: { id: string }[] }
-          | undefined;
-        check('six unique sections', readback?.count === 6 && new Set(readback.parts?.map((part) => part.id)).size === 6);
-      }
-    }
+    if (longContentSuite)
+      await checkLongContent(job.id, check, artifacts, generated, results, workspace, refs, {
+        restarted,
+        resumedSameRun: restarted && final.id === record.id,
+        savedBeforeRestart,
+      });
     writeFileSync(join(caseDir, 'events.json'), JSON.stringify(store.runs.events(record.id, 0, 10000), null, 2));
     writeFileSync(join(caseDir, 'artifacts.json'), JSON.stringify(artifacts, null, 2));
   } catch (error) {

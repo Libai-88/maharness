@@ -106,7 +106,7 @@ test('补充要求不会创建第二任务，取消后进入终态', async ({ pa
   await page.getByRole('button', { name: '补充当前任务', exact: true }).click();
   expect((await supplement).postDataJSON()).toEqual({ message: '同时检查类型' });
   expect(fixture.creates).toBe(1);
-  await page.getByRole('button', { name: '停止', exact: true }).click();
+  await page.getByRole('button', { name: '取消任务', exact: true }).click();
   await expect(page.getByTestId('run-controls')).toContainText('已取消');
   await expect(page.locator('.stream-cursor')).toHaveCount(0);
 });
@@ -154,6 +154,6 @@ test('事件连接失败重试使用已有任务；重载也不会再次创建�
   await page.reload();
   await expect(page.getByTestId('msg-bubble-assistant').last()).toContainText('持续执行中');
   expect(fixture.creates).toBe(1);
-  await page.getByRole('button', { name: '停止', exact: true }).click();
+  await page.getByRole('button', { name: '取消任务', exact: true }).click();
   await expect(page.getByTestId('run-controls')).toContainText('已取消');
 });

@@ -8,7 +8,6 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type {
   ApprovalItem,
   ChatMessage,
-  CheckpointInfo,
   PluginDiagnostic,
   PluginInfo,
   PluginNavItem,
@@ -75,8 +74,6 @@ interface Props {
   todos: TodoCard[];
   theme: Theme;
   brand: Brand;
-  checkpoint: CheckpointInfo | null;
-  resuming: boolean;
   budgetHit: { cost: number; budget: number } | null;
   sessionCost: number;
   streamStatus: string | null;
@@ -110,7 +107,7 @@ interface Props {
   onSelectModel: (id: string) => void;
   onSend: (text: string, materials?: MaterialRef[]) => void;
   onStop: () => void;
-  onResume: () => void;
+  onResume: () => Promise<void>;
   onApproval: (id: string, approved: boolean) => void;
   onConfirmInference: (objective: string, acceptance: string) => void;
   onRoleReset: () => void;
@@ -146,8 +143,6 @@ export default function AppView(props: Props) {
     todos,
     theme,
     brand,
-    checkpoint,
-    resuming,
     budgetHit,
     sessionCost,
     streamStatus,
@@ -375,6 +370,7 @@ export default function AppView(props: Props) {
                             sessionId={activeId ?? undefined}
                             revision={props.currentRun?.updatedAt}
                             onOpen={(material) => setViewing({ material })}
+                            onUse={handleUseMaterial}
                           />
                           {props.currentRun?.materials?.length ? (
                             <div className="flex flex-wrap gap-2 px-4 py-2">
@@ -405,9 +401,6 @@ export default function AppView(props: Props) {
                       selectedModelId={sel ? `${sel.provider}@${sel.model}` : undefined}
                       streamStatus={streamStatus}
                       squad={squad[activeId ?? '']}
-                      checkpoint={checkpoint}
-                      onResume={props.onResume}
-                      resuming={resuming}
                       role={currentSession?.role}
                       onRoleReset={props.onRoleReset}
                       budgetHit={budgetHit}

@@ -135,6 +135,24 @@ test('Attachment limits fail before uploading and keep the task draft', async ({
   await expect(page.getByRole('textbox', { name: '消息', exact: true })).toHaveValue('保留此要求');
   expect(fixture.creates).toBe(0);
 });
+test('One failed upload leaves the draft and attaches the remaining files', async ({ page }) => {
+  const fixture = await setup(page);
+  await page.route('**/api/materials/import?*', (route) =>
+    new URL(route.request().url()).searchParams.get('name') === 'failed.pdf'
+      ? route.fulfill({ status: 413, json: { error: '测试上传限制' } })
+      : route.fulfill({ json: material }),
+  );
+  const input = page.getByRole('textbox', { name: '消息', exact: true });
+  await input.fill('核对来源');
+  await page.getByLabel('上传任务文件').setInputFiles([
+    { name: 'failed.pdf', mimeType: 'application/pdf', buffer: Buffer.from('fixture') },
+    { name: material.name, mimeType: 'application/octet-stream', buffer: Buffer.from('fixture') },
+  ]);
+  await expect(page.getByText('failed.pdf 上传失败', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: `移除附件 ${material.name}` })).toBeVisible();
+  await expect(input).toHaveValue('核对来源');
+  expect(fixture.creates).toBe(0);
+});
 test('Workspace picker attaches a file without typing an absolute path', async ({ page }) => {
   await setup(page);
   await page.route('**/api/files/tree?*', (route) =>
@@ -163,7 +181,7 @@ test('Task artifacts open directly and can become the next task input', async ({
   );
   await page.getByRole('textbox', { name: '消息', exact: true }).fill('创建文档');
   await page.getByTestId('send-btn').click();
-  await page.getByRole('button', { name: '预览 / 继续处理' }).click();
+  await page.getByRole('button', { name: '预览' }).click();
   await expect(page.getByTestId('material-viewer')).toBeVisible();
   await page.getByRole('button', { name: '用此文件提问 / 引用选中文字' }).click();
   await expect(page.getByRole('button', { name: '移除附件 课程资料.docx' })).toBeVisible();
@@ -313,7 +331,7 @@ for (const scenario of [
     });
     await page.getByRole('textbox', { name: '消息', exact: true }).fill(scenario.name);
     await page.getByTestId('send-btn').click();
-    await page.getByRole('button', { name: '预览 / 继续处理', exact: true }).click();
+    await page.getByRole('button', { name: '预览', exact: true }).click();
     await expect(page.getByTestId('material-viewer')).toContainText(scenario.text);
     if (scenario.rows) await expect(page.getByTestId('material-viewer').getByRole('table')).toBeVisible();
     if (scenario.slide) await expect(page.getByTestId('material-viewer')).toContainText('幻灯片 1');
@@ -351,11 +369,61 @@ test('Draft cards collapse saved revisions, survive refresh and retain downloada
   const download = page.waitForEvent('download');
   await card.getByRole('button', { name: '下载', exact: true }).click();
   await download;
-  await card.getByRole('button', { name: '预览 / 继续处理', exact: true }).click();
+  await card.getByRole('button', { name: '预览', exact: true }).click();
   await expect(page.getByTestId('material-viewer')).toContainText('内容预览');
   await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
   artifacts.push({ ...artifacts[1], id: 'final', label: '最终笔记.docx', metadata: { ...artifacts[1].metadata, status: 'final' } });
   await page.reload();
   await expect(page.getByTestId('run-file')).toHaveCount(2);
-  await expect(page.getByTestId('run-file').filter({ hasText: '最终文件' })).toContainText('最终笔记.docx');
+  await expect(page.getByTestId('run-file').first()).toContainText('最终笔记.docx');
+});
+
+test('Pause and resume preserves the run and allows retry after a temporary conflict', async ({ page }) => {
+  const fixture = await setup(page);
+  await mockTaskEvents(page, (route) => route.fulfill({ body: '' }));
+  await page.getByRole('textbox', { name: '消息', exact: true }).fill('核对 PDF 并保存草稿');
+  await page.getByTestId('send-btn').click();
+  await page.getByRole('button', { name: '暂停任务', exact: true }).click();
+  await page.reload();
+  const resume = page.getByRole('button', { name: '继续任务', exact: true });
+  await expect(resume).toBeEnabled();
+  const bubbles = await page.getByTestId('msg-bubble-assistant').count();
+  const [id] = fixture.runs.keys();
+  const endpoint = `**/api/v2/runs/${id}/resume`;
+  await page.route(endpoint, (route) => route.fulfill({ status: 409, json: { code: 'SESSION_BUSY', error: '该会话已有活动任务' } }));
+  await resume.click();
+  await expect(page.getByTestId('run-controls').getByRole('alert')).toHaveText('该会话已有活动任务');
+  await expect(page.getByTestId('msg-bubble-assistant')).toHaveCount(bubbles);
+  await expect(resume).toBeEnabled();
+  await page.unroute(endpoint);
+  await resume.click();
+  await expect(page.getByTestId('msg-bubble-assistant').last()).toContainText('恢复后的答复。');
+  expect([...fixture.runs.keys()]).toEqual([id]);
+  expect(fixture.creates).toBe(1);
+});
+
+test('An altered source blocks resume without hiding the saved draft', async ({ page }) => {
+  const fixture = await setup(page);
+  await mockTaskEvents(page, (route) => route.fulfill({ body: '' }));
+  await page.getByRole('textbox', { name: '消息', exact: true }).fill('核对 PDF 并保存草稿');
+  await page.getByTestId('send-btn').click();
+  await page.getByRole('button', { name: '暂停任务', exact: true }).click();
+  const [id] = fixture.runs.keys();
+  await page.route(`**/api/v2/runs/${id}/artifacts`, (route) =>
+    route.fulfill({
+      json: [
+        { id: 'draft', runId: id, kind: 'file', ref: 'draft.docx', label: '核对草稿.docx', createdAt: 1, metadata: { status: 'draft' } },
+      ],
+    }),
+  );
+  await page.route(`**/api/v2/runs/${id}/resume`, (route) =>
+    route.fulfill({ status: 409, json: { code: 'FILE_VERSION_CONFLICT', error: '文件版本已变化，请重新选择文件' } }),
+  );
+  await page.reload();
+  const resume = page.getByRole('button', { name: '继续任务', exact: true });
+  await resume.click();
+  await expect(page.getByTestId('run-controls').getByRole('alert')).toHaveText('文件版本已变化，请重新选择文件');
+  await expect(resume).toBeDisabled();
+  await expect(page.getByTestId('run-file')).toContainText('核对草稿.docx');
+  expect(fixture.creates).toBe(1);
 });

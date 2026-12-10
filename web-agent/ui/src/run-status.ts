@@ -27,5 +27,7 @@ export function latestRunFiles<
     const key = file.metadata?.draftId ? `${file.runId}:${file.metadata.draftId}:${file.metadata.status ?? 'draft'}` : file.id;
     visible.set(key, file);
   }
-  return [...visible.values()];
+  return [...visible.values()].sort(
+    (a, b) => Number(a.metadata?.status === 'draft') - Number(b.metadata?.status === 'draft') || b.createdAt - a.createdAt,
+  );
 }

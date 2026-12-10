@@ -190,6 +190,22 @@ function verificationGaps(verification: { type?: string; checks?: { ok: boolean;
   return failed.length ? failed : ['任务验收未通过'];
 }
 
+function missingFinalDocument(repo: RunRepo, record: RunRecord): boolean {
+  // Only explicit final-delivery requests that have produced draft artifacts need this check.
+  const finalRequest =
+    /(?:交付|提交|提供|导出)\s*(?:最终|正式)\s*(?:的\s*)?(?:文件|文档)|\b(?:deliver|export|provide)\s+(?:the\s+)?final\s+(?:file|document)\b/gi;
+  const requested = Array.from(record.objective.matchAll(finalRequest)).some((match) => {
+    const before = record.objective.slice(Math.max(0, match.index - 20), match.index);
+    return !/(?:不要|无须|无需|不必|不用|未|禁止|do not|don't|never|not to)\s*$/i.test(before);
+  });
+  if (!requested) return false;
+  const artifacts = repo.artifacts(record.id);
+  return (
+    artifacts.some((item) => item.metadata?.status === 'draft' && item.metadata.draftId) &&
+    !artifacts.some((item) => item.metadata?.status === 'final')
+  );
+}
+
 /** 未完成交付的错误语义：被迫收尾可续跑，验收缺口则是交付不完整。 */
 function deliveryFailure(gaps: string[], forcedFinal: boolean): { error: string; code: string; stage: string; hint: string } {
   if (!forcedFinal) {
@@ -223,6 +239,7 @@ export function settleAssistantDone(
   }
   const verification = record.verification as { type?: string; checks?: { ok: boolean; reason: string }[] } | undefined;
   const gaps = verificationGaps(verification);
+  if (missingFinalDocument(repo, record)) gaps.push('草稿已保存，最终文件尚未发布。可继续任务完成交付。');
   // 最后一轮禁工具是为了保「必有答复」，不是把没干完的活洗成完成：只有验收真的通过才算完成。
   const verified = verification?.type === 'task_verified';
   const forcedFinal = event.forcedFinal === true && !verified;

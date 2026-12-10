@@ -263,14 +263,14 @@ test.describe('工具审批', () => {
     const card = page.getByTestId('approval-card');
     await expect(card).toContainText('删除 reports/draft.md');
     await expect(card.getByText('子代理')).toBeVisible();
-    await card.getByRole('button', { name: '可以，去做吧' }).click();
+    await card.getByRole('button', { name: '允许本次' }).click();
     await expect(card).toHaveCount(1);
     await expect(page.getByText('审批服务暂时不可用')).toBeVisible();
   });
 
   for (const decision of [
-    { approved: true, label: '批准', button: '可以，去做吧' },
-    { approved: false, label: '拒绝', button: '先别' },
+    { approved: true, label: '批准', button: '允许本次' },
+    { approved: false, label: '拒绝', button: '拒绝' },
   ]) {
     test(`用户${decision.label}后提交一次性凭据并撤下审批卡`, async ({ page }) => {
       await setup(page);
@@ -303,6 +303,21 @@ test.describe('工具审批', () => {
       expect(responses).toEqual([{ approved: decision.approved, approvalToken: 'one-time-approval-token' }]);
     });
   }
+
+  test('刷新后可在原会话找回待审批的文件操作', async ({ page }) => {
+    await setup(page);
+    const sessionId = await page.getByPlaceholder(INPUT_PLACEHOLDER).evaluate(() => new URL(location.href).searchParams.get('session'));
+    const summary = '删除文件/目录\n路径：reports/draft.md';
+    await page.route('**/api/approvals**', (route) =>
+      route.fulfill({
+        json: { pending: [{ id: 'approval-refresh', name: 'delete_file', summary, sessionId, approvalToken: 'refresh-token' }] },
+      }),
+    );
+    await page.reload();
+    const card = page.getByTestId('approval-card');
+    await expect(card).toContainText('reports/draft.md');
+    await expect(card.getByRole('button', { name: '拒绝', exact: true })).toBeEnabled();
+  });
 });
 
 test.describe('子代理与并行任务', () => {

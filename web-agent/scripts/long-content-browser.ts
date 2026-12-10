@@ -2,15 +2,49 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
-import { chromium } from 'playwright-core';
+import { readFile } from 'node:fs/promises';
+import { chromium, type Locator, type Page } from 'playwright-core';
+import { documentService } from '../core/document/service';
 import type { Kernel } from '../kernel';
 import type { Store } from '../server/db';
 import type { RunService } from '../server/run-service';
 import { registerRunRoutes } from '../server/routes/runs';
 import { registerMaterialRoutes } from '../server/routes/materials';
+import type { MaterialRef } from '../kernel/material';
 
-/** Isolated live acceptance host: production Run/material routes and built UI, no mocked model/task/file responses. */
-export async function checkLiveRecoveryBrowser(input: {
+async function checkDownload(page: Page, button: Locator, path: string, format: string) {
+  const downloading = page.waitForEvent('download');
+  await button.click();
+  const download = await downloading;
+  assert.ok(download.suggestedFilename().endsWith(`.${format}`));
+  await download.saveAs(path);
+  const bytes = await readFile(path);
+  assert.ok((await documentService.read(bytes, format)).blocks.length > 0);
+}
+
+async function checkFinalDocument(page: Page, reportDir: string, source: MaterialRef | undefined, checks: string[]) {
+  await page.reload();
+  const final = page.getByTestId('run-file').filter({ hasText: '最终文件' }).last();
+  await final.getByRole('button', { name: '预览', exact: true }).click();
+  await page.getByTestId('material-viewer').waitFor();
+  checks.push('final version persisted and previewed');
+  await page.screenshot({ path: join(reportDir, 'browser-final.png'), fullPage: true });
+  if (!source) return;
+  await checkDownload(page, page.getByRole('button', { name: '下载文件', exact: true }), join(reportDir, 'browser-final.docx'), 'docx');
+  checks.push('final DOCX downloaded and saved by the browser');
+  const close = page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true });
+  await close.click();
+  for (const number of [1, 2]) {
+    const answer = page.getByTestId('msg-bubble-assistant').last();
+    await answer.locator(`a[href*="material=${source.id}"][href*="version=${source.version}"][href$="page=${number}"]`).first().click();
+    await page.getByLabel('PDF 原页预览').getByText(`${number} / 2`, { exact: true }).waitFor();
+    await page.getByLabel(`PDF 第 ${number} 页`).waitFor();
+    await close.click();
+  }
+  checks.push('both citations opened the original PDF at the cited pages');
+}
+
+interface RecoveryPageInput {
   root: string;
   reportDir: string;
   kernel: Kernel;
@@ -19,7 +53,11 @@ export async function checkLiveRecoveryBrowser(input: {
   providerId: string;
   model: string;
   runId: string;
-}) {
+  source?: MaterialRef;
+}
+
+/** Isolated acceptance host using production Run and material routes with the built UI. */
+export async function checkLiveRecoveryBrowser(input: RecoveryPageInput) {
   const { kernel, store, service } = input;
   const app = express();
   app.use(express.json());
@@ -48,19 +86,23 @@ export async function checkLiveRecoveryBrowser(input: {
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   const checks: string[] = [];
   try {
-    browser = await chromium.launch({ headless: true });
+    browser = await chromium.launch({ headless: true, executablePath: process.env.PW_CHROMIUM_EXECUTABLE_PATH });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
     await page.goto(`http://127.0.0.1:${address.port}`);
     const draft = page.getByTestId('run-file').filter({ hasText: '草稿' }).last();
     await draft.waitFor();
     checks.push('persisted live draft visible');
-    await draft.getByRole('button', { name: '预览 / 继续处理', exact: true }).click();
+    await draft.getByRole('button', { name: '预览', exact: true }).click();
     await page.getByTestId('material-viewer').waitFor();
     checks.push('live draft content preview');
-    const downloaded = page.waitForEvent('download');
-    await page.getByRole('button', { name: '下载文件', exact: true }).click();
-    await (await downloaded).saveAs(join(input.reportDir, 'browser-draft.md'));
-    checks.push('live draft downloaded');
+    const format = input.source ? 'docx' : 'md';
+    await checkDownload(
+      page,
+      page.getByRole('button', { name: '下载文件', exact: true }),
+      join(input.reportDir, `browser-draft.${format}`),
+      format,
+    );
+    checks.push('draft downloaded and saved by the browser');
     await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
     await page.reload();
     await page.getByRole('button', { name: '继续任务', exact: true }).waitFor();
@@ -68,7 +110,9 @@ export async function checkLiveRecoveryBrowser(input: {
     await page.screenshot({ path: join(input.reportDir, 'browser-interrupted.png'), fullPage: true });
     const resumed = page.waitForResponse((response) => response.url().endsWith('/resume') && response.request().method() === 'POST');
     await page.getByRole('button', { name: '继续任务', exact: true }).click();
-    assert.equal((await resumed).status(), 202);
+    const resumeResponse = await resumed;
+    assert.equal(resumeResponse.status(), 202);
+    assert.equal((await resumeResponse.json()).id, input.runId);
     checks.push('resume through production HTTP route');
     for (let i = 0; i < 900; i++) {
       const status = service.get(input.runId, 'default').status;
@@ -77,13 +121,7 @@ export async function checkLiveRecoveryBrowser(input: {
     }
     assert.equal(service.get(input.runId, 'default').status, 'completed');
     checks.push('real model completed after browser resume');
-    await page.reload();
-    const final = page.getByTestId('run-file').filter({ hasText: '最终文件' }).last();
-    await final.waitFor();
-    await final.getByRole('button', { name: '预览 / 继续处理', exact: true }).click();
-    await page.getByTestId('material-viewer').waitFor();
-    checks.push('final version persisted and previewed');
-    await page.screenshot({ path: join(input.reportDir, 'browser-final.png'), fullPage: true });
+    await checkFinalDocument(page, input.reportDir, input.source, checks);
     writeFileSync(
       join(input.reportDir, 'browser-validation.json'),
       JSON.stringify(

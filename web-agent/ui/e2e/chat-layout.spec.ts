@@ -487,7 +487,7 @@ for (const viewport of [
     await input.fill('报告内容\n'.repeat(60));
     const context = page.getByRole('region', { name: '任务状态与审批' }).locator('[data-slot="scroll-area-viewport"]');
     await expect(page.getByTestId('approval-card')).toHaveCount(8);
-    const approve = page.getByTestId('approval-card').first().getByRole('button', { name: '可以，去做吧' });
+    const approve = page.getByTestId('approval-card').first().getByRole('button', { name: '允许本次' });
     await approve.focus();
     await expect(approve).toBeInViewport();
     await approve.click();
