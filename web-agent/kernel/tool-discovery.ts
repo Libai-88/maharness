@@ -39,8 +39,11 @@ const schemaTokens = (tool: ToolDef) =>
 const isOnDemand = (tool: ToolDef) => tool.discovery?.onDemand === true;
 /** 首轮/恢复时是否直接激活：onDemand 工具只能经 manage_tools 进入。 */
 function initiallyActive(tool: ToolDef, small: boolean, restored: Set<string>, released: Set<string>): boolean {
-  if (isOnDemand(tool)) return false;
-  return !released.has(tool.name) && (OBSERVATION_TOOLS.has(tool.name) || small || restored.has(tool.name));
+  if (released.has(tool.name)) return false;
+  // onDemand 工具只能经 manage_tools 进入，但一旦显式启用就必须跨轮保留；
+  // 否则下一轮 refreshToolCatalog 会把它丢掉，模型只能看到“工具不存在”。
+  if (isOnDemand(tool)) return restored.has(tool.name);
+  return OBSERVATION_TOOLS.has(tool.name) || small || restored.has(tool.name);
 }
 
 /** The catalog only contains capabilities already authorized for this run. */

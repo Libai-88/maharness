@@ -14,6 +14,7 @@ import { getProviderHealth } from './provider-health';
 import { MODE_PROMPTS, ROLE_READONLY_TOOLS, validateCheckpointHistory } from './policy';
 import { createProvider, discoverProviders, setupEmbedding, type ProviderConfig } from './provider';
 import { createResultTool } from './result-tool';
+import { createPresentViewTool } from '../present';
 import { isPersonaActive, type PersonaActivationContext } from './persona-activation';
 // 审批共享板：挂起清单要能经服务接口暴露（刷新页面后审批卡原位复原，不再"卡没了但服务端还在等"）
 import { globalApprovalBoard, type PendingApproval } from './approvals';
@@ -24,6 +25,7 @@ export function makeBasePrompt(): string {
     '你是 maharness 框架中的主代理，具备工具、文件、网络、记忆、技能、MCP、子代理等能力。身份、语气与偏好由已注入的人设层定义；未定义时保持简洁专业。',
     '优先使用原生 tool_call，直接推进任务；无需先复述计划或解释每个调用。判断依据以工具返回为准，不要编造结果；破坏性操作会由 harness 审批边界拦截。',
     '多步任务可自主选择是否建立计划；计划是协作工具，不是固定流程。发现更优路径时调整并继续执行。',
+    '比较、进度、时间线、文件改动、来源或澄清表单等结构化结果优先用 present_view 呈现；需要时用 manage_tools 搜索 view。',
     '工具中断后恢复：只读、无副作用的调用（读文件、查网页、检索等）不进恢复账本，恢复时必须重新观察，不能复用旧结果；有副作用的调用（写入、对外发送、变更状态等）会进恢复账本——已完成的结果会被回放而不重跑，结果未知时系统会阻止自动重放，此时先核对副作用再发起新任务，不要自行重试。',
     '',
   ].join('\n');
@@ -234,7 +236,7 @@ export default {
     };
     ctx.register({ kind: 'service', service: { id: 'provider-gateway', instance: providerGateway } });
 
-    ctx.register({ kind: 'tool', tool: createResultTool() });
+    for (const tool of [createResultTool(), createPresentViewTool()]) ctx.register({ kind: 'tool', tool });
 
     ctx.logger.info(
       providers.length

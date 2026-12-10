@@ -208,6 +208,7 @@ export function settleAssistantDone(
   account: RunAccount,
   event: Extract<AgentEvent, { type: 'assistant_done' }>,
   reasoning: string,
+  view?: unknown,
 ): 'empty' | { completed: boolean; forcedFinal?: boolean } {
   if (!event.content.trim()) {
     record.error = '模型未返回有效交付，任务可恢复。';
@@ -237,6 +238,7 @@ export function settleAssistantDone(
         content: event.content,
         reasoning: event.reasoning || reasoning,
         traceId: record.id,
+        ...(view !== undefined ? { view } : {}),
       });
     const payload = { ...event, cost: patch.cost, usage: { input: patch.tokensIn, output: patch.tokensOut } };
     if (completed) return account.account({ answer: event.content, ...patch }, 'done', payload);

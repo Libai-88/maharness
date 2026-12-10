@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import plugin from '../index';
 import type { Capability, PluginContext, ToolContext, ToolDef } from '../../../kernel/types';
+import type { ViewPayload } from '../../../contracts/ui';
 
 test('search engines and directory tools enforce the same private-data boundary as read_file', async () => {
   const root = mkdtempSync(join(tmpdir(), 'mh-search-boundary-'));
@@ -41,6 +42,65 @@ test('search engines and directory tools enforce the same private-data boundary 
     }
     const listing = await tools.get('list_dir')!.handler({ path: 'nested' }, context);
     assert.doesNotMatch(JSON.stringify(listing.data), /\.env/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('read_file review mode returns a bounded file review view', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'mh-file-review-'));
+  const tools = new Map<string, ToolDef>();
+  const cached = new Map<string, unknown>();
+  let hits = 0;
+  const context = {
+    sandboxRoot: root,
+    turn: 0,
+    cache: {
+      makeKey: (parts: string[]) => parts.join('|'),
+      l2Get: (key: string) => {
+        if (cached.has(key)) hits++;
+        return { hit: cached.has(key), value: cached.get(key) };
+      },
+      l2Set: (key: string, value: unknown) => cached.set(key, value),
+    },
+    trace: { startStep: () => ({ finish() {} }) },
+  } as unknown as ToolContext;
+  const ctx = {
+    paths: { root },
+    config: { get: (_key: string, fallback: unknown) => fallback },
+    register: (cap: Capability) => {
+      if (cap.kind === 'tool') tools.set(cap.tool.name, cap.tool);
+    },
+    logger: { info() {} },
+  } as unknown as PluginContext;
+  try {
+    writeFileSync(join(root, 'review.md'), '第一行\n第二行\n');
+    await plugin.onLoad(ctx);
+    const read = tools.get('read_file');
+    assert.ok(read);
+    const plain = await read.handler({ path: 'review.md' }, context);
+    assert.equal(plain.view, undefined);
+    const reviewed = await read.handler({ path: 'review.md', review: true }, context);
+    assert.equal(reviewed.ok, true);
+    assert.equal((reviewed.view as { v: number }).v, 1);
+    assert.match(JSON.stringify(reviewed.view), /review\.md/);
+    assert.match(JSON.stringify(reviewed.view), /第一行/);
+    assert.equal(hits, 1);
+    assert.deepEqual(reviewed.data, plain.data);
+    assert.equal((await read.handler({ path: 'review.md' }, context)).view, undefined);
+
+    writeFileSync(join(root, 'long.txt'), `开头\n${'长'.repeat(5000)}\n结尾`);
+    const long = await read.handler({ path: 'long.txt', offset: 2, limit: 1, lineNumbers: true, review: true }, context);
+    const view = long.view as ViewPayload;
+    assert.equal(view.spec.elements.preview?.props?.content, `2: ${'长'.repeat(3997)}`);
+    assert.equal(view.spec.elements.summary?.props?.content, '第 2–2 行，共 3 行');
+    assert.equal(view.meta.truncated, true);
+    assert.match(String(view.spec.elements.note?.props?.body), /预览已截断/);
+    const tail = await read.handler({ path: 'long.txt', offset: 3, review: true }, context);
+    assert.equal((tail.view as ViewPayload).spec.elements.preview?.props?.content, '结尾');
+    assert.equal((tail.view as ViewPayload).meta.truncated, undefined);
+    writeFileSync(join(root, '.env'), 'private');
+    assert.equal((await read.handler({ path: '.env', review: true }, context)).view, undefined);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

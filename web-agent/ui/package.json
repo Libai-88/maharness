@@ -18,6 +18,8 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@fontsource-variable/geist": "^5.3.0",
+    "@json-render/core": "0.24.0",
+    "@json-render/react": "0.24.0",
     "@shadcn/react": "^0.3.1",
     "@tailwindcss/vite": "^4.3.5",
     "class-variance-authority": "^0.7.1",
@@ -58,5 +60,3 @@
     "vitest": "^3.2.7"
   }
 }
-
-

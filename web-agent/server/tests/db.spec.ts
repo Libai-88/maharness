@@ -14,6 +14,7 @@ import { ConcurrentStoreWriteError, Store } from '../db';
 import { MIGRATION_MANIFEST, fileChecksum } from '../migrations/runner';
 import { encryptSecret, decryptSecret, isEncrypted } from '../secrets';
 import { decryptPurposeSecret, isPurposeEncrypted, secretPurpose } from '../../kernel/secret-box';
+import type { ViewPayload } from '../../contracts/ui';
 
 const roots: string[] = [];
 
@@ -46,14 +47,14 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
     assert.equal(minSupportedVersion, 15);
     assert.deepEqual(
       migrations.map((entry) => entry.version),
-      [15, 16],
+      [15, 16, 17],
     );
     for (const entry of migrations) {
       assert.equal(fileChecksum(entry), entry.sha256, `migration ${entry.file} checksum drifted; published migrations are immutable`);
     }
   });
 
-  test('v15 库升级到 v16 并记录不可变迁移；重开幂等', () => {
+  test('v15 库升级到当前版本并记录不可变迁移；重开幂等', () => {
     const root = mkdtempSync(join(tmpdir(), 'mh-v15-upgrade-'));
     const path = join(root, 'agent.db');
     try {
@@ -66,11 +67,12 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         DROP INDEX organization_society_tasks_provenance;
         ALTER TABLE organization_society_tasks_v1 DROP COLUMN capability_source;
         ALTER TABLE organization_society_tasks_v1 DROP COLUMN team_mode;
-        ALTER TABLE experience_reviews_v1 DROP COLUMN reviewer_model;`);
+        ALTER TABLE experience_reviews_v1 DROP COLUMN reviewer_model;
+        ALTER TABLE messages DROP COLUMN view_json;`);
       raw.close();
       const upgraded = new Store(path);
       try {
-        assert.equal(upgraded.schemaVersion, 16);
+        assert.equal(upgraded.schemaVersion, 17);
         assert.equal(upgraded.listSessions()[0]?.id, session.id);
       } finally {
         upgraded.close();
@@ -83,18 +85,67 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         }[];
         assert.deepEqual(
           rows.map((row) => row.version),
-          [15, 16],
+          [15, 16, 17],
         );
         assert.equal(rows[1]!.name, '002_v16.sql');
+        assert.equal(rows[2]!.name, '003_v17_view.sql');
         const columns = verified.prepare('PRAGMA table_info(organization_society_tasks_v1)').all() as { name: string }[];
         assert.ok(columns.some((column) => column.name === 'capability_source'));
         assert.ok(columns.some((column) => column.name === 'team_mode'));
+        const messageColumns = verified.prepare('PRAGMA table_info(messages)').all() as { name: string }[];
+        assert.ok(messageColumns.some((column) => column.name === 'view_json'));
       } finally {
         verified.close();
       }
       const reopened = new Store(path);
       try {
-        assert.equal(reopened.schemaVersion, 16);
+        assert.equal(reopened.schemaVersion, 17);
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('v16 库升级到 v17 后保留消息并支持写入视图', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mh-v16-upgrade-'));
+    const path = join(root, 'agent.db');
+    const view: ViewPayload = {
+      v: 1,
+      spec: { root: 'root', elements: { root: { type: 'Text', props: { content: '文件内容' } } } },
+      meta: { generatedBy: 'tool', createdAt: 1765296000000, sourceName: 'read_file' },
+    };
+    try {
+      const initial = new Store(path);
+      const session = initial.createSession('model', 'provider');
+      initial.addMessage({ sessionId: session.id, role: 'assistant', content: '历史答复' });
+      initial.close();
+
+      const raw = new Database(path);
+      raw.exec('DELETE FROM schema_migrations WHERE version = 17; ALTER TABLE messages DROP COLUMN view_json;');
+      raw.pragma('user_version = 16');
+      raw.close();
+
+      const upgraded = new Store(path);
+      try {
+        assert.equal(upgraded.schemaVersion, 17);
+        assert.equal(upgraded.listMessages(session.id)[0]?.content, '历史答复');
+        upgraded.addMessage({
+          sessionId: session.id,
+          role: 'assistant',
+          content: '带视图的答复',
+          view,
+        });
+        const stored = upgraded.listMessages(session.id).find((message) => message.content === '带视图的答复');
+        assert.deepEqual(stored?.view, view);
+      } finally {
+        upgraded.close();
+      }
+      const reopened = new Store(path);
+      try {
+        assert.deepEqual(reopened.listMessages(session.id).map((message) => message.content), ['历史答复', '带视图的答复']);
+        assert.deepEqual(reopened.listMessages(session.id)[1]?.view, view);
       } finally {
         reopened.close();
       }

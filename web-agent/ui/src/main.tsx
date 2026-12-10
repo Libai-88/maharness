@@ -1,7 +1,13 @@
 import React from 'react';
+import { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import './index.css';
+
+// P0 验收台：只在 dev + ?view=ui-lab 时加载，不进生产首屏。
+// 用 `DEV ? lazy(...) : null` 让生产构建把动态 import 整段摇掉，而不是只把条件置 false。
+const ViewLab = import.meta.env.DEV ? lazy(() => import('./genui/lab')) : null;
+const isViewLab = Boolean(ViewLab) && new URLSearchParams(location.search).get('view') === 'ui-lab';
 
 // 首帧主题/品牌预置（与 index.html 内联脚本一致，双保险防闪烁）
 try {
@@ -23,6 +29,12 @@ try {
 // Toaster 在 App 内挂载（theme 随主题切换，不再硬编码 dark）
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    {isViewLab && ViewLab ? (
+      <Suspense fallback={null}>
+        <ViewLab />
+      </Suspense>
+    ) : (
+      <App />
+    )}
   </React.StrictMode>,
 );

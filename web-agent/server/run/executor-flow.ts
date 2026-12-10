@@ -14,6 +14,8 @@ export interface RunLoopState {
   completed: boolean;
   /** 最后一轮被强制收尾且未通过验收：终态按 interrupted 保留续跑语义，而不是 failed/completed。 */
   forcedFinal: boolean;
+  /** 本轮最近一个 tool_result.view；最终 assistant 消息落库时带上（一条消息最多一个）。 */
+  view?: unknown;
 }
 
 export function buildRunnerInput(
@@ -61,6 +63,7 @@ export function buildRunnerInput(
       start: (id, name, args, meta) => repo.startTool(record.id, id, name, args, meta),
       finish: (id, result) => repo.finishTool(record.id, id, result),
       read: (id, offset, limit) => repo.readTool(record.id, id, offset, limit),
+      latest: (name) => repo.latestTool(record.id, name),
     },
     task: taskOf(record),
     effectJournal: {
@@ -101,8 +104,9 @@ export function consumeEvent(
   const nextStatus = statusOnEvent(record.status, event.type);
   if (nextStatus) runtime.publish(repo.update(record, { status: nextStatus }));
   if (event.type === 'reasoning') state.reasoning += event.text;
+  if (event.type === 'tool_result' && event.view !== undefined) state.view = event.view;
   if (event.type === 'assistant_done') {
-    const settled = settleAssistantDone(runtime, repo, record, account, event, state.reasoning);
+    const settled = settleAssistantDone(runtime, repo, record, account, event, state.reasoning, state.view);
     if (settled !== 'empty') {
       state.completed = settled.completed;
       state.forcedFinal = settled.forcedFinal === true;

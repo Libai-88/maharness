@@ -25,6 +25,11 @@ describe('基础运行时提示', () => {
     assert.match(prompt, /有副作用的调用[^。]*进恢复账本/);
   });
 
+  test('写明按需视图工具的存在与发现路径', () => {
+    assert.match(prompt, /present_view/);
+    assert.match(prompt, /manage_tools[^。]*view/);
+  });
+
   test('保持精简：整段不超过 1000 字符', () => {
     assert.ok(prompt.length <= 1000, `基础提示 ${prompt.length} 字符，超出预算`);
   });

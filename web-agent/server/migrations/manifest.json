@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 16,
+  "schemaVersion": 17,
   "minSupportedVersion": 15,
   "migrations": [
     {
@@ -13,6 +13,12 @@
       "file": "002_v16.sql",
       "description": "explicit society capability provenance and review reviewer model",
       "sha256": "4c929361c2dae4531fe054c9177e33585760bcaa26e406bb1db62bee67f6b61f"
+    },
+    {
+      "version": 17,
+      "file": "003_v17_view.sql",
+      "description": "one optional generative UI view per assistant message",
+      "sha256": "9e6dd02c8fe97716e1f6555ccdaef790011412bfb63d21b6d1bfb13cf63a4ce2"
     }
   ]
 }

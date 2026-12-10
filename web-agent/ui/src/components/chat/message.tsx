@@ -1,8 +1,9 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { ChatMessage, ToolStep } from '../../types';
+import { MessageView, StoppedMarker, type MessageViewProps } from './MessageView';
 import { isSubagentTool, subagentLabel } from '../../types';
-import { AGENT_NAME, describeToolOutcome, money, stepLine, sys, tidySentence, toolDisplayName, toolOutcomeText } from '../../voice';
+import { AGENT_NAME, describeToolOutcome, money, stepLine, tidySentence, toolDisplayName, toolOutcomeText } from '../../voice';
 import type { ChatPart, ChatRun } from '../../chat/model';
 import Markdown from '../Markdown';
 import BrandMark, { BRAND_MARK_SRC } from '@/brand/BrandMark';
@@ -36,7 +37,6 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
-import { Marker, MarkerContent } from '@/components/ui/marker';
 import { Progress } from '@/components/ui/progress';
 import { Spinner } from '@/components/ui/spinner';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -543,6 +543,7 @@ export const AssistantRun = memo(function AssistantRun({
   onPat,
   onQuote,
   onRemove,
+  onViewAction,
 }: {
   run: ChatRun;
   retryText?: string;
@@ -554,6 +555,7 @@ export const AssistantRun = memo(function AssistantRun({
   onPat?: () => void;
   onQuote?: (message: ChatMessage) => void;
   onRemove?: (id: string) => void;
+  onViewAction?: MessageViewProps['onAction'];
 }) {
   const text = run.parts.find((part): part is Extract<ChatPart, { kind: 'text' }> => part.kind === 'text');
   const status = run.parts.find((part): part is Extract<ChatPart, { kind: 'status' }> => part.kind === 'status');
@@ -620,12 +622,9 @@ export const AssistantRun = memo(function AssistantRun({
             </Trace>
           ) : null}
 
-          {stopped && (
-            <Marker data-testid="message-stopped" role="status">
-              <MarkerContent>{sys.stopped}</MarkerContent>
-            </Marker>
-          )}
+          <MessageView payload={run.message.view} onAction={onViewAction} />
 
+          {stopped && <StoppedMarker />}
           {failure && <FailurePart part={failure} retryText={retryText} canResend={canResend} onResend={onResend} />}
 
           {!run.streaming && (text || run.message.usage) && (

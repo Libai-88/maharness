@@ -42,6 +42,7 @@
     "eval:v3:live": "tsx scripts/v3-live.ts",
     "eval:long-content:live": "tsx scripts/workbench-live.ts --long-content",
     "eval:live": "tsx scripts/eval-live.ts",
+    "eval:genui:discovery": "tsx scripts/genui-discovery.ts",
     "eval:release": "tsx scripts/release-live.ts",
     "eval:strengthening": "tsx scripts/strengthening-live.ts",
     "eval:release:report": "tsx scripts/release-report.ts",

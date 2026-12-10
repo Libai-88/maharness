@@ -71,6 +71,8 @@ export type AgentEvent =
       ok: boolean;
       stored?: boolean;
       evidence?: { kind: string; label: string; ref?: string; value?: unknown }[];
+      /** 生成式 UI 视图；只到前端/消息表，不进入模型上下文。 */
+      view?: unknown;
     }
   | { type: 'approval_required'; approvalId: string; name: string; summary: string; args: unknown }
   | {

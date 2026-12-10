@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildChatTimeline } from '../model';
-import type { ChatMessage } from '../../types';
+import { replayMessages } from '../../replay';
+import type { ChatMessage, Message } from '../../types';
 
 const message = (patch: Partial<ChatMessage>): ChatMessage => ({ id: 'm1', role: 'assistant', content: '', ...patch });
 
@@ -28,6 +29,25 @@ describe('buildChatTimeline', () => {
     // 空白旁白被过滤，只留一句
     const narration = turn.runs[0].parts[0];
     expect(narration.kind === 'narration' && narration.paragraphs).toEqual(['我要先看目录']);
+  });
+
+  it('视图作为独立 part 跟随正文；无正文时也能单独出现', () => {
+    const view = {
+      v: 1,
+      spec: { root: 'root', elements: { root: { type: 'Text', props: { content: 'hi' } } } },
+      meta: { generatedBy: 'tool', createdAt: 1 },
+    };
+    const withText = buildChatTimeline([message({ id: 'a1', content: '看这个', view })]);
+    const turn = withText[0];
+    if (turn.kind !== 'turn') throw new Error('期望 turn');
+    expect(turn.runs[0].parts.map((part) => part.kind)).toEqual(['text', 'view']);
+    const part = turn.runs[0].parts.find((item) => item.kind === 'view');
+    expect(part && part.kind === 'view' ? part.payload : undefined).toEqual(view);
+
+    const onlyView = buildChatTimeline([message({ id: 'a2', content: '', view })]);
+    const onlyTurn = onlyView[0];
+    if (onlyTurn.kind !== 'turn') throw new Error('期望 turn');
+    expect(onlyTurn.runs[0].parts.map((item) => item.kind)).toContain('view');
   });
 
   it('retryFrom 只保留重试边界之后的正文与思考', () => {
@@ -70,5 +90,19 @@ describe('buildChatTimeline', () => {
     if (!failure || failure.kind !== 'turn') throw new Error('期望失败轮');
     const part = failure.runs[0].parts.find((item) => item.kind === 'failure');
     expect(part && part.kind === 'failure' ? part.retryable : undefined).toBe(true);
+  });
+
+  it('刷新回放把 assistant 行的 view 带回气泡', () => {
+    const view = {
+      v: 1,
+      spec: { root: 'root', elements: { root: { type: 'Text', props: { content: '回放' } } } },
+      meta: { generatedBy: 'tool', createdAt: 1 },
+    };
+    const rows: Message[] = [
+      { id: 'u1', sessionId: 's', role: 'user', content: '看看', createdAt: 1 },
+      { id: 'a1', sessionId: 's', role: 'assistant', content: '看这个', view, createdAt: 2 },
+    ];
+    const bubble = replayMessages(rows).find((item) => item.role === 'assistant');
+    expect(bubble?.view).toEqual(view);
   });
 });

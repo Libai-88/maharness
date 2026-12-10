@@ -1,9 +1,9 @@
+import { latestRunTool, readRunHistory, readRunTool } from './run/tool-results';
 import type { ModelCallRecord } from '../kernel/model-call';
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import type { RunCheckpoint, RunEvent, RunRecord, RunStatus } from '../kernel/run';
 import type { LLMMessage, ToolResult } from '../kernel/types';
-import { resultPage } from '../kernel/tool-journal';
 import { defaultWriteQueue } from './store/write-queue';
 
 export interface ModelToolCheck {
@@ -266,10 +266,10 @@ export class RunRepository {
       );
   }
   readTool(runId: string, id: string, offset?: number, limit?: number) {
-    const row = this.db.prepare('SELECT result FROM run_tool_calls_v2 WHERE run_id=? AND call_id=?').get(runId, id) as
-      | { result: string | null }
-      | undefined;
-    return row?.result ? resultPage(id, row.result, offset, limit) : undefined;
+    return readRunTool(this.db, runId, id, offset, limit);
+  }
+  latestTool(runId: string, name: string) {
+    return latestRunTool(this.db, runId, name);
   }
   toolCalls(runId: string) {
     const rows = this.db
@@ -506,10 +506,7 @@ export class RunRepository {
     }));
   }
   readHistory(runId: string, messageId: string, offset = 0, limit = 8000) {
-    const row = this.db.prepare('SELECT message FROM run_history_v2 WHERE run_id=? AND message_id=?').get(runId, messageId) as
-      | { message: string }
-      | undefined;
-    return row ? resultPage(messageId, row.message, offset, limit) : undefined;
+    return readRunHistory(this.db, runId, messageId, offset, limit);
   }
   messageByRequest(runId: string, requestKey: string): { id: string; content: string } | undefined {
     return this.db.prepare('SELECT id,content FROM run_messages_v2 WHERE run_id=? AND request_key=?').get(runId, requestKey) as

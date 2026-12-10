@@ -67,7 +67,7 @@ function exportJsonl(steps: TraceStep[]) {
   anchor.href = url;
   anchor.download = `maharness-trace-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.jsonl`;
   anchor.click();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function StepRow({

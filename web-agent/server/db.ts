@@ -139,8 +139,8 @@ export class Store {
   /**
    * schema 版本化迁移（v15 起为不可变 SQL 迁移）。
    * - 新库：`user_version` 为 0 且无任何用户表 → 顺序应用 manifest 中全部迁移。
-   * - 历史库：`user_version` 为 0 但已有用户表 → 先补基线 schema，再应用 v16 迁移。
-   * - v15 库：只应用 v16；已应用文件的 checksum 每次都校验。
+   * - 历史库：`user_version` 为 0 但已有用户表 → 先补基线 schema，再应用 manifest 中缺失的迁移。
+   * - v15 库：按顺序应用 v16、v17 等后续迁移；已应用文件的 checksum 每次都校验。
    * - 低于最低支持版本：fail-closed 并提示导出/恢复备份。
    * - 更高版本：fail-closed，不猜测降级行为。
    */
@@ -383,7 +383,7 @@ export class Store {
   }
 
   /** 数据库 schema 当前版本；结构变更必须追加不可变迁移文件并同步 manifest。 */
-  static readonly DB_SCHEMA_VERSION = 16;
+  static readonly DB_SCHEMA_VERSION = 17;
   /** 启动备份保留份数（data/backups/ 下最多保留多少份） */
   static readonly BACKUP_KEEP = 7;
 
@@ -1111,31 +1111,7 @@ export class Store {
   /** 事务化回写：单事务内 delete + 批量 insert（压缩/截断结果持久化用）——
    *  中途失败整体回滚，不再出现「旧消息已清、新消息未写完」的丢历史窗口。 */
   replaceSessionMessages(sessionId: string, messages: Omit<Message, 'id' | 'createdAt' | 'sessionId'>[]): void {
-    const del = this.db.prepare('DELETE FROM messages WHERE session_id = ?');
-    const ins =
-      this.db.prepare(`INSERT INTO messages (id, session_id, role, content, reasoning, tool_calls, tool_call_id, tokens_in, tokens_out, cost, trace_id, task_verification, created_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
-    const tx = this.db.transaction((list: Omit<Message, 'id' | 'createdAt' | 'sessionId'>[]) => {
-      del.run(sessionId);
-      for (const m of list) {
-        ins.run(
-          randomUUID(),
-          sessionId,
-          m.role,
-          m.content,
-          m.reasoning ?? null,
-          m.toolCalls ? JSON.stringify(m.toolCalls) : null,
-          m.toolCallId ?? null,
-          m.tokensIn ?? 0,
-          m.tokensOut ?? 0,
-          m.cost ?? 0,
-          m.traceId ?? null,
-          m.taskVerification ? JSON.stringify(m.taskVerification) : null,
-          Date.now(),
-        );
-      }
-    });
-    tx(messages);
+    this.sessionRepo.replaceMessages(sessionId, messages);
   }
 
   updateMessageTaskVerification(id: string, verification: NonNullable<Message['taskVerification']>): void {

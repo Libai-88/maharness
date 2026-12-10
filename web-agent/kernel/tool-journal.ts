@@ -17,6 +17,8 @@ export interface ToolExecutionJournal {
   ): void;
   finish(id: string, result: ToolResult): void;
   read(id: string, offset?: number, limit?: number): ToolResultPage | undefined;
+  /** 当前 run 中最近一次成功的同名工具结果（没有 id 时的回退键）。 */
+  latest?(name: string): ToolResultPage | undefined;
 }
 
 export function resultPage(id: string, content: string, offset = 0, limit = 4000): ToolResultPage {

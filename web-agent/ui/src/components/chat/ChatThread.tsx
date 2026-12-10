@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ChatMessage } from '../../types';
 import type { ChatTimelineItem } from '../../chat/model';
+import { useViewActions, ViewNotice } from './view-actions';
 import { UsersRound as IconParallel } from 'lucide-react';
 import { materialApi, type MaterialCapabilities } from '../../material-api';
 import { Marker, MarkerContent, MarkerIcon } from '@/components/ui/marker';
@@ -34,6 +35,23 @@ interface Props {
   onOpenSettings?: () => void;
 }
 
+function useMaterialCapabilities() {
+  const [capabilities, setCapabilities] = useState<MaterialCapabilities | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void materialApi
+      .capabilities()
+      .then((value) => {
+        if (alive) setCapabilities(value);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return capabilities;
+}
+
 export default function ChatThread({
   timeline,
   hasModels,
@@ -51,24 +69,16 @@ export default function ChatThread({
   streaming,
   onOpenSettings,
 }: Props) {
-  const [capabilities, setCapabilities] = useState<MaterialCapabilities | null>(null);
-  useEffect(() => {
-    let alive = true;
-    void materialApi
-      .capabilities()
-      .then((value) => {
-        if (alive) setCapabilities(value);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
+  const capabilities = useMaterialCapabilities();
+  const { viewNotice, handleViewAction } = useViewActions(onSend, onDraft);
   return (
     <MessageScrollerProvider defaultScrollPosition="end">
       <MessageScroller className="min-h-0 flex-1">
         <MessageScrollerViewport aria-label="对话消息">
-          <MessageScrollerContent aria-busy={streaming} className="mx-auto w-full max-w-3xl min-w-0 gap-8 px-5 py-5 sm:px-8 sm:py-9">
+          <MessageScrollerContent
+            aria-busy={streaming}
+            className="mx-auto w-full max-w-3xl min-w-0 gap-8 px-5 pt-5 pb-40 sm:px-8 sm:pt-9 sm:pb-44"
+          >
             {timeline.length === 0 && (
               <MessageScrollerItem messageId="hero">
                 <WelcomeHero
@@ -129,6 +139,7 @@ export default function ChatThread({
                       onPat={() => onPat(run.message.id)}
                       onQuote={onQuote}
                       onRemove={onRemove}
+                      onViewAction={handleViewAction}
                     />
                   </MessageScrollerItem>
                 )),
@@ -138,6 +149,7 @@ export default function ChatThread({
         </MessageScrollerViewport>
         {timeline.length > 0 && <MessageScrollerButton aria-label="回到底部" />}
       </MessageScroller>
+      <ViewNotice text={viewNotice} />
     </MessageScrollerProvider>
   );
 }

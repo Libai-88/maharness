@@ -45,6 +45,7 @@ import {
 } from './fssearch';
 import type { EditOp } from './fssearch';
 import { reviewPluginWrite } from '../../kernel/core-sdk/plugins';
+import { buildReadResult, readResult } from './read-result';
 
 export { resolveInSandbox, isProtectedWritePath, isDeniedReadPath, readTextSmart };
 export type { ReadResult };
@@ -415,7 +416,7 @@ export default {
           },
         },
         description:
-          '读取文本文件（自动识别 UTF-8/UTF-16/GBK）。支持 offset（1 起始行号）/limit（行数）分段读，lineNumbers=true 可给每行加行号前缀。路径相对沙箱根目录。',
+          '读取文本文件（自动识别 UTF-8/UTF-16/GBK）。支持 offset（1 起始行号）/limit（行数）分段读，lineNumbers=true 可给每行加行号前缀，review=true 可附加文件审阅视图。路径相对沙箱根目录。',
         parameters: {
           type: 'object',
           properties: {
@@ -423,11 +424,12 @@ export default {
             offset: { type: 'number', description: '起始行号（1 起始，默认 1）' },
             limit: { type: 'number', description: '读取行数（默认 2000，最大 20000）' },
             lineNumbers: { type: 'boolean', description: 'true 时每行加 "行号: " 前缀（便于人读，勿用于 oldText 匹配）' },
+            review: { type: 'boolean', description: 'true 时附加文件审阅视图' },
           },
           required: ['path'],
         },
         async handler(
-          args: { path?: string; offset?: number; limit?: number; lineNumbers?: boolean },
+          args: { path?: string; offset?: number; limit?: number; lineNumbers?: boolean; review?: boolean },
           tctx: ToolContext,
         ): Promise<ToolResult> {
           const file = resolveInSandbox(tctx.sandboxRoot, args.path ?? '');
@@ -454,31 +456,14 @@ export default {
               .startStep({ traceId: tctx.traceId ?? '', turn: tctx.turn, type: 'cache_hit', name: 'L2', cacheLayer: 'L2', cacheKey: key })
               .finish({ outputSummary: '文件读取缓存命中' });
             const cached = hit.value as ReadResult;
-            return { ok: true, data: cached, evidence: [{ kind: 'file', label: `已读取 ${cached.path}`, ref: cached.path }] };
+            return readResult(cached, args.review === true);
           }
           const r = readTextSmart(file);
           if (r.isBinary) return { ok: false, error: `二进制文件（${st.size} 字节），read_file 不支持；请使用已授权的文档或图片读取能力` };
           const s = sliceLines(r.text, offset, limit, MAX_READ_CHARS);
-          const result: ReadResult = {
-            version: fileVersion(file)!,
-            text: lineNumbers
-              ? s.text
-                  .split('\n')
-                  .map((ln, i) => `${s.startLine + i}: ${ln}`)
-                  .join('\n')
-              : s.text,
-            encoding: r.encoding,
-            isBinary: false,
-            size: st.size,
-            path: relative(tctx.sandboxRoot, file),
-            truncated: s.nextOffset ? true : undefined,
-            totalLines: s.totalLines,
-            startLine: s.startLine,
-            endLine: s.endLine,
-            nextOffset: s.nextOffset,
-          };
+          const result = buildReadResult(file, tctx.sandboxRoot, st.size, fileVersion(file)!, r.encoding, s, lineNumbers);
           if (key) tctx.cache.l2Set(key, result, undefined, tctx.tenantId);
-          return { ok: true, data: result, evidence: [{ kind: 'file', label: `已读取 ${result.path}`, ref: result.path }] };
+          return readResult(result, args.review === true);
         },
       },
     });

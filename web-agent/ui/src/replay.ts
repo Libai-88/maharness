@@ -49,6 +49,14 @@ function outcomeOf(content: string | null): { ok: boolean; summary: string } {
  * 正文取最后一个不带 tool_calls 的 assistant 行；没有任何正文也没有工具卡的行直接丢弃
  * （空气泡的源头就是这么被掐掉的）。
  */
+function applyReplyMetadata(b: ChatMessage, m: Message): void {
+  if (m.tokensIn || m.tokensOut) b.usage = { input: m.tokensIn ?? 0, output: m.tokensOut ?? 0 };
+  b.cost = m.cost ?? 0;
+  b.taskVerification = m.taskVerification;
+  b.view = m.view;
+  b.ts = m.createdAt;
+}
+
 export function replayMessages(rows: Message[]): ChatMessage[] {
   const out: ChatMessage[] = [];
   // 当前正在折叠的"办事中"气泡。用 holder 承载（而不是裸 let）：
@@ -117,10 +125,7 @@ export function replayMessages(rows: Message[]): ChatMessage[] {
     const b = run.cur ?? openBubble(m.createdAt);
     b.content = m.content ?? '';
     b.reasoning = m.reasoning || undefined;
-    if (m.tokensIn || m.tokensOut) b.usage = { input: m.tokensIn ?? 0, output: m.tokensOut ?? 0 };
-    b.cost = m.cost ?? 0;
-    b.taskVerification = m.taskVerification;
-    b.ts = m.createdAt;
+    applyReplyMetadata(b, m);
     flush();
   }
   flush();

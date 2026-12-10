@@ -2,6 +2,32 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；版本号与 `web-agent/package.json` 一致。
 
+## [Unreleased] - 2026-12-10
+
+生成式 UI P2.1 阶段进展。数据库 schema 升到 17；`present_view` 仍按 P0 保持 0 常驻。
+
+### Added
+
+- `present_view` 单工具与 8 个 recipe（dashboard/compare/timeline/review/chart/sources/plan/form），服务端校验、source 回读与 `tool_result.view` SSE。
+- `messages.view_json`（schema v17）持久化与刷新/回放；聊天内 GenUI 懒加载、Tabs、表格排序/筛选/勾选、文件树折叠与 prompt/open/copy/export 动作。
+- 30 条 `GENUI_DISCOVERY_CASES` 与 `npm run eval:genui:discovery` live runner；报告含 `completed`、`discoveredCompleted`、`strictDiscoveryRate` 与 `--label`。
+- 内置浏览器 12 项验收（8 正常 + 6 损坏 fixture、交互、390px、axe）通过；这是手工/脚本验收，不是 CI Playwright e2e。
+
+### Changed
+
+- `present_view` 模型面从 473 token 压到 247 token，测试守住 ≤250。
+- 数据库 schema 从 16 升到 17，迁移 `server/migrations/003_v17_view.sql`。
+
+### Fixed
+
+- `manage_tools` 显式启用的 `onDemand` 工具在下一轮刷新时丢失，导致“工具不存在: present_view”。
+- 发现率评测 run 强制 `authorization.readOnly: true`，避免评测写文件。
+
+### Known
+
+- 247 token 双轮发现率 11/60（18.3%），严格 9/60（15.0%），低于 40%；旧 473 token 为 8/30（26.7%）。压缩没有带来提升，P0 不自动改常驻，决策见 `plan/genui-tool-surface-adr.md`。
+- 审阅类两轮 0/10，待 P3“文件工具结果自带 review 视图”；CI Playwright e2e 仍未新增。
+
 ## [0.2.0] - 2026-11-21
 
 破坏性架构与语义收敛版本。API schema 升到 2，数据库 schema 升到 16；插件 API 仍为 3.0.0。

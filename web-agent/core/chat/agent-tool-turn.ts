@@ -28,6 +28,14 @@ export type ToolTurnOutcome = { kind: 'continue'; handoff?: { role: string; obje
 
 type Executed = Extract<ToolCallOutcome, { kind: 'executed' }>;
 
+/** 视图只走 UI 通道；模型可见的 tool result 不重复携带一份 JSON。 */
+function withoutView(result: ToolResult): ToolResult {
+  if (result.view === undefined) return result;
+  const rest = { ...result };
+  delete rest.view;
+  return rest;
+}
+
 async function applyHooks(input: ToolTurnInput, call: Executed): Promise<ToolResult> {
   const afterTCtx: AgentHookCtx = {
     traceId: input.traceId,
@@ -141,21 +149,23 @@ async function* emitToolResult(
   finalResult: ToolResult,
   notes: string,
 ): AsyncGenerator<AgentEvent, { handoff?: { role: string; objective: string }; halted: boolean }> {
-  const stored = storeObservation(input, tc, call, finalResult, notes);
+  const modelResult = withoutView(finalResult);
+  const stored = storeObservation(input, tc, call, modelResult, notes);
   yield {
     type: 'tool_result',
     id: tc.id,
     name: call.tool.name,
-    summary: summarize(finalResult),
-    ok: !!finalResult.ok,
+    summary: summarize(modelResult),
+    ok: !!modelResult.ok,
     stored,
-    ...(finalResult.evidence?.length ? { evidence: finalResult.evidence } : {}),
-    ...(finalResult.warnings?.length ? { warnings: finalResult.warnings } : {}),
+    ...(modelResult.evidence?.length ? { evidence: modelResult.evidence } : {}),
+    ...(modelResult.warnings?.length ? { warnings: modelResult.warnings } : {}),
+    ...(finalResult.view !== undefined ? { view: finalResult.view } : {}),
   };
-  if (input.toolLoopBreaker.shouldStop(finalResult)) {
+  if (input.toolLoopBreaker.shouldStop(modelResult)) {
     yield {
       type: 'error',
-      error: input.toolLoopBreaker.errorText(finalResult),
+      error: input.toolLoopBreaker.errorText(modelResult),
       kind: input.toolLoopBreaker.stopKind,
       code: input.toolLoopBreaker.stopCode,
     };
@@ -192,7 +202,7 @@ export async function* runToolTurn(kernel: KernelLike, input: ToolTurnInput): As
     const hooked = await applyHooks(input, call);
     const safety = scanSafety(input, call.tool, hooked);
     const output = validateOutput(call.tool, safety.result, call.effectiveSideEffect);
-    finishStep(input, call, output.result);
+    finishStep(input, call, withoutView(output.result));
     const emitted = yield* emitToolResult(input, tc, call, output.result, output.note + safety.note);
     if (emitted.halted) return { kind: 'terminated' };
     if (emitted.handoff) pendingHandoff = emitted.handoff;

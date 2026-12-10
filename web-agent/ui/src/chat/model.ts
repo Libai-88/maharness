@@ -8,6 +8,8 @@ export type ChatPart =
   | { kind: 'tool'; id: string; tool: ToolStep }
   | { kind: 'verification'; id: string; verification: TaskVerificationInfo }
   | { kind: 'text'; id: string; text: string; streaming: boolean }
+  /** 生成式视图：payload 先经 View 校验；失败只降级这一块，不动正文。 */
+  | { kind: 'view'; id: string; payload: unknown }
   | { kind: 'status'; id: string; text: string }
   | { kind: 'failure'; id: string; text: string; raw?: string; retryable: boolean }
   | { kind: 'stopped'; id: string; text: string };
@@ -37,6 +39,26 @@ export interface ChatMarkerItem {
 }
 
 export type ChatTimelineItem = ChatTurn | ChatMarkerItem;
+
+function appendTerminalParts(parts: ChatPart[], message: ChatMessage, content: string): void {
+  if (message.stopped && !content) {
+    parts.push({
+      kind: 'stopped',
+      id: `${message.id}:stopped`,
+      text: sys.stopped,
+    });
+  }
+
+  if (message.error) {
+    parts.push({
+      kind: 'failure',
+      id: `${message.id}:failure`,
+      text: message.error,
+      raw: message.errorRaw,
+      retryable: !message.streaming,
+    });
+  }
+}
 
 function buildParts(message: ChatMessage, statusText?: string | null): ChatPart[] {
   const parts: ChatPart[] = [];
@@ -94,23 +116,15 @@ function buildParts(message: ChatMessage, statusText?: string | null): ChatPart[
     });
   }
 
-  if (message.stopped && !content) {
+  if (message.view !== undefined) {
     parts.push({
-      kind: 'stopped',
-      id: `${message.id}:stopped`,
-      text: sys.stopped,
+      kind: 'view',
+      id: `${message.id}:view`,
+      payload: message.view,
     });
   }
 
-  if (message.error) {
-    parts.push({
-      kind: 'failure',
-      id: `${message.id}:failure`,
-      text: message.error,
-      raw: message.errorRaw,
-      retryable: !message.streaming,
-    });
-  }
+  appendTerminalParts(parts, message, content);
 
   return parts;
 }

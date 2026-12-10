@@ -3,7 +3,18 @@ import { activeRun, runsApi, type RunInfo } from './run-api';
 import { subscribeRun, streamChat } from './run-api';
 // ui/src/App.tsx —— 应用状态协调器
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { commandsApi, modelsApi, navApi, planApi, pluginsApi, providersApi, sessionApi, subscribeEvents, traceApi } from './api';
+import {
+  commandsApi,
+  modelsApi,
+  navApi,
+  planApi,
+  pluginsApi,
+  providersApi,
+  sessionApi,
+  subscribeEvents,
+  traceApi,
+  type ChatHandlers,
+} from './api';
 import { useApprovals } from './hooks/useApprovals';
 import { useTraceSteps } from './hooks/useTraceSteps';
 import type { ErrorKind } from './api';
@@ -20,14 +31,13 @@ import type {
   Session,
   TaskVerificationInfo,
   TodoCard,
-  ToolEvidence,
-  ToolWarning,
   TraceStep,
 } from './types';
 import { toolActivityLabel } from './types';
 // 演出重建：DB 行 → 界面消息（刷新前后同一形态）；文案中心：所有系统话术统一出口
 import { collectMembers, replayMessages } from './replay';
 import { resolveSessionModel } from './chat/modelSelection';
+import { applyToolResult } from './chat/tool-result';
 import { humanizeError, sys } from './voice';
 import {
   type Brand,
@@ -43,6 +53,7 @@ import {
 import type { MainTab } from './components/Sidebar';
 
 export type { Brand, Theme } from './app-shell';
+
 import { toast } from 'sonner';
 import { applyFavicon } from './brand/favicon';
 import AppView from './components/AppView';
@@ -572,7 +583,7 @@ export default function App() {
    *  narration（旁白）、工具卡带 tool_call_id、「加入了群聊」交给渲染期派生——
    *  于是「刷新一次还是这场对话」，而不是换副面孔（旧的空气泡就是这么来的）。 */
   const makeStreamHandlers = useCallback(
-    (assistantId: string) => ({
+    (assistantId: string): ChatHandlers => ({
       onRun: (run: RunInfo) => {
         if (run.sessionId === activeIdRef.current) setCurrentRun(run);
       },
@@ -606,39 +617,9 @@ export default function App() {
           }),
         );
       },
-      onToolResult: (
-        id: string | undefined,
-        name: string,
-        summary: string,
-        ok: boolean,
-        stored?: boolean,
-        evidence?: ToolEvidence[],
-        warnings?: ToolWarning[],
-      ) => {
+      onToolResult: (...args) => {
         flushStreamBuffer();
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId
-              ? {
-                  ...m,
-                  tools: (m.tools ?? []).map((t) =>
-                    t.status === 'running' && (t.id ? t.id === id : t.name === name)
-                      ? {
-                          ...t,
-                          summary,
-                          ok,
-                          stored,
-                          evidence,
-                          warnings,
-                          status: ok ? ('done' as const) : ('error' as const),
-                          durationMs: Date.now() - (t.startedAt ?? Date.now()),
-                        }
-                      : t,
-                  ),
-                }
-              : m,
-          ),
-        );
+        setMessages((prev) => applyToolResult(prev, assistantId, args));
       },
       onApprovalRequired: onApprovalFromStream,
       onHandoff: (role: string, objective: string) => {

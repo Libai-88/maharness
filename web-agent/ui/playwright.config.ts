@@ -29,6 +29,7 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${e2ePort}`,
     viewport: { width: 1440, height: 900 },
+    ...(process.env.PW_CHROMIUM_EXECUTABLE_PATH ? { launchOptions: { executablePath: process.env.PW_CHROMIUM_EXECUTABLE_PATH } } : {}),
   },
   webServer: {
     command: 'npm start --prefix ..',

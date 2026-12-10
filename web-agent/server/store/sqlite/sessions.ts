@@ -181,15 +181,24 @@ export class SqliteSessionRepo implements SessionPort {
       cost: r.cost as number,
       traceId: (r.trace_id as string) ?? undefined,
       taskVerification: r.task_verification ? (JSON.parse(r.task_verification as string) as Message['taskVerification']) : undefined,
+      view: r.view_json ? (JSON.parse(r.view_json as string) as unknown) : undefined,
       createdAt: r.created_at as number,
     }));
+  }
+
+  replaceMessages(sessionId: string, messages: Omit<Message, 'id' | 'createdAt' | 'sessionId'>[]): void {
+    const replace = this.db.transaction(() => {
+      this.db.prepare('DELETE FROM messages WHERE session_id = ?').run(sessionId);
+      for (const message of messages) this.addMessage({ ...message, sessionId });
+    });
+    replace();
   }
 
   addMessage(m: Omit<Message, 'id' | 'createdAt'>): Message {
     const msg: Message = { ...m, id: randomUUID(), createdAt: Date.now() };
     this.db
-      .prepare(`INSERT INTO messages (id, session_id, role, content, reasoning, tool_calls, tool_call_id, tokens_in, tokens_out, cost, trace_id, task_verification, created_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .prepare(`INSERT INTO messages (id, session_id, role, content, reasoning, tool_calls, tool_call_id, tokens_in, tokens_out, cost, trace_id, task_verification, view_json, created_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(
         msg.id,
         msg.sessionId,
@@ -203,6 +212,7 @@ export class SqliteSessionRepo implements SessionPort {
         msg.cost ?? 0,
         msg.traceId ?? null,
         msg.taskVerification ? JSON.stringify(msg.taskVerification) : null,
+        msg.view !== undefined ? JSON.stringify(msg.view) : null,
         msg.createdAt,
       );
     return msg;

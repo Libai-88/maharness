@@ -141,6 +141,8 @@ export interface ChatHandlers {
     stored?: boolean,
     evidence?: ToolEvidence[],
     warnings?: ToolWarning[],
+    /** 工具结果附带的生成式 UI 视图。 */
+    view?: unknown,
   ): void;
   /** 审批挂起：approvalToken 是该次挂起的一次性回答凭据（A6-c），存下并在回答时回带；
    *  meta 让“主执行器自己的审批”也带上 run 归属，不必等清单兜底才显示子运行/委派来源 */

@@ -175,6 +175,35 @@ test('discovery supports exact names and Chinese descriptions', async () => {
   }
 });
 
+test('manage_tools 显式启用的 onDemand 工具跨轮刷新仍然保留', async () => {
+  const tool: ToolDef = {
+    name: 'present_view',
+    description: 'view',
+    version: '1.0.0',
+    permissions: [],
+    sideEffect: 'none',
+    parameters: {},
+    outputSchema: {},
+    discovery: { onDemand: true, initial: false, keywords: ['view'] },
+    handler: async () => ({ ok: true }),
+  };
+  const active = createToolCatalog([tool], [], 1);
+  assert.equal(
+    active.some((item) => item.name === 'present_view'),
+    false,
+  );
+  await active.find((item) => item.name === 'manage_tools')!.handler({ action: 'enable', names: ['present_view'] }, {} as ToolContext);
+  assert.equal(
+    active.some((item) => item.name === 'present_view'),
+    true,
+  );
+  refreshToolCatalog(active, [tool], 2048);
+  assert.equal(
+    active.some((item) => item.name === 'present_view'),
+    true,
+  );
+});
+
 test('small catalogs expose new capabilities directly and retain explicit releases through restore', async () => {
   const make = (name: string): ToolDef => ({
     name,

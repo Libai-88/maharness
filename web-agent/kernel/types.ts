@@ -636,6 +636,7 @@ export interface ToolResult {
   ok: boolean;
   data?: unknown; // 成功时返回给 LLM 的结构化结果
   error?: string; // 失败原因（会原样回给 LLM）
+  view?: unknown;
   /** 可供任务验收或 UI 复核的观察证据；不替代 data。 */
   evidence?: ToolEvidence[];
   /** 外部内容安全警告：只标注，不替代审批或权限判定。 */
@@ -672,7 +673,7 @@ export interface ToolContext {
   invoke?: (name: string, args: unknown, signal?: AbortSignal) => Promise<ToolResult>;
   runSignal?: AbortSignal;
   delegate?: (request: import('./run').ChildRunRequest, signal?: AbortSignal) => Promise<import('./run').ChildRunResult>;
-  results?: Pick<import('./tool-journal').ToolExecutionJournal, 'read'>;
+  results?: Pick<import('./tool-journal').ToolExecutionJournal, 'read' | 'latest'>;
   runId?: string;
   parentRunId?: string;
   authorization?: import('./run').RunAuthorization;
@@ -1014,23 +1015,6 @@ export interface Session {
   lastRole?: 'user' | 'assistant';
 }
 
-export interface Message {
-  id: string;
-  sessionId: string;
-  role: LLMRole;
-  content: string | null;
-  reasoning?: string; // 推理模型思考过程（可选）
+export interface Message extends Omit<import('../contracts/api').Message, 'toolCalls'> {
   toolCalls?: ToolCall[];
-  toolCallId?: string;
-  tokensIn?: number;
-  tokensOut?: number;
-  cost?: number;
-  traceId?: string;
-  taskVerification?: {
-    status: 'verified' | 'partial' | 'failed';
-    objective: string;
-    checks: { ok: boolean; reason?: string }[];
-    evidence: { source: string; detail: string; traceStepId?: string }[];
-  };
-  createdAt: number;
 }

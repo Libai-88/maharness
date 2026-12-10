@@ -63,6 +63,8 @@ export interface Message {
   /** 一次 run 的关联键（结算回填后才有） */
   traceId?: string;
   taskVerification?: TaskVerification;
+  /** 生成式 UI 视图（ViewPayload v1）；前端先校验再渲染，未知形状降级。 */
+  view?: unknown;
 }
 
 /** 模型能力位（模型行口径：0/1 存储；运行时能力表另用布尔）。 */

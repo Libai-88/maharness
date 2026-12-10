@@ -41,6 +41,9 @@ export default defineConfig({
           if (/node_modules[\\/]streamdown[\\/]/.test(id)) return 'vendor-streamdown';
           if (/node_modules[\\/](dompurify|marked|react-markdown|remark|rehype|unified|hast|mdast|micromark|remend)[\\/]/.test(id)) return 'vendor-markdown';
           if (/node_modules[\\/](recharts|react-smooth|victory-vendor|d3-[^\\/]+|internmap|decimal.js-light)[\\/]/.test(id)) return 'vendor-charts';
+          // 生成式 UI 引擎只在 ?view=ui-lab / 未来视图消息里懒加载，单独成 chunk，
+          // 既不进首屏，也让「引擎体积」在构建输出里可被直接验收。
+          if (/node_modules[\\/](@json-render|zod)[\\/]/.test(id)) return 'vendor-genui';
           if (/node_modules[\\/]sonner[\\/]/.test(id)) return 'vendor-sonner';
           if (/node_modules[\\/]@dnd-kit[\\/]/.test(id)) return 'vendor-dnd';
           return undefined;

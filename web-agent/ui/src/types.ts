@@ -289,7 +289,7 @@ export interface ChatMessage {
   cost?: number;
   cached?: boolean; // L1 语义缓存命中（零 LLM 成本直接回答）
   taskVerification?: TaskVerificationInfo;
-  /** 微信式系统提示种类：join = 「邀请 XX 加入群聊」（子代理入群） */
+  view?: unknown;
   sysKind?: 'join';
   /** join 消息中被邀请入群的成员名 */
   member?: string;

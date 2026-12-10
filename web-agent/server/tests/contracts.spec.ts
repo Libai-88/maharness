@@ -34,6 +34,16 @@ test('会话与消息行满足契约（含侧栏派生字段）', () => {
   assert.equal(message.role, 'user');
   assert.equal(typeof message.createdAt, 'number');
   assert.equal(message.content, '契约检查');
+
+  const view = {
+    v: 1,
+    spec: { root: 'root', elements: { root: { type: 'Text', props: { content: '视图持久化' } } } },
+    meta: { generatedBy: 'tool', createdAt: Date.now() },
+  };
+  store.addMessage({ sessionId: session.id, role: 'assistant', content: '带视图的答复', view });
+  const withView = store.listMessages(session.id).find((item) => item.content === '带视图的答复');
+  assert.ok(withView);
+  assert.deepEqual(withView.view, view);
 });
 
 test('Provider 列表项满足契约，且密钥只以掩码出现', () => {
@@ -96,9 +106,11 @@ test('事件帧满足契约', () => {
 });
 
 test('契约源保持无 import（生成物才能被前端逐字复制）', () => {
-  const source = readFileSync(new URL('../../contracts/api.ts', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /^\s*import\s/m, 'contracts/api.ts 不得 import 任何模块');
-  assert.doesNotMatch(source, /\brequire\s*\(/, 'contracts/api.ts 不得 require');
+  for (const file of ['../../contracts/api.ts', '../../contracts/ui.ts']) {
+    const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /^\s*import\s/m, `${file} 不得 import 任何模块`);
+    assert.doesNotMatch(source, /\brequire\s*\(/, `${file} 不得 require`);
+  }
 });
 
 test.after(() => {

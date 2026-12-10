@@ -233,7 +233,7 @@ function dispatch(event: string, d: Record<string, unknown>, h: Partial<ChatHand
       h.onToolStart?.(d.id as string | undefined, String(d.name), d.args);
       break;
     case 'tool_result':
-      h.onToolResult?.(
+      return h.onToolResult?.(
         d.id as string | undefined,
         String(d.name),
         String(d.summary ?? ''),
@@ -241,8 +241,8 @@ function dispatch(event: string, d: Record<string, unknown>, h: Partial<ChatHand
         Boolean(d.stored),
         d.evidence as never,
         d.warnings as never,
+        d.view,
       );
-      break;
     case 'approval_required':
       if (d.active !== false)
         h.onApprovalRequired?.(String(d.approvalId), String(d.name), String(d.summary), d.approvalToken as string | undefined, {

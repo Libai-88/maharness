@@ -1,8 +1,10 @@
 # maharness 开发交接
 
-更新日期：2026-11-22（v4 架构提案五期迁移落地）。
+更新日期：2026-11-22（v4 架构提案五期迁移落地）；2026-12-10 追加生成式 UI P2.1 注记。
 
 > **2026-12-05 架构审计注记**：AI 劳动组织层与 AI 社会运行层已下线，`?view=society` 入口与 `server/services/society|organization` 已移除；数据库中的 `organization_*` 表仅作为已发布迁移的兼容层保留，领域代码已无读写者，经审计决定不执行 drop（见 `plan/agent-os-reset-v1.md`）。本文件 2026-11-23 的验收数字是历史快照，不代表当前全量状态。当前框架边界、预算与整改顺序见 [框架宪章](web-agent/docs/FRAMEWORK-CHARTER.md) 与 [框架审计](plan/framework-audit-2026-12.md)。
+
+> **2026-12-10 生成式 UI P2.1 注记**：`present_view` 单工具、8 个 recipe、`messages.view_json`（schema v17）、SSE/回放、聊天内交互与 12/12 内置浏览器验收已落地；30 条真实任务发现率旧版 8/30、247 token 双轮合并 11/60（严格 9/60），未达 40%，P0 仍保持 0 常驻。完整进展、证据路径与待拍板方案见 [生成式 UI P2.1 进展备忘](plan/genui-p2.1-status-2026-12-10.md)。
 
 ## 本地版本与启动
 
@@ -27,12 +29,13 @@
 
 ## 数据库与恢复
 
-日常数据库为 `D:\\DEEPSEEK\\maharness\\web-agent\\data\\agent.db`，当前 schema 为 16（最低支持 v15，v14 及以下 fail-closed）。迁移由 `server/migrations/` 下的不可变 SQL 文件与 `manifest.json` 校验和驱动，`schema_migrations` 记录已应用版本；迁移前生成 SQLite 快照，失败不启动新执行。可用 `npm run db:export` / `db:upgrade` / `db:verify` 单独执行迁移与校验。
+日常数据库为 `D:\\DEEPSEEK\\maharness\\web-agent\\data\\agent.db`，当前 schema 为 17（最低支持 v15，v14 及以下 fail-closed）。迁移由 `server/migrations/` 下的不可变 SQL 文件与 `manifest.json` 校验和驱动，`schema_migrations` 记录已应用版本；迁移前生成 SQLite 快照，失败不启动新执行。可用 `npm run db:export` / `db:upgrade` / `db:verify` 单独执行迁移与校验。
 
 清理文件前按明确路径核对 ignored 文件及本地运行数据，避免宽泛的 `git clean`。数据库、WAL、密钥与配置的恢复步骤见 [Windows 运维手册](plan/windows-ops-runbook.md)。
 
 ## 已完成的关键改动
 
+- 生成式 UI P1/P2（2026-12-10）：`present_view` 单工具 + 8 个 recipe；视图走 `messages.view_json`（schema v17）、`tool_result.view` SSE、刷新回放；聊天内支持本地排序/筛选/勾选、Tabs、文件树折叠、prompt 填输入框、open/copy/export、限流与 axe；内置浏览器 12/12 验收。发现率仍未达 40%，详见 [进展备忘](plan/genui-p2.1-status-2026-12-10.md)。
 - 命令执行器恢复：本机 dsh-ops 的 Niubash 准备目录要求位于会话工作区外；在 `D:\\DEEPSEEK\\.dsh\\profiles\\desktop\\cordis.patch.yml` 的 `dsh-ops` 行配置 `bashPath: D:\\mingit\\bin\\bash.exe`，恢复 `ops_bash`。
 - 清理旧规划文档与历史评测报告，统一文档引用；重新生成 `plugins-lock.json`，修复 `workbench` 插件完整性校验。
 - 依赖安全基线：后端用 `overrides` 固定 `exceljs→uuid@11.1.1`、`pptxgenjs→image-size@2.1.0`；前端将 `shadcn` CLI 移至 `devDependencies`。`npm audit --omit=dev` 前后端均 0 漏洞。
@@ -57,7 +60,7 @@
 | --- | --- |
 | 双端类型检查与构建 | 通过（`npm run build`：ui:typecheck + ui:build + tsc） |
 | 单测 | **1610 通过、1 跳过、0 失败**（`npm test`，1611 个用例） |
-| 数据库迁移 | 本机 v15 → v16 实测通过（57→58 表，审计表记录两条 checksum） |
+| 数据库迁移 | 本机 v15 → v16 实测通过（57→58 表，审计表记录两条 checksum；2026-11-23 历史快照，当前 schema 17） |
 | 体验复盘 v2 真实模型 | 6/7，四项门禁通过（通过率 86%、裁决一致 86%、证据有效 100%、建议可用 100%） |
 | 安全回归 | 402/402 |
 | 产品自检 | 90/90 |
@@ -79,6 +82,7 @@ v0.2.0 已发布并打 tag；发布门禁仍以 [发布清单](plan/release-chec
 ## 相关文档
 
 - [四批优化验收汇总](web-agent/evals/acceptance/optimization-closeout/summary.json)
+- [生成式 UI P2.1 进展备忘](plan/genui-p2.1-status-2026-12-10.md) · [路线](plan/generative-ui-v1.md) · [常驻 ADR](plan/genui-tool-surface-adr.md)
 - [AI 社会验收证据](web-agent/docs/AI-SOCIETY-ACCEPTANCE.md)
 - [开发环境与测试说明](web-agent/docs/DEVELOPMENT.md)
 - [架构文档](web-agent/docs/ARCHITECTURE.md)
