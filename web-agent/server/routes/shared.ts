@@ -16,3 +16,22 @@ export * from '../http/sse';
 export * from '../http/security';
 export * from '../http/exec';
 export * from '../http/chat-service';
+
+import type { Request } from 'express';
+import { tenantSandboxRoot } from '../tenant-workspace';
+import { tenantIdOf, type RouteDeps } from '../http/scope';
+
+export function requestWorkspace(req: Request, { kernel, store }: RouteDeps): string {
+  const tenant = tenantIdOf(req);
+  if (typeof req.query.session === 'string') {
+    const session = store.getSession(req.query.session, tenant);
+    if (!session) throw new Error('会话不存在');
+    return session.workspace ?? tenantSandboxRoot(kernel.config.get<string>('sandboxRoot', kernel.rootDir), tenant);
+  }
+  if (typeof req.query.workspaceId === 'string') {
+    const project = store.listWorkspaces().find((entry) => entry.id === req.query.workspaceId);
+    if (!project) throw new Error('项目不存在');
+    return tenantSandboxRoot(project.path, tenant);
+  }
+  return tenantSandboxRoot(kernel.config.get<string>('sandboxRoot', kernel.rootDir), tenant);
+}

@@ -58,12 +58,16 @@ function TreeNode({
   path,
   depth,
   selected,
+  session,
+  workspaceId,
   onOpen,
 }: {
   entry: TreeEntry;
   path: string;
   depth: number;
   selected: string;
+  session?: string;
+  workspaceId?: string;
   onOpen: (path: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -74,7 +78,7 @@ function TreeNode({
     setOpen(next);
     if (next && children === null) {
       try {
-        const result = await fileApi.tree(rel);
+        const result = await fileApi.tree(rel, session, workspaceId);
         setChildren(result.entries);
         setError(null);
       } catch (err) {
@@ -121,7 +125,7 @@ function TreeNode({
           <p className="px-6 py-2 text-xs text-muted-foreground">空目录</p>
         ) : (
           children.map((child) => (
-            <TreeNode key={child.name} entry={child} path={rel} depth={depth + 1} selected={selected} onOpen={onOpen} />
+            <TreeNode key={child.name} entry={child} path={rel} depth={depth + 1} selected={selected} session={session} workspaceId={workspaceId} onOpen={onOpen} />
           ))
         )}
       </CollapsibleContent>
@@ -129,19 +133,19 @@ function TreeNode({
   );
 }
 
-function GitPanel({ onOpen }: { onOpen: (path: string) => void }) {
+function GitPanel({ onOpen, session, workspaceId }: { onOpen: (path: string) => void; session?: string; workspaceId?: string }) {
   const [status, setStatus] = useState<GitStatus | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState<'commit' | 'push' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(async () => {
     try {
-      setStatus(await gitApi.status());
+      setStatus(await gitApi.status(session, workspaceId));
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, []);
+  }, [session, workspaceId]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -150,9 +154,9 @@ function GitPanel({ onOpen }: { onOpen: (path: string) => void }) {
     setBusy(action);
     try {
       if (action === 'commit') {
-        await gitApi.commit(message.trim());
+        await gitApi.commit(message.trim(), session, workspaceId);
         setMessage('');
-      } else await gitApi.push();
+      } else await gitApi.push(session, workspaceId);
       await load();
       toast.success(action === 'commit' ? '已提交' : '已推送');
     } catch (err) {
@@ -247,17 +251,28 @@ function GitPanel({ onOpen }: { onOpen: (path: string) => void }) {
   );
 }
 
+import FolderPicker from './FolderPicker';
+
 export default function FilesView({
   onFrameworkTask,
   onUseMaterial,
+  onSelectProject,
+  sessionId,
+  sessionWorkspace,
+  workspaceId,
 }: {
   onFrameworkTask: (id: string, message: string) => void;
   onUseMaterial?: (material: Material, quote?: string) => void;
+  onSelectProject?: (id: string) => void;
+  sessionId?: string;
+  sessionWorkspace?: string;
+  workspaceId?: string;
 }) {
   const [current, setCurrent] = useState('');
   const [material, setMaterial] = useState<Material>();
-  const [workspaces, setWorkspaces] = useState<{ id: string; path: string }[]>([]);
+  const [workspaces, setWorkspaces] = useState<{ id: string; path: string; dangerous?: boolean }[]>([]);
   const [wsOpen, setWsOpen] = useState(false);
+  const [folderPicker, setFolderPicker] = useState(false);
   const [newPath, setNewPath] = useState('');
   const [roots, setRoots] = useState<TreeEntry[] | null>(null);
   const [preview, setPreview] = useState<{ path: string; text: string } | null>(null);
@@ -276,20 +291,20 @@ export default function FilesView({
     try {
       const items = await workspacesApi.list();
       setWorkspaces(items);
-      setCurrent(items.find((item) => item.current)?.path ?? items[0]?.path ?? '');
+      setCurrent(sessionWorkspace ?? items.find((item) => item.id === workspaceId)?.path ?? items.find((item) => item.current)?.path ?? items[0]?.path ?? '');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, []);
+  }, [sessionWorkspace, workspaceId]);
   const loadRoot = useCallback(async () => {
     try {
-      const result = await fileApi.tree('.');
+      const result = await fileApi.tree('.', sessionId, workspaceId);
       setRoots(result.entries);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, []);
+  }, [sessionId, workspaceId]);
   useEffect(() => {
     void loadWorkspaces();
   }, [loadWorkspaces]);
@@ -304,7 +319,7 @@ export default function FilesView({
       setRoots(null);
       void loadRoot();
     }
-  }, [current, loadRoot]);
+  }, [current, loadRoot, sessionId]);
   useEffect(() => {
     if (editing) editRef.current?.focus();
   }, [editing, fullscreen]);
@@ -316,7 +331,7 @@ export default function FilesView({
     let alive = true;
     const timer = setTimeout(() => {
       fileApi
-        .search(search.trim())
+        .search(search.trim(), sessionId, workspaceId)
         .then((result) => {
           if (alive) setResults(result.results);
         })
@@ -328,12 +343,12 @@ export default function FilesView({
       alive = false;
       clearTimeout(timer);
     };
-  }, [search]);
+  }, [search, sessionId, workspaceId]);
   const openFile = async (path: string) => {
     const requestId = ++fileRequest.current;
     try {
       if (/\.(pdf|docx|xlsx|csv|pptx|bib)$/i.test(path)) {
-        const item = await materialApi.register(path);
+        const item = await materialApi.register(path, sessionId, workspaceId);
         if (fileRequest.current !== requestId) return;
         setMaterial(item);
         setPreview({ path, text: '' });
@@ -342,7 +357,7 @@ export default function FilesView({
         setError(null);
         return;
       }
-      const result = await fileApi.read(path);
+      const result = await fileApi.read(path, sessionId, workspaceId);
       if (fileRequest.current !== requestId) return;
       setMaterial(undefined);
       setPreview({ path, text: result.text });
@@ -357,7 +372,7 @@ export default function FilesView({
     if (!preview || !editing || saving) return;
     setSaving(true);
     try {
-      await fileApi.write(preview.path, draft);
+      await fileApi.write(preview.path, draft, sessionId, workspaceId);
       setPreview({ path: preview.path, text: draft });
       setEditing(false);
       toast.success(`已保存 ${preview.path}`);
@@ -395,16 +410,17 @@ export default function FilesView({
               <CommandList>
                 <CommandEmpty>暂无工作区</CommandEmpty>
                 <CommandGroup heading="工作区">
-                  {workspaces.map((workspace) => (
+                  {workspaces.filter((workspace) => !workspace.dangerous).map((workspace) => (
                     <CommandItem
                       key={workspace.id}
                       value={workspace.path}
                       onSelect={() => {
-                        void workspacesApi
-                          .switchTo(workspace.path)
-                          .then(loadWorkspaces)
-                          .then(() => setWsOpen(false))
-                          .catch((err) => setError(String(err)));
+                        setWsOpen(false);
+                        if (sessionId || workspaceId) {
+                          onSelectProject?.(workspace.id);
+                        } else {
+                          void workspacesApi.switchTo(workspace.path).then(loadWorkspaces).catch((err) => setError(String(err)));
+                        }
                       }}
                     >
                       <Folder />
@@ -425,8 +441,12 @@ export default function FilesView({
                 if (newPath.trim())
                   void workspacesApi
                     .add(newPath.trim())
-                    .then(loadWorkspaces)
-                    .then(() => setNewPath(''))
+                    .then(async (workspace) => {
+                      if (sessionId || workspaceId) onSelectProject?.(workspace.id);
+                      else await workspacesApi.switchTo(workspace.path);
+                      await loadWorkspaces();
+                      setNewPath('');
+                    })
                     .catch((err) => setError(String(err)));
               }}
             >
@@ -443,8 +463,19 @@ export default function FilesView({
                 <Plus />
               </Button>
             </form>
+            <div className="px-3 pb-3">
+              <Button variant="outline" size="sm" onClick={() => { setWsOpen(false); setFolderPicker(true); }}>浏览文件夹</Button>
+            </div>
           </PopoverContent>
         </Popover>
+        {folderPicker && <FolderPicker initialPath={current} onClose={() => setFolderPicker(false)} onSelect={(path) => {
+          setFolderPicker(false);
+          void workspacesApi.add(path).then(async (workspace) => {
+            if (sessionId || workspaceId) onSelectProject?.(workspace.id);
+            else await workspacesApi.switchTo(path);
+            await loadWorkspaces();
+          }).catch((err) => setError(String(err)));
+        }} />}
         <p className="mt-2 truncate text-xs text-muted-foreground" title={current}>
           {current}
         </p>
@@ -503,6 +534,8 @@ export default function FilesView({
                     path="."
                     depth={0}
                     selected={preview?.path ?? ''}
+                    session={sessionId}
+                    workspaceId={workspaceId}
                     onOpen={(path) => void openFile(path)}
                   />
                 ))
@@ -517,7 +550,7 @@ export default function FilesView({
           </ScrollArea>
         </TabsContent>
         <TabsContent value="git" className="flex min-h-0 flex-1">
-          <GitPanel key={current} onOpen={(path) => void openFile(path)} />
+          <GitPanel key={`${current}-${sessionId ?? ''}-${workspaceId ?? ''}`} session={sessionId} workspaceId={workspaceId} onOpen={(path) => void openFile(path)} />
         </TabsContent>
       </Tabs>
     </div>
@@ -557,7 +590,7 @@ export default function FilesView({
               size="icon-sm"
               aria-label="在资源管理器中打开"
               onClick={() => {
-                void fileApi.open(preview.path).catch((err) => toast.error(String(err)));
+                void fileApi.open(preview.path, sessionId, workspaceId).catch((err) => toast.error(String(err)));
               }}
             >
               <FolderOpen />
@@ -574,7 +607,7 @@ export default function FilesView({
                 size="sm"
                 onClick={() =>
                   void materialApi
-                    .register(preview.path)
+                    .register(preview.path, sessionId, workspaceId)
                     .then((item) => onUseMaterial?.(item))
                     .catch((error) => toast.error(String(error)))
                 }

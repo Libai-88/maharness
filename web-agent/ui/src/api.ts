@@ -281,7 +281,7 @@ export function subscribeEvents(onEvent: (e: BusEvent) => void, onState?: (s: 'o
 
 export const sessionApi = {
   list: () => api<Session[]>('/api/sessions'),
-  create: (model: string, provider = '') => api<Session>('/api/sessions', { method: 'POST', body: JSON.stringify({ model, provider }) }),
+  create: (model: string, provider = '', workspaceId?: string) => api<Session>('/api/sessions', { method: 'POST', body: JSON.stringify({ model, provider, workspaceId }) }),
   rename: (id: string, title: string) => api<Session>(`/api/sessions/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) }),
   update: (
     id: string,
@@ -322,13 +322,14 @@ export const statsApi = {
 };
 
 export const skillsApi = {
-  list: () => api<{ installed: SkillInfo[]; market: { name: string; description: string }[] }>('/api/skills'),
+  importFolder: (path: string) => api<{ ok: boolean; name: string }>('/api/skills/import', { method: 'POST', body: JSON.stringify({ path }) }),
+  list: (workspaceId?: string) => api<{ installed: SkillInfo[]; market: { name: string; description: string }[] }>(`/api/skills${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''}`),
   install: (name: string) => api<{ ok: boolean }>('/api/skills/install', { method: 'POST', body: JSON.stringify({ name }) }),
   uninstall: (name: string) => api<{ ok: boolean }>(`/api/skills/${name}/uninstall`, { method: 'POST' }),
-  read: (name: string, source: string) => api<{ name: string; content: string }>(`/api/skills/${source}/${name}/read`),
+  read: (name: string, source: string, workspaceId?: string) => api<{ name: string; content: string }>(`/api/skills/${source}/${name}/read${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''}`),
   /** skills-lock.json（GitHub 源 + 哈希锁）的可同步清单 */
-  lock: () =>
-    api<{ file: string | null; error?: string; count: number; skills: LockSkill[]; validation?: LockValidation }>('/api/skills/lock'),
+  lock: (workspaceId?: string) =>
+    api<{ file: string | null; error?: string; count: number; skills: LockSkill[]; validation?: LockValidation }>(`/api/skills/lock${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''}`),
   /** 按锁文件安装（默认只装缺失项；force 覆盖并放行哈希不符） */
   sync: (body?: { names?: string[]; force?: boolean }) =>
     api<{
@@ -424,20 +425,21 @@ export const cacheApi = {
 };
 
 export const workspacesApi = {
+  folders: (path?: string, includeHidden = false) => api<{ path: string; parent: string; folders: { name: string; path: string }[]; selectable: boolean }>('/api/workspaces/folders', { method: 'POST', body: JSON.stringify({ path, includeHidden }) }),
   list: () => api<WorkspaceInfo[]>('/api/workspaces'),
-  add: (path: string) => api<{ id: string; path: string }>('/api/workspaces', { method: 'POST', body: JSON.stringify({ path }) }),
+  add: (path: string, name?: string) => api<WorkspaceInfo>('/api/workspaces', { method: 'POST', body: JSON.stringify({ path, name }) }),
   remove: (id: string) => api<{ ok: boolean }>(`/api/workspaces/${id}`, { method: 'DELETE' }),
   switchTo: (path: string) =>
     api<{ ok: boolean; current: string }>('/api/workspaces/switch', { method: 'POST', body: JSON.stringify({ path }) }),
 };
 
 export const fileApi = {
-  tree: (path: string) => api<{ path: string; entries: TreeEntry[] }>(`/api/files/tree?path=${encodeURIComponent(path)}`),
-  read: (path: string) => api<{ path: string; text: string; encoding: string }>(`/api/files/read?path=${encodeURIComponent(path)}`),
-  write: (path: string, content: string) =>
-    api<{ ok: boolean; path: string }>('/api/files/write', { method: 'POST', body: JSON.stringify({ path, content }) }),
-  search: (q: string) => api<{ query: string; results: { path: string; size: number }[] }>(`/api/files/search?q=${encodeURIComponent(q)}`),
-  open: (path: string) => api<{ ok: boolean; path: string }>('/api/files/open', { method: 'POST', body: JSON.stringify({ path }) }),
+  tree: (path: string, session?: string, workspaceId?: string) => api<{ path: string; entries: TreeEntry[] }>(`/api/files/tree?path=${encodeURIComponent(path)}${session ? `&session=${encodeURIComponent(session)}` : ''}${workspaceId ? `&workspaceId=${encodeURIComponent(workspaceId)}` : ''}`),
+  read: (path: string, session?: string, workspaceId?: string) => api<{ path: string; text: string; encoding: string }>(`/api/files/read?path=${encodeURIComponent(path)}${session ? `&session=${encodeURIComponent(session)}` : ''}${workspaceId ? `&workspaceId=${encodeURIComponent(workspaceId)}` : ''}`),
+  write: (path: string, content: string, session?: string, workspaceId?: string) =>
+    api<{ ok: boolean; path: string }>(`/api/files/write${session ? `?session=${encodeURIComponent(session)}` : workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''}`, { method: 'POST', body: JSON.stringify({ path, content }) }),
+  search: (q: string, session?: string, workspaceId?: string) => api<{ query: string; results: { path: string; size: number }[] }>(`/api/files/search?q=${encodeURIComponent(q)}${session ? `&session=${encodeURIComponent(session)}` : ''}${workspaceId ? `&workspaceId=${encodeURIComponent(workspaceId)}` : ''}`),
+  open: (path: string, session?: string, workspaceId?: string) => api<{ ok: boolean; path: string }>(`/api/files/open${session ? `?session=${encodeURIComponent(session)}` : workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''}`, { method: 'POST', body: JSON.stringify({ path }) }),
 };
 
 /** 沙箱 git（状态 / 提交 / 推送） */
@@ -450,10 +452,10 @@ export interface GitStatus {
 }
 
 export const gitApi = {
-  status: () => api<GitStatus>('/api/git/status'),
-  commit: (message: string) => api<{ ok: boolean }>('/api/git/commit', { method: 'POST', body: JSON.stringify({ message }) }),
+  status: (session?: string, workspaceId?: string) => api<GitStatus>(`/api/git/status${session ? `?session=${encodeURIComponent(session)}` : workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''}`),
+  commit: (message: string, session?: string, workspaceId?: string) => api<{ ok: boolean }>(`/api/git/commit${session ? `?session=${encodeURIComponent(session)}` : workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''}`, { method: 'POST', body: JSON.stringify({ message }) }),
   // 服务端契约：push 改变远端共享状态，要求显式 confirm:true 确认（不传必 400）
-  push: () => api<{ ok: boolean }>('/api/git/push', { method: 'POST', body: JSON.stringify({ confirm: true }) }),
+  push: (session?: string, workspaceId?: string) => api<{ ok: boolean }>(`/api/git/push${session ? `?session=${encodeURIComponent(session)}` : workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''}`, { method: 'POST', body: JSON.stringify({ confirm: true }) }),
 };
 
 /** 运行时配置（上下文管理 / 缓存参数 / 思维链预算与语言 / 模型路由） */

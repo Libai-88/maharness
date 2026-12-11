@@ -47,7 +47,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
     assert.equal(minSupportedVersion, 15);
     assert.deepEqual(
       migrations.map((entry) => entry.version),
-      [15, 16, 17],
+      [15, 16, 17, 18],
     );
     for (const entry of migrations) {
       assert.equal(fileChecksum(entry), entry.sha256, `migration ${entry.file} checksum drifted; published migrations are immutable`);
@@ -68,11 +68,13 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         ALTER TABLE organization_society_tasks_v1 DROP COLUMN capability_source;
         ALTER TABLE organization_society_tasks_v1 DROP COLUMN team_mode;
         ALTER TABLE experience_reviews_v1 DROP COLUMN reviewer_model;
-        ALTER TABLE messages DROP COLUMN view_json;`);
+        ALTER TABLE messages DROP COLUMN view_json;
+        ALTER TABLE sessions DROP COLUMN workspace;
+        ALTER TABLE workspaces DROP COLUMN name;`);
       raw.close();
       const upgraded = new Store(path);
       try {
-        assert.equal(upgraded.schemaVersion, 17);
+        assert.equal(upgraded.schemaVersion, 18);
         assert.equal(upgraded.listSessions()[0]?.id, session.id);
       } finally {
         upgraded.close();
@@ -85,10 +87,11 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         }[];
         assert.deepEqual(
           rows.map((row) => row.version),
-          [15, 16, 17],
+          [15, 16, 17, 18],
         );
         assert.equal(rows[1]!.name, '002_v16.sql');
         assert.equal(rows[2]!.name, '003_v17_view.sql');
+        assert.equal(rows[3]!.name, '004_v18_workspace.sql');
         const columns = verified.prepare('PRAGMA table_info(organization_society_tasks_v1)').all() as { name: string }[];
         assert.ok(columns.some((column) => column.name === 'capability_source'));
         assert.ok(columns.some((column) => column.name === 'team_mode'));
@@ -99,7 +102,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
       }
       const reopened = new Store(path);
       try {
-        assert.equal(reopened.schemaVersion, 17);
+        assert.equal(reopened.schemaVersion, 18);
       } finally {
         reopened.close();
       }
@@ -108,7 +111,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
     }
   });
 
-  test('v16 库升级到 v17 后保留消息并支持写入视图', () => {
+  test('v16 库升级后保留消息与会话工作区并支持写入视图', () => {
     const root = mkdtempSync(join(tmpdir(), 'mh-v16-upgrade-'));
     const path = join(root, 'agent.db');
     const view: ViewPayload = {
@@ -123,13 +126,19 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
       initial.close();
 
       const raw = new Database(path);
-      raw.exec('DELETE FROM schema_migrations WHERE version = 17; ALTER TABLE messages DROP COLUMN view_json;');
+      raw.exec(`DELETE FROM schema_migrations WHERE version >= 17;
+        ALTER TABLE messages DROP COLUMN view_json;
+        ALTER TABLE sessions DROP COLUMN workspace;
+        ALTER TABLE workspaces DROP COLUMN name;`);
+      raw.prepare('INSERT INTO runs_v2 (id, session_id, tenant_id, status, record) VALUES (?, ?, ?, ?, ?)')
+        .run('legacy-run', session.id, 'default', 'completed', JSON.stringify({ authorization: { workspace: root } }));
       raw.pragma('user_version = 16');
       raw.close();
 
       const upgraded = new Store(path);
       try {
-        assert.equal(upgraded.schemaVersion, 17);
+        assert.equal(upgraded.schemaVersion, 18);
+        assert.equal(upgraded.listSessions()[0]?.workspace, root);
         assert.equal(upgraded.listMessages(session.id)[0]?.content, '历史答复');
         upgraded.addMessage({
           sessionId: session.id,
@@ -217,7 +226,8 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
     try {
       const dbPath = join(root, 'mig.db');
       const fresh = new Store(dbPath);
-      const session = fresh.createSession('m');
+      const workspace = join(root, 'project');
+      const session = fresh.createSession('m', '', 'default', workspace);
       assert.equal(fresh.schemaVersion, Store.DB_SCHEMA_VERSION);
       fresh.close();
 
@@ -232,6 +242,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
       try {
         assert.equal(reopened.schemaVersion, Store.DB_SCHEMA_VERSION, '历史库自动推进到当前版本');
         assert.equal(reopened.listSessions()[0]?.id, session.id, '数据保留');
+        assert.equal(reopened.getSession(session.id)?.workspace, workspace, '会话项目目录保留');
       } finally {
         reopened.close();
       }

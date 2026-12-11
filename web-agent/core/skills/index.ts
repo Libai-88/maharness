@@ -87,7 +87,8 @@ function packRoots(vendorRoot = vendorDir): { packRoot: string; skillParent: str
       continue;
     }
     const nested = join(packRoot, 'skills');
-    out.push({ packRoot, skillParent: existsSync(nested) ? nested : packRoot });
+    out.push({ packRoot, skillParent: packRoot });
+    if (existsSync(nested)) out.push({ packRoot, skillParent: nested });
   }
   return out;
 }
@@ -167,7 +168,7 @@ export default {
     const topK = Math.max(1, ctx.config.get<number>('skills.topK', 8));
     const indexMaxTokens = Math.max(100, ctx.config.get<number>('skills.indexMaxTokens', 900));
     const descMaxChars = Math.max(40, ctx.config.get<number>('skills.descMaxChars', 160));
-    const configuredVendorDir = ctx.config.get<string>('skills.vendorDir', vendorDir);
+    const configuredVendorDir = ctx.config.get<string>('skills.vendorDir', ctx.paths.root ? join(ctx.paths.root, 'vendor') : vendorDir);
     const skillVendorDir = resolve(configuredVendorDir);
     const usageFile = join(ctx.paths.data, 'skill-usage.json');
     const userSkillsDir = join(ctx.paths.data, 'skills');
@@ -181,11 +182,19 @@ export default {
     const skillVectors = new Map<string, number[]>();
     const skillVectorSigs = new Map<string, string>();
 
-    let scanCache: { at: number; entries: SkillEntry[]; index: Map<string, { entry: SkillEntry; shadows: SkillSource[] }> } | null = null;
+    const scanCache = new Map<
+      string,
+      { at: number; root: string; entries: SkillEntry[]; index: Map<string, { entry: SkillEntry; shadows: SkillSource[] }> }
+    >();
 
-    function scan(): { entries: SkillEntry[]; index: Map<string, { entry: SkillEntry; shadows: SkillSource[] }> } {
-      if (scanCache && Date.now() - scanCache.at < SCAN_TTL) return scanCache;
-      const projectRoot = ctx.config.get<string>('sandboxRoot', rootDir);
+    function scan(workspace?: string): {
+      root: string;
+      entries: SkillEntry[];
+      index: Map<string, { entry: SkillEntry; shadows: SkillSource[] }>;
+    } {
+      const projectRoot = resolve(workspace ?? ctx.config.get<string>('sandboxRoot', rootDir));
+      const cached = scanCache.get(projectRoot);
+      if (cached && Date.now() - cached.at < SCAN_TTL) return cached;
       const parents: { dir: string; source: SkillSource; packRoot?: string; selfName?: string }[] = [];
       for (const rel of PROJECT_DIRS) parents.push({ dir: join(resolve(projectRoot), rel), source: 'project' });
       parents.push({ dir: userSkillsDir, source: 'user' });
@@ -222,12 +231,13 @@ export default {
           if (entry) addEntry(entry);
         }
       }
-      scanCache = { at: Date.now(), entries, index };
-      return scanCache;
+      const result = { at: Date.now(), root: projectRoot, entries, index };
+      scanCache.set(projectRoot, result);
+      return result;
     }
 
-    const list = (): SkillInfo[] => {
-      const { index } = scan();
+    const list = (workspace?: string): SkillInfo[] => {
+      const { index } = scan(workspace);
       const available = new Set(index.keys());
       return [...index.values()]
         .map((v) => {
@@ -241,13 +251,13 @@ export default {
         .sort((a, b) => PRECEDENCE.indexOf(a.source) - PRECEDENCE.indexOf(b.source) || a.name.localeCompare(b.name));
     };
 
-    const entryOf = (name: string): SkillEntry | undefined => {
+    const entryOf = (name: string, workspace?: string): SkillEntry | undefined => {
       const safe = String(name ?? '').replace(/[^\w.\u4e00-\u9fa5-]/g, '');
-      return scan().index.get(safe)?.entry;
+      return scan(workspace).index.get(safe)?.entry;
     };
 
-    const get = (name: string): { ok: boolean; content?: string; error?: string } => {
-      const e = entryOf(name);
+    const get = (name: string, workspace?: string): { ok: boolean; content?: string; error?: string } => {
+      const e = entryOf(name, workspace);
       if (!e) return { ok: false, error: `技能不存在: ${name}（用 list_skills 查看可用技能）` };
       try {
         return { ok: true, content: readFileSync(join(e.dir, 'SKILL.md'), 'utf-8') };
@@ -285,47 +295,56 @@ export default {
     (usageTimer as { unref?: () => void }).unref?.();
 
     // ---- 相关性路由 ----
-    async function ensureSkillVectors(): Promise<void> {
+    const vectorKey = (workspace: string, name: string) => `${workspace}\u0000${name}`;
+
+    async function ensureSkillVectors(workspace?: string): Promise<void> {
       if (!embedding) return;
-      const { index } = scan();
+      const { index, root } = scan(workspace);
       for (const { entry } of index.values()) {
         const signature = `${entry.name}: ${entry.description}`.slice(0, 500);
-        if (skillVectors.has(entry.name) && skillVectorSigs.get(entry.name) === signature) continue;
+        const key = vectorKey(root, entry.name);
+        if (skillVectors.has(key) && skillVectorSigs.get(key) === signature) continue;
         try {
           const vector = await embedding.embed(signature);
           if (vector.length) {
-            skillVectors.set(entry.name, vector);
-            skillVectorSigs.set(entry.name, signature);
+            skillVectors.set(key, vector);
+            skillVectorSigs.set(key, signature);
           }
         } catch {
           /* embedding 不可用 → bigram 回退 */
         }
       }
-      for (const name of skillVectors.keys()) {
-        if (!index.has(name)) {
-          skillVectors.delete(name);
-          skillVectorSigs.delete(name);
+      const prefix = `${root}\u0000`;
+      for (const key of skillVectors.keys()) {
+        if (key.startsWith(prefix) && !index.has(key.slice(prefix.length))) {
+          skillVectors.delete(key);
+          skillVectorSigs.delete(key);
         }
       }
     }
 
-    function scoreSkills(query: string, queryVector?: number[]): { name: string; score: number }[] {
-      const { index } = scan();
+    function scoreSkills(query: string, queryVector?: number[], workspace?: string): { name: string; score: number }[] {
+      const { index, root } = scan(workspace);
+      const vectors = new Map<string, number[]>();
+      for (const name of index.keys()) {
+        const vector = skillVectors.get(vectorKey(root, name));
+        if (vector) vectors.set(name, vector);
+      }
       return scoreSkillEntries(
         [...index.values()].map(({ entry }) => entry),
         query,
-        { queryVector, vectors: skillVectors },
+        { queryVector, vectors },
       );
     }
 
-    function buildIndex(userText: string, queryVector?: number[]): string | null {
+    function buildIndex(userText: string, queryVector?: number[], workspace?: string): string | null {
       if (mode === 'off') return null;
-      const { index } = scan();
+      const { index } = scan(workspace);
       if (!index.size) return null;
       const ranked =
         mode === 'all'
           ? [...index.keys()].map((name) => ({ name, score: 1 }))
-          : scoreSkills(userText, queryVector).filter((s) => s.score > 0);
+          : scoreSkills(userText, queryVector, workspace).filter((s) => s.score > 0);
       const picked = ranked.slice(0, topK);
       let out = '';
       const shown: string[] = [];
@@ -362,7 +381,7 @@ export default {
       const text = lastUser.slice(0, 500);
       const previous = h.scratchpad.skillsQuery as { text: string; vector: number[] } | undefined;
       if (previous?.text === text) return;
-      await ensureSkillVectors();
+      await ensureSkillVectors(h.sandboxRoot);
       try {
         const vector = await embedding.embed(text);
         if (vector.length) h.scratchpad.skillsQuery = { text, vector };
@@ -372,7 +391,7 @@ export default {
     });
 
     ctx.on?.('agent.before_tool', (e) => {
-      const h = e.data as { sessionId?: string; tenantId?: string; tool?: { name?: string }; blocked?: boolean; blockReason?: string };
+      const h = e.data as { sessionId?: string; tenantId?: string; sandboxRoot?: string; tool?: { name?: string }; blocked?: boolean; blockReason?: string };
       const key = activeKey(h.tenantId, h.sessionId);
       const active = activeSkills.get(key);
       if (!active) return;
@@ -380,7 +399,7 @@ export default {
         activeSkills.delete(key);
         return;
       }
-      const allowed = entryOf(active.name)?.allowedTools;
+      const allowed = entryOf(active.name, h.sandboxRoot)?.allowedTools;
       if (!allowed?.length) return;
       const toolName = h.tool?.name ?? '';
       if (!toolName || toolName === 'get_skill' || toolName === 'get_skill_file' || allowed.includes(toolName)) return;
@@ -395,7 +414,7 @@ export default {
         description: '按需注入的技能索引（相关性 top-K，仅名称与描述，正文零成本）',
         weight: 20,
         maxTokens: indexMaxTokens,
-        contentFn({ history, scratchpad }) {
+        contentFn({ history, scratchpad, sandboxRoot }) {
           let lastUser = '';
           for (let i = history.length - 1; i >= 0; i--) {
             if (history[i].role === 'user') {
@@ -404,7 +423,7 @@ export default {
             }
           }
           if (!lastUser) return null;
-          const content = buildIndex(lastUser, (scratchpad.skillsQuery as { vector?: number[] } | undefined)?.vector);
+          const content = buildIndex(lastUser, (scratchpad.skillsQuery as { vector?: number[] } | undefined)?.vector, sandboxRoot);
           return content ? { content, source: 'skills' } : null;
         },
       },
@@ -420,8 +439,8 @@ export default {
           entryOf,
           packDir: skillVendorDir,
           /** 供 UI/管理端按来源+名称读原文（project/user/pack/builtin 由服务定位目录） */
-          readBySource(source: SkillSource, name: string): string | null {
-            const e = entryOf(name);
+          readBySource(source: SkillSource, name: string, workspace?: string): string | null {
+            const e = entryOf(name, workspace);
             if (!e || e.source !== source) return null;
             try {
               return readFileSync(join(e.dir, 'SKILL.md'), 'utf-8');
@@ -431,7 +450,7 @@ export default {
           },
           usage: () => usage,
           invalidateCache: () => {
-            scanCache = null;
+            scanCache.clear();
             skillVectors.clear();
             skillVectorSigs.clear();
           },
@@ -475,8 +494,8 @@ export default {
         description:
           '列出全部可用技能（项目级 / 已安装 / 技能包 / 内置）：名称、描述、来源。同名技能按 project>user>pack>builtin 生效，被覆盖者标 shadowed。',
         parameters: { type: 'object', properties: {} },
-        async handler() {
-          const skills = list();
+        async handler(_args: unknown, tctx: ToolContext) {
+          const skills = list(tctx.sandboxRoot);
           return { ok: true, data: { count: skills.length, skills } };
         },
       },
@@ -511,9 +530,9 @@ export default {
           required: ['name'],
         },
         async handler(args: { name?: string }, tctx: ToolContext) {
-          const r = get(String(args.name ?? ''));
+          const r = get(String(args.name ?? ''), tctx.sandboxRoot);
           if (!r.ok) return { ok: false, error: r.error };
-          const e = entryOf(String(args.name ?? ''));
+          const e = entryOf(String(args.name ?? ''), tctx.sandboxRoot);
           const row = usageRow(String(args.name));
           row.reads++;
           row.bodyTokens += estimateTokens(r.content ?? '');
@@ -569,7 +588,7 @@ export default {
           required: ['skill', 'path'],
         },
         async handler(args: { skill?: string; path?: string; grep?: string }, tctx: ToolContext) {
-          const entry = entryOf(String(args.skill ?? ''));
+          const entry = entryOf(String(args.skill ?? ''), tctx.sandboxRoot);
           if (!entry) return { ok: false, error: `技能不存在: ${args.skill}（用 list_skills 查看）` };
           activeSkills.set(activeKey(tctx.tenantId, tctx.sessionId), { name: entry.name, at: Date.now() });
           const rel = String(args.path ?? '');
@@ -696,7 +715,7 @@ export default {
           if (!name) return { ok: false, error: '缺少 name' };
           const result = rollbackSkill(name, userSkillsDir, args.backup ? String(args.backup) : undefined);
           if (!result.ok) return { ok: false, error: result.error ?? '回滚失败' };
-          scanCache = null;
+          scanCache.clear();
           return { ok: true, data: result };
         },
       },

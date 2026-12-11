@@ -21,7 +21,7 @@ function CapabilityStates({ hasModels, capabilities }: { hasModels: boolean; cap
     ['模型', hasModels],
     ['文件处理', capabilities?.document ?? false],
     ['联网', capabilities?.search ?? false],
-    ['OCR', Boolean(capabilities?.ocr?.status && capabilities.ocr.status !== 'disabled')],
+    ['OCR', Boolean(capabilities?.document && capabilities.ocr.image)],
   ];
   return (
     <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 font-mono text-[11px] tracking-[0.02em] text-muted-foreground sm:gap-x-5 sm:gap-y-2">

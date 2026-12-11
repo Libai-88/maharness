@@ -2,8 +2,11 @@
  * server/routes/sessions.ts —— 会话 CRUD / 消息查询 / 批量删除
  */
 import type { Express } from 'express';
+import { existsSync, statSync } from 'node:fs';
 import { isHiddenMessage } from '../db';
 import { tenantIdOf, type RouteDeps } from './shared';
+import { tenantSandboxRoot } from '../tenant-workspace';
+import { isSafeWorkspaceRoot } from './workspaces';
 
 function sessionMessages(sessionId: string, tenantId: string, deps: RouteDeps) {
   const session = deps.store.getSession(sessionId, tenantId);
@@ -48,7 +51,15 @@ export function registerSessionRoutes(app: Express, deps: RouteDeps): void {
         error: `租户 ${tenantId} 的会话配额已用尽（${tenant.maxSessions}）。请删除旧会话或由管理员调整 maxSessions。`,
       });
     }
-    res.json(store.createSession(model, provider, tenantId));
+    let base = deps.kernel.config.get<string>('sandboxRoot', deps.kernel.rootDir);
+    if (req.body?.workspaceId !== undefined) {
+      const project = store.listWorkspaces().find((entry) => entry.id === req.body.workspaceId);
+      if (!project || !isSafeWorkspaceRoot(project.path) || !existsSync(project.path) || !statSync(project.path).isDirectory()) {
+        return res.status(400).json({ error: '项目文件夹不存在或不可用' });
+      }
+      base = project.path;
+    }
+    res.json(store.createSession(model, provider, tenantId, tenantSandboxRoot(base, tenantId)));
   });
 
   app.get('/api/sessions/:id/messages', (req, res) => {

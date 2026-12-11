@@ -133,6 +133,8 @@ export interface SkillUsageRow {
 }
 
 export interface WorkspaceInfo {
+  name?: string | null;
+  dangerous?: boolean;
   id: string;
   path: string;
   current: boolean;

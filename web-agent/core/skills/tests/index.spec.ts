@@ -135,4 +135,87 @@ describe('技能契约索引', () => {
     assert.equal(readFileSync(file, 'utf-8'), v2);
     skillsPlugin.onStop?.();
   });
+
+  it('不同项目的同名技能保持独立，列表、读取和语义路由都使用项目工作区', async () => {
+    root = mkdtempSync(join(tmpdir(), 'mh-skill-projects-'));
+    const workspaceA = join(root, 'project-a');
+    const workspaceB = join(root, 'project-b');
+    for (const [workspace, description, body] of [
+      [workspaceA, 'alpha domain methods', 'alpha project guide'],
+      [workspaceB, 'beta domain methods', 'beta project guide'],
+    ]) {
+      const dir = join(workspace, '.agents', 'skills', 'project-guide');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, 'SKILL.md'),
+        `---\nname: project-guide\ndescription: ${description}\ntriggers:\n  - ${description}\napplies-when:\n  - ${description}\nreject-when:\n  - unrelated task\ninput: task\noutput: result\n---\n${body}\n`,
+      );
+    }
+
+    let service: {
+      list: (workspace?: string) => Array<Record<string, unknown>>;
+      get: (name: string, workspace?: string) => { ok: boolean; content?: string };
+    } | undefined;
+    let context: {
+      contentFn: (ctx: {
+        history: { role: string; content: string }[];
+        scratchpad: Record<string, unknown>;
+        sandboxRoot?: string;
+      }) => { content: string } | null;
+    } | undefined;
+    let beforeLlm: ((event: { data: unknown }) => Promise<void>) | undefined;
+    const ctx = {
+      config: {
+        get: (key: string, fallback: unknown) => {
+          if (key === 'sandboxRoot') return root;
+          if (key === 'skills.vendorDir') return join(root, 'vendor');
+          if (key === 'skills.enabled') return 'routing';
+          return fallback;
+        },
+      },
+      paths: { data: join(root, 'data') },
+      register(value: any) {
+        if (value.kind === 'service' && value.service?.id === 'skills') service = value.service.instance;
+        if (value.kind === 'context' && value.context?.id === 'skills-index') context = value.context;
+      },
+      inject(key: string, apply: (value: unknown) => void) {
+        if (key === 'service:embedding') {
+          apply({
+            async embed(text: string) {
+              return /beta/i.test(text) ? [0, 1] : [1, 0];
+            },
+          });
+        } else apply(undefined);
+      },
+      on(event: string, handler: (event: { data: unknown }) => Promise<void>) {
+        if (event === 'agent.before_llm') beforeLlm = handler;
+        return () => undefined;
+      },
+      logger: { info() {} },
+    };
+
+    try {
+      skillsPlugin.onLoad(ctx as never);
+      assert.ok(service);
+      assert.equal(service!.list(workspaceA).find((skill) => skill.name === 'project-guide')?.description, 'alpha domain methods');
+      assert.equal(service!.list(workspaceB).find((skill) => skill.name === 'project-guide')?.description, 'beta domain methods');
+      assert.match(service!.get('project-guide', workspaceA).content ?? '', /alpha project guide/);
+      assert.match(service!.get('project-guide', workspaceB).content ?? '', /beta project guide/);
+
+      assert.ok(beforeLlm);
+      const history = [{ role: 'user', content: 'beta query' }];
+      const scratchpad: Record<string, unknown> = {};
+      await beforeLlm!({ data: { history, scratchpad, sandboxRoot: workspaceB } });
+      const injected = context!.contentFn({ history, scratchpad, sandboxRoot: workspaceB });
+      assert.match(injected?.content ?? '', /project-guide/);
+
+      const alphaHistory = [{ role: 'user', content: 'alpha query' }];
+      const alphaScratchpad: Record<string, unknown> = {};
+      await beforeLlm!({ data: { history: alphaHistory, scratchpad: alphaScratchpad, sandboxRoot: workspaceB } });
+      const alphaInjected = context!.contentFn({ history: alphaHistory, scratchpad: alphaScratchpad, sandboxRoot: workspaceB });
+      assert.doesNotMatch(alphaInjected?.content ?? '', /project-guide/);
+    } finally {
+      skillsPlugin.onStop?.();
+    }
+  });
 });

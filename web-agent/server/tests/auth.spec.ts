@@ -629,6 +629,7 @@ describe('A6-a 危险工作区根', () => {
     assert.equal(assessWorkspaceRoot(homedir()).rule, 'home');
     assert.equal(assessWorkspaceRoot(join(homedir(), '..')).rule, 'home-ancestor');
     assert.equal(assessWorkspaceRoot('D:\\a').rule, 'too-shallow');
+    assert.equal(assessWorkspaceRoot(join(parse(tmp).root, 'Work', 'a')).ok, true);
     assert.equal(assessWorkspaceRoot('/').rule, 'fs-root');
     assert.equal(assessWorkspaceRoot(join(tmp, 'project', 'demo-app')).ok, true);
     assert.equal(assessWorkspaceRoot(webAgentRoot).ok, true, '不误伤现有部署（项目根可作工作区）');

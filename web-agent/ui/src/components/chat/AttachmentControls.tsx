@@ -19,7 +19,7 @@ import { Spinner } from '@/components/ui/spinner';
 const MaterialViewer = lazy(() => import('../MaterialViewer'));
 
 /** 工作区文件选择器：面包屑路径 + 目录下钻 + 点文件即登记为附件。 */
-function WorkspacePicker({ disabled, onPick }: { disabled: boolean; onPick: (material: Material) => void }) {
+function WorkspacePicker({ disabled, onPick, session }: { disabled: boolean; onPick: (material: Material) => void; session?: string }) {
   const [directory, setDirectory] = useState('.');
   const [entries, setEntries] = useState<{ name: string; type: string }[]>([]);
   const [open, setOpen] = useState(false);
@@ -28,7 +28,7 @@ function WorkspacePicker({ disabled, onPick }: { disabled: boolean; onPick: (mat
   const list = async (path: string) => {
     setBusy(true);
     try {
-      const tree = await fileApi.tree(path);
+      const tree = await fileApi.tree(path, session);
       setEntries(tree.entries);
       setDirectory(path);
     } catch (error) {
@@ -86,7 +86,7 @@ function WorkspacePicker({ disabled, onPick }: { disabled: boolean; onPick: (mat
                 return;
               }
               void materialApi
-                .register(path)
+                .register(path, session)
                 .then((material) => {
                   onPick(material);
                   setOpen(false);
@@ -160,7 +160,7 @@ export default function AttachmentControls({ composer }: { composer: ChatCompose
           {composer.uploading ? <Spinner /> : <Paperclip className="text-muted-foreground" />}
           添加文件
         </Button>
-        <WorkspacePicker disabled={full} onPick={composer.addMaterial} />
+        <WorkspacePicker key={composer.sessionKey} session={composer.sessionKey} disabled={full || !composer.sessionKey} onPick={composer.addMaterial} />
         <span className="pl-1.5 text-[12px] text-muted-foreground">可拖入文件 · 单个 ≤20 MB · 最多 10 个</span>
       </div>
       {composer.materials.length > 0 && (

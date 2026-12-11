@@ -42,10 +42,10 @@ export class MaterialRepository {
     this.db.prepare('INSERT INTO materials_v1 VALUES(?,?,?,?)').run(material.id, tenantId, material.workspace, JSON.stringify(material));
     return material;
   }
-  get(id: string, tenant: string, workspace: string): Material {
+  get(id: string, tenant: string, workspace?: string): Material {
     const row = this.db
-      .prepare('SELECT record FROM materials_v1 WHERE id=? AND tenant_id=? AND workspace=?')
-      .get(id, tenant, resolve(workspace)) as { record: string } | undefined;
+      .prepare(`SELECT record FROM materials_v1 WHERE id=? AND tenant_id=?${workspace === undefined ? '' : ' AND workspace=?'}`)
+      .get(id, tenant, ...(workspace === undefined ? [] : [resolve(workspace)])) as { record: string } | undefined;
     if (!row) throw new MaterialError(404, 'MATERIAL_NOT_FOUND', '文件不存在或不属于当前工作区');
     return JSON.parse(row.record);
   }

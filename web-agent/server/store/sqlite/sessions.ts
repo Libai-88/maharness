@@ -24,7 +24,7 @@ export class SqliteSessionRepo implements SessionPort {
     // lastMsg/lastRole：只取 user/assistant 真正说出口的话（排除带 tool_calls 的过程轮与空正文）
     const rows = this.db
       .prepare(`SELECT s.id, s.title, s.model, s.provider, s.mode, s.plan_pending AS planPending, s.role, s.tenant_id AS tenantId,
-                       s.archived, s.pinned, s.created_at AS createdAt, s.updated_at AS updatedAt,
+                       s.workspace, s.archived, s.pinned, s.created_at AS createdAt, s.updated_at AS updatedAt,
                        (SELECT SUBSTR(m.content, 1, 120) FROM messages m
                          WHERE m.session_id = s.id AND m.role IN ('user','assistant')
                            AND m.content IS NOT NULL AND m.content <> ''
@@ -46,6 +46,7 @@ export class SqliteSessionRepo implements SessionPort {
       planPending: (r.planPending as number) ?? 0,
       role: (r.role as string) || undefined,
       tenantId: (r.tenantId as string) ?? 'default',
+      workspace: (r.workspace as string | null) ?? undefined,
       archived: (r.archived as number) ?? 0,
       pinned: (r.pinned as number) ?? 0,
       createdAt: r.createdAt as number,
@@ -57,7 +58,7 @@ export class SqliteSessionRepo implements SessionPort {
 
   getSession(id: string, tenantId?: string): Session | undefined {
     const sql = `SELECT id, title, model, provider, mode, plan_pending AS planPending, role, tenant_id AS tenantId,
-                        archived, pinned, created_at AS createdAt, updated_at AS updatedAt
+                        workspace, archived, pinned, created_at AS createdAt, updated_at AS updatedAt
                  FROM sessions WHERE id = ?${tenantId ? ' AND tenant_id = ?' : ''}`;
     const r = (tenantId ? this.db.prepare(sql).get(id, tenantId) : this.db.prepare(sql).get(id)) as Record<string, unknown> | undefined;
     if (!r) return undefined;
@@ -70,6 +71,7 @@ export class SqliteSessionRepo implements SessionPort {
       planPending: (r.planPending as number) ?? 0,
       role: (r.role as string) || undefined,
       tenantId: (r.tenantId as string) ?? 'default',
+      workspace: (r.workspace as string | null) ?? undefined,
       archived: (r.archived as number) ?? 0,
       pinned: (r.pinned as number) ?? 0,
       createdAt: r.createdAt as number,
@@ -77,7 +79,7 @@ export class SqliteSessionRepo implements SessionPort {
     };
   }
 
-  createSession(model: string, provider = '', tenantId = 'default'): Session {
+  createSession(model: string, provider = '', tenantId = 'default', workspace?: string): Session {
     const s: Session = {
       id: randomUUID(),
       title: '新会话',
@@ -88,14 +90,15 @@ export class SqliteSessionRepo implements SessionPort {
       archived: 0,
       pinned: 0,
       tenantId,
+      workspace,
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
     this.db
       .prepare(
-        'INSERT INTO sessions (id, title, model, provider, mode, plan_pending, archived, pinned, tenant_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO sessions (id, title, model, provider, mode, plan_pending, archived, pinned, tenant_id, created_at, updated_at, workspace) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
       )
-      .run(s.id, s.title, s.model, s.provider, s.mode, s.planPending, s.archived, s.pinned, tenantId, s.createdAt, s.updatedAt);
+      .run(s.id, s.title, s.model, s.provider, s.mode, s.planPending, s.archived, s.pinned, tenantId, s.createdAt, s.updatedAt, workspace ?? null);
     return s;
   }
 

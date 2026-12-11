@@ -43,6 +43,8 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useIsMobile } from '@/hooks/use-mobile';
 
 interface Props {
+  skillsWorkspaceId?: string;
+  skillsWorkspaceName?: string;
   onStartTask?: () => void;
   onOpenPlugins?: () => void;
   onOpenRuns?: () => void;
@@ -919,6 +921,8 @@ function SecuritySection() {
 }
 
 export default function SettingsView({
+  skillsWorkspaceId,
+  skillsWorkspaceName,
   providers,
   onChanged,
   theme,
@@ -990,8 +994,11 @@ export default function SettingsView({
             <RulesSection />
           </TabsContent>
           <TabsContent value="skills" className="flex flex-col gap-5">
-            <SettingsHeading title="技能系统" description="查看已安装技能、来源与可调用的工作流。" />
-            <SkillsView />
+            <SettingsHeading
+              title="技能系统"
+              description={skillsWorkspaceName ? `项目 ${skillsWorkspaceName} 可用的技能，以及全局已安装技能。` : '查看已安装技能、来源与可调用的工作流。'}
+            />
+            <SkillsView workspaceId={skillsWorkspaceId} workspaceName={skillsWorkspaceName} />
           </TabsContent>
           <TabsContent value="advanced" className="flex flex-col gap-5">
             <>

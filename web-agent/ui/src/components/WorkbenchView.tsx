@@ -32,7 +32,7 @@ import { ExperienceFindingsPanel } from './ExperienceFindingsPanel';
 interface Props {
   onSession: (id: string) => void;
   onAutomations: () => void;
-  onOpenWorkbench: () => void;
+  onOpenWorkbench?: () => void;
 }
 
 function ItemRow({
@@ -252,7 +252,7 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
               <RefreshCw data-icon="inline-start" />
               刷新
             </Button>
-            <Button variant="outline" onClick={onOpenWorkbench}>
+            <Button variant="outline" onClick={onOpenWorkbench} disabled={!onOpenWorkbench}>
               <ExternalLink data-icon="inline-start" />
               完整工作台
             </Button>
@@ -391,13 +391,14 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
           <Card>
             <CardHeader>
               <CardTitle>项目</CardTitle>
-              <CardDescription>当前工作区中的项目。</CardDescription>
+              <CardDescription>{onOpenWorkbench ? '工作台项目' : '完整工作台插件未运行'}</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-2">
               {summary!.projects.slice(0, 6).map((project) => (
                 <button
                   key={project.id}
                   type="button"
+                  disabled={!onOpenWorkbench}
                   className="flex items-center gap-2 rounded-md p-2 text-left hover:bg-muted"
                   onClick={onOpenWorkbench}
                 >
@@ -413,7 +414,7 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
             <CardHeader>
               <CardTitle>笔记</CardTitle>
               <CardDescription>最近记录的想法与资料。</CardDescription>
-              <Button variant="outline" onClick={onOpenWorkbench}>
+              <Button variant="outline" onClick={onOpenWorkbench} disabled={!onOpenWorkbench}>
                 管理项目与笔记
               </Button>
             </CardHeader>

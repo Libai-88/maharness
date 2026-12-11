@@ -1,18 +1,17 @@
 import type { Express, Request, Response, NextFunction } from 'express';
 import { mkdir, writeFile, rm } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { resolveInSandbox, isProtectedWritePath } from '../../kernel/sandbox';
-import { tenantSandboxRoot } from '../tenant-workspace';
 import { assertTenantStorage, invalidateTenantStorage, TenantStorageQuotaError } from '../tenant-quota';
 import { MATERIAL_MAX_BYTES, MaterialError } from '../materials';
-import { tenantIdOf, type RouteDeps } from './shared';
+import { requestWorkspace, tenantIdOf, type RouteDeps } from './shared';
 import type { DocumentService } from '../host/adapters/document';
 import type { OcrConfig } from '../host/adapters/document';
 
 export function registerMaterialRoutes(app: Express, deps: RouteDeps): void {
   const { kernel, store } = deps;
-  const workspace = (req: Request) => tenantSandboxRoot(kernel.config.get<string>('sandboxRoot', kernel.rootDir), tenantIdOf(req));
+  const workspace = (req: Request) => requestWorkspace(req, deps);
   const wrap = (fn: (req: Request, res: Response) => unknown) => (req: Request, res: Response, next: NextFunction) => {
     Promise.resolve()
       .then(() => fn(req, res))
@@ -72,11 +71,10 @@ export function registerMaterialRoutes(app: Express, deps: RouteDeps): void {
     '/api/materials/artifact',
     wrap((req, res) => {
       const run = store.runs.get(String(req.body?.runId), tenantIdOf(req));
-      if (!run || resolve(run.authorization.workspace) !== resolve(workspace(req)))
-        throw new MaterialError(409, 'WORKSPACE_CHANGED', '请切回生成此文件的工作区后打开');
+      if (!run) throw new MaterialError(404, 'ARTIFACT_NOT_FOUND', '任务文件不存在');
       const artifact = store.runs.artifacts(run.id).find((item) => item.id === req.body?.artifactId && item.kind === 'file');
       if (!artifact) throw new MaterialError(404, 'ARTIFACT_NOT_FOUND', '任务文件不存在');
-      const material = store.materials.register(tenantIdOf(req), workspace(req), artifact.ref, kernel.rootDir);
+      const material = store.materials.register(tenantIdOf(req), run.authorization.workspace, artifact.ref, kernel.rootDir);
       if (artifact.metadata?.version && artifact.metadata.version !== material.version)
         throw new MaterialError(409, 'FILE_VERSION_CONFLICT', '产物已被修改，请在文件视图选择当前版本');
       res.json(material);
@@ -138,7 +136,7 @@ export function registerMaterialRoutes(app: Express, deps: RouteDeps): void {
   );
   app.get(
     '/api/materials/:id',
-    wrap((req, res) => res.json(store.materials.get(String(req.params.id), tenantIdOf(req), workspace(req)))),
+    wrap((req, res) => res.json(store.materials.get(String(req.params.id), tenantIdOf(req)))),
   );
   app.get(
     '/api/materials/:id/content',
@@ -146,7 +144,7 @@ export function registerMaterialRoutes(app: Express, deps: RouteDeps): void {
       const { material, bytes } = store.materials.resolve(
         { id: String(req.params.id), version: String(req.query.version ?? '') },
         tenantIdOf(req),
-        workspace(req),
+        store.materials.get(String(req.params.id), tenantIdOf(req)).workspace,
         kernel.rootDir,
       );
       res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -162,7 +160,7 @@ export function registerMaterialRoutes(app: Express, deps: RouteDeps): void {
       const { material, bytes } = store.materials.resolve(
         { id: String(req.params.id), version: String(req.query.version ?? '') },
         tenantIdOf(req),
-        workspace(req),
+        store.materials.get(String(req.params.id), tenantIdOf(req)).workspace,
         kernel.rootDir,
       );
       const documents = kernel.plugins.resolveService('service:document') as DocumentService | undefined;

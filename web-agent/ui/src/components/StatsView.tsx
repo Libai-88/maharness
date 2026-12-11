@@ -89,10 +89,10 @@ export default function StatsView() {
         {
           title: 'L3 prompt 前缀',
           description: 'Provider KV cache 复用',
-          rate: cache.l3.realHits > 0 ? cache.l3.realRate : null,
+          rate: cache.l3.realTokens + cache.l3.realMissTokens > 0 ? cache.l3.realRate : null,
           hits: cache.l3.realHits,
           detail:
-            cache.l3.realHits > 0
+            cache.l3.realTokens + cache.l3.realMissTokens > 0
               ? `真实命中 ${format(cache.l3.realTokens)} tokens`
               : `暂无真实反馈 · 本地估算 ${format(cache.l3.tokens)} tokens`,
         },
@@ -168,16 +168,16 @@ export default function StatsView() {
               <div className="grid gap-4 md:grid-cols-2">
                 <Card>
                   <CardHeader>
-                    <CardDescription>综合缓存命中率</CardDescription>
+                    <CardDescription>L1 语义缓存命中率</CardDescription>
                     <CardTitle>
-                      <span className="text-2xl font-semibold tracking-[-0.035em] tabular-nums">{percent(cache.overall?.rate ?? 0)}</span>
+                      <span className="text-2xl font-semibold tracking-[-0.035em] tabular-nums">{cache.l1Enabled ? percent(cache.l1.rate) : '已关闭'}</span>
                     </CardTitle>
                     <CardAction>
                       <Badge variant="secondary">累计</Badge>
                     </CardAction>
                   </CardHeader>
                   <CardContent>
-                    <Progress value={cache.overall?.rate ?? 0} aria-label="综合缓存命中率" />
+                    {cache.l1Enabled && <Progress value={cache.l1.rate} aria-label="L1 语义缓存命中率" />}
                     <p className="mt-3 text-sm text-muted-foreground">
                       L1 {format(cache.l1.hits)} · L2 {format(cache.l2.hits)} · L3 本地估算 {format(cache.l3.hits)}
                     </p>
@@ -185,9 +185,9 @@ export default function StatsView() {
                 </Card>
                 <Card>
                   <CardHeader>
-                    <CardDescription>累计节省调用</CardDescription>
+                    <CardDescription>累计避免的调用</CardDescription>
                     <CardTitle>
-                      <span className="text-2xl font-semibold tracking-[-0.035em] tabular-nums">{format(cache.overall?.served ?? 0)}</span>
+                      <span className="text-2xl font-semibold tracking-[-0.035em] tabular-nums">模型 {format(cache.l1.hits)} · 工具 {format(cache.l2.hits)}</span>
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
@@ -275,7 +275,7 @@ export default function StatsView() {
               </Card>
             )}
             {[
-              { title: '本次运行', description: '进程内累计', rows: processRows },
+              { title: '进程统计', description: '进程内累计', rows: processRows },
               { title: '上下文质量', description: '上下文管理与工具面诊断', rows: qualityRows },
             ].map((section) => (
               <Card key={section.title}>

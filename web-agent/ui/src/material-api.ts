@@ -52,14 +52,14 @@ export const materialApi = {
   capabilities: () => api<MaterialCapabilities>('/api/materials/capabilities'),
   configureOcr: (config: MaterialCapabilities['ocr']['config']) =>
     api('/api/document/ocr', { method: 'PUT', body: JSON.stringify(config) }),
-  register: (path: string) => api<Material>('/api/materials/register', { method: 'POST', body: JSON.stringify({ path }) }),
+  register: (path: string, session?: string, workspaceId?: string) => api<Material>(`/api/materials/register${session ? `?session=${encodeURIComponent(session)}` : workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''}`, { method: 'POST', body: JSON.stringify({ path }) }),
   artifact: (runId: string, artifactId: string) =>
     api<Material>('/api/materials/artifact', { method: 'POST', body: JSON.stringify({ runId, artifactId }) }),
   get: (id: string) => api<Material>(`/api/materials/${encodeURIComponent(id)}`),
-  async upload(file: File) {
+  async upload(file: File, session?: string, workspaceId?: string) {
     if (file.size > 20 * 1024 * 1024) throw new Error('单文件不能超过 20 MB');
     const response = await checked(
-      await fetch(`/api/materials/import?name=${encodeURIComponent(file.name)}`, {
+      await fetch(`/api/materials/import?name=${encodeURIComponent(file.name)}${session ? `&session=${encodeURIComponent(session)}` : workspaceId ? `&workspaceId=${encodeURIComponent(workspaceId)}` : ''}`, {
         method: 'POST',
         headers: { ...authHeaders('POST'), 'Content-Type': 'application/octet-stream' },
         body: file,

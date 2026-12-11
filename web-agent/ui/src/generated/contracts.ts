@@ -12,6 +12,7 @@
 
 /** 会话行（/api/sessions，含侧栏派生摘要字段）。 */
 export interface Session {
+  workspace?: string;
   id: string;
   /** 会话所属租户（默认 default；单用户模式不改变现有行为） */
   tenantId?: string;

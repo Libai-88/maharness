@@ -14,8 +14,8 @@
  * /switch 会对**已登记**路径复检，正是为了兜住修复前就已入库的危险行。
  */
 import type { Express } from 'express';
-import { existsSync, statSync } from 'node:fs';
-import { dirname, parse, relative, resolve, sep } from 'node:path';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join, parse, relative, resolve, sep } from 'node:path';
 import * as os from 'node:os';
 import type { RouteDeps } from './shared';
 
@@ -115,12 +115,12 @@ export function assessWorkspaceRoot(rawPath: string): WorkspaceRootVerdict {
   const rel = relative(parse(abs).root, abs);
   const segs = rel.split(/[\\/]+/).filter(Boolean);
   const last = segs[segs.length - 1] ?? '';
-  if (!segs.length || last.length < 2 || abs.length < 4) {
+  if (segs.length <= 1 && (last.length < 2 || abs.length < 4)) {
     return {
       ok: false,
       rule: 'too-shallow',
       message:
-        `拒绝：工作区路径过浅或过短（${abs}）——目录名至少 2 个字符，` + '且不能只是盘符根/根目录下的一层单字符名。请选一个具体的项目目录。',
+        `拒绝：工作区路径过浅或过短（${abs}）。请选一个具体的项目目录。`,
     };
   }
   return { ok: true };
@@ -134,12 +134,30 @@ export function isSafeWorkspaceRoot(p: string): boolean {
 export function registerWorkspaceRoutes(app: Express, deps: RouteDeps): void {
   const { kernel, store } = deps;
 
+  app.post('/api/workspaces/folders', (req, res) => {
+    if (process.env.MAHARNESS_MODE === 'remote') {
+      return res.status(403).json({ error: '远程部署请使用服务器上的绝对路径' });
+    }
+    const path = resolve(typeof req.body?.path === 'string' ? req.body.path : os.homedir());
+    try {
+      const includeHidden = req.body?.includeHidden === true;
+      const folders = readdirSync(path, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && (includeHidden || !entry.name.startsWith('.')))
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((entry) => ({ name: entry.name, path: join(path, entry.name) }));
+      res.json({ path, parent: dirname(path), folders, selectable: isSafeWorkspaceRoot(path) });
+    } catch {
+      res.status(400).json({ error: '无法打开文件夹' });
+    }
+  });
+
   app.get('/api/workspaces', (_req, res) => {
     const current = resolve(kernel.config.get<string>('sandboxRoot', kernel.rootDir));
     res.json(
       store.listWorkspaces().map((w) => ({
         id: w.id,
         path: w.path,
+        name: w.name,
         current: resolve(w.path) === current,
         // A6-2：修复前就可能登记过盘符根/家目录；这里如实标出，前端可禁用切换并提示删除
         dangerous: !isSafeWorkspaceRoot(w.path),
@@ -155,8 +173,9 @@ export function registerWorkspaceRoutes(app: Express, deps: RouteDeps): void {
     const verdict = assessWorkspaceRoot(abs);
     if (!verdict.ok) return res.status(400).json({ error: verdict.message, rule: verdict.rule });
     if (!existsSync(abs) || !statSync(abs).isDirectory()) return res.status(400).json({ error: '目录不存在或不是目录' });
-    const row = store.addWorkspace(abs);
-    res.json({ id: row.id, path: row.path });
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 100) : undefined;
+    const row = store.addWorkspace(abs, name);
+    res.json({ ...row, current: canonical(abs) === canonical(kernel.config.get<string>('sandboxRoot', kernel.rootDir)) });
   });
 
   app.delete('/api/workspaces/:id', (req, res) => {

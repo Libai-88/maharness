@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 17,
+  "schemaVersion": 18,
   "minSupportedVersion": 15,
   "migrations": [
     {
@@ -19,6 +19,12 @@
       "file": "003_v17_view.sql",
       "description": "one optional generative UI view per assistant message",
       "sha256": "9e6dd02c8fe97716e1f6555ccdaef790011412bfb63d21b6d1bfb13cf63a4ce2"
+    },
+    {
+      "version": 18,
+      "file": "004_v18_workspace.sql",
+      "description": "project names and session workspaces",
+      "sha256": "a0462b33989da8ea599818ada4fce4df36d27cfd6132216f250c3bc15263b5e1"
     }
   ]
 }

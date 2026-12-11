@@ -72,6 +72,7 @@ export const BUILTIN_TABS: TabDef[] = [
 ];
 
 interface Props {
+  projectPicker?: React.ReactNode;
   sessions: Session[];
   activeId: string | null;
   activeTab: MainTab;
@@ -102,6 +103,7 @@ function loadReads(): Record<string, number> {
 }
 
 export default memo(function Sidebar({
+  projectPicker,
   sessions,
   activeId,
   activeTab,
@@ -375,6 +377,7 @@ export default memo(function Sidebar({
 
         <SidebarGroup>
           <SidebarGroupLabel>对话</SidebarGroupLabel>
+          {projectPicker}
           <div className="flex gap-2 px-3 pb-2">
             <Button
               variant="secondary"

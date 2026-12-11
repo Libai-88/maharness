@@ -52,6 +52,11 @@ const StatsView = lazy(() => import('./StatsView'));
 const SettingsView = lazy(() => import('./SettingsView'));
 
 interface Props {
+  projectPicker?: React.ReactNode;
+  projectName?: string;
+  skillsWorkspaceId?: string;
+  skillsWorkspaceName?: string;
+  onSelectProject: (id: string) => void;
   currentRun: RunInfo | null;
   onFrameworkTask: (id: string, message: string) => void;
   onNewTask: (message: string) => Promise<void>;
@@ -167,6 +172,10 @@ export default function AppView(props: Props) {
   const [pendingFile, setPendingFile] = useState<{ material: Material; quote?: string }>();
   const [viewing, setViewing] = useState<{ material: Material; block?: string; page?: number }>();
   const handleUseMaterial = (material: Material, quote?: string) => {
+    if (!activeId || (currentSession?.workspace && currentSession.workspace !== material.workspace)) {
+      toast.error('请打开此文件所属项目的会话后再添加附件');
+      return;
+    }
     setPendingFile({ material, quote });
     setViewing(undefined);
     props.onActiveTabChange('chat');
@@ -216,6 +225,7 @@ export default function AppView(props: Props) {
         style={{ '--sidebar-width': '264px', '--sidebar-width-icon': '48px' } as React.CSSProperties}
       >
         <Sidebar
+          projectPicker={props.projectPicker}
           sessions={sessions}
           activeId={activeId}
           activeTab={activeTab}
@@ -244,6 +254,7 @@ export default function AppView(props: Props) {
                   <div className="truncate text-[15px] leading-tight font-medium tracking-[-0.01em]">
                     {currentSession?.title ?? '新会话'}
                   </div>
+                  {currentSession?.workspace && <div className="truncate text-xs text-muted-foreground" title={currentSession.workspace}>{props.projectName ?? currentSession.workspace}</div>}
                   <div className="mt-1 flex items-center gap-1.5 text-[12px] leading-4 text-muted-foreground">
                     <span
                       className={cn('size-1.5 rounded-full', liveState === 'down' ? 'bg-destructive' : 'bg-[var(--brand-secondary)]')}
@@ -333,6 +344,8 @@ export default function AppView(props: Props) {
             <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden" key={settingsOpen ? 'settings' : activeTab}>
               {settingsOpen ? (
                 <SettingsView
+                  skillsWorkspaceId={props.skillsWorkspaceId}
+                  skillsWorkspaceName={props.skillsWorkspaceName}
                   onStartTask={() => {
                     props.onSettingsOpenChange(false);
                     props.onActiveTabChange('chat');
@@ -449,12 +462,18 @@ export default function AppView(props: Props) {
               ) : activeTab === 'runs' ? (
                 <RunsView onSession={(id) => props.onSelectSession(id)} />
               ) : activeTab === 'files' ? (
-                <FilesView onFrameworkTask={props.onFrameworkTask} onUseMaterial={handleUseMaterial} />
+                <FilesView
+                  sessionId={activeId ?? undefined}
+                  sessionWorkspace={currentSession?.workspace}
+                  onSelectProject={props.onSelectProject}
+                  onFrameworkTask={props.onFrameworkTask}
+                  onUseMaterial={handleUseMaterial}
+                />
               ) : activeTab === 'workbench' ? (
                 <WorkbenchView
                   onSession={props.onSelectSession}
                   onAutomations={() => props.onTab('automations')}
-                  onOpenWorkbench={() => props.onTab(workbenchTabKey ?? 'workbench')}
+                  onOpenWorkbench={workbenchTabKey ? () => props.onTab(workbenchTabKey) : undefined}
                 />
               ) : activeTab === 'automations' ? (
                 <AutomationsView onSession={props.onSelectSession} />

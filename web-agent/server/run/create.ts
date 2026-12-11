@@ -263,7 +263,7 @@ export function createRun(host: Host, session: Session, input: CreateRunInput): 
   if (prior) return prior;
   guardSession(host, tenantId, session);
   const provider = guardQuota(host, tenantId, session, input);
-  const workspace = input.authorization?.workspace ?? input.frameworkChange?.workspace ?? host.env.workspace(tenantId);
+  const workspace = input.authorization?.workspace ?? input.frameworkChange?.workspace ?? session.workspace ?? host.env.workspace(tenantId);
   const rework = loadRework(host, input, tenantId, session, workspace);
   const materials = host.env.store.materials.validate(input.materials, tenantId, workspace, host.env.projectRoot ?? workspace);
   const permission = host.env.store.runs.permission(tenantId, workspace);

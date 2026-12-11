@@ -2,15 +2,15 @@
  * server/routes/skills.ts —— Skills 管理（发现源/市场安装/GitHub 锁文件同步/用量台账）
  */
 import type { Express } from 'express';
-import { existsSync, readdirSync, readFileSync, mkdirSync, cpSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, mkdirSync, cpSync, rmSync, realpathSync, lstatSync, mkdtempSync, renameSync } from 'node:fs';
+import { basename, isAbsolute, join } from 'node:path';
 import type { RouteDeps } from './shared';
 import { readLockFile, installSkill, validateLockFile } from '../../kernel/skillsSync';
 import { parseFrontMatter, fmString } from '../../kernel/frontmatter';
 import type { SkillSource } from '../host/adapters/skills';
 
 interface SkillsService {
-  list: () => {
+  list: (workspace?: string) => {
     name: string;
     description: string;
     source: string;
@@ -27,7 +27,7 @@ interface SkillsService {
     contractWarnings?: string[];
   }[];
   get: (n: string) => { ok: boolean; content?: string; error?: string };
-  readBySource?: (source: SkillSource, name: string) => string | null;
+  readBySource?: (source: SkillSource, name: string, workspace?: string) => string | null;
   usage?: () => Record<string, { indexShown: number; reads: number; bodyTokens: number; lastReadAt?: number }>;
   invalidateCache?: () => void;
 }
@@ -36,7 +36,7 @@ export function registerSkillRoutes(app: Express, deps: RouteDeps): void {
   const { kernel } = deps;
   const getSkillsService = (): SkillsService | undefined => kernel.plugins.resolveService('service:skills') as SkillsService | undefined;
   const marketDir = join(kernel.rootDir, 'market');
-  const userSkillsDir = join(kernel.rootDir, 'data', 'skills');
+  const userSkillsDir = join(kernel.paths.data, 'skills');
 
   const descOf = (dir: string): string => {
     try {
@@ -48,7 +48,10 @@ export function registerSkillRoutes(app: Express, deps: RouteDeps): void {
   };
 
   app.get('/api/skills', (_req, res) => {
-    const installed = getSkillsService()?.list() ?? [];
+    const workspaceId = _req.query.workspaceId;
+    const project = typeof workspaceId === 'string' ? deps.store.listWorkspaces().find((entry) => entry.id === workspaceId) : undefined;
+    if (workspaceId !== undefined && !project) return res.status(404).json({ error: '项目不存在' });
+    const installed = getSkillsService()?.list(project?.path) ?? [];
     const market: { name: string; description: string }[] = [];
     if (existsSync(marketDir)) {
       for (const e of readdirSync(marketDir, { withFileTypes: true })) {
@@ -64,9 +67,12 @@ export function registerSkillRoutes(app: Express, deps: RouteDeps): void {
 
   // skills-lock.json（GitHub 源 + 哈希锁）：可同步项与本地状态
   app.get('/api/skills/lock', (_req, res) => {
+    const workspaceId = _req.query.workspaceId;
+    const project = typeof workspaceId === 'string' ? deps.store.listWorkspaces().find((entry) => entry.id === workspaceId) : undefined;
+    if (workspaceId !== undefined && !project) return res.status(404).json({ error: '项目不存在' });
     const { file, data, error } = readLockFile(kernel.rootDir);
     const validation = data ? validateLockFile(data) : undefined;
-    const installed = new Set((getSkillsService()?.list() ?? []).map((s) => s.name));
+    const installed = new Set((getSkillsService()?.list(project?.path) ?? []).map((s) => s.name));
     const skills = Object.entries(data?.skills ?? {}).map(([name, e]) => ({
       name,
       source: e.source,
@@ -134,6 +140,41 @@ export function registerSkillRoutes(app: Express, deps: RouteDeps): void {
     res.json({ ok: true, name });
   });
 
+  app.post('/api/skills/import', (req, res) => {
+    const path = typeof req.body?.path === 'string' ? req.body.path.trim() : '';
+    if (process.env.MAHARNESS_MODE === 'remote' || !isAbsolute(path)) {
+      return res.status(400).json({ error: '请选择本机技能文件夹' });
+    }
+    const service = getSkillsService();
+    if (!service?.invalidateCache) return res.status(503).json({ error: '技能系统未运行' });
+    let staging: string | undefined;
+    try {
+      const source = realpathSync(path);
+      const guide = join(source, 'SKILL.md');
+      if (!lstatSync(guide).isFile()) throw new Error('文件夹必须包含 SKILL.md');
+      const meta = parseFrontMatter(readFileSync(guide, 'utf8'));
+      const name = fmString(meta.data, 'name') || basename(source);
+      if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error('技能名称仅支持字母、数字、连字符和下划线');
+      const destination = join(userSkillsDir, name);
+      if (existsSync(destination)) throw new Error(`技能已安装: ${name}`);
+      mkdirSync(userSkillsDir, { recursive: true });
+      staging = mkdtempSync(join(kernel.paths.data, 'skill-import-'));
+      const staged = join(staging, name);
+      cpSync(source, staged, { recursive: true, filter: (entry) => {
+        const info = lstatSync(entry);
+        if (!info.isFile() && !info.isDirectory()) throw new Error('技能文件夹必须由普通文件和目录组成');
+        return true;
+      } });
+      renameSync(staged, destination);
+      service.invalidateCache();
+      return res.json({ ok: true, name });
+    } catch (error) {
+      return res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+    } finally {
+      if (staging) rmSync(staging, { recursive: true, force: true });
+    }
+  });
+
   app.post('/api/skills/:name/uninstall', async (req, res) => {
     const name = String(req.params.name).replace(/[^a-zA-Z0-9_-]/g, '');
     const dest = join(userSkillsDir, name);
@@ -147,8 +188,11 @@ export function registerSkillRoutes(app: Express, deps: RouteDeps): void {
   app.get('/api/skills/:source/:name/read', (req, res) => {
     const source = String(req.params.source) as SkillSource;
     const name = String(req.params.name).replace(/[^a-zA-Z0-9_-]/g, '');
+    const workspaceId = req.query.workspaceId;
+    const project = typeof workspaceId === 'string' ? deps.store.listWorkspaces().find((entry) => entry.id === workspaceId) : undefined;
+    if (workspaceId !== undefined && !project) return res.status(404).json({ error: '项目不存在' });
     const svc = getSkillsService();
-    const content = svc?.readBySource ? svc.readBySource(source, name) : null;
+    const content = svc?.readBySource ? svc.readBySource(source, name, project?.path) : null;
     if (content !== null) return res.json({ name, content });
     // 兜底：老式按来源目录直读（服务未提供 readBySource 时）
     const dir =

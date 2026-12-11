@@ -4,18 +4,16 @@
  * isProtectedWritePath / isDeniedReadPath 契约：.env / data/ 读拒；
  * kernel/、core/chat/ 写拒；AGENT_ALLOW_CORE_EDIT=1 放行。
  */
-import type { Express } from 'express';
+import type { Express, Request } from 'express';
 import { statSync, readdirSync, existsSync, writeFileSync, mkdirSync, type Dirent } from 'node:fs';
 import { resolve, relative, join } from 'node:path';
 import { resolveInSandbox, readTextSmart, isProtectedWritePath, isDeniedReadPath } from '../../kernel/sandbox';
-import { openInExplorer, tenantIdOf, type RouteDeps } from './shared';
-import { tenantSandboxRoot } from '../tenant-workspace';
+import { openInExplorer, requestWorkspace, tenantIdOf, type RouteDeps } from './shared';
 import { assertTenantStorage, invalidateTenantStorage, TenantStorageQuotaError } from '../tenant-quota';
 
 export function registerFileRoutes(app: Express, deps: RouteDeps): void {
   const { kernel, store } = deps;
-  const sandboxOf = (req: { headers: Record<string, string | string[] | undefined> }): string =>
-    tenantSandboxRoot(kernel.config.get<string>('sandboxRoot', kernel.rootDir), tenantIdOf(req));
+  const sandboxOf = (req: Request): string => requestWorkspace(req, deps);
 
   /** 文件树（单层，前端懒加载展开；忽略噪音目录） */
   const TREE_IGNORE = new Set(['node_modules', '.git', 'dist', 'data', '.dsh', '.idea', '__pycache__', 'coverage']);

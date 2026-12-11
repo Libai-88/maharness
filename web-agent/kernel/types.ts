@@ -619,6 +619,7 @@ export interface ContextDef {
     scratchpad: Record<string, unknown>;
     sessionId?: string;
     tenantId?: string;
+    sandboxRoot?: string;
   }): string | ContextContribution | null;
 }
 
@@ -994,6 +995,7 @@ export interface CacheStats {
 // ============ 会话/消息（数据模型） ============
 
 export interface Session {
+  workspace?: string;
   id: string;
   /** 会话所属租户（默认 default；单用户模式不改变现有行为） */
   tenantId?: string;

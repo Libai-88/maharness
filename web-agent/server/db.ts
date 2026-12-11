@@ -383,7 +383,7 @@ export class Store {
   }
 
   /** 数据库 schema 当前版本；结构变更必须追加不可变迁移文件并同步 manifest。 */
-  static readonly DB_SCHEMA_VERSION = 17;
+  static readonly DB_SCHEMA_VERSION = 18;
   /** 启动备份保留份数（data/backups/ 下最多保留多少份） */
   static readonly BACKUP_KEEP = 7;
 
@@ -1031,8 +1031,8 @@ export class Store {
     return this.sessionRepo.getSession(id, tenantId);
   }
 
-  createSession(model: string, provider = '', tenantId = 'default'): Session {
-    return this.sessionRepo.createSession(model, provider, tenantId);
+  createSession(model: string, provider = '', tenantId = 'default', workspace?: string): Session {
+    return this.sessionRepo.createSession(model, provider, tenantId, workspace);
   }
 
   updateSession(
@@ -1077,20 +1077,25 @@ export class Store {
 
   // ---------- workspaces ----------
 
-  listWorkspaces(): { id: string; path: string; createdAt: number }[] {
-    return this.db.prepare('SELECT id, path, created_at AS createdAt FROM workspaces ORDER BY created_at ASC').all() as {
+  listWorkspaces(): { id: string; path: string; name: string | null; createdAt: number }[] {
+    return this.db.prepare('SELECT id, path, name, created_at AS createdAt FROM workspaces ORDER BY created_at ASC').all() as {
       id: string;
       path: string;
+      name: string | null;
       createdAt: number;
     }[];
   }
 
-  addWorkspace(path: string): { id: string; path: string; createdAt: number } {
+  addWorkspace(path: string, name?: string): ReturnType<Store['listWorkspaces']>[number] {
     const existing = this.db.prepare('SELECT id FROM workspaces WHERE path = ?').get(path) as { id: string } | undefined;
-    if (existing) return this.listWorkspaces().find((w) => w.id === existing.id)!;
+    if (existing) {
+      if (name) this.db.prepare('UPDATE workspaces SET name = ? WHERE id = ?').run(name, existing.id);
+      return this.listWorkspaces().find((w) => w.id === existing.id)!;
+    }
     const id = randomUUID();
-    this.db.prepare('INSERT INTO workspaces (id, path, created_at) VALUES (?,?,?)').run(id, path, Date.now());
-    return { id, path, createdAt: Date.now() };
+    const createdAt = Date.now();
+    this.db.prepare('INSERT INTO workspaces (id, path, created_at, name) VALUES (?,?,?,?)').run(id, path, createdAt, name ?? null);
+    return { id, path, name: name ?? null, createdAt };
   }
 
   removeWorkspace(id: string): boolean {

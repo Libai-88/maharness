@@ -1,14 +1,11 @@
 /**
  * server/routes/git.ts —— Git（沙箱仓库状态 / 提交 / 推送）
  */
-import type { Express } from 'express';
-import { gitIn, tenantIdOf, type RouteDeps } from './shared';
-import { tenantSandboxRoot } from '../tenant-workspace';
+import type { Express, Request } from 'express';
+import { gitIn, requestWorkspace, type RouteDeps } from './shared';
 
 export function registerGitRoutes(app: Express, deps: RouteDeps): void {
-  const { kernel } = deps;
-  const sandboxOf = (req: { headers: Record<string, string | string[] | undefined> }): string =>
-    tenantSandboxRoot(kernel.config.get<string>('sandboxRoot', kernel.rootDir), tenantIdOf(req));
+  const sandboxOf = (req: Request): string => requestWorkspace(req, deps);
 
   app.get('/api/git/status', async (req, res) => {
     try {
