@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 20,
+  "schemaVersion": 21,
   "minSupportedVersion": 15,
   "migrations": [
     {
@@ -37,6 +37,12 @@
       "file": "006_v20_workspace_integrity.sql",
       "description": "deduplicate workspace paths and enforce a unique path key",
       "sha256": "866e2b0aba11a6a374e5dfbaab1260da43560dcb41542aceff3aa438781fdae4"
+    },
+    {
+      "version": 21,
+      "file": "007_v21_session_scope_index.sql",
+      "description": "workspace-scoped session pagination index",
+      "sha256": "12487b3bb3bb21f93188b812a9fc31e722018a95233be602e1c1fdd7774a2d60"
     }
   ]
 }

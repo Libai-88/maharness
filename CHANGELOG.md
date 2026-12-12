@@ -10,6 +10,7 @@
 
 - `sessions.workspace_id`（schema v19）作为稳定的项目身份；`workspace` 保留为兼容绝对路径。迁移按项目路径与团队 `.tenants` 子目录回填。
 - schema v20：合并等价 `workspaces.path`（分隔符/尾斜杠/大小写）并迁走会话引用，再建唯一索引；删除仍有会话的工作区默认 409，`force=1` 解绑后删除。
+- schema v21：新增项目会话分页索引 `idx_sessions_tenant_workspace_updated(tenant_id, workspace_id, updated_at DESC)`，项目分页先按租户+工作区过滤；“全部工作区”继续使用 `idx_sessions_tenant`。
 - 工作区显示名统一：登记名优先，团队 `.tenants` 回退父目录名；UI 入口统一改称“工作区”，完整路径只作为 `title`。
 - 技能扫描 LRU（默认 32 个工作区）与 realpath/大小写去重；技能列表、lock、read 统一使用团队租户工作区。
 - 技能导入配额：默认 2000 文件 / 20MB，可用 `MAHARNESS_SKILL_IMPORT_MAX_FILES` / `_BYTES` 覆盖；支持取消，超限 413、取消 499。

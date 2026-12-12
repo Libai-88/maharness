@@ -144,6 +144,12 @@
 - 改动：`loadAll` 在 `hydrateProjects` 后，若初始会话带 `workspaceId`，显式调用 `switchSessionScope` 补拉该项目分页；当前会话由 `withActiveSession` 保留，不会因换 scope 丢失。
 - 验证：新增 E2E“首屏自动定位项目时按该项目补拉分页”；`session-pagination` + `project-picker` 7/7，UI typecheck 与 `check:complexity` 通过。
 
+### 5.6 P4.5（项目分页索引）
+
+- 现象：schema 20 只有 `sessions(workspace_id)` 单列索引；项目分页查询 `WHERE tenant_id = ? AND workspace_id = ? ORDER BY pinned DESC, updated_at DESC` 仍要过滤租户并临时排序。
+- 改动：新增 v21 迁移 `007_v21_session_scope_index.sql`，建立 `idx_sessions_tenant_workspace_updated(tenant_id, workspace_id, updated_at DESC)`；“全部工作区”继续使用 `idx_sessions_tenant`。手工 `EXPLAIN QUERY PLAN` 已确认项目查询使用新索引做过滤。
+- 验证：`db.spec.ts` 35/35；迁移清单从 15 连续到 21，checksum、重开幂等、旧库升级和索引存在性均有断言。
+
 
 ## 6. 建议提交顺序
 
@@ -159,4 +165,4 @@
 - 已提交并推送 P1/P2 的 3 个提交（`85ca478` / `aa0296a` / `2c29a94`），远端 `maharness` 已由 `gh api` 核对到 `2c29a94`。
 - 全量单测与选定 E2E 已在 Windows 本机复跑；未在 Linux 本机复跑，Linux 结论仍待 GitHub Actions 复核。
 - 未重跑完整 66 条 E2E；`bubble-menu.spec.ts` 的 `download.path: canceled` 已在 `2507c24` 复现，属 Playwright 1.63 环境既存问题。
-- 真实库 `web-agent/data/agent.db` 已执行到 schema 20，`db:verify` 无 checksum 不匹配。
+- 真实库 `web-agent/data/agent.db` 已执行到 schema 21，`db:verify` 无 checksum 不匹配。

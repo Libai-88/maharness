@@ -6,7 +6,7 @@
 
 **能力默认是插件，但内核、宿主服务与 UI 不是插件。** 内核只保留 Agent 运行所需的契约、跨插件机制与进程级状态；其余能力通过 core / plugins 提供，持久 Run/租户事实由 host service 持有。三者边界见 [框架宪章](web-agent/docs/FRAMEWORK-CHARTER.md)。
 
-- 实现与使用文档：[web-agent/](web-agent/) · 当前版本 `0.2.0`（插件 API 3.0.0，数据库 schema 20）
+- 实现与使用文档：[web-agent/](web-agent/) · 当前版本 `0.2.0`（插件 API 3.0.0，数据库 schema 21）
 - 开发交接与验收状态：[HANDOFF.md](HANDOFF.md) · 更新日志：[CHANGELOG.md](CHANGELOG.md)
 - 生成式 UI P2.1 进展：[进展备忘](plan/genui-p2.1-status-2026-12-10.md) · [路线](plan/generative-ui-v1.md) · [常驻 ADR](plan/genui-tool-surface-adr.md)
 - 文件、Office 与学习工作流：[办公与学习工作台](web-agent/docs/WORKBENCH.md)

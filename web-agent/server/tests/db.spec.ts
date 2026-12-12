@@ -47,7 +47,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
     assert.equal(minSupportedVersion, 15);
     assert.deepEqual(
       migrations.map((entry) => entry.version),
-      [15, 16, 17, 18, 19, 20],
+      [15, 16, 17, 18, 19, 20, 21],
     );
     for (const entry of migrations) {
       assert.equal(fileChecksum(entry), entry.sha256, `migration ${entry.file} checksum drifted; published migrations are immutable`);
@@ -71,12 +71,13 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         ALTER TABLE messages DROP COLUMN view_json;
         ALTER TABLE sessions DROP COLUMN workspace;
         DROP INDEX IF EXISTS sessions_workspace_id;
+        DROP INDEX IF EXISTS idx_sessions_tenant_workspace_updated;
         ALTER TABLE sessions DROP COLUMN workspace_id;
         ALTER TABLE workspaces DROP COLUMN name;`);
       raw.close();
       const upgraded = new Store(path);
       try {
-        assert.equal(upgraded.schemaVersion, 20);
+        assert.equal(upgraded.schemaVersion, 21);
         assert.equal(upgraded.listSessions()[0]?.id, session.id);
       } finally {
         upgraded.close();
@@ -89,13 +90,16 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         }[];
         assert.deepEqual(
           rows.map((row) => row.version),
-          [15, 16, 17, 18, 19, 20],
+          [15, 16, 17, 18, 19, 20, 21],
         );
         assert.equal(rows[1]!.name, '002_v16.sql');
         assert.equal(rows[2]!.name, '003_v17_view.sql');
         assert.equal(rows[3]!.name, '004_v18_workspace.sql');
         assert.equal(rows[4]!.name, '005_v19_session_workspace_id.sql');
         assert.equal(rows[5]!.name, '006_v20_workspace_integrity.sql');
+        assert.equal(rows[6]!.name, '007_v21_session_scope_index.sql');
+        const sessionIndexes = verified.prepare("PRAGMA index_list('sessions')").all() as { name: string }[];
+        assert.ok(sessionIndexes.some((index) => index.name === 'idx_sessions_tenant_workspace_updated'));
         const columns = verified.prepare('PRAGMA table_info(organization_society_tasks_v1)').all() as { name: string }[];
         assert.ok(columns.some((column) => column.name === 'capability_source'));
         assert.ok(columns.some((column) => column.name === 'team_mode'));
@@ -106,7 +110,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
       }
       const reopened = new Store(path);
       try {
-        assert.equal(reopened.schemaVersion, 20);
+        assert.equal(reopened.schemaVersion, 21);
       } finally {
         reopened.close();
       }
@@ -134,6 +138,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         ALTER TABLE messages DROP COLUMN view_json;
         ALTER TABLE sessions DROP COLUMN workspace;
         DROP INDEX IF EXISTS sessions_workspace_id;
+        DROP INDEX IF EXISTS idx_sessions_tenant_workspace_updated;
         ALTER TABLE sessions DROP COLUMN workspace_id;
         ALTER TABLE workspaces DROP COLUMN name;`);
       raw
@@ -144,7 +149,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
 
       const upgraded = new Store(path);
       try {
-        assert.equal(upgraded.schemaVersion, 20);
+        assert.equal(upgraded.schemaVersion, 21);
         assert.equal(upgraded.listSessions()[0]?.workspace, root);
         assert.equal(upgraded.listMessages(session.id)[0]?.content, '历史答复');
         upgraded.addMessage({
@@ -188,6 +193,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
       const raw = new Database(path);
       raw.exec(`DELETE FROM schema_migrations WHERE version >= 19;
         DROP INDEX IF EXISTS sessions_workspace_id;
+        DROP INDEX IF EXISTS idx_sessions_tenant_workspace_updated;
         ALTER TABLE sessions DROP COLUMN workspace_id;
         PRAGMA user_version = 18;`);
       raw.close();
@@ -217,7 +223,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
 
       const raw = new Database(path);
       raw.exec(`DROP INDEX IF EXISTS idx_workspaces_path_key;
-        DELETE FROM schema_migrations WHERE version = 20;
+        DELETE FROM schema_migrations WHERE version >= 20;
         PRAGMA user_version = 19;`);
       raw
         .prepare('INSERT INTO workspaces (id, path, created_at, name) VALUES (?,?,?,?)')
@@ -227,7 +233,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
 
       const upgraded = new Store(path);
       try {
-        assert.equal(upgraded.schemaVersion, 20);
+        assert.equal(upgraded.schemaVersion, 21);
         assert.equal(upgraded.listWorkspaces().length, 1, '等价路径只保留最早一行');
         assert.equal(upgraded.getSession(session.id)?.workspaceId, project.id, '会话引用应迁到保留项');
         const raw = new Database(path);
