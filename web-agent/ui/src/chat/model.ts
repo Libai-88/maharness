@@ -129,6 +129,23 @@ function buildParts(message: ChatMessage, statusText?: string | null): ChatPart[
   return parts;
 }
 
+export function anchorMessageId(message: ChatMessage): string {
+  return message.sourceIds?.at(-1) ?? message.id;
+}
+
+/** 把搜索结果里的原始行 id 映射到界面气泡的滚动锚点。 */
+export function resolveAnchorMessageId(timeline: ChatTimelineItem[], messageId?: string | null): string | null {
+  if (!messageId) return null;
+  for (const item of timeline) {
+    if (item.kind !== 'turn') continue;
+    if (item.user?.id === messageId) return item.user.id;
+    for (const run of item.runs) {
+      if (run.message.id === messageId || run.message.sourceIds?.includes(messageId)) return anchorMessageId(run.message);
+    }
+  }
+  return null;
+}
+
 export function buildChatTimeline(messages: ChatMessage[], statusText?: string | null): ChatTimelineItem[] {
   const timeline: ChatTimelineItem[] = [];
   const nodes = withJoins(messages);

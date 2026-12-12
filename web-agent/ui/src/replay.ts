@@ -58,6 +58,19 @@ function applyReplyMetadata(b: ChatMessage, m: Message): void {
   b.ts = m.createdAt;
 }
 
+function flushBubble(out: ChatMessage[], run: { cur: ChatMessage | null }): void {
+  const b = run.cur;
+  run.cur = null;
+  if (!b) return;
+  const hasBody = b.content.trim().length > 0;
+  const hasCards = (b.tools?.length ?? 0) > 0;
+  const hasNarration = (b.narration?.length ?? 0) > 0;
+  const hasThink = !!b.reasoning?.trim();
+  // 什么都没有的空壳 → 丢掉（这就是那条"空气泡"）
+  if (!hasBody && !hasCards && !hasNarration && !hasThink && b.view === undefined) return;
+  out.push(b);
+}
+
 export function replayMessages(rows: Message[]): ChatMessage[] {
   const out: ChatMessage[] = [];
   // 当前正在折叠的"办事中"气泡。用 holder 承载（而不是裸 let）：
@@ -65,22 +78,20 @@ export function replayMessages(rows: Message[]): ChatMessage[] {
   const run: { cur: ChatMessage | null } = { cur: null };
 
   const openBubble = (ts: number): ChatMessage => {
-    const b: ChatMessage = { id: `rb-${ts}-${out.length}`, role: 'assistant', content: '', streaming: false, tools: [], narration: [], ts };
+    const b: ChatMessage = {
+      id: `rb-${ts}-${out.length}`,
+      role: 'assistant',
+      content: '',
+      streaming: false,
+      tools: [],
+      narration: [],
+      sourceIds: [],
+      ts,
+    };
     run.cur = b;
     return b;
   };
-  const flush = () => {
-    const b = run.cur;
-    run.cur = null;
-    if (!b) return;
-    const hasBody = b.content.trim().length > 0;
-    const hasCards = (b.tools?.length ?? 0) > 0;
-    const hasNarration = (b.narration?.length ?? 0) > 0;
-    const hasThink = !!b.reasoning?.trim();
-    // 什么都没有的空壳 → 丢掉（这就是那条"空气泡"）
-    if (!hasBody && !hasCards && !hasNarration && !hasThink && b.view === undefined) return;
-    out.push(b);
-  };
+  const flush = () => flushBubble(out, run);
 
   for (const m of rows) {
     if (m.role === 'system') continue; // 内部注入（记忆/摘要/预警）不进对话
@@ -103,6 +114,7 @@ export function replayMessages(rows: Message[]): ChatMessage[] {
     // assistant
     if (isWorkingTurn(m)) {
       const b = run.cur ?? openBubble(m.createdAt);
+      b.sourceIds = [...(b.sourceIds ?? []), m.id];
       const text = (m.content ?? '').trim();
       if (text) b.narration = [...(b.narration ?? []), text];
       for (const tc of m.toolCalls ?? []) {
@@ -124,6 +136,7 @@ export function replayMessages(rows: Message[]): ChatMessage[] {
     }
     // 最终轮：正文归属当前气泡（没有气泡就自己立一条）
     const b = run.cur ?? openBubble(m.createdAt);
+    b.sourceIds = [...(b.sourceIds ?? []), m.id];
     b.content = m.content ?? '';
     b.reasoning = m.reasoning || undefined;
     applyReplyMetadata(b, m);

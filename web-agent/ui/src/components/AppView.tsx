@@ -141,6 +141,7 @@ export default function AppView(props: Props) {
           activeTab={activeTab}
           onTab={props.onTab}
           onSelect={props.onSelectSession}
+          onSelectSearchHit={props.onSelectSearchHit}
           onCreate={props.onCreateSession}
           onDelete={props.onDeleteSession}
           onArchive={props.onArchiveSession}
@@ -267,6 +268,7 @@ export default function AppView(props: Props) {
                     <ChatView
                       initialMaterial={pendingFile}
                       onMaterialAttached={() => setPendingFile(undefined)}
+                      focusMessageId={props.focusMessageId}
                       runControls={
                         <>
                           {props.currentRun && (

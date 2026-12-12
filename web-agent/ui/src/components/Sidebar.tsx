@@ -3,6 +3,7 @@ import { Archive, ListChecks, MoreHorizontal, Pin, Plus, Settings, Trash2, X } f
 import BrandStroke from '@/brand/BrandStroke';
 import BrandWordmark from '@/brand/BrandWordmark';
 import type { Session } from '../types';
+import type { SessionSearchHit } from '../session-search-api';
 import { AGENT_NAME, APP_VERSION, chatTime, displayTitle, previewOf } from '../voice';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -44,7 +45,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-
 import { BUILTIN_TABS, type MainTab } from './sidebar-tabs';
 
 function SessionManageBar({
@@ -81,6 +81,7 @@ interface Props {
   activeTab: MainTab;
   onTab: (t: MainTab) => void;
   onSelect: (id: string) => void;
+  onSelectSearchHit?: (hit: SessionSearchHit) => void;
   onCreate: () => void;
   onDelete: (id: string) => void;
   onArchive: (id: string, archived: boolean) => void;
@@ -104,7 +105,6 @@ function loadReads(): Record<string, number> {
     return {};
   }
 }
-
 export default memo(function Sidebar({
   projectPicker,
   sessions,
@@ -115,6 +115,7 @@ export default memo(function Sidebar({
   activeTab,
   onTab,
   onSelect,
+  onSelectSearchHit,
   onCreate,
   onDelete,
   onArchive,
@@ -382,7 +383,7 @@ export default memo(function Sidebar({
 
         <SidebarGroup>
           <SidebarGroupLabel>对话</SidebarGroupLabel>
-          <SessionSearch onSelect={onSelect} />
+          <SessionSearch onSelect={(hit) => (onSelectSearchHit ?? ((item) => onSelect(item.sessionId)))(hit)} />
           {projectPicker}
           <div className="flex gap-2 px-3 pb-2">
             <Button

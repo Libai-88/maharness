@@ -188,5 +188,74 @@
 - 远端 `maharness` 已由 `git ls-remote` 核对到 `408e173`，P1/P3 的早先连接重置已恢复。
 - 全程只在 Windows 本机验证；按用户要求不再跟进 Linux 兼容或 Linux CI。
 - 已跑完整服务端测试 1,657 项（1,655 通过 / 2 跳过 / 0 失败）；搜索、分页、项目选择、聊天布局 E2E 37/37；`check:quality`、`check:complexity` 通过。
-- 未重跑完整 E2E；`bubble-menu.spec.ts` 的 `download.path: canceled` 属 Playwright 1.63 环境既存问题。
+- 已重跑完整 E2E 158 项：157 通过；唯一失败 `bubble-menu.spec.ts` 的 `download.path: canceled` 是 Playwright 1.63 / Windows 环境既存问题，与本轮改动无关。
 - 真实库 `web-agent/data/agent.db` 已执行到 schema 22，并回填 20 条搜索文档，`db:verify` 无 checksum 不匹配。
+
+## 8. 新候选（2026-12-13）
+
+> 本轮先落地 P1/P2.1/P2.2；P2.3/P2.4/P3 仍只做证据收集，不混入本次提交。
+
+### 8.0 落地状态（P1 + P2.1 + P2.2）
+
+- P1 搜索结果上下文：搜索响应复用列表 SQL 返回 `lastMsg/lastRole`，结果点击携带完整 `hit.session`；侧栏缺失会话先 seed 插入，再同步项目范围；聊天时间线把折叠后的原始消息 id 映射到气泡锚点，打开后滚动并高亮命中消息。
+- P1 时序修正：自动跟随搜索结果切项目时，`switchSessionScope(id, preserveActive)` 保留刚插入的 active 会话；显式切项目仍走原逻辑聚焦项目最新会话。否则分页刷新会把 active 会话丢掉，头部退回“新会话”。E2E 已锁定。
+- P2.1 多词搜索：`buildSearchMatch` 先按空白切词，再逐词规范化，词项间用 `AND`；显式中英文引号保留整段短语，中文无空格仍按整段短语，最多 8 个词。
+- P2.2 键盘与 a11y：搜索框改为 combobox/listbox 语义，支持上下键、Enter、Escape、`aria-activedescendant`；Tab 进入结果时不再立刻卸载浮层；hover 与键盘共用 activeIndex。
+- 可维护性：`SessionSearch` 拆出 controller hook；`ChatThread` 拆出 `TimelineMarker`；`replay` 抽出 `flushBubble`；分页 hook 抽出 `mergeSession` / `loadNextSessionPage`。未使用 `--update-baseline`，复杂度门禁通过。
+- 验证：`npm test` 1,659 项（1,657 通过 / 2 跳过 / 0 失败）；UI 单测 48/48；`npm run check:quality`、`check:complexity`、服务端与 UI typecheck、UI build 均通过；搜索 E2E 4/4；完整 E2E 157/158，唯一失败即上述 Playwright 下载环境问题。
+
+### 8.1 P1 搜索结果打开后上下文丢失
+
+- 证据：`SessionSearch.tsx` 点击结果只调用 `onPick(hit.sessionId)`，丢掉服务端已返回的 `messageId`；`App.selectSession` 只 `setActiveId`，没有把结果会话补进分页 `sessions`。临时 E2E 用“首屏没有的旧会话”命中搜索后，侧栏无选中项，头部显示“新会话”，项目名也丢失。
+- 影响：搜索的核心场景就是找首屏 50 条之外的历史会话；现在虽然消息能加载，但导航上下文是错的，用户无法判断自己在哪个项目/会话。
+- 动作：搜索结果向 App 传完整 hit；`selectSession` 遇到不在列表的 id 先 `sessionApi.get` 并插入；`useSessionScopeSync` 跟随补齐项目范围；`ChatThread` 按 `messageId` 滚动到命中消息并高亮。
+- 验收：新增 E2E：搜索命中首屏外会话 → 头部标题/项目正确、侧栏 active 正确、打开后定位到命中消息。
+
+### 8.2 P2 多词查询被当成“有序短语”
+
+- 证据：`buildSearchMatch` 把整个查询规范化后包成一个 FTS5 短语。实测同一内容“项目管理和排期”：查询“项目 管理”有命中，查询“管理 项目”为 0 命中；英文多词同样受词序影响。
+- 影响：用户输入多个关键词时召回不稳定，容易被误判为“没有结果”。
+- 动作：按用户输入的空白先切词，再分别规范化；每个词生成一个短语，短语之间用 `AND` 组合。显式引号才保留整段短语；中文无空格查询仍按整段短语处理。补反向词序、英文多词和中文混合用例。
+- 验收：`管理 项目` 能命中“项目管理和排期”；`项目 管理` 仍命中；结果数量与顺序有回归断言。
+
+### 8.3 P2 搜索结果键盘不可达
+
+- 证据：`SessionSearch.tsx` 只处理 Escape；输入框 `onBlur` 在 150ms 后关闭浮层。临时 E2E 按 Tab 后结果节点被卸载，无法用键盘进入选项；`role="option"` 也没有方向键/Enter 导航。
+- 影响：键盘用户和无精确鼠标操作场景无法选择搜索结果；与项目已有 a11y E2E 基线不一致。
+- 动作：按 combobox/listbox 语义补 `aria-activedescendant`、上下键移动、Enter 选择、Escape 关闭；浮层关闭改为显式 focus/blur 管理，避免 Tab 立刻卸载；补 axe 扫描。
+- 验收：E2E 全键盘完成“输入→下移→回车打开”；axe 无 serious/critical。
+
+### 8.4 P2 搜索范围与项目/归档状态不一致
+
+- 证据：UI `searchSessions(query)` 不传 `workspaceId`，服务端虽然支持工作区过滤；接口默认 `archived = 0`，但侧栏有“归档”分组，归档会话无法被搜索到；结果也没有项目名，跨项目同名会话不可区分。
+- 影响：用户在项目视图下搜索会看到其他项目结果；归档历史只能翻列表不能搜；结果缺少归属信息。
+- 动作：默认跟随当前 `projectId`，提供“全部工作区”切换；增加“包含归档”选项或在结果上标出归档；结果行显示项目名/工作区标签。需先拍板默认值。
+- 验收：项目内搜索只返回该项目；切换全部工作区后返回跨项目结果；归档开关行为有 E2E。
+
+### 8.5 P2 FTS 索引生命周期与一致性
+
+- 证据：`ensureSessionSearchIndex` 只检查 `session_search_state.id = 1`，状态表没有索引版本；以后改分词/过滤规则不会自动重建。`addMessage` 的 `messages` 插入与 FTS 写入、`updateMessageContent` 的正文更新与 FTS 写入并非始终在同一个事务里，异常中断可能留下“消息在、索引不在”的漂移；当前只有首次回填，没有校验/重建入口。
+- 影响：搜索会静默漏结果，且难以发现；改索引规则后旧库继续用旧索引。
+- 动作：状态表加 `index_version`，版本不匹配时重建；补 `db:reindex-search` 与 FTS `integrity-check`；把消息写入和索引写入收进同一事务，或增加可重入的对账修复。先评估事务对现有 run 写入路径的影响。
+- 验收：升级索引版本自动重建；人为删一条 FTS 文档后 `db:reindex-search` 可修复；对账测试覆盖新增、更新、删除、清空。
+
+### 8.6 P3 数据库体积与运行记录保留
+
+- 证据：真实库 `agent.db` 24.07MB，`page_count=6161`、`freelist_count=3113`；复制后 `VACUUM` 降到 11.55MB，可回收 12.52MB。`dbstat` 显示 `run_model_inputs_v2` 约 5.66MB、`run_events_v2` 约 1.55MB；`run_events_v2`/`run_model_inputs_v2` 没有按时间清理策略，只有删除会话时级联删除。
+- 影响：长期使用后备份、启动和数据库维护变慢；当前真实库已有一半空闲页。
+- 动作：增加显式 `db:maintain`（VACUUM + integrity + 统计）和可配置的已完成 Run 事件/模型输入保留天数；不在聊天请求内自动 VACUUM。保留审计与最近 N 次运行，删除前先备份。
+- 验收：维护命令可重复执行；保留策略有单测；真实库 VACUUM 后体积下降且 `integrity_check=ok`。
+
+### 8.7 P3 会话列表 SQL 的双相关子查询与临时排序
+
+- 证据：`session-query.ts` 的 `SESSION_SELECT` 对每个会话执行两次几乎相同的相关子查询（`lastMsg`、`lastRole`），`EXPLAIN QUERY PLAN` 显示 `CORRELATED SCALAR SUBQUERY 1/2` 和 `USE TEMP B-TREE FOR ORDER BY`。2,000 会话基准首屏约 1.25ms，当前数据量下不紧急。
+- 影响：会话数继续增长后，首屏查询会线性放大；排序无法完全走索引。
+- 动作：用一个 `LEFT JOIN`/窗口查询一次取出最后一条消息的 content+role；评估 `(tenant_id, workspace_id, pinned DESC, updated_at DESC, id DESC)` 复合索引是否能消掉临时排序；用现有 EXPLAIN 回归锁定。
+- 验收：查询结果与现实现逐字段一致；EXPLAIN 不再出现两条重复子查询，目标查询不再 `USE TEMP B-TREE`；2k/10k 会话基准不退化。
+
+### 8.8 P3 长会话消息全量加载
+
+- 证据：`GET /api/sessions/:id/messages` 无分页，`listMessages` 执行 `SELECT *` 全量返回；UI `sessionApi.messages` 一次拉完整历史。1,000 条中等长度消息实测服务端读取约 7ms、JSON 约 533KB；当前真实库只有 14 条消息，所以不是本轮紧急项。
+- 影响：超长会话的首屏网络、JSON 解析和 React 时间线构建会线性增长；内容可见性优化只能降低渲染，不能降低传输和内存。
+- 动作：增加“最近 N 条 + 向上加载更早消息”的游标接口；保留当前全量接口兼容脚本/回放；ChatThread 支持 start 方向加载与滚动锚点。
+- 验收：长会话首屏只请求一页；向上加载无重复/缺口；现有回放与 GenUI 用例不回归。

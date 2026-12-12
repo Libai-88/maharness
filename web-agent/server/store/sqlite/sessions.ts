@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { LLMRole, Message, Session, ToolCall } from '../../../kernel/types';
 import type { SessionCursor } from '../../session-cursor';
 import type { SessionPort } from '../ports';
-import { sessionCountQuery, sessionListQuery } from './session-query';
+import { sessionByIdQuery, sessionCountQuery, sessionListQuery } from './session-query';
 import {
   ensureSessionSearchIndex,
   indexMessage,
@@ -97,27 +97,9 @@ export class SqliteSessionRepo implements SessionPort {
   }
 
   getSession(id: string, tenantId?: string): Session | undefined {
-    const sql = `SELECT id, title, model, provider, mode, plan_pending AS planPending, role, tenant_id AS tenantId,
-                        workspace, workspace_id AS workspaceId, archived, pinned, created_at AS createdAt, updated_at AS updatedAt
-                 FROM sessions WHERE id = ?${tenantId ? ' AND tenant_id = ?' : ''}`;
-    const r = (tenantId ? this.db.prepare(sql).get(id, tenantId) : this.db.prepare(sql).get(id)) as Record<string, unknown> | undefined;
-    if (!r) return undefined;
-    return {
-      id: r.id as string,
-      title: r.title as string,
-      model: r.model as string,
-      provider: (r.provider as string) ?? '',
-      mode: (r.mode as string) ?? 'normal',
-      planPending: (r.planPending as number) ?? 0,
-      role: (r.role as string) || undefined,
-      tenantId: (r.tenantId as string) ?? 'default',
-      workspace: (r.workspace as string | null) ?? undefined,
-      workspaceId: (r.workspaceId as string | null) ?? undefined,
-      archived: (r.archived as number) ?? 0,
-      pinned: (r.pinned as number) ?? 0,
-      createdAt: r.createdAt as number,
-      updatedAt: r.updatedAt as number,
-    };
+    const query = sessionByIdQuery(id, tenantId);
+    const row = this.db.prepare(query.sql).get(...query.params) as Record<string, unknown> | undefined;
+    return row ? mapSessionRow(row) : undefined;
   }
 
   createSession(model: string, provider = '', tenantId = 'default', workspace?: string, workspaceId?: string): Session {

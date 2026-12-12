@@ -68,3 +68,12 @@ export function sessionCountQuery(tenantId: string, workspaceId?: string): Sessi
   }
   return { sql: `SELECT COUNT(*) AS n FROM sessions WHERE ${where.join(' AND ')}`, params };
 }
+
+/** 单会话详情：复用列表的 lastMsg/lastRole 派生列，搜索结果插入侧栏时不会丢摘要。 */
+export function sessionByIdQuery(id: string, tenantId?: string): SessionListSql {
+  const where = tenantId ? 's.id = ? AND s.tenant_id = ?' : 's.id = ?';
+  return {
+    sql: `${SESSION_SELECT} WHERE ${where}`,
+    params: tenantId ? [id, tenantId] : [id],
+  };
+}

@@ -15,6 +15,7 @@ import type { Brand, Theme } from '../app-shell';
 import type { MainTab } from './sidebar-tabs';
 import type { MaterialRef } from '../material-api';
 import type { PlanState } from '../types';
+import type { SessionSearchHit } from '../session-search-api';
 
 export interface AppViewProps {
   projectPicker?: React.ReactNode;
@@ -55,6 +56,7 @@ export interface AppViewProps {
   approvals: ApprovalItem[];
   providerAuthFailed: { label: string; lastError: string } | null;
   currentSession?: Session;
+  focusMessageId?: string | null;
   groupMembers: unknown[];
   activity: string | null;
   modeLabel: string;
@@ -68,6 +70,7 @@ export interface AppViewProps {
   pendingInference: { objective: string; rationale: string; confidence: number } | null;
   onTab: (tab: MainTab) => void;
   onSelectSession: (id: string) => void;
+  onSelectSearchHit?: (hit: SessionSearchHit) => void;
   onCreateSession: () => void;
   onDeleteSession: (id: string) => void;
   onArchiveSession: (id: string, archived: boolean) => void;

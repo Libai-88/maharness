@@ -65,6 +65,8 @@ interface Props {
   onRemoveMessage?: (id: string) => void;
   providerAuthFailed?: { label: string; lastError: string } | null;
   onOpenSettings?: () => void;
+  /** 搜索结果点击后要定位的消息 id；仅影响滚动与高亮。 */
+  focusMessageId?: string | null;
 }
 
 export default function ChatView({
@@ -98,6 +100,7 @@ export default function ChatView({
   onOpenSettings,
   pendingInference,
   onConfirmInference,
+  focusMessageId,
 }: Props) {
   const [pendingApprovals, setPendingApprovals] = useState<Record<string, 'approve' | 'reject'>>({});
   const [nowTick, setNowTick] = useState(() => Date.now());
@@ -237,6 +240,7 @@ export default function ChatView({
         greet={greet}
         streaming={streaming}
         onOpenSettings={onOpenSettings}
+        focusMessageId={focusMessageId}
       />
 
       <ChatComposer

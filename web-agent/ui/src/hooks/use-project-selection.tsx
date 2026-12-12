@@ -42,7 +42,7 @@ function useSessionScopeSync({
   projects: WorkspaceInfo[];
   projectId: string;
   setProjectId: (id: string) => void;
-  onProjectScopeChange: (id: string) => Promise<Session[] | null>;
+  onProjectScopeChange: (id: string, preserveActive?: boolean) => Promise<Session[] | null>;
 }): void {
   const lastSessionId = useRef<string | null>(null);
   // 只在用户真正换会话时同步项目范围；用户显式切项目时不要被旧会话拉回去。
@@ -57,7 +57,7 @@ function useSessionScopeSync({
     const match = projectOfSession(currentSession, projects);
     if (match && match.id !== projectId) {
       setProjectId(match.id);
-      void onProjectScopeChange(match.id).catch(() => undefined);
+      void onProjectScopeChange(match.id, true).catch(() => undefined);
     }
   }, [currentSession, projects, projectId, setProjectId, onProjectScopeChange]);
 }
@@ -107,7 +107,7 @@ function useProjectActions({
   resetSessionView: () => void;
   setActiveId: (id: string | null) => void;
   onTab: (tab: MainTab) => void;
-  onProjectScopeChange: (id: string) => Promise<Session[] | null>;
+  onProjectScopeChange: (id: string, preserveActive?: boolean) => Promise<Session[] | null>;
 }) {
   const focusProject = useCallback(
     (project: WorkspaceInfo | undefined) => {
@@ -169,7 +169,7 @@ export function useProjectSelection({
   resetSessionView: () => void;
   setActiveId: (id: string | null) => void;
   onTab: (tab: MainTab) => void;
-  onProjectScopeChange: (id: string) => Promise<Session[] | null>;
+  onProjectScopeChange: (id: string, preserveActive?: boolean) => Promise<Session[] | null>;
 }) {
   const selectedProject = projects.find((project) => project.id === projectId);
   const sessionProject = projectOfSession(currentSession, projects);

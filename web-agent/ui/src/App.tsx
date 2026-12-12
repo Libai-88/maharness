@@ -21,6 +21,7 @@ import { useTraceSteps } from './hooks/useTraceSteps';
 import { useProjectList } from './hooks/use-project-list';
 import { useProjectSelection } from './hooks/use-project-selection';
 import { useSessionPagination } from './hooks/use-session-pagination';
+import { useSessionSelection } from './hooks/use-session-selection';
 import { prepareInitialSession } from './session-bootstrap';
 import { roleResetOf, sendTarget, sessionModePatch } from './session-helpers';
 import { sessionChrome } from './app-chrome';
@@ -69,7 +70,7 @@ export default function App() {
   const { projects, projectId, setProjectId, hydrateProjects, mergeProject } = useProjectList();
   const pagination = useSessionPagination(activeIdRef, projectId);
   const { sessions, setSessions, sessionsRef, sessionPage, setSessionPage } = pagination;
-  const { loadingMoreSessions, refreshSessionPage, switchSessionScope, loadMoreSessions } = pagination;
+  const { loadingMoreSessions, refreshSessionPage, switchSessionScope, loadMoreSessions, ensureSession } = pagination;
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
@@ -110,7 +111,6 @@ export default function App() {
   const [squad, setSquad] = useState<Record<string, { total: number; done: number; failed: number; running: Record<string, string> }>>({});
   // provider 健康提示去重（60s 窗口：同一 provider 连续失败不刷屏）
   const providerToastAtRef = useRef(new Map<string, number>());
-
   const abortRef = useRef<AbortController | null>(null);
   const [currentRun, setCurrentRun] = useState<RunInfo | null>(null);
   const currentRunRef = useRef<RunInfo | null>(null);
@@ -138,6 +138,15 @@ export default function App() {
     setStreamStatus(null);
     setPendingInference(null);
   }, [clearTraceSteps]);
+  const { selectSession, openSearchHit, focusMessageId, setFocusMessageId } = useSessionSelection({
+    activeIdRef,
+    sessionsRef,
+    ensureSession,
+    resetSessionView,
+    setActiveId,
+    setActiveTab,
+    setSettingsOpen,
+  });
   // 审批状态机（挂起集合的三个来源 + 超时撤卡 + 回答）：见 hooks/useApprovals.ts
   const pushSystemMessage = useCallback(
     (id: string, text: string) => {
@@ -388,22 +397,11 @@ export default function App() {
       toast.error(`初始加载失败：${err instanceof Error ? err.message : String(err)}`);
     }
   }
-  const selectSession = useCallback(
-    async (id: string) => {
-      setActiveTab('chat');
-      setSettingsOpen(false);
-      writeViewLocation('chat', id);
-      if (id === activeIdRef.current) return;
-      resetSessionView();
-      setActiveId(id);
-    },
-    [resetSessionView],
-  );
-
   const createSession = useCallback(async () => {
     try {
       const s = await sessionApi.create(sel?.model ?? '', sel?.provider ?? '', projectId === 'all' ? undefined : projectId);
       setSessions((prev) => [s, ...prev]);
+      setFocusMessageId(null);
       resetSessionView();
       setActiveId(s.id);
       setActiveTab('chat');
@@ -1137,6 +1135,7 @@ export default function App() {
       approvals={approvals}
       providerAuthFailed={providerAuthFailed}
       currentSession={currentSession}
+      focusMessageId={focusMessageId}
       groupMembers={groupMembers}
       activity={activity}
       modeLabel={modeLabel}
@@ -1150,6 +1149,7 @@ export default function App() {
       pendingInference={pendingInference}
       onTab={onTab}
       onSelectSession={(id) => void selectSession(id)}
+      onSelectSearchHit={openSearchHit}
       onCreateSession={() => void createSession()}
       onDeleteSession={(id) => void deleteSession(id)}
       onArchiveSession={(id, archived) => void archiveSession(id, archived)}

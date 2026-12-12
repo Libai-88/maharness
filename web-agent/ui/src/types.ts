@@ -288,6 +288,8 @@ export interface ChatMessage {
   sysKind?: 'join';
   /** join 消息中被邀请入群的成员名 */
   member?: string;
+  /** 回放折叠后的源行 id：搜索命中中间 assistant 行时用它映射到同一气泡，不参与 API 契约 */
+  sourceIds?: string[];
   /** 消息时间戳（微信式时间分隔线用；历史消息映射 createdAt） */
   ts?: number;
 }

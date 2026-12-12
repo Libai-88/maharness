@@ -20,6 +20,43 @@ function appendUnique(previous: Session[], page: SessionPage): Session[] {
   return [...previous, ...page.sessions.filter((session) => !seen.has(session.id))];
 }
 
+/** 单条插入或合并：搜索结果/深链落到首屏外时，保证侧栏有这一项。 */
+function mergeSession(previous: Session[], session: Session): Session[] {
+  const index = previous.findIndex((item) => item.id === session.id);
+  if (index < 0) return [session, ...previous];
+  const next = [...previous];
+  next[index] = { ...next[index], ...session };
+  return next;
+}
+
+type SessionCursor = { nextCursor: string | null; hasMore: boolean };
+
+/** 拉取下一页；过期响应（期间刷过页）直接丢弃。 */
+function loadNextSessionPage(
+  pageRef: { current: SessionCursor },
+  seqRef: { current: number },
+  options: {
+    loading: boolean;
+    scopeId?: string;
+    onAppend: (page: SessionPage) => void;
+    onPage: (page: SessionCursor) => void;
+    onLoading: (value: boolean) => void;
+  },
+): void {
+  const current = pageRef.current;
+  if (options.loading || !current.hasMore || !current.nextCursor) return;
+  const seq = seqRef.current;
+  options.onLoading(true);
+  void fetchSessionPage(50, current.nextCursor, options.scopeId)
+    .then((page) => {
+      if (seq !== seqRef.current) return;
+      options.onAppend(page);
+      options.onPage({ nextCursor: page.nextCursor ?? null, hasMore: page.hasMore });
+    })
+    .catch((err) => toast.error(`加载更多会话失败：${err instanceof Error ? err.message : String(err)}`))
+    .finally(() => options.onLoading(false));
+}
+
 export function useSessionPagination(activeIdRef: { current: string | null }, initialScope = 'all') {
   const [scope, setScope] = useState(initialScope);
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -46,28 +83,25 @@ export function useSessionPagination(activeIdRef: { current: string | null }, in
   );
   /** 用户显式切换项目时才换查询范围；点会话自动同步项目筛选不调用它。 */
   const switchSessionScope = useCallback(
-    (id: string) => {
+    (id: string, preserveActive = id === 'all') => {
       setScope(id);
-      return refreshSessionPage(id === 'all', id);
+      return refreshSessionPage(preserveActive, id);
     },
     [refreshSessionPage],
   );
-  const loadMoreSessions = useCallback(async () => {
-    const current = sessionPageRef.current;
-    if (loadingMoreSessions || !current.hasMore || !current.nextCursor) return;
-    const seq = requestSeq.current;
-    setLoadingMoreSessions(true);
-    try {
-      const page = await fetchSessionPage(50, current.nextCursor, scopeId);
-      if (seq !== requestSeq.current) return;
-      setSessions((prev) => appendUnique(prev, page));
-      setSessionPage({ nextCursor: page.nextCursor ?? null, hasMore: page.hasMore });
-    } catch (err) {
-      toast.error(`加载更多会话失败：${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setLoadingMoreSessions(false);
-    }
-  }, [loadingMoreSessions, scopeId]);
+  const loadMoreSessions = useCallback(
+    () =>
+      loadNextSessionPage(sessionPageRef, requestSeq, {
+        loading: loadingMoreSessions,
+        scopeId,
+        onAppend: (page) => setSessions((prev) => appendUnique(prev, page)),
+        onPage: setSessionPage,
+        onLoading: setLoadingMoreSessions,
+      }),
+    [loadingMoreSessions, scopeId],
+  );
+  /** 搜索结果/深链落到首屏之外的会话时，先补进列表，保证侧栏能显示 active 项。 */
+  const ensureSession = useCallback((session: Session) => setSessions((prev) => mergeSession(prev, session)), []);
   return {
     sessions,
     setSessions,
@@ -78,5 +112,6 @@ export function useSessionPagination(activeIdRef: { current: string | null }, in
     refreshSessionPage,
     switchSessionScope,
     loadMoreSessions,
+    ensureSession,
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildChatTimeline } from '../model';
+import { buildChatTimeline, resolveAnchorMessageId } from '../model';
 import { replayMessages } from '../../replay';
 import type { ChatMessage, Message } from '../../types';
 
@@ -90,6 +90,30 @@ describe('buildChatTimeline', () => {
     if (!failure || failure.kind !== 'turn') throw new Error('期望失败轮');
     const part = failure.runs[0].parts.find((item) => item.kind === 'failure');
     expect(part && part.kind === 'failure' ? part.retryable : undefined).toBe(true);
+  });
+
+  it('回放折叠保留 assistant 源行 id，搜索锚点能映射到同一气泡', () => {
+    const rows: Message[] = [
+      { id: 'u1', sessionId: 's', role: 'user', content: '读一下', createdAt: 1 },
+      {
+        id: 'a1',
+        sessionId: 's',
+        role: 'assistant',
+        content: '我先看看',
+        toolCalls: [{ id: 't1', type: 'function', function: { name: 'read_file', arguments: '{}' } }],
+        createdAt: 2,
+      },
+      { id: 'tool1', sessionId: 's', role: 'tool', content: '{"ok":true}', toolCallId: 't1', createdAt: 3 },
+      { id: 'a2', sessionId: 's', role: 'assistant', content: '答案是四十二', createdAt: 4 },
+    ];
+    const bubbles = replayMessages(rows);
+    const bubble = bubbles.find((item) => item.role === 'assistant');
+    expect(bubble?.sourceIds).toEqual(['a1', 'a2']);
+    const timeline = buildChatTimeline(bubbles);
+    expect(resolveAnchorMessageId(timeline, 'a1')).toBe('a2');
+    expect(resolveAnchorMessageId(timeline, 'a2')).toBe('a2');
+    expect(resolveAnchorMessageId(timeline, 'u1')).toBe('u1');
+    expect(resolveAnchorMessageId(timeline, 'missing')).toBeNull();
   });
 
   it('刷新回放把 assistant 行的 view 带回气泡', () => {
