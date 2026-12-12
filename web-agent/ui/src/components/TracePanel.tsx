@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useState } from 'react';
 import RunDiagnostics from './RunDiagnostics';
 import type { RunInfo } from '../run-api';
 import type { TraceStep } from '../types';
+import { buildTraceJsonl } from '../trace-export';
 import { toolDisplayName } from '../voice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -61,7 +62,7 @@ function fmtMs(ms?: number): string {
 
 function exportJsonl(steps: TraceStep[]) {
   if (!steps.length) return;
-  const blob = new Blob([steps.map((step) => JSON.stringify(step)).join('\n')], { type: 'application/x-ndjson' });
+  const blob = new Blob([buildTraceJsonl(steps)], { type: 'application/x-ndjson' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;

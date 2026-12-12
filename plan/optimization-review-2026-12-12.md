@@ -272,3 +272,11 @@
 - 验证：`npm test` 1,667 项（1,665 通过 / 2 跳过 / 0 失败）；UI 单测 48/48；`npm run check:quality`、`check:complexity`、服务端与 UI typecheck、UI build 均通过；新增消息分页 E2E 通过。
 - E2E 适配：首屏改为 `GET /messages?limit=200` 后，旧 mock 的 `**/api/sessions/*/messages` 不再匹配查询串，统一改为 `.../messages*`；`chat-layout` 29/29 通过。全量 Playwright 159/160，唯一失败仍是既有 `bubble-menu.spec.ts:624` 的 `download.path: canceled`（单独重跑同样失败，属于 Playwright 1.63/Windows 的 blob 下载环境问题，与本轮分页逻辑无关）。
 - 真实服务冒烟：临时以 `PORT=3311` 启动真实库服务，`/api/health` 返回 200；会话列表正常；`/api/sessions/:id/messages?limit=2` 返回 `{messages, hasMore, nextCursor, totalCost}`，随后已停止进程。真实库维护后复核：12,148,736 bytes、`page_count=2966`、`freelist=0`、`completedRuns=6`、`candidateRuns=0`，`integrity_check` 与 FTS `session_search` 完整性均为 ok。
+
+### 8.10 后续批次：长会话样本、Trace 导出与维护报告（2026-12-13）
+
+- P1 长会话样本：`db.spec.ts` 新增 1,000 条消息、250 轮工具调用回归，按 `limit=200` 逐页向前翻完，断言 5 页拼接与完整时间线逐 id 一致、无重复缺口、每页从 user 开始；`message-pagination.spec.ts` 新增 600 条消息三页 E2E，连续两次向上加载，验证锚点 y 位移 <120px、气泡各 300 个、游标依次为 `cursor-400`/`cursor-200`。
+- P1 基准：临时合成 5,000 条消息、1,250 轮（含 tool 行），首屏 200 条 p50 `2.277ms`、p95 `2.464ms`，首屏 JSON `44,443` bytes；25 页向前翻完 `59.5ms`，5,000 条 id 全部唯一。样本为临时库，未污染真实 `data/agent.db`。
+- P2 Trace 导出：根因不是应用撤销 Blob URL，而是 Playwright 1.63 的 headless shell 在 Windows 上会取消所有 Blob 下载；最小复现中 `download.path()`、`createReadStream()`、`saveAs()` 均为 `canceled`。把 JSONL 语义抽到 `ui/src/trace-export.ts` 并用 `trace-export.spec.ts` 覆盖内容；E2E 只断言下载事件与文件名，不再依赖 `download.path()`。bubble-menu 目标用例由失败转为通过。
+- P3 维护报告：`db:maintain` 新增 `--report <path>` 与 `--quiet`，报告包含 `ok`、`generatedAt`、`durationMs` 与原有体积/计划/清理字段；目录不存在时自动创建，适合 Windows 计划任务落盘审计。新增 CLI 子进程测试，验证安静模式无 stdout 且报告可解析。真实库 dry-run 报告：`12,148,736` bytes、`completedRuns=6`、`candidateRuns=0`、`85ms`。
+- 当前验证：`npm test` 1,669 项（1,667 通过 / 2 跳过 / 0 失败）；UI 单测 50/50；`npm run check:quality`（lint/typecheck/boundaries/complexity/framework/contracts/coverage）全部通过；UI build 通过；全量 Playwright 161/161（新增 600 条分页用例，bubble-menu 下载用例已转绿）。

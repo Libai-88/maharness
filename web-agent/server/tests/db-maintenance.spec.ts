@@ -1,8 +1,9 @@
 import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import type { RunRecord, RunStatus } from '../../kernel/run';
 import { Store } from '../db';
@@ -160,6 +161,36 @@ describe('数据库维护与运行记录保留', () => {
     assert.ok(stats.pageSize > 0);
     assert.ok(stats.pageCount > 0);
     db.close();
+  });
+
+  test('CLI 的 --report/--quiet 写出可审计 JSON 报告', () => {
+    const dbPath = tempPath('mh-maintain-report-db-');
+    new Store(dbPath).close();
+    const reportRoot = mkdtempSync(join(tmpdir(), 'mh-maintain-report-'));
+    roots.push(reportRoot);
+    const reportPath = join(reportRoot, 'nested', 'maintain.json');
+    const cwd = resolve(import.meta.dirname, '../..');
+    const stdout = execFileSync(
+      process.execPath,
+      ['--import', 'tsx', 'scripts/db-maintain.ts', '--db', dbPath, '--report', reportPath, '--quiet'],
+      { cwd, encoding: 'utf8' },
+    );
+    assert.equal(stdout, '', '--quiet 不应向 stdout 刷报告');
+    assert.ok(existsSync(reportPath), '报告文件应存在');
+    const report = JSON.parse(readFileSync(reportPath, 'utf8')) as {
+      ok: boolean;
+      mode: string;
+      db: string;
+      generatedAt: string;
+      durationMs: number;
+      plan: { completedRuns: number };
+    };
+    assert.equal(report.ok, true);
+    assert.equal(report.mode, 'dry-run');
+    assert.equal(report.db, dbPath);
+    assert.ok(report.generatedAt);
+    assert.ok(report.durationMs >= 0);
+    assert.equal(report.plan.completedRuns, 0);
   });
 
   test('删除会话会清掉 run_model_calls/run_artifacts 等运行明细', () => {

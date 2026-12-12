@@ -1019,6 +1019,48 @@ describe('OPS-01 会话租户作用域', () => {
     }
   });
 
+  test('1,000 条消息按游标向前翻完，不重复不缺口', () => {
+    const { store, cleanup } = newStore();
+    try {
+      const session = store.createSession('长会话压力');
+      const turns = 250;
+      for (let turn = 1; turn <= turns; turn += 1) {
+        store.addMessage({ sessionId: session.id, role: 'user', content: `问题 ${turn}` });
+        store.addMessage({
+          sessionId: session.id,
+          role: 'assistant',
+          content: `旁白 ${turn}`,
+          toolCalls: [{ id: `call-${turn}`, type: 'function', function: { name: 'read_file', arguments: '{}' } }],
+        });
+        store.addMessage({ sessionId: session.id, role: 'tool', content: `结果 ${turn}`, toolCallId: `call-${turn}` });
+        store.addMessage({ sessionId: session.id, role: 'assistant', content: `答复 ${turn}` });
+      }
+      const full = store.listMessages(session.id).filter((message) => message.role !== 'system');
+      const pages: typeof full = [];
+      let cursor: string | null = null;
+      for (let guard = 0; guard < 10; guard += 1) {
+        const page = store.listMessagesPage(session.id, 200, cursor ? (decodeMessageCursor(cursor) ?? undefined) : undefined);
+        pages.unshift(...page.messages);
+        if (!page.hasMore) break;
+        assert.ok(page.nextCursor, '还有更早消息时必须返回游标');
+        cursor = page.nextCursor;
+      }
+      assert.equal(full.length, turns * 4);
+      assert.equal(pages.length, full.length, '逐页拼接不能丢消息');
+      assert.equal(new Set(pages.map((message) => message.id)).size, full.length, '逐页拼接不能重复消息');
+      assert.deepEqual(
+        pages.map((message) => message.id),
+        full.map((message) => message.id),
+        '逐页拼接必须还原完整时间线',
+      );
+      assert.equal(pages[0]?.role, 'user', '最早一页应从 user 开始');
+      assert.equal(pages[0]?.content, '问题 1');
+      assert.equal(pages.at(-1)?.role, 'assistant', '最新一页应以答复结束');
+    } finally {
+      cleanup();
+    }
+  });
+
   test('会话分页查询计划命中租户/工作区复合索引', () => {
     const root = mkdtempSync(join(tmpdir(), 'mh-db-plan-'));
     const dbPath = join(root, 'test.db');

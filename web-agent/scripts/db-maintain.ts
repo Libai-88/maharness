@@ -3,12 +3,14 @@
  *
  *   npm run db:maintain -- [--db data/agent.db] [--retention-days 30] [--keep-runs 20]
  *   npm run db:maintain -- --apply [--vacuum] [--backup path]
+ *   npm run db:maintain -- --report data/backups/maintain-latest.json --quiet
  *
  * 默认 dry-run，只输出候选和体积；--apply 先备份，再删运行明细；--vacuum 额外回收空闲页。
+ * --report 把同一份 JSON 报告落盘（计划任务/日志审计），--quiet 只写文件不刷屏。
  * 服务运行中不要执行 --apply/--vacuum：SQLite 会在锁冲突时拒绝。
  */
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import {
   applyRunMaintenance,
@@ -46,6 +48,8 @@ interface CliOptions {
   retentionDays: number;
   keepRuns: number;
   backupPath: string;
+  reportPath?: string;
+  quiet: boolean;
 }
 
 function readOptions(): CliOptions {
@@ -54,13 +58,24 @@ function readOptions(): CliOptions {
   const apply = hasFlag('--apply');
   const vacuum = hasFlag('--vacuum');
   if (vacuum && !apply) throw new Error('--vacuum 必须与 --apply 一起使用');
+  const report = flagValue('--report');
+  const backupPath = resolve(
+    root,
+    flagValue('--backup') ?? `data/backups/agent-maintain-${new Date().toISOString().replace(/[:.]/g, '-')}.db`,
+  );
+  const reportPath = report ? resolve(root, report) : undefined;
+  if (reportPath && (reportPath === dbPath || reportPath === backupPath)) {
+    throw new Error('--report 不能与数据库或备份路径相同');
+  }
   return {
     dbPath,
     apply,
     vacuum,
     retentionDays: numberFlag('--retention-days', 30, 0),
     keepRuns: numberFlag('--keep-runs', 20, 0),
-    backupPath: resolve(root, flagValue('--backup') ?? `data/backups/agent-maintain-${new Date().toISOString().replace(/[:.]/g, '-')}.db`),
+    backupPath,
+    reportPath,
+    quiet: hasFlag('--quiet'),
   };
 }
 
@@ -113,8 +128,21 @@ async function run(options: CliOptions): Promise<Record<string, unknown>> {
 }
 
 async function main(): Promise<void> {
-  const report = await run(readOptions());
-  console.log(JSON.stringify(report, null, 2));
+  const startedAt = Date.now();
+  const options = readOptions();
+  const result = await run(options);
+  const report = {
+    ok: true,
+    generatedAt: new Date(startedAt).toISOString(),
+    durationMs: Date.now() - startedAt,
+    ...result,
+  };
+  const text = JSON.stringify(report, null, 2);
+  if (options.reportPath) {
+    mkdirSync(dirname(options.reportPath), { recursive: true });
+    writeFileSync(options.reportPath, `${text}\n`, 'utf8');
+  }
+  if (!options.quiet) console.log(text);
 }
 
 main().catch((error) => {

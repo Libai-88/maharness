@@ -47,3 +47,59 @@ test('长会话可从顶部加载更早消息，游标由服务端返回', async
   await expect(page.getByRole('button', { name: '加载更早消息' })).toHaveCount(0);
   expect(calls.some((search) => search.includes('before=cursor-1'))).toBe(true);
 });
+
+test('600 条消息连续向上加载三页，锚点不跳且无重复气泡', async ({ page }) => {
+  await setupTaskPage(page);
+  const messages = Array.from({ length: 600 }, (_, index) => ({
+    id: `long-${index}`,
+    sessionId: 'task-session',
+    role: index % 2 === 0 ? 'user' : 'assistant',
+    content: `消息 ${index}`,
+    createdAt: index,
+  }));
+  const calls: string[] = [];
+  await page.route('**/api/sessions/task-session/messages*', (route) => {
+    const url = new URL(route.request().url());
+    calls.push(url.search);
+    const limit = Number(url.searchParams.get('limit') ?? 200);
+    const before = url.searchParams.get('before');
+    const end = before ? Number(before.replace('cursor-', '')) : messages.length;
+    const start = Math.max(0, end - limit);
+    return route.fulfill({
+      json: {
+        messages: messages.slice(start, end),
+        hasMore: start > 0,
+        nextCursor: start > 0 ? `cursor-${start}` : null,
+        totalCost: 0,
+      },
+    });
+  });
+
+  await page.reload();
+  await expect(page.getByText('消息 599', { exact: true })).toBeVisible();
+  const loadEarlier = page.getByRole('button', { name: '加载更早消息' });
+  await expect(loadEarlier).toBeVisible();
+  expect(calls[0]).toContain('limit=200');
+
+  const anchor = page.getByText('消息 400', { exact: true });
+  await loadEarlier.scrollIntoViewIfNeeded();
+  const before = await anchor.boundingBox();
+  expect(before).not.toBeNull();
+
+  await loadEarlier.click();
+  await expect(page.getByText('消息 399', { exact: true })).toBeVisible();
+  const after = await anchor.boundingBox();
+  expect(after).not.toBeNull();
+  await expect(Math.abs(after!.y - before!.y)).toBeLessThan(120);
+
+  await expect(page.getByText('消息 200', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '加载更早消息' }).click();
+  await expect(page.getByText('消息 0', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '加载更早消息' })).toHaveCount(0);
+
+  expect(calls).toHaveLength(3);
+  expect(calls[1]).toContain('before=cursor-400');
+  expect(calls[2]).toContain('before=cursor-200');
+  await expect(page.getByTestId('msg-bubble-user')).toHaveCount(300);
+  await expect(page.getByTestId('msg-bubble-assistant')).toHaveCount(300);
+});
