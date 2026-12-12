@@ -1,7 +1,7 @@
 # ADR：`present_view` 是否常驻（P2 发现率复核后）
 
-- Status: proposed（待决策，不改变 P0 的 0 常驻结论）
-- Date: 2026-12-10
+- Status: rejected（2026-12-12 常驻 A/B 未达标，保留 P0 发现式）
+- Date: 2026-12-10（2026-12-12 补 A/B 结果）
 - Scope: `core/present`、`core/chat`、`kernel/tool-discovery`
 - Evidence: 30 条旧基线 `web-agent/evals/reports/genui-discovery/2026-12-09T14-40-25-993Z.json`；247 token 两轮 `2026-12-10-247-token-30case-longcat.json`、`2026-12-10-247-token-30case-longcat-r2.json`；压缩后冒烟 `2026-12-09T16-38-38-556Z.json`；审阅类复跑 `2026-12-09T16-33-36-512Z.json`
 - 进展备忘：[genui-p2.1-status-2026-12-10.md](genui-p2.1-status-2026-12-10.md)
@@ -59,10 +59,30 @@ P0 决定 `present_view` 走发现式：0 个常驻工具，base prompt 只加�
 - 冒烟：压缩后 `wb-01` live 复跑 **1/1 命中、completed、52.0s**，路径为 `manage_tools search → enable → present_view catalog → render dashboard`；但审阅类仍需走 P3，不应把这次冒烟当成整体达标。
 - 结论：如果选择常驻，应使用这个 247 token 版本，而不是回退到 473 token 的旧 schema；但**压缩本身没有提升发现率**，不能把“已压缩”当作常驻理由。
 
+## 2026-12-12 常驻 A/B 结果
+
+已实现 `present_view.resident` 开关（默认 `false`；也支持 `PRESENT_VIEW_RESIDENT=1`），用同一模型 `catpaw/longcat-2.5`、provider `magpie-99t6`、120s 超时、`--approve-read-only` 跑 30 条：
+
+| 组 | 原始发现 | 严格 completed | 无效视图 | P95 |
+|---|---:|---:|---:|---:|
+| resident=false（247 token r1+r2 合并，60 条） | 11/60（18.3%） | 9/60（15.0%） | — | 120,046ms |
+| resident=true（30 条） | **8/30（26.7%）** | **6/30（20.0%）** | **1/8（12.5%）** | 120,049ms |
+
+- 严格门槛 ≥12/30：**未通过**（6/30）。
+- 无效视图 ≤10%：**未通过**（`cl-04-decision-form` 调用了工具但未产出可回放视图，1/8=12.5%）。
+- P95 恶化 ≤20%：通过（+0.0025%，两者都被 120s 超时封顶，参考价值有限）。
+- 结论：常驻只把原始发现从 18.3% 抬到 26.7%，严格完成仍只有 20%；审阅类仍 0/5。**拒绝 C-lite，默认保持 resident=false，不再加 prompt 硬拉**，转 P3“文件工具结果自带 review 视图”。报告：`web-agent/evals/reports/genui-discovery/2026-12-12-resident-on-30case.json`。
+
+### 三个语义的落定
+
+1. **失败/中断 run 的视图**：不写入 `messages.view_json`；本轮 SSE 可见，刷新后从 run 事件历史回放（`contracts.spec.ts` 已覆盖“中断 Run 的工具视图可从事件历史回放”）。避免把未完成结论固化成消息级视图。
+2. **`form` 无 `actionId`**：保持“渲染但禁用提交”，不报错。它仍可作为只读表单预览；有 actionId 才允许交互。
+3. **20 组件白名单单一来源**：`contracts/ui.ts` 新增 `VIEW_COMPONENT_NAMES`，`core/present/validate.ts` 与 `ui/src/genui/catalog.ts` 都从生成物读取，删除两份手写字符串表。
+
 ## 建议
 
 当前不改 P0：保留发现式。247 token 两轮没有提升发现率，且 r1/r2 分别有 20/30、19/30 完全不调用任何工具，说明瓶颈首先是“模型判断不需要工具”，不是 schema 太大。继续加 base prompt 只会让指标更像照提示找工具；审阅类应留给 P3 的“文件工具结果自带视图”。如果产品目标优先于 0 常驻，C 仍是唯一候选（247 token），但必须补“常驻前后 A/B、无效视图比例、调用错误率”三项验收；B 的 473 token 旧版不再考虑。
 
 ## 决策
 
-Pending。本文只记录证据与选项，不自动修改 P0 的 6 项决策。
+Rejected（2026-12-12）。P0 的 0 常驻不变；`present_view.resident` 只保留为实验开关，默认关闭。后续按 P3 把 `read_file` / `diff` 等文件工具结果直接带 `review` 视图，不再通过常驻或提示词硬拉发现率。

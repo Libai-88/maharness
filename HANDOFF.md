@@ -1,6 +1,6 @@
 # maharness 开发交接
 
-更新日期：2026-11-22（v4 架构提案五期迁移落地）；2026-12-10 追加生成式 UI P2.1 注记。
+更新日期：2026-12-12（P1 质量门禁恢复 + P2 项目身份/切换持久化）；2026-12-10 追加生成式 UI P2.1 注记。
 
 > **2026-12-05 架构审计注记**：AI 劳动组织层与 AI 社会运行层已下线，`?view=society` 入口与 `server/services/society|organization` 已移除；数据库中的 `organization_*` 表仅作为已发布迁移的兼容层保留，领域代码已无读写者，经审计决定不执行 drop（见 `plan/agent-os-reset-v1.md`）。本文件 2026-11-23 的验收数字是历史快照，不代表当前全量状态。当前框架边界、预算与整改顺序见 [框架宪章](web-agent/docs/FRAMEWORK-CHARTER.md) 与 [框架审计](plan/framework-audit-2026-12.md)。
 
@@ -29,12 +29,14 @@
 
 ## 数据库与恢复
 
-日常数据库为 `D:\\DEEPSEEK\\maharness\\web-agent\\data\\agent.db`，当前 schema 为 17（最低支持 v15，v14 及以下 fail-closed）。迁移由 `server/migrations/` 下的不可变 SQL 文件与 `manifest.json` 校验和驱动，`schema_migrations` 记录已应用版本；迁移前生成 SQLite 快照，失败不启动新执行。可用 `npm run db:export` / `db:upgrade` / `db:verify` 单独执行迁移与校验。
+日常数据库为 `D:\\DEEPSEEK\\maharness\\web-agent\\data\\agent.db`，当前 schema 为 19（最低支持 v15，v14 及以下 fail-closed）。v18 引入项目名称与 `sessions.workspace`，v19 增加 `sessions.workspace_id` 并按项目路径/团队 `.tenants` 子目录回填。迁移由 `server/migrations/` 下的不可变 SQL 文件与 `manifest.json` 校验和驱动，`schema_migrations` 记录已应用版本；迁移前生成 SQLite 快照，失败不启动新执行。可用 `npm run db:export` / `db:upgrade` / `db:verify` 单独执行迁移与校验。
 
 清理文件前按明确路径核对 ignored 文件及本地运行数据，避免宽泛的 `git clean`。数据库、WAL、密钥与配置的恢复步骤见 [Windows 运维手册](plan/windows-ops-runbook.md)。
 
 ## 已完成的关键改动
 
+- 质量门禁恢复（2026-12-12）：Linux 专属 `auth` 用例改为平台无关根路径；复盘 E2E 对 `/api/workspaces` 返回 `[]` 且前端归一化；复杂度恶化 12 个文件全部拆回基线；`requestWorkspace` 对 session/project/fallback 统一复检，堵住修复前危险会话的文件入口。
+- 项目身份与切换（2026-12-12）：`sessions.workspace_id`（schema v19）保留 `workspace` 兼容列；UI 按 id 过滤项目会话，团队 `.tenants` 子目录也能归属同一项目；文件入口优先按 id 解析项目路径。`/api/workspaces/switch` 改为 `setPersistent`，重启后保持；`GET /api/workspaces` 的 current 比较在 Windows 上大小写不敏感。
 - 生成式 UI P1/P2（2026-12-10）：`present_view` 单工具 + 8 个 recipe；视图走 `messages.view_json`（schema v17）、`tool_result.view` SSE、刷新回放；聊天内支持本地排序/筛选/勾选、Tabs、文件树折叠、prompt 填输入框、open/copy/export、限流与 axe；内置浏览器 12/12 验收。发现率仍未达 40%，详见 [进展备忘](plan/genui-p2.1-status-2026-12-10.md)。
 - 命令执行器恢复：本机 dsh-ops 的 Niubash 准备目录要求位于会话工作区外；在 `D:\\DEEPSEEK\\.dsh\\profiles\\desktop\\cordis.patch.yml` 的 `dsh-ops` 行配置 `bashPath: D:\\mingit\\bin\\bash.exe`，恢复 `ops_bash`。
 - 清理旧规划文档与历史评测报告，统一文档引用；重新生成 `plugins-lock.json`，修复 `workbench` 插件完整性校验。
@@ -53,25 +55,25 @@
 
 ## 验收与发布
 
-> 下表的数字是 2026-11-23 **复杂度收口轮**的本地实测快照；用例数会随测试新增变化，
-> 以 `npm test` / `npm run test:security` / `npm run check:coverage` 的实际输出为准。
+> 下表混合 2026-11-23 复杂度收口轮与 2026-12-12 质量恢复轮；标“2026-12-12”的行为本轮复测。
+> 用例数会随测试新增变化，以 `npm test` / `npm run test:security` / `npm run check:coverage` 的实际输出为准。
 
 | 验收 | 结果 |
 | --- | --- |
 | 双端类型检查与构建 | 通过（`npm run build`：ui:typecheck + ui:build + tsc） |
-| 单测 | **1610 通过、1 跳过、0 失败**（`npm test`，1611 个用例） |
-| 数据库迁移 | 本机 v15 → v16 实测通过（57→58 表，审计表记录两条 checksum；2026-11-23 历史快照，当前 schema 17） |
+| 单测（2026-12-12） | **1637 通过、2 跳过、0 失败**（`npm test`，1639 个用例） |
+| 数据库迁移（2026-12-12） | schema **19**；v18→v19 的 `sessions.workspace_id` 回填（含团队 `.tenants` 子目录）与 v15→v19 升级测试通过 |
 | 体验复盘 v2 真实模型 | 6/7，四项门禁通过（通过率 86%、裁决一致 86%、证据有效 100%、建议可用 100%） |
 | 安全回归 | 402/402 |
 | 产品自检 | 90/90 |
 | 确定性回放 | 28/28（安全攻击阻断 4/4） |
 | 优化回归 | 108/108 |
-| 浏览器 E2E | 133/133（单 worker 全量，3.4 分钟） |
-| 代码风格门禁 | `biome check` error 0（warning 1495，见质量审查报告） |
+| 浏览器 E2E（2026-12-12） | **148/149**；唯一失败为 `bubble-menu.spec.ts` 的 `download.path: canceled`，已在 HEAD `2507c24` 复现，属 Playwright 1.63 环境既存问题 |
+| 代码风格门禁（2026-12-12） | `biome check` error 0（warning 约 1,016，见质量审查报告） |
 | 关键文件覆盖率 | **21/21 达标**（≥70%，逐文件 73.89%~100%，`npm run check:coverage`；`run/executor` 100%、`run/executor-start` 99.08%、`run/executor-flow` 100%、`run/recovery` 97.28%） |
-| 分层边界 / 复杂度预算 | `check:boundaries` 3/3；`check:complexity` 通过（382 文件，基线 **186**，5 处搬迁登记与 `executeRun` 已全部拆到达标） |
-| 契约单一来源 | `check:contracts` 一致（188 行，字节比对） |
-| 前端单测 | 10/10（`npm --prefix ui run test`） |
+| 分层边界 / 复杂度预算（2026-12-12） | `check:boundaries` 5/5；`check:complexity` 通过（**452 文件，基线 166**） |
+| 契约单一来源 | `check:contracts` 通过（字节比对） |
+| 前端单测（2026-12-12） | 44/44（`npm --prefix ui run test`） |
 | 生产依赖审计 | 前后端均 0 漏洞（`npm audit --omit=dev`）；UI dev 依赖 minimatch 已升至 11.0.9 |
 | 插件清单 | 2 个插件 manifest 通过；插件锁通过 |
 | 技能锁 / 技能路由 | 通过，5/5 |

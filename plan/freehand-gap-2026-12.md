@@ -4,6 +4,8 @@
 范围：`web-agent/core/chat`、`kernel/tool-discovery.ts`、`core/powershell`、`core/skills`、`evals/loop`、`ui`  
 对标：Microsoft Research Freehand（MIT，2026-12-01）
 
+> 2026-12-12 实测口径：`guided` 首轮 **10 个工具 / 2,157 tokens**，授权 88，persona 18 条 / 4,034 字符（`npm run probe:surface`）。本文中的 **12 个 / 2,153 tokens** 是 2026-12-06 的历史基线，保留用于解释差距来源。
+
 > 2026-12-07 更新：guided 默认面 persona 已收口为 18 条 / 4,033 字符（−28.0%），`eval:ci` 28/28 不变。本文以下出现的 19 条 / 5,604 字符均为收口前基线，保留用于解释差距来源。
 
 ---
@@ -14,7 +16,7 @@ Freehand 的领先不是“功能更多”，而是**模型面的决策更少被
 
 maharness 已经做过一轮 Freehand 式收口，不是“典型的重提示词框架”：
 
-- 首轮工具面从 21 降到 **12**，schema 从 3,278 降到 **2,153 tokens**；
+- 首轮工具面从 21 降到 **10**（12-06 为 12），schema 从 3,278 降到 **2,157 tokens**（12-06 为 2,153）；
 - `DEFAULT_SURFACE` 是 **8 个原语 + 4 个目录/回读固定项**，其余 75 个工具按需发现；
 - 基础运行时提示只有 **360 字符**；
 - meter、`history_edit`、forcedFinal、断点恢复、事务性热加载、审批与沙箱均已存在。
@@ -22,7 +24,7 @@ maharness 已经做过一轮 Freehand 式收口，不是“典型的重提示词
 所以真正的差距不是“maharness 没有 Freehand 的机制”，而是五处**程度与所有权**的差距：
 
 1. **persona 层仍然过重**：19 条 / 5,604 字符，是基础提示的约 15.6 倍；Freehand 的运行时说明约 200 词。
-2. **首轮仍是 12 个工具，不是 1 个 shell**：2,153 tokens 的 schema 对前沿模型仍是可观的固定开销。
+2. **首轮仍是 10 个工具，不是 1 个 shell**：2,157 tokens 的 schema 对前沿模型仍是可观的固定开销。
 3. **长任务被固定上限卡住**：PowerShell 默认 15s、最大 60s；通用工具默认 30s；`agent.maxTurns` 默认 30。Freehand 是 120s 默认、单命令可到 86,400s、`max_turns` 1000。
 4. **上下文所有权不完整**：`history_edit` 只有 list/pin/forget/summarize，最多 20 条，不能改 system、带 tool_calls 的 assistant、最后一条 user；Freehand 直接编辑 `transcript.json`。
 5. **外部有效性证据不足**：maharness 是 9 道自建题、18/18 单轮、5/6 重复；Freehand 是 5 个公开基准、11 组模型设置。自建题全过不等于长任务、陌生环境也能过。
@@ -35,7 +37,7 @@ maharness 已经做过一轮 Freehand 式收口，不是“典型的重提示词
 
 | 维度 | maharness 现状 | 判断 |
 | --- | --- | --- |
-| 首轮工具预算 | 12 个 / 2,153 tokens；授权 87 个，其余按需 | 已结构性收口，接近 Freehand 的“小模型面”方向 |
+| 首轮工具预算 | 10 个 / 2,157 tokens；授权 88 个，其余按需 | 已结构性收口，接近 Freehand 的“小模型面”方向 |
 | 基础提示 | `makeBasePrompt()` 360 字符，只写运行时事实与恢复语义 | 与 Freehand “纯描述性”接近 |
 | 工具目录 | `discover_tools` / `enable_tools` / `release_tools` / `recall_tool_result` | 比 Freehand 更完整：模型可发现、加载、释放、回读 |
 | 长结果 | 超过 8,000 字符转结果存储，`recall_tool_result` 重读 | 与 Freehand 的 `log/outputs/` 思路一致 |
@@ -56,10 +58,10 @@ Freehand 公开口径：任务开始前约 **0.35K tokens + 1 个工具**。
 
 maharness 实测（`npm run probe:surface`，2026-12-06）：
 
-- 授权工具：87
-- 首轮激活：12
-- 首轮 schema：2,153 tokens
-- persona：19 条 / 5,604 字符
+- 授权工具：88
+- 首轮激活：10
+- 首轮 schema：2,157 tokens
+- persona：18 条 / 4,034 字符
 - 基础提示：360 字符
 
 同题对照（8 题 × 2 个本地模型，2026-12-06）更能说明首轮固定开销：
@@ -92,7 +94,7 @@ maharness 首轮是 8 个原语：
 
 - 模型要先判断“用文件工具还是 shell”；
 - 文件工具与 shell 的行为、错误码、路径语义不完全一致；
-- 8 个 schema 约 2,153 tokens，而 Freehand 1 个工具约百级 tokens；
+- 默认面 schema 约 2,157 tokens，而 Freehand 1 个工具约百级 tokens；
 - 对前沿模型，`bash`/PowerShell 一条命令就能完成读、写、改、跑测试，文件原语反而是重复能力。
 
 **结论**：默认面保留 8 原语是对的；但需要一个“前沿模型单 shell”档位，不能只有一种模型面。
@@ -219,8 +221,8 @@ type HarnessProfile = {
 | 项 | `guided`（现状） | `freehand`（建议） |
 | --- | --- | --- |
 | system prompt | 360 字符基础提示 + 19 条 persona | 360 字符基础提示 + 0 条插件 persona；只保留 1 条安全边界说明 |
-| 首轮工具 | 12 个 | `powershell_execute` + `recall_tool_result`（Windows）；POSIX 用 `bash` |
-| 工具 schema | 2,153 tokens | 目标 ≤ 400 tokens |
+| 首轮工具 | 10 个 | `powershell_execute` + `recall_tool_result`（Windows）；POSIX 用 `bash` |
+| 工具 schema | 2,157 tokens | 目标 ≤ 400 tokens |
 | maxTurns | 30 | 200（可配到 1000） |
 | 命令超时 | 15s 默认 / 60s 上限 | 120s 默认；模型可设 1–3,600s，批准后可到 86,400s |
 | 上下文 | 服务端阈值自动压缩 | `history_edit` 默认开启；模型可编辑；自动压缩只作为溢出兜底 |
@@ -265,7 +267,7 @@ P0 的决策规则：
 - `RunOptions.harnessProfile` 已接入 `AgentRunner`；显式 `maxTurns` 与配置仍优先，profile 只补缺省值。
 - `powershell_execute.timeoutSec` 已改为默认 120s、上限 3,600s；底层 `runPowershell` 的取消/进程树测试未改，新增 `normalizeTimeoutSec` 单测。
 - `eval:loop --profile freehand` 已可用；freehand 只挂 `powershell`，不挂 skills/tools-fs/任务插件，prompt 用约 150 字运行时说明。
-- `probe:surface --profile freehand`：首轮 **2 个工具**（`powershell_execute` + `recall_tool_result`），schema **424 tokens**，persona **0 条**；guided 仍是 12 个工具 / 2,154 tokens / 19 条 persona。
+- `probe:surface --profile freehand`：首轮 **2 个工具**（`powershell_execute` + `recall_tool_result`），schema **424 tokens**，persona **0 条**；guided 仍是 10 个工具 / 2,157 tokens / 18 条 persona。
 - 首轮实测（`edit-verify`，本地双模型 × 1 轮）：2/2 通过，5 次调用，89.4s / 27.0s；首个请求 `tokensIn=1,557`（never-stuck）与 `1,747`（deepseek-flash），比 history_edit 常驻版再降 160–174，但仍高于 ≤800 目标。报告目录：`evals/reports/loop-matrix/2026-12-06T11-13-24-312Z/`。
 - 8 题 A/B 初跑（排除 `tool-discovery`，2 个本地模型 × 1 轮）：`guided` 16/16，平均 5.8 calls，总耗时 419.1s，`tokensIn=1,083,446`、`tokensOut=16,397`；`freehand` 15/16，平均 5.4 calls，总耗时 704.2s，`tokensIn=861,791`（-20.5%）、`tokensOut=33,502`（+104%）。报告：`ab-guided-2026-12-06/`、`ab-freehand-2026-12-06/`。
 - 第 1 个失败是 `magpie-never-stuck · change-request`：模型把工具调用写成正文 JSON，未走原生 `tool_call`，1 次调用即结束。根因是 freehand prompt 漏了“原生 tool_call”这一句；补上后单题复跑 2/2 通过。报告：`ab-freehand-fix-2026-12-06/`。
@@ -280,7 +282,7 @@ P0 的决策规则：
 - `RunRecord.harnessProfile` 与 `POST /api/v2/sessions/:id/runs` 的 `harnessProfile` 已接；缺省仍是 `guided`。
 - freehand 落库带 `maxTurns=200` 和工具白名单 `powershell_execute`；`prepare` 使用最小运行时提示，跳过 persona、工作区规则、任务插件与历史归档，但保留审批、沙箱、断点和多 Provider。
 - `server/tests/run-harness-profile.spec.ts` 验证 API 落库与非法档位拒绝；`server/tests/run-profile.spec.ts` 锁定单 shell 解析。
-- 设置页尚未暴露 freehand；生产调用目前走 API。`history_edit` 的 lazy 阈值按 run 起始历史计算，长会话恢复时才可能挂载。
+- 设置页已暴露 freehand（`ExperienceSettings.tsx` 的“Freehand 实验模式”开关，保存在本机浏览器）；生产调用也可走 API。`history_edit` 的 lazy 阈值按 run 起始历史计算，长会话恢复时才可能挂载。
 
 ### P1：上下文所有权与能力 persona（3–5 天）
 
@@ -339,7 +341,7 @@ feat(chat): introduce harness profile contract
 
 - `HarnessProfile` 类型与默认 `guided`；
 - `AgentRunner` 接受 profile，但不改变现有默认路径；
-- 测试锁定：默认 profile 的首轮工具面仍是 12 个、schema 2,153 tokens；
+- 测试锁定：默认 profile 的首轮工具面仍是 10 个、schema 2,157 tokens；
 - `eval:loop --profile` 参数，先只支持 `guided`。
 
 第二个 commit 再做 `freehand` 的实际 surface/persona/timeout，避免一次改动同时动契约和行为。

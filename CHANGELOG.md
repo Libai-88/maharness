@@ -2,31 +2,36 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；版本号与 `web-agent/package.json` 一致。
 
-## [Unreleased] - 2026-12-10
+## [Unreleased] - 2026-12-12
 
-生成式 UI P2.1 阶段进展。数据库 schema 升到 17；`present_view` 仍按 P0 保持 0 常驻。
+质量门禁恢复 + 项目身份/工作区切换收口。数据库 schema 升到 19；`present_view` 默认仍按 P0 保持 0 常驻，新增 `present_view.resident` 实验开关。
 
 ### Added
 
-- `present_view` 单工具与 8 个 recipe（dashboard/compare/timeline/review/chart/sources/plan/form），服务端校验、source 回读与 `tool_result.view` SSE。
-- `messages.view_json`（schema v17）持久化与刷新/回放；聊天内 GenUI 懒加载、Tabs、表格排序/筛选/勾选、文件树折叠与 prompt/open/copy/export 动作。
-- 30 条 `GENUI_DISCOVERY_CASES` 与 `npm run eval:genui:discovery` live runner；报告含 `completed`、`discoveredCompleted`、`strictDiscoveryRate` 与 `--label`。
-- 内置浏览器 12 项验收（8 正常 + 6 损坏 fixture、交互、390px、axe）通过；这是手工/脚本验收，不是 CI Playwright e2e。
+- `sessions.workspace_id`（schema v19）作为稳定的项目身份；`workspace` 保留为兼容绝对路径。迁移按项目路径与团队 `.tenants` 子目录回填。
+- `present_view.resident` / `PRESENT_VIEW_RESIDENT=1` 常驻实验开关（默认关闭），用于同口径 A/B；默认发现式行为不变。
+- 技能导入安全回归（根目录/内部 symlink、重名与大小写冲突、缺 `SKILL.md`、remote 模式）与工作区切换持久化测试。
+- `GET /api/skills?workspaceId=` 的合法/未知项目回归；`POST /api/sessions` 持久化 `workspaceId`。
 
 ### Changed
 
-- `present_view` 模型面从 473 token 压到 247 token，测试守住 ≤250。
-- 数据库 schema 从 16 升到 17，迁移 `server/migrations/003_v17_view.sql`。
+- UI 项目会话过滤从 `session.workspace === project.path` 改为优先 `workspaceId`，修复团队 `.tenants` 路径下项目视图为空。
+- 文件/git 入口的 `requestWorkspace` 优先按 `workspaceId` 解析项目，项目目录移动后旧会话仍可用。
+- `/api/workspaces/switch` 改为 `config.setPersistent`，重启后保持；`GET /api/workspaces` 的 current 比较在 Windows 上大小写不敏感。
+- 单测/质量门禁恢复：Linux 专属根路径用例平台无关化；复盘 E2E 的 `/api/workspaces` mock 返回 `[]`；12 个复杂度恶化文件拆回基线；`requestWorkspace` 统一复检危险根。
 
 ### Fixed
 
-- `manage_tools` 显式启用的 `onDemand` 工具在下一轮刷新时丢失，导致“工具不存在: present_view”。
-- 发现率评测 run 强制 `authorization.readOnly: true`，避免评测写文件。
+- `App.loadAll` 对 `/api/workspaces` 非数组响应归一化，避免 `ProjectPicker` 调 `.filter` 崩页。
+- `requestWorkspace` 对 `session.workspace` / `project.path` / fallback 统一 `assessWorkspaceRoot`，修复前入库的危险会话走文件 API 返回 400。
+- `biome check` 的 18 个 error 级格式问题；格式化造成的行数膨胀通过拆 `FolderPicker` / `ProjectPicker` / `StatsView` / `api.ts` 消化。
 
 ### Known
 
-- 247 token 双轮发现率 11/60（18.3%），严格 9/60（15.0%），低于 40%；旧 473 token 为 8/30（26.7%）。压缩没有带来提升，P0 不自动改常驻，决策见 `plan/genui-tool-surface-adr.md`。
-- 审阅类两轮 0/10，待 P3“文件工具结果自带 review 视图”；CI Playwright e2e 仍未新增。
+- GenUI 247 token 双轮发现率 11/60（18.3%），严格 9/60（15.0%），低于 40%；常驻 A/B 结果见 `evals/reports/genui-discovery/2026-12-12-resident-on-30case.json` 与 ADR。
+- 审阅类两轮 0/10，待 P3“文件工具结果自带 review 视图”。
+- 全量 Playwright E2E 为 148/149；`bubble-menu.spec.ts` 的 `download.path: canceled` 已在 HEAD `2507c24` 复现，属既存环境问题。
+- 常驻 A/B：8/30 发现、6/30 严格（20%）、无效视图 1/8（12.5%），未达 ≥12/30 与 ≤10% 门槛；ADR 已 rejected，默认保持发现式。
 
 ## [0.2.0] - 2026-11-21
 

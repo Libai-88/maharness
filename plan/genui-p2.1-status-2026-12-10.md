@@ -2,6 +2,7 @@
 
 > 用途：给后续开发/评审一个单页现状，不替代 `generative-ui-v1.md` 的完整设计与 `genui-tool-surface-adr.md` 的决策记录。
 > 结论先说：P1/P2 的视图链路、交互、a11y、性能和真实浏览器验收都已经跑通；P2.1 的发现率没有达到 40%，247 token 压缩没有带来提升。P0 的 6 项决策未改，`present_view` 仍是 0 常驻。
+> 2026-12-12 更新：C-lite 常驻 A/B 为 8/30 发现、6/30 严格（20%）、无效视图 1/8（12.5%），未达 ≥12/30 与 ≤10% 门槛；ADR 已 rejected，默认仍 0 常驻。见 `genui-tool-surface-adr.md` 与 `web-agent/evals/reports/genui-discovery/2026-12-12-resident-on-30case.json`。
 
 ## 1. 当前状态
 
