@@ -20,6 +20,8 @@ import { useApprovals } from './hooks/useApprovals';
 import { useTraceSteps } from './hooks/useTraceSteps';
 import { useProjectList } from './hooks/use-project-list';
 import { useProjectSelection } from './hooks/use-project-selection';
+import { useSessionPagination } from './hooks/use-session-pagination';
+import { prepareInitialSession } from './session-bootstrap';
 import { roleResetOf, sendTarget, sessionModePatch } from './session-helpers';
 import { sessionChrome } from './app-chrome';
 import type { ErrorKind } from './api';
@@ -32,7 +34,6 @@ import type {
   PluginInfo,
   PluginNavItem,
   ProviderInfo,
-  Session,
   TaskVerificationInfo,
   TodoCard,
   TraceStep,
@@ -64,7 +65,9 @@ import AppView from './components/AppView';
 
 export default function App() {
   const initialView = viewFromLocation();
-  const [sessions, setSessions] = useState<Session[]>([]);
+  const activeIdRef = useRef<string | null>(null);
+  const { sessions, setSessions, sessionsRef, sessionPage, setSessionPage, loadingMoreSessions, refreshSessionPage, loadMoreSessions } =
+    useSessionPagination(activeIdRef);
   const { projects, projectId, setProjectId, hydrateProjects, mergeProject } = useProjectList();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -115,10 +118,7 @@ export default function App() {
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   // 会话镜像 ref：全局事件回调里判断"这条是不是当前会话的"（避免闭包捕获旧 activeId）
-  const activeIdRef = useRef<string | null>(activeId);
   activeIdRef.current = activeId;
-  const sessionsRef = useRef(sessions);
-  sessionsRef.current = sessions;
   const modelSwitchSeqRef = useRef(0);
   // 本会话经历过的 traceId：轨迹面板据此只显示"这场对话"的步骤（旧版把别的会话的
   // trace.step 也混进来，你在 A 会话里看到 B 会话正在干什么）
@@ -359,33 +359,28 @@ export default function App() {
 
   async function loadAll() {
     try {
-      const [ss, ms, pl, pvs, diagnostics, workspaceRows] = await Promise.all([
-        sessionApi.list(),
+      const [page, ms, pl, pvs, diagnostics, workspaceRows] = await Promise.all([
+        sessionApi.page(50, 0),
         modelsApi.list(),
         pluginsApi.list(),
         providersApi.list(),
         pluginsApi.diagnostics(),
         workspacesApi.list().catch(() => []),
       ]);
+      let ss = page.sessions;
       setSessions(ss);
+      setSessionPage({ nextOffset: page.nextOffset, hasMore: page.hasMore });
       setModels(ms);
       setPlugins(pl);
       setPluginDiagnostics(diagnostics);
       setProviders(pvs);
-      let initialId: string | null = null;
-      let initialSession: Session | undefined;
-      if (!ss.length) {
-        const created = await sessionApi.create(ms[0]?.model ?? '', ms[0]?.provider ?? '');
-        setSessions([created]);
-        initialId = created.id;
-        initialSession = created;
-      } else {
-        initialSession = ss.find((session) => session.id === new URLSearchParams(location.search).get('session')) ?? ss[0];
-        initialId = initialSession.id;
-      }
-      hydrateProjects(workspaceRows, initialSession);
-      setActiveId(initialId);
-      writeViewLocation(settingsOpen ? 'settings' : activeTab, initialId, true);
+      const wanted = new URLSearchParams(location.search).get('session');
+      const initial = await prepareInitialSession(ss, ms[0], wanted);
+      ss = initial.sessions;
+      setSessions(ss);
+      hydrateProjects(workspaceRows, initial.initialSession);
+      setActiveId(initial.initialId);
+      writeViewLocation(settingsOpen ? 'settings' : activeTab, initial.initialId, true);
     } catch (err) {
       console.error('[maharness] 初始加载失败:', err);
       toast.error(`初始加载失败：${err instanceof Error ? err.message : String(err)}`);
@@ -444,7 +439,7 @@ export default function App() {
   const archiveSession = useCallback(async (id: string, archived: boolean) => {
     try {
       await sessionApi.update(id, { archived });
-      setSessions(await sessionApi.list());
+      await refreshSessionPage();
       toast.success(archived ? '会话已归档' : '会话已取消归档');
     } catch (err) {
       toast.error(`归档操作失败：${err instanceof Error ? err.message : String(err)}`);
@@ -454,7 +449,7 @@ export default function App() {
   const pinSession = useCallback(async (id: string, pinned: boolean) => {
     try {
       await sessionApi.update(id, { pinned });
-      setSessions(await sessionApi.list());
+      await refreshSessionPage();
       toast.success(pinned ? '会话已置顶' : '会话已取消置顶');
     } catch (err) {
       toast.error(`置顶操作失败：${err instanceof Error ? err.message : String(err)}`);
@@ -467,10 +462,10 @@ export default function App() {
       if (!ids.length) return;
       try {
         const r = await sessionApi.batchRemove(ids);
-        const latest = await sessionApi.list();
-        setSessions(latest);
+        const remaining = sessionsRef.current.filter((s) => !ids.includes(s.id));
+        await refreshSessionPage(false);
         if (activeId && ids.includes(activeId)) {
-          const next = latest.filter((s) => !ids.includes(s.id));
+          const next = remaining;
           if (next.length) void selectSession(next[0].id);
           else {
             setActiveId(null);
@@ -490,7 +485,7 @@ export default function App() {
     if (!ids.length) return;
     try {
       for (const id of ids) await sessionApi.update(id, { archived: true });
-      setSessions(await sessionApi.list());
+      await refreshSessionPage();
       toast.success(`已归档 ${ids.length} 个会话`);
     } catch (err) {
       toast.error(`批量归档失败：${err instanceof Error ? err.message : String(err)}`);
@@ -502,7 +497,7 @@ export default function App() {
     if (!t) return;
     try {
       await sessionApi.rename(id, t);
-      setSessions(await sessionApi.list());
+      await refreshSessionPage();
       toast.success('会话已重命名');
     } catch (err) {
       toast.error(`重命名失败：${err instanceof Error ? err.message : String(err)}`);
@@ -808,7 +803,7 @@ export default function App() {
       );
 
       try {
-        setSessions(await sessionApi.list());
+        await refreshSessionPage();
       } catch {
         /* 会话列表刷新失败不影响本次回复 */
       }
@@ -961,7 +956,7 @@ export default function App() {
     if (!activeId) return;
     try {
       await sessionApi.update(activeId, { role: '' });
-      setSessions(await sessionApi.list());
+      await refreshSessionPage();
       toast.success('会话已交回主代理');
     } catch (err) {
       toast.error(`移交失败：${err instanceof Error ? err.message : String(err)}`);
@@ -1095,6 +1090,9 @@ export default function App() {
   return (
     <AppView
       {...projectViewProps}
+      hasMoreSessions={sessionPage.hasMore}
+      loadingMoreSessions={loadingMoreSessions}
+      onLoadMoreSessions={() => void loadMoreSessions()}
       activeId={activeId}
       messages={messages}
       streaming={streaming}

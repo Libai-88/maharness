@@ -3,6 +3,7 @@
 // 下面这行 re-export 指向生成物；本文件只保留 UI 专有类型与纯前端工具函数。
 export type {
   Session,
+  SessionPage,
   Message,
   ModelInfo,
   ModelCapabilityInfo,

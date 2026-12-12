@@ -23,6 +23,7 @@ import {
   SidebarRail,
   useSidebar,
 } from '@/components/ui/sidebar';
+import SidebarLoadMore from './SidebarLoadMore';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -72,6 +73,9 @@ function SessionManageBar({
 interface Props {
   projectPicker?: React.ReactNode;
   sessions: Session[];
+  hasMoreSessions?: boolean;
+  loadingMoreSessions?: boolean;
+  onLoadMoreSessions?: () => void;
   activeId: string | null;
   activeTab: MainTab;
   onTab: (t: MainTab) => void;
@@ -103,6 +107,9 @@ function loadReads(): Record<string, number> {
 export default memo(function Sidebar({
   projectPicker,
   sessions,
+  hasMoreSessions,
+  loadingMoreSessions,
+  onLoadMoreSessions,
   activeId,
   activeTab,
   onTab,
@@ -442,6 +449,8 @@ export default memo(function Sidebar({
             </SidebarGroupContent>
           </SidebarGroup>
         )}
+
+        {hasMoreSessions && <SidebarLoadMore loading={loadingMoreSessions} onLoad={onLoadMoreSessions} />}
       </SidebarContent>
 
       <SidebarFooter className="border-t border-sidebar-border p-3">

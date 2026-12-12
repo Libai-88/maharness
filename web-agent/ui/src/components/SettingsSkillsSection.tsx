@@ -12,7 +12,9 @@ export default function SettingsSkillsSection({ workspace }: { workspace?: { id?
     <TabsContent value="skills" className="flex flex-col gap-5">
       <SettingsHeading
         title="技能系统"
-        description={workspace?.name ? `项目 ${workspace.name} 可用的技能，以及全局已安装技能。` : '查看已安装技能、来源与可调用的工作流。'}
+        description={
+          workspace?.name ? `工作区 ${workspace.name} 可用的技能，以及全局已安装技能。` : '查看已安装技能、来源与可调用的工作流。'
+        }
       />
       <SkillsView workspaceId={workspace?.id} workspaceName={workspace?.name} />
     </TabsContent>

@@ -8,7 +8,8 @@ import { useCallback, useEffect } from 'react';
 import type { Session } from '../types';
 import type { MainTab } from '../components/sidebar-tabs';
 import type { WorkspaceInfo } from '../workspace-types';
-import ProjectPicker, { projectLabel } from '../components/ProjectPicker';
+import ProjectPicker from '../components/ProjectPicker';
+import { workspaceLabel } from '../workspace-label';
 import { writeViewLocation } from '../app-shell';
 
 /** 会话归属项目：优先稳定 workspaceId；旧会话（无 id）退回路径比较。 */
@@ -127,9 +128,9 @@ export function useProjectSelection({
 
   const projectViewProps = {
     sessions: selectedProject ? sessions.filter((session) => sessionInProject(session, selectedProject)) : sessions,
-    projectName: sessionProject ? projectLabel(sessionProject) : selectedProject ? projectLabel(selectedProject) : undefined,
+    projectName: sessionProject ? workspaceLabel(sessionProject) : selectedProject ? workspaceLabel(selectedProject) : undefined,
     skillsWorkspaceId: selectedProject?.id ?? sessionProject?.id,
-    skillsWorkspaceName: selectedProject ? projectLabel(selectedProject) : sessionProject ? projectLabel(sessionProject) : undefined,
+    skillsWorkspaceName: selectedProject ? workspaceLabel(selectedProject) : sessionProject ? workspaceLabel(sessionProject) : undefined,
     projectPicker: <ProjectPicker projects={projects} selected={projectId} onSelect={selectProject} onAdd={addProject} />,
     onSelectProject: selectProject,
   };

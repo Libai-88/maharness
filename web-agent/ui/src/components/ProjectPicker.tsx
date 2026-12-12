@@ -1,15 +1,12 @@
 import { useState } from 'react';
 import { workspacesApi } from '../api';
 import type { WorkspaceInfo } from '../workspace-types';
+import { workspaceLabel } from '../workspace-label';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import FolderPicker from './FolderPicker';
-
-export function projectLabel(project: WorkspaceInfo) {
-  return project.name || project.path.split(/[\\/]/).filter(Boolean).at(-1) || project.path;
-}
 
 function ProjectForm({
   name,
@@ -32,9 +29,15 @@ function ProjectForm({
 }) {
   return (
     <form className="flex flex-col gap-3" onSubmit={onSubmit}>
-      <Input aria-label="项目名称" placeholder="项目名称" maxLength={100} value={name} onChange={(event) => onName(event.target.value)} />
+      <Input
+        aria-label="工作区名称"
+        placeholder="工作区名称"
+        maxLength={100}
+        value={name}
+        onChange={(event) => onName(event.target.value)}
+      />
       <div className="flex gap-2">
-        <Input aria-label="项目文件夹" placeholder="文件夹绝对路径" value={path} onChange={(event) => onPath(event.target.value)} />
+        <Input aria-label="工作区文件夹" placeholder="文件夹绝对路径" value={path} onChange={(event) => onPath(event.target.value)} />
         <Button type="button" variant="outline" onClick={onBrowse}>
           浏览文件夹
         </Button>
@@ -45,7 +48,7 @@ function ProjectForm({
         </p>
       )}
       <Button type="submit" disabled={saving || !name.trim() || !path.trim()}>
-        创建项目
+        创建工作区
       </Button>
     </form>
   );
@@ -54,7 +57,7 @@ function ProjectForm({
 function NewProjectButton({ onOpen }: { onOpen: () => void }) {
   return (
     <Button size="sm" variant="outline" onClick={onOpen}>
-      新建项目
+      新建工作区
     </Button>
   );
 }
@@ -123,8 +126,8 @@ function ProjectAddDialog({ projects, onAdd }: { projects: WorkspaceInfo[]; onAd
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>新建项目</DialogTitle>
-            <DialogDescription>项目内的会话会使用同一个本地文件夹。</DialogDescription>
+            <DialogTitle>新建工作区</DialogTitle>
+            <DialogDescription>同一工作区内的会话共用这个本地文件夹。</DialogDescription>
           </DialogHeader>
           <ProjectForm
             name={name}
@@ -174,16 +177,16 @@ export default function ProjectPicker({
   return (
     <div className="flex gap-2 px-3 pb-2">
       <Select value={selected} onValueChange={onSelect}>
-        <SelectTrigger className="min-w-0 flex-1" aria-label="会话项目">
+        <SelectTrigger className="min-w-0 flex-1" aria-label="会话工作区">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="all">全部会话</SelectItem>
+          <SelectItem value="all">全部工作区</SelectItem>
           {projects
             .filter((project) => !project.dangerous)
             .map((project) => (
               <SelectItem key={project.id} value={project.id}>
-                {projectLabel(project)}
+                {workspaceLabel(project)}
               </SelectItem>
             ))}
         </SelectContent>

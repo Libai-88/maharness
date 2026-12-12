@@ -1,23 +1,9 @@
-import { materialApi, type MaterialRef } from '../material-api';
+import { materialApi } from '../material-api';
 import { toast } from 'sonner';
 import RunFiles from './RunFiles';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import type { RunInfo } from '../run-api';
-import RunControls from './RunControls';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import type {
-  ApprovalItem,
-  ChatMessage,
-  PluginDiagnostic,
-  PluginInfo,
-  PluginNavItem,
-  ProviderInfo,
-  Session,
-  TodoCard,
-  TraceStep,
-} from '../types';
-import type { Brand, Theme } from '../app-shell';
-import type { MainTab } from './sidebar-tabs';
+import RunControls from './RunControls';
 import { APP_VERSION, sys } from '../voice';
 import { useMaterialAttach } from '../hooks/use-material-attach';
 import { Toaster } from '@/components/ui/sonner';
@@ -53,82 +39,7 @@ const PluginsView = lazy(() => import('./PluginsView'));
 const StatsView = lazy(() => import('./StatsView'));
 const SettingsView = lazy(() => import('./SettingsView'));
 
-interface Props {
-  projectPicker?: React.ReactNode;
-  projectName?: string;
-  skillsWorkspaceId?: string;
-  skillsWorkspaceName?: string;
-  onSelectProject: (id: string) => void;
-  currentRun: RunInfo | null;
-  onFrameworkTask: (id: string, message: string) => void;
-  onNewTask: (message: string) => Promise<void>;
-  onRunChanged: () => void;
-  sessions: Session[];
-  activeId: string | null;
-  messages: ChatMessage[];
-  streaming: boolean;
-  models: { id: string; label: string; model: string; provider: string }[];
-  sel: { provider: string; model: string } | null;
-  plugins: PluginInfo[];
-  pluginDiagnostics: PluginDiagnostic[];
-  providers: ProviderInfo[];
-  activeTab: MainTab;
-  settingsOpen: boolean;
-  traceSteps: TraceStep[];
-  traceStats: { trace: Record<string, number>; cache: Record<string, number>; l1Enabled: boolean } | null;
-  traceOpen: boolean;
-  plan: import('../types').PlanState | null;
-  todos: TodoCard[];
-  theme: Theme;
-  brand: Brand;
-  budgetHit: { cost: number; budget: number } | null;
-  sessionCost: number;
-  streamStatus: string | null;
-  liveState: 'open' | 'down';
-  squad: Record<string, { total: number; done: number; failed: number; running: Record<string, string> }>;
-  approvals: ApprovalItem[];
-  providerAuthFailed: { label: string; lastError: string } | null;
-  currentSession?: Session;
-  groupMembers: unknown[];
-  activity: string | null;
-  modeLabel: string;
-  modelLabel: string;
-  modelTag: string;
-  pluginRunning: number;
-  pluginNav: PluginNavItem[];
-  modeItems: { key: string; label: string; dot?: string; sub?: string }[];
-  workbenchTabKey?: string;
-  activePluginNav: PluginNavItem | null;
-  pendingInference: { objective: string; rationale: string; confidence: number } | null;
-  onTab: (tab: MainTab) => void;
-  onSelectSession: (id: string) => void;
-  onCreateSession: () => void;
-  onDeleteSession: (id: string) => void;
-  onArchiveSession: (id: string, archived: boolean) => void;
-  onPinSession: (id: string, pinned: boolean) => void;
-  onRenameSession: (id: string, title: string) => void;
-  onBatchDelete: (ids: string[]) => void;
-  onBatchArchive: (ids: string[]) => void;
-  onToggleSettings: () => void;
-  onSetSessionMode: (mode: string) => void;
-  onSelectModel: (id: string) => void;
-  onSend: (text: string, materials?: MaterialRef[]) => void;
-  onStop: () => void;
-  onResume: () => Promise<void>;
-  onApproval: (id: string, approved: boolean) => void;
-  onConfirmInference: (objective: string, acceptance: string) => void;
-  onRoleReset: () => void;
-  onRefreshTrace: () => void;
-  onRefreshProviders: () => void;
-  onPluginAction: (id: string, action: 'enable' | 'disable' | 'reload' | 'uninstall') => Promise<void> | void;
-  onSystemMessage: (content: string) => void;
-  onRemoveMessage: (id: string) => void;
-  onTraceOpenChange: (open: boolean) => void;
-  onThemeChange: (theme: Theme) => void;
-  onBrandChange: (brand: Brand) => void;
-  onActiveTabChange: (tab: MainTab) => void;
-  onSettingsOpenChange: (open: boolean) => void;
-}
+import type { AppViewProps as Props } from './app-view-props';
 
 export default function AppView(props: Props) {
   const {
@@ -223,6 +134,9 @@ export default function AppView(props: Props) {
         <Sidebar
           projectPicker={props.projectPicker}
           sessions={sessions}
+          hasMoreSessions={props.hasMoreSessions}
+          loadingMoreSessions={props.loadingMoreSessions}
+          onLoadMoreSessions={props.onLoadMoreSessions}
           activeId={activeId}
           activeTab={activeTab}
           onTab={props.onTab}

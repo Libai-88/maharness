@@ -7,6 +7,7 @@
 import { useState } from 'react';
 import { Check, ChevronsUpDown, Folder, FolderOpen, Plus } from 'lucide-react';
 import type { WorkspaceInfo } from '../workspace-types';
+import { workspaceLabel } from '../workspace-label';
 import { Button } from './ui/button';
 import { Command, CommandEmpty, CommandGroup, CommandItem, CommandList } from './ui/command';
 import { Field, FieldLabel } from './ui/field';
@@ -35,7 +36,7 @@ function WorkspaceCommandList({
               <CommandItem key={workspace.id} value={workspace.path} onSelect={() => onSelect(workspace)}>
                 <Folder />
                 <span className="min-w-0 flex-1 truncate" title={workspace.path}>
-                  {workspace.path}
+                  {workspaceLabel(workspace)}
                 </span>
                 {workspace.path === current && <Check />}
               </CommandItem>
@@ -135,17 +136,14 @@ function WorkspacePopover({
   onAdd: (path: string) => Promise<void>;
   onBrowse: () => void;
 }) {
+  const currentInfo = workspaces.find((workspace) => workspace.path === current);
+  const currentLabel = currentInfo ? workspaceLabel(currentInfo) : current.split(/[\\/]/).filter(Boolean).at(-1) || '选择工作区';
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
-        <Button
-          variant="outline"
-          className="w-full justify-between"
-          aria-label={`切换工作区，${current.split(/[\\/]/).pop() || '选择工作区'}`}
-          title={current}
-        >
+        <Button variant="outline" className="w-full justify-between" aria-label={`切换工作区，${currentLabel}`} title={current}>
           <FolderOpen data-icon="inline-start" />
-          <span className="truncate">{current.split(/[\\/]/).pop() || '选择工作区'}</span>
+          <span className="truncate">{currentLabel}</span>
           <ChevronsUpDown data-icon="inline-end" />
         </Button>
       </PopoverTrigger>

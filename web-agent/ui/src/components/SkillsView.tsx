@@ -34,10 +34,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import SkillImportButton from './SkillImportButton';
 
-const SOURCE_LABEL: Record<SkillInfo['source'], string> = { builtin: '内置', pack: '技能包', user: '用户', project: '项目' };
+const SOURCE_LABEL: Record<SkillInfo['source'], string> = { builtin: '内置', pack: '技能包', user: '用户', project: '工作区' };
 
 function descriptionFor(workspaceName?: string): string {
-  return workspaceName ? `项目 ${workspaceName} 可用的技能，以及全局已安装技能。` : '管理 Agent 可读取的指南、技能包和项目技能。';
+  return workspaceName ? `工作区 ${workspaceName} 可用的技能，以及全局已安装技能。` : '管理 Agent 可读取的指南、技能包和工作区技能。';
 }
 
 export default function SkillsView({ workspaceId, workspaceName }: { workspaceId?: string; workspaceName?: string }) {

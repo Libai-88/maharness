@@ -15,7 +15,8 @@ export const workspacesApi = {
     }),
   list: () => api<WorkspaceInfo[]>('/api/workspaces'),
   add: (path: string, name?: string) => api<WorkspaceInfo>('/api/workspaces', { method: 'POST', body: JSON.stringify({ path, name }) }),
-  remove: (id: string) => api<{ ok: boolean }>(`/api/workspaces/${id}`, { method: 'DELETE' }),
+  remove: (id: string, force = false) =>
+    api<{ ok: boolean; unboundSessions: number }>(`/api/workspaces/${id}${force ? '?force=1' : ''}`, { method: 'DELETE' }),
   switchTo: (path: string) =>
     api<{ ok: boolean; current: string }>('/api/workspaces/switch', { method: 'POST', body: JSON.stringify({ path }) }),
 };

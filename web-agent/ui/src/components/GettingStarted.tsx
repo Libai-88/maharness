@@ -4,6 +4,7 @@ import { providersApi, workspacesApi } from '../api';
 import { runsApi, type WorkspacePermission } from '../run-api';
 import type { ProviderInfo } from '../types';
 import type { WorkspaceInfo } from '../workspace-types';
+import { workspaceLabel } from '../workspace-label';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
@@ -138,12 +139,12 @@ export default function GettingStarted({
                 }
               >
                 <SelectTrigger id="onboarding-workspace">
-                  <SelectValue placeholder="选择项目目录" />
+                  <SelectValue placeholder="选择工作区目录" />
                 </SelectTrigger>
                 <SelectContent>
                   {workspaces.map((item) => (
                     <SelectItem key={item.id} value={item.path}>
-                      {item.path}
+                      {workspaceLabel(item)}
                     </SelectItem>
                   ))}
                 </SelectContent>
