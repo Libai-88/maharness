@@ -1,6 +1,6 @@
 # maharness 开发交接
 
-更新日期：2026-12-12（P2 会话全文搜索 + P1 稳定游标分页 + P4.5 项目分页索引）；2026-12-10 追加生成式 UI P2.1 注记。
+更新日期：2026-12-12（P2 会话全文搜索 + P1 稳定游标分页 + P4.5 项目分页索引；本批已推送到 `408e173`）；2026-12-10 追加生成式 UI P2.1 注记。
 
 > **2026-12-05 架构审计注记**：AI 劳动组织层与 AI 社会运行层已下线，`?view=society` 入口与 `server/services/society|organization` 已移除；数据库中的 `organization_*` 表仅作为已发布迁移的兼容层保留，领域代码已无读写者，经审计决定不执行 drop（见 `plan/agent-os-reset-v1.md`）。本文件 2026-11-23 的验收数字是历史快照，不代表当前全量状态。当前框架边界、预算与整改顺序见 [框架宪章](web-agent/docs/FRAMEWORK-CHARTER.md) 与 [框架审计](plan/framework-audit-2026-12.md)。
 

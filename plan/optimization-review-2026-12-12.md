@@ -184,8 +184,8 @@
 
 ## 7. 本轮边界
 
-- 已修改源码并完成 P1/P3/P2 三项：P1 已提交 `3d9fcad`，P3 已提交 `f506344`，P2 待提交。
-- P1/P3 的 `git push` 均因 GitHub 连接重置失败，远端仍停在 `e91b336`，三个提交都只在本地。
+- 已修改源码并完成 P1/P3/P2 三项：P1 `3d9fcad`、P3 `f506344`、P2 `408e173`，均已提交并推送到 `origin/maharness`。
+- 远端 `maharness` 已由 `git ls-remote` 核对到 `408e173`，P1/P3 的早先连接重置已恢复。
 - 全程只在 Windows 本机验证；按用户要求不再跟进 Linux 兼容或 Linux CI。
 - 已跑完整服务端测试 1,657 项（1,655 通过 / 2 跳过 / 0 失败）；搜索、分页、项目选择、聊天布局 E2E 37/37；`check:quality`、`check:complexity` 通过。
 - 未重跑完整 E2E；`bubble-menu.spec.ts` 的 `download.path: canceled` 属 Playwright 1.63 环境既存问题。
