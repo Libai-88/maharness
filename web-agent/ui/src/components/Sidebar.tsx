@@ -24,6 +24,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar';
 import SidebarLoadMore from './SidebarLoadMore';
+import SessionSearch from './SessionSearch';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -135,7 +136,6 @@ export default memo(function Sidebar({
   const [confirm, setConfirm] = useState<{ text: string; okText?: string; danger?: boolean; onOk: () => void } | null>(null);
   const renameCommitted = useRef(false);
   const { setOpenMobile } = useSidebar();
-
   const markRead = useCallback((id: string | null) => {
     if (!id) return;
     setReads((prev) => {
@@ -382,6 +382,7 @@ export default memo(function Sidebar({
 
         <SidebarGroup>
           <SidebarGroupLabel>对话</SidebarGroupLabel>
+          <SessionSearch onSelect={onSelect} />
           {projectPicker}
           <div className="flex gap-2 px-3 pb-2">
             <Button

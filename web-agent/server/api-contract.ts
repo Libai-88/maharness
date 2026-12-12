@@ -67,6 +67,7 @@ const API_CONTRACT_ENTRIES: readonly Omit<ApiContractEntry, 'schema'>[] = [
     response: 'array',
     description: '会话列表（?limit/offset 分页或 ?limit&cursor= 游标分页，?workspaceId 按工作区过滤）',
   },
+  { method: 'GET', path: '/api/sessions/search', response: 'object', description: '会话标题与可见消息全文搜索' },
   { method: 'GET', path: '/api/sessions/:id', response: 'object', description: '读取单个会话' },
   { method: 'POST', path: '/api/sessions', response: 'object', description: '创建会话' },
   { method: 'GET', path: '/api/sessions/:id/messages', response: 'array', description: '会话消息' },
@@ -202,6 +203,11 @@ const SCHEMA_BY_ROUTE: Record<string, ApiJsonSchema> = {
         },
       },
     },
+  },
+  'GET /api/sessions/search': {
+    type: 'object',
+    required: ['query', 'results'],
+    properties: { query: { type: 'string' }, results: { type: 'array' } },
   },
   'GET /api/sessions': {
     type: ['array', 'object'],

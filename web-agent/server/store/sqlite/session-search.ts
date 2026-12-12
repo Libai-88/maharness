@@ -1,0 +1,168 @@
+/** 会话全文索引：FTS5 只存规范化文本，原始预览单独保留用于结果摘要。 */
+import type Database from 'better-sqlite3';
+import { isHiddenMessage } from '../../db-schema';
+
+export interface SessionSearchHit {
+  sessionId: string;
+  messageId?: string;
+  kind: 'title' | 'message';
+  snippet: string;
+  score: number;
+}
+
+interface SessionTitleDoc {
+  id: string;
+  title: string;
+  tenantId: string;
+  workspaceId?: string;
+}
+
+interface MessageDoc {
+  id: string;
+  sessionId: string;
+  role: string;
+  content: string | null;
+}
+
+const MAX_PREVIEW = 400;
+const CJK = /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}/u;
+
+/** 中文逐字加空格；unicode61 才能把连续中文切成可检索的短语 token。 */
+export function normalizeSearchText(input: string): string {
+  let out = '';
+  for (const ch of Array.from(input.normalize('NFKC'))) {
+    out += CJK.test(ch) ? ` ${ch} ` : ch;
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+/** 用户输入转成 FTS5 短语；引号和通配符不交给解析器。 */
+export function buildSearchMatch(query: string): string | null {
+  const normalized = normalizeSearchText(query).replace(/["'*]/g, ' ').replace(/\s+/g, ' ').trim();
+  return normalized ? `"${normalized}"` : null;
+}
+
+function previewOf(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim().slice(0, MAX_PREVIEW);
+}
+
+function removeDoc(db: Database.Database, sessionId: string, messageId: string, kind: 'title' | 'message'): void {
+  db.prepare('DELETE FROM session_search WHERE session_id = ? AND message_id = ? AND kind = ?').run(sessionId, messageId, kind);
+}
+
+function insertDoc(
+  db: Database.Database,
+  doc: { sessionId: string; tenantId: string; workspaceId?: string; messageId: string; kind: 'title' | 'message'; raw: string },
+): void {
+  const content = normalizeSearchText(doc.raw);
+  if (!content) return;
+  db.prepare(
+    `INSERT INTO session_search (session_id, tenant_id, workspace_id, message_id, kind, preview, content)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(doc.sessionId, doc.tenantId, doc.workspaceId ?? null, doc.messageId, doc.kind, previewOf(doc.raw), content);
+}
+
+export function indexSessionTitle(db: Database.Database, doc: SessionTitleDoc): void {
+  removeDoc(db, doc.id, '', 'title');
+  insertDoc(db, { ...doc, sessionId: doc.id, messageId: '', kind: 'title', raw: doc.title });
+}
+
+export function indexMessage(db: Database.Database, message: MessageDoc): void {
+  const session = db
+    .prepare('SELECT tenant_id AS tenantId, workspace_id AS workspaceId FROM sessions WHERE id = ?')
+    .get(message.sessionId) as { tenantId: string; workspaceId: string | null } | undefined;
+  removeDoc(db, message.sessionId, message.id, 'message');
+  if (!session || isHiddenMessage(message.role, message.content) || !message.content?.trim()) return;
+  insertDoc(db, {
+    sessionId: message.sessionId,
+    tenantId: session.tenantId,
+    workspaceId: session.workspaceId ?? undefined,
+    messageId: message.id,
+    kind: 'message',
+    raw: message.content,
+  });
+}
+
+export function removeSessionSearchDocs(db: Database.Database, sessionId: string): void {
+  db.prepare('DELETE FROM session_search WHERE session_id = ?').run(sessionId);
+}
+
+export function removeSessionMessageDocs(db: Database.Database, sessionId: string): void {
+  db.prepare("DELETE FROM session_search WHERE session_id = ? AND kind = 'message'").run(sessionId);
+}
+
+/** 首次启动或迁移后重建；状态行只在整轮重建成功后写入。 */
+export function ensureSessionSearchIndex(db: Database.Database): void {
+  const ready = db.prepare('SELECT 1 FROM session_search_state WHERE id = 1').get();
+  if (ready) return;
+  const rebuild = db.transaction(() => {
+    db.prepare('DELETE FROM session_search').run();
+    const sessions = db.prepare('SELECT id, title, tenant_id AS tenantId, workspace_id AS workspaceId FROM sessions').all() as Array<{
+      id: string;
+      title: string;
+      tenantId: string;
+      workspaceId: string | null;
+    }>;
+    for (const session of sessions) {
+      indexSessionTitle(db, { ...session, workspaceId: session.workspaceId ?? undefined });
+    }
+    const messages = db
+      .prepare("SELECT id, session_id AS sessionId, role, content FROM messages WHERE content IS NOT NULL AND content <> ''")
+      .all() as MessageDoc[];
+    for (const message of messages) indexMessage(db, message);
+    db.prepare('INSERT OR REPLACE INTO session_search_state (id, rebuilt_at) VALUES (1, ?)').run(Date.now());
+  });
+  rebuild();
+}
+
+function excerpt(raw: string, query: string): string {
+  const clean = raw.replace(/\s+/g, ' ').trim();
+  const needle = query.replace(/\s+/g, '');
+  const index = needle ? clean.toLowerCase().indexOf(needle.toLowerCase()) : -1;
+  if (index < 0) return clean.length > 160 ? `${clean.slice(0, 160)}…` : clean;
+  const start = Math.max(0, index - 40);
+  const end = Math.min(clean.length, start + 160);
+  return `${start > 0 ? '…' : ''}${clean.slice(start, end)}${end < clean.length ? '…' : ''}`;
+}
+
+/** 同名会话只保留得分最高的一个文档；归档会话在拿到 session 后过滤。 */
+export function searchSessionDocs(
+  db: Database.Database,
+  query: string,
+  tenantId: string,
+  workspaceId?: string,
+  limit = 20,
+): SessionSearchHit[] {
+  const match = buildSearchMatch(query);
+  if (!match || Array.from(query.trim()).length < 2) return [];
+  const scope = workspaceId ? 'AND s.workspace_id = ?' : '';
+  const params: Array<string | number> = [match, tenantId, ...(workspaceId ? [workspaceId] : []), 200];
+  const rows = db
+    .prepare(
+      `SELECT session_search.session_id AS sessionId, session_search.message_id AS messageId,
+              session_search.kind, session_search.preview, bm25(session_search) AS score
+         FROM session_search
+         JOIN sessions s ON s.id = session_search.session_id
+        WHERE session_search MATCH ? AND s.tenant_id = ? AND s.archived = 0 ${scope}
+        ORDER BY score LIMIT ?`,
+    )
+    .all(...params) as Array<{
+    sessionId: string;
+    messageId: string;
+    kind: 'title' | 'message';
+    preview: string;
+    score: number;
+  }>;
+  const best = new Map<string, (typeof rows)[number]>();
+  for (const row of rows) {
+    const current = best.get(row.sessionId);
+    if (!current || row.score < current.score) best.set(row.sessionId, row);
+  }
+  return [...best.values()].slice(0, limit).map((row) => ({
+    sessionId: row.sessionId,
+    messageId: row.messageId || undefined,
+    kind: row.kind,
+    snippet: excerpt(row.preview, query),
+    score: row.score,
+  }));
+}

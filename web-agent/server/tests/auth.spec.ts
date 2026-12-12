@@ -746,6 +746,29 @@ describe('A6-a 危险工作区根', () => {
     assert.equal(mixed.status, 400, 'cursor 与 offset 互斥');
   });
 
+  test('GET /api/sessions/search 搜索标题与可见消息，短词返回 400', async () => {
+    const projectDir = join(tmp, 'project', `search-${Date.now()}`);
+    mkdirSync(projectDir, { recursive: true });
+    const project = await jsonOf<{ id: string }>(await post('/api/workspaces', { path: projectDir }));
+    const created = await jsonOf<{ id: string }>(await post('/api/sessions', { title: '检索目标会话', workspaceId: project.id }));
+    started!.store.addMessage({ sessionId: created.id, role: 'user', content: '这里讨论分页方案' });
+
+    const byMessage = await fetch(`${base}/api/sessions/search?q=${encodeURIComponent('分页')}`);
+    assert.equal(byMessage.status, 200, await byMessage.clone().text());
+    const body = await jsonOf<{ results: { sessionId: string; session: { id: string } }[] }>(byMessage);
+    assert.ok(body.results.some((hit) => hit.sessionId === created.id && hit.session.id === created.id));
+
+    const byWorkspace = await fetch(`${base}/api/sessions/search?q=${encodeURIComponent('检索目标')}&workspaceId=${project.id}`);
+    const scoped = await jsonOf<{ results: { sessionId: string }[] }>(byWorkspace);
+    assert.ok(
+      scoped.results.every((hit) => hit.sessionId === created.id),
+      '工作区过滤不得串项目',
+    );
+
+    const short = await fetch(`${base}/api/sessions/search?q=${encodeURIComponent('项')}`);
+    assert.equal(short.status, 400, '单字搜索必须拒绝');
+  });
+
   test('GET /api/sessions 按 workspaceId 过滤，分页不会串项目', async () => {
     const project = await jsonOf<{ id: string }>(await post('/api/workspaces', { path: workspaceDir }));
     const created = [] as string[];

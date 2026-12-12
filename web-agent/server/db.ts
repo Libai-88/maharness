@@ -14,7 +14,6 @@ import {
   type ProviderRow,
   type StoreKeyStatus,
 } from './db-schema';
-
 export * from './db-schema';
 import Database from 'better-sqlite3';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -387,7 +386,7 @@ export class Store {
   }
 
   /** 数据库 schema 当前版本；结构变更必须追加不可变迁移文件并同步 manifest。 */
-  static readonly DB_SCHEMA_VERSION = 21;
+  static readonly DB_SCHEMA_VERSION = 22;
   /** 启动备份保留份数（data/backups/ 下最多保留多少份） */
   static readonly BACKUP_KEEP = 7;
 
@@ -1037,6 +1036,9 @@ export class Store {
   countSessionsScoped(tenantId = 'default', workspaceId?: string): number {
     return this.sessionRepo.countSessionsScoped(tenantId, workspaceId);
   }
+  searchSessions(query: string, tenantId = 'default', workspaceId?: string, limit = 20): ReturnType<SqliteSessionRepo['searchSessions']> {
+    return this.sessionRepo.searchSessions(query, tenantId, workspaceId, limit);
+  }
   getSession(id: string, tenantId?: string): Session | undefined {
     return this.sessionRepo.getSession(id, tenantId);
   }
@@ -1052,24 +1054,22 @@ export class Store {
   touchSession(id: string): void {
     this.sessionRepo.touchSession(id);
   }
-
   /** 删除会话（事务原子：messages 与 sessions 双删要么都成、要么都不成——参照 deleteSessions 写法） */
   deleteSession(id: string): void {
     this.deleteSessions([id]);
   }
-
   /** 批量删除会话（事务原子：全部成功或全部失败）
    *  同步清理 agent_checkpoints——否则删除后 resume=true 会从孤儿断点"复活"已删会话 */
   deleteSessions(ids: string[], tenantId?: string): number {
     return this.sessionRepo.deleteSessions(ids, tenantId);
   }
-
   /** 清空会话消息（保留会话本身，/clear 命令用）
    *  同步清理断点：清空后 resume 不应再恢复旧任务历史 */
   clearSessionMessages(id: string): void {
     const tx = this.db.transaction((sessionId: string) => {
       this.assertSessionIdle(sessionId);
       this.db.prepare('DELETE FROM messages WHERE session_id = ?').run(sessionId);
+      this.sessionRepo.clearMessageSearch(sessionId);
       this.db.prepare('DELETE FROM agent_checkpoints WHERE session_id = ?').run(sessionId);
     });
     tx(id);
@@ -1152,7 +1152,7 @@ export class Store {
   }
 
   updateMessageContent(id: string, content: string): void {
-    this.db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(content, id);
+    this.sessionRepo.updateMessageContent(id, content);
   }
 
   // ---------- 断点续跑（checkpoint：turn 级自动保存完整历史，resume 从断点继续） ----------

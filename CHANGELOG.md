@@ -11,10 +11,12 @@
 - `sessions.workspace_id`（schema v19）作为稳定的项目身份；`workspace` 保留为兼容绝对路径。迁移按项目路径与团队 `.tenants` 子目录回填。
 - schema v20：合并等价 `workspaces.path`（分隔符/尾斜杠/大小写）并迁走会话引用，再建唯一索引；删除仍有会话的工作区默认 409，`force=1` 解绑后删除。
 - schema v21：新增项目会话分页索引 `idx_sessions_tenant_workspace_updated(tenant_id, workspace_id, updated_at DESC)`，项目分页先按租户+工作区过滤；“全部工作区”继续使用 `idx_sessions_tenant`。
+- schema v22：新增 FTS5 会话搜索索引 `session_search`（标题 + 可见消息）与一次性回填标记；中文按逐字空格规范化后用 `unicode61` 短语检索，支持租户隔离和可选工作区过滤，默认排除归档会话。
 - 工作区显示名统一：登记名优先，团队 `.tenants` 回退父目录名；UI 入口统一改称“工作区”，完整路径只作为 `title`。
 - 技能扫描 LRU（默认 32 个工作区）与 realpath/大小写去重；技能列表、lock、read 统一使用团队租户工作区。
 - 技能导入配额：默认 2000 文件 / 20MB，可用 `MAHARNESS_SKILL_IMPORT_MAX_FILES` / `_BYTES` 覆盖；支持取消，超限 413、取消 499。
 - 会话列表分页：`GET /api/sessions` 支持稳定游标 `cursor`（空串为首屏）与旧 `limit`/`offset` 兼容，返回真实首屏 `total`、`nextCursor`、`hasMore`；`cursor` 与 `offset` 互斥。新增 `GET /api/sessions/:id`；UI 首屏 50 条并支持“加载更多会话”，切换工作区后分页只在该工作区内进行。首屏自动定位到项目、点击项目历史会话或快速连续切换工作区时都会补拉/只接受最后一次项目分页，旧项目的加载更多结果不会追加到新列表。
+- 会话全文搜索：侧栏新增会话内容搜索框（250ms 防抖、两字起查），服务端合并标题与可见消息命中，返回会话级结果和命中片段；会话/消息更新、删除、清空与首次回填都会同步 FTS 索引。
 - 会话分页查询计划回归：EXPLAIN QUERY PLAN 断言项目分页/计数命中 `idx_sessions_tenant_workspace_updated`，“全部工作区”命中 `idx_sessions_tenant`；首屏 total 为真实 COUNT，后续 cursor 页不重复计数。
 - `present_view.resident` / `PRESENT_VIEW_RESIDENT=1` 常驻实验开关（默认关闭），用于同口径 A/B；默认发现式行为不变。
 - 技能导入安全回归（根目录/内部 symlink、重名与大小写冲突、缺 `SKILL.md`、remote 模式、文件数/字节配额）与工作区切换持久化测试。

@@ -64,6 +64,19 @@ function registerSessionReadRoutes(app: Express, deps: RouteDeps): void {
     }
     res.json(store.listSessionsPage(tenantIdOf(req), page.limit, page.offset, page.workspaceId ?? workspaceId));
   });
+  app.get('/api/sessions/search', (req, res) => {
+    const query = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+    if (Array.from(query).length < 2) return res.status(400).json({ error: '搜索词至少 2 个字符' });
+    const tenantId = tenantIdOf(req);
+    const workspaceId =
+      typeof req.query.workspaceId === 'string' && req.query.workspaceId.trim() ? req.query.workspaceId.trim() : undefined;
+    const limit = Math.min(50, Math.max(1, Math.trunc(Number(req.query.limit) || 20)));
+    const hits = store.searchSessions(query, tenantId, workspaceId, limit);
+    const results = hits
+      .map((hit) => ({ ...hit, session: store.getSession(hit.sessionId, tenantId) }))
+      .filter((hit) => hit.session !== undefined);
+    res.json({ query, results });
+  });
   app.get('/api/sessions/:id', (req, res) => {
     const session = store.getSession(req.params.id, tenantIdOf(req));
     if (!session) return res.status(404).json({ error: '会话不存在' });

@@ -6,6 +6,15 @@ import type { LLMRole, Message, Session, ToolCall } from '../../../kernel/types'
 import type { SessionCursor } from '../../session-cursor';
 import type { SessionPort } from '../ports';
 import { sessionCountQuery, sessionListQuery } from './session-query';
+import {
+  ensureSessionSearchIndex,
+  indexMessage,
+  indexSessionTitle,
+  removeSessionMessageDocs,
+  removeSessionSearchDocs,
+  searchSessionDocs,
+  type SessionSearchHit,
+} from './session-search';
 
 export interface SessionRepoDeps {
   /** 删除前必须确认会话没有活动 Run（判定留在 Store，仓库不解释运行态） */
@@ -42,7 +51,9 @@ export class SqliteSessionRepo implements SessionPort {
   constructor(
     private readonly db: Database.Database,
     private readonly deps: SessionRepoDeps,
-  ) {}
+  ) {
+    ensureSessionSearchIndex(db);
+  }
 
   countSessions(tenantId = 'default'): number {
     const query = sessionCountQuery(tenantId);
@@ -52,6 +63,14 @@ export class SqliteSessionRepo implements SessionPort {
   countSessionsScoped(tenantId = 'default', workspaceId?: string): number {
     const query = sessionCountQuery(tenantId, workspaceId);
     return (this.db.prepare(query.sql).get(...query.params) as { n: number }).n;
+  }
+
+  searchSessions(query: string, tenantId = 'default', workspaceId?: string, limit = 20): SessionSearchHit[] {
+    return searchSessionDocs(this.db, query, tenantId, workspaceId, limit);
+  }
+
+  clearMessageSearch(sessionId: string): void {
+    removeSessionMessageDocs(this.db, sessionId);
   }
 
   listSessions(tenantId = 'default'): Session[] {
@@ -136,6 +155,7 @@ export class SqliteSessionRepo implements SessionPort {
         workspace ?? null,
         workspaceId ?? null,
       );
+    indexSessionTitle(this.db, { id: s.id, title: s.title, tenantId, workspaceId });
     return s;
   }
 
@@ -162,6 +182,14 @@ export class SqliteSessionRepo implements SessionPort {
         Date.now(),
         id,
       );
+    if (patch.title !== undefined && patch.title !== cur.title) {
+      indexSessionTitle(this.db, {
+        id,
+        title: patch.title,
+        tenantId: cur.tenantId ?? 'default',
+        workspaceId: cur.workspaceId,
+      });
+    }
   }
 
   touchSession(id: string): void {
@@ -194,6 +222,7 @@ export class SqliteSessionRepo implements SessionPort {
           this.db.prepare('DELETE FROM agent_tool_effects WHERE run_id=?').run(run.id);
         }
         this.db.prepare('DELETE FROM runs_v2 WHERE session_id=?').run(id);
+        removeSessionSearchDocs(this.db, id);
         delMsg.run(id);
         delCp.run(id);
         delSess.run(id);
@@ -229,6 +258,7 @@ export class SqliteSessionRepo implements SessionPort {
   replaceMessages(sessionId: string, messages: Omit<Message, 'id' | 'createdAt' | 'sessionId'>[]): void {
     const replace = this.db.transaction(() => {
       this.db.prepare('DELETE FROM messages WHERE session_id = ?').run(sessionId);
+      removeSessionMessageDocs(this.db, sessionId);
       for (const message of messages) this.addMessage({ ...message, sessionId });
     });
     replace();
@@ -255,7 +285,16 @@ export class SqliteSessionRepo implements SessionPort {
         msg.view !== undefined ? JSON.stringify(msg.view) : null,
         msg.createdAt,
       );
+    indexMessage(this.db, { id: msg.id, sessionId: msg.sessionId, role: msg.role, content: msg.content });
     return msg;
+  }
+
+  updateMessageContent(id: string, content: string): void {
+    this.db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(content, id);
+    const row = this.db.prepare('SELECT session_id AS sessionId, role FROM messages WHERE id = ?').get(id) as
+      | { sessionId: string; role: string }
+      | undefined;
+    if (row) indexMessage(this.db, { id, sessionId: row.sessionId, role: row.role, content });
   }
 
   /** 消息结算回填：assistant 消息先入库保证历史字节一致，run 结束后再补 tokens/cost/reasoning */

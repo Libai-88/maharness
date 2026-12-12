@@ -165,6 +165,15 @@
 - 真实 total：首屏 cursor 分页返回 `countSessionsScoped` 的真实计数；后续页省略 `total`，避免每页重复 COUNT；旧 offset 数组响应保持兼容。
 - 验证：`db.spec.ts` 36/36；P1 的 cursor 用例已断言首屏 total=3、后续页 total 缺省。
 
+### 5.9 P2（会话全文搜索）
+
+- 现象：侧栏只能按当前分页列表浏览，历史项目会话或很久以前的消息没有检索入口；直接 `LIKE` 扫描消息表在长会话下会拖慢主线程。
+- 索引：新增 schema v22 的 FTS5 表 `session_search`，按“标题 + 可见消息”各建文档；中文逐字加空格后用 `unicode61` 短语检索，解决 `unicode61`/`trigram` 对“项目”“会话”这类连续两字中文 0 命中的问题。标题与消息写入、标题/正文更新、会话删除、清空消息都会同步索引；首次启动用 `session_search_state` 标记做一次性回填，整轮回填成功后才落标记。
+- 接口：新增 `GET /api/sessions/search?q=&workspaceId=&limit=`，按租户隔离，默认排除归档会话；标题/消息命中合并为会话级结果，返回 `session`、`snippet`、`kind`、`score`。少于 2 个字符返回 400。
+- UI：侧栏“对话”组新增搜索框，250ms 防抖、两字起查；结果展示标题与命中片段，点击沿用现有 `selectSession` 流程。
+- 验证：新增 `session-search.spec.ts` 4/4（中文标题/消息、隐藏角色、租户/工作区隔离、更新/删除/清空同步、重开回填）；`auth.spec.ts` 44/44；搜索 E2E 1/1；完整服务端测试 1,657 项（1,655 通过 / 2 跳过 / 0 失败）；`check:quality`、`check:complexity` 通过。真实库已从 schema 21 升到 22，并回填 20 条搜索文档（`rebuilt_at=1797085702492`），`db:verify` 无 checksum 不匹配。
+- 取舍：真实库的 FTS 回填发生在 Store 构造时；`db:upgrade` 只负责建表，单独跑迁移后需启动一次应用或实例化 Store 才会回填历史会话。
+
 ## 6. 建议提交顺序
 
 1. `fix(test): make workspace root test platform-neutral` → 重跑 quality。
@@ -175,8 +184,9 @@
 
 ## 7. 本轮边界
 
-- 已修改源码并完成 P1/P2/P3 全部六项；P3 代码在 2026-12-12 收口，待提交。
-- 已提交并推送 P1/P2 的 3 个提交（`85ca478` / `aa0296a` / `2c29a94`），远端 `maharness` 已由 `gh api` 核对到 `2c29a94`。
-- 全量单测与选定 E2E 已在 Windows 本机复跑；未在 Linux 本机复跑，Linux 结论仍待 GitHub Actions 复核。
-- 未重跑完整 66 条 E2E；`bubble-menu.spec.ts` 的 `download.path: canceled` 已在 `2507c24` 复现，属 Playwright 1.63 环境既存问题。
-- 真实库 `web-agent/data/agent.db` 已执行到 schema 21，`db:verify` 无 checksum 不匹配。
+- 已修改源码并完成 P1/P3/P2 三项：P1 已提交 `3d9fcad`，P3 已提交 `f506344`，P2 待提交。
+- P1/P3 的 `git push` 均因 GitHub 连接重置失败，远端仍停在 `e91b336`，三个提交都只在本地。
+- 全程只在 Windows 本机验证；按用户要求不再跟进 Linux 兼容或 Linux CI。
+- 已跑完整服务端测试 1,657 项（1,655 通过 / 2 跳过 / 0 失败）；搜索、分页、项目选择、聊天布局 E2E 37/37；`check:quality`、`check:complexity` 通过。
+- 未重跑完整 E2E；`bubble-menu.spec.ts` 的 `download.path: canceled` 属 Playwright 1.63 环境既存问题。
+- 真实库 `web-agent/data/agent.db` 已执行到 schema 22，并回填 20 条搜索文档，`db:verify` 无 checksum 不匹配。

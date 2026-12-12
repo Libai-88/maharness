@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 21,
+  "schemaVersion": 22,
   "minSupportedVersion": 15,
   "migrations": [
     {
@@ -43,6 +43,12 @@
       "file": "007_v21_session_scope_index.sql",
       "description": "workspace-scoped session pagination index",
       "sha256": "12487b3bb3bb21f93188b812a9fc31e722018a95233be602e1c1fdd7774a2d60"
+    },
+    {
+      "version": 22,
+      "file": "008_v22_session_search.sql",
+      "description": "session title and visible message full-text index",
+      "sha256": "8cf387fe6166abb1d2bc939ede49e4ecac9ab21e0cd5a7ccda5119152cf74584"
     }
   ]
 }
