@@ -193,7 +193,7 @@
 
 ## 8. 新候选（2026-12-13）
 
-> P2.3/P2.4 已按顺序落地；P3 仍只做证据收集，不混入本次提交。
+> P2.3/P2.4、P3.1–P3.3 已按顺序落地；证据与验证记录见 8.9。
 
 ### 8.0 落地状态（P1 + P2.1 + P2.2 + P2.3 + P2.4）
 
@@ -262,3 +262,13 @@
 - 影响：超长会话的首屏网络、JSON 解析和 React 时间线构建会线性增长；内容可见性优化只能降低渲染，不能降低传输和内存。
 - 动作：增加“最近 N 条 + 向上加载更早消息”的游标接口；保留当前全量接口兼容脚本/回放；ChatThread 支持 start 方向加载与滚动锚点。
 - 验收：长会话首屏只请求一页；向上加载无重复/缺口；现有回放与 GenUI 用例不回归。
+### 8.9 落地状态（P3.1 + P3.2 + P3.3，2026-12-13）
+
+- P3.1 数据库维护：新增 `server/db-maintenance.ts`、`scripts/db-maintain.ts` 与 `npm run db:maintain`。默认 dry-run；`--apply` 先在线备份并校验，再删 completed run 的重明细，`--vacuum` 额外回收空闲页。默认保留 30 天、每会话最近 20 次运行；跳过 pending/running 恢复、checkpoint 引用、仍有活跃子运行的 parent 与已 `prunedAt` 的 run。`runs_v2` 审计行保留并写 `prunedAt`。删除会话补齐 `run_model_calls_v2`、`run_artifacts_v2`、`run_plugins_v2` 的级联清理。
+- 真实库维护：预维护备份 `data/backups/agent-pre-p3-20261213-025803.db`（SHA256 与源库一致），命令备份 `data/backups/agent-maintain-2026-12-12T18-58-15-238Z.db`。`completedRuns=6`、`candidateRuns=0`（6 条都在每会话最近 20 次窗口内）；`25,235,456` → `12,132,352` bytes，`page_count 6161 → 2966`、`freelist_count 3107 → 0`，`integrity_check=ok`。
+- P3.2 会话列表：新增 `010_v24_session_list_indexes.sql` 与 schema v24，删除旧 `idx_sessions_tenant`、`idx_sessions_tenant_workspace_updated`，改为 `(tenant_id, pinned DESC, updated_at DESC, id DESC)` 与带 `workspace_id` 的同构索引。`SESSION_SELECT` 移除 `lastMsg`/`lastRole` 两条相关子查询；仓储对当前页会话 id 用 `ROW_NUMBER() OVER (PARTITION BY session_id ...)` 批量补水。新库建表缺 `sessions.pinned` 时，在应用迁移前补列。
+- 真实库 v24：升级后 `integrity_check=ok`；`sessions` 索引为 `idx_sessions_tenant_order`、`idx_sessions_tenant_workspace_order`。查询计划：全部项目 `SEARCH s USING INDEX idx_sessions_tenant_order (tenant_id=?)`，项目视图走 `idx_sessions_tenant_workspace_order`，计数走 covering index，均无 `TEMP B-TREE` 与相关子查询。合成基准（30 次 p50）：2,000 会话首屏 `0.766ms` / 游标页 `0.788ms`；10,000 会话 `0.737ms` / `0.742ms`。
+- P3.3 消息分页：`GET /api/sessions/:id/messages` 保持无参数时返回旧数组；带 `limit`/`before` 时返回 `{ messages, hasMore, nextCursor, totalCost }`，`limit` 默认 200、上限 500，非法游标 400。游标为 base64url `{v:1,t,r}`（created_at + rowid）；页首不是 user 时向前补到该轮 user，且把 `tool` 行纳入分页，避免工具卡与 assistant 气泡被切页。UI 首屏只取一页；`useMessagePage` 向上加载并保持滚动锚点；搜索结果命中首屏外时才回退旧全量接口。
+- 验证：`npm test` 1,667 项（1,665 通过 / 2 跳过 / 0 失败）；UI 单测 48/48；`npm run check:quality`、`check:complexity`、服务端与 UI typecheck、UI build 均通过；新增消息分页 E2E 通过。
+- E2E 适配：首屏改为 `GET /messages?limit=200` 后，旧 mock 的 `**/api/sessions/*/messages` 不再匹配查询串，统一改为 `.../messages*`；`chat-layout` 29/29 通过。全量 Playwright 159/160，唯一失败仍是既有 `bubble-menu.spec.ts:624` 的 `download.path: canceled`（单独重跑同样失败，属于 Playwright 1.63/Windows 的 blob 下载环境问题，与本轮分页逻辑无关）。
+- 真实服务冒烟：临时以 `PORT=3311` 启动真实库服务，`/api/health` 返回 200；会话列表正常；`/api/sessions/:id/messages?limit=2` 返回 `{messages, hasMore, nextCursor, totalCost}`，随后已停止进程。真实库维护后复核：12,148,736 bytes、`page_count=2966`、`freelist=0`、`completedRuns=6`、`candidateRuns=0`，`integrity_check` 与 FTS `session_search` 完整性均为 ok。

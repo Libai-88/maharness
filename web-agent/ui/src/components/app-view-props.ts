@@ -34,6 +34,9 @@ export interface AppViewProps {
   hasMoreSessions: boolean;
   loadingMoreSessions: boolean;
   onLoadMoreSessions: () => void;
+  hasEarlierMessages: boolean;
+  loadingEarlierMessages: boolean;
+  onLoadEarlierMessages: () => void;
   activeId: string | null;
   messages: ChatMessage[];
   streaming: boolean;

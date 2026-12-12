@@ -3,20 +3,24 @@
  */
 import type { Express } from 'express';
 import { isHiddenMessage } from '../db';
+import { decodeMessageCursor } from '../message-cursor';
 import { decodeSessionCursor, encodeSessionCursor } from '../session-cursor';
 import { sessionPageParams } from './session-list';
 import { resolveSessionWorkspace, sessionQuotaError } from './session-workspace';
 import { tenantIdOf, type RouteDeps } from './shared';
 
-function sessionMessages(sessionId: string, tenantId: string, deps: RouteDeps) {
-  const session = deps.store.getSession(sessionId, tenantId);
-  if (!session) return undefined;
-  const visible = deps.store.listMessages(session.id).filter((message) => !isHiddenMessage(message.role, message.content));
+function decorateSessionMessages(
+  sessionId: string,
+  tenantId: string,
+  messages: ReturnType<RouteDeps['store']['listMessages']>,
+  deps: RouteDeps,
+) {
+  const visible = messages.filter((message) => !isHiddenMessage(message.role, message.content));
   const lastByRun = new Map<string, number>();
   visible.forEach((message, index) => {
     if (message.traceId) lastByRun.set(message.traceId, index);
   });
-  const views = new Map(deps.store.runs.sessionViews(session.id, tenantId).map((entry) => [entry.runId, entry]));
+  const views = new Map(deps.store.runs.sessionViews(sessionId, tenantId).map((entry) => [entry.runId, entry]));
   return visible.flatMap((message, index) => {
     const entry = message.traceId ? views.get(message.traceId) : undefined;
     if (!entry || index !== lastByRun.get(entry.runId)) return [message];
@@ -25,7 +29,7 @@ function sessionMessages(sessionId: string, tenantId: string, deps: RouteDeps) {
       message,
       {
         id: `view-${entry.runId}`,
-        sessionId: session.id,
+        sessionId,
         role: 'assistant' as const,
         content: null,
         traceId: entry.runId,
@@ -34,6 +38,12 @@ function sessionMessages(sessionId: string, tenantId: string, deps: RouteDeps) {
       },
     ];
   });
+}
+
+function sessionMessages(sessionId: string, tenantId: string, deps: RouteDeps) {
+  const session = deps.store.getSession(sessionId, tenantId);
+  if (!session) return undefined;
+  return decorateSessionMessages(session.id, tenantId, deps.store.listMessages(session.id), deps);
 }
 
 /** 读路由独立注册：分页与单条查询在 registerSessionRoutes 外，避免主注册函数继续变长。 */
@@ -85,9 +95,37 @@ function registerSessionReadRoutes(app: Express, deps: RouteDeps): void {
   });
 }
 
+function registerSessionMessageRoutes(app: Express, deps: RouteDeps): void {
+  app.get('/api/sessions/:id/messages', (req, res) => {
+    // 前端展示过滤：隐藏发送序列中的注入消息（失败教训/长期记忆/英文提醒/角色移交/续跑提示）
+    // ——它们是 harness 内部上下文工程，不是用户可见的对话内容；
+    // 组装（chat 端点）保留它们以保证 L3 前缀缓存逐字节延续。
+    const rawLimit = req.query.limit;
+    const rawBefore = req.query.before;
+    if (rawLimit === undefined && rawBefore === undefined) {
+      const messages = sessionMessages(req.params.id, tenantIdOf(req), deps);
+      if (!messages) return res.status(404).json({ error: '会话不存在' });
+      return res.json(messages);
+    }
+    const limit = Math.min(500, Math.max(1, Math.trunc(Number(rawLimit) || 200)));
+    const before = (typeof rawBefore === 'string' && rawBefore ? decodeMessageCursor(rawBefore) : null) ?? undefined;
+    if (rawBefore !== undefined && !before) return res.status(400).json({ error: '消息游标无效' });
+    const session = deps.store.getSession(req.params.id, tenantIdOf(req));
+    if (!session) return res.status(404).json({ error: '会话不存在' });
+    const page = deps.store.listMessagesPage(session.id, limit, before);
+    res.json({
+      messages: decorateSessionMessages(session.id, tenantIdOf(req), page.messages, deps),
+      hasMore: page.hasMore,
+      nextCursor: page.nextCursor,
+      totalCost: page.totalCost,
+    });
+  });
+}
+
 export function registerSessionRoutes(app: Express, deps: RouteDeps): void {
   const { store } = deps;
   registerSessionReadRoutes(app, deps);
+  registerSessionMessageRoutes(app, deps);
 
   app.post('/api/sessions', (req, res) => {
     const model = String(req.body?.model ?? '');
@@ -98,16 +136,6 @@ export function registerSessionRoutes(app: Express, deps: RouteDeps): void {
     const workspace = resolveSessionWorkspace(req.body?.workspaceId, deps, tenantId);
     if (!workspace.ok) return res.status(400).json({ error: workspace.error });
     res.json(store.createSession(model, provider, tenantId, workspace.path, workspace.workspaceId));
-  });
-
-  app.get('/api/sessions/:id/messages', (req, res) => {
-    // 前端展示过滤：隐藏发送序列中的注入消息（失败教训/长期记忆/英文提醒/角色移交/续跑提示）
-    // ——它们是 harness 内部上下文工程，不是用户可见的对话内容；
-    // 组装（chat 端点）保留它们以保证 L3 前缀缓存逐字节延续。
-    // 规则与侧栏摘要（db.listSessions 的 lastMsg）同源：HIDDEN_MSG_PREFIXES，避免两处漂移。
-    const messages = sessionMessages(req.params.id, tenantIdOf(req), deps);
-    if (!messages) return res.status(404).json({ error: '会话不存在' });
-    res.json(messages);
   });
 
   app.patch('/api/sessions/:id', (req, res) => {

@@ -15,7 +15,8 @@ import { MIGRATION_MANIFEST, fileChecksum } from '../migrations/runner';
 import { encryptSecret, decryptSecret, isEncrypted } from '../secrets';
 import { decryptPurposeSecret, isPurposeEncrypted, secretPurpose } from '../../kernel/secret-box';
 import type { ViewPayload } from '../../contracts/ui';
-import { sessionCountQuery, sessionListQuery } from '../store/sqlite/session-query';
+import { sessionCountQuery, sessionLastMessageQuery, sessionListQuery } from '../store/sqlite/session-query';
+import { decodeMessageCursor } from '../message-cursor';
 
 const roots: string[] = [];
 
@@ -48,7 +49,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
     assert.equal(minSupportedVersion, 15);
     assert.deepEqual(
       migrations.map((entry) => entry.version),
-      [15, 16, 17, 18, 19, 20, 21, 22, 23],
+      [15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
     );
     for (const entry of migrations) {
       assert.equal(fileChecksum(entry), entry.sha256, `migration ${entry.file} checksum drifted; published migrations are immutable`);
@@ -74,13 +75,15 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         ALTER TABLE messages DROP COLUMN view_json;
         ALTER TABLE sessions DROP COLUMN workspace;
         DROP INDEX IF EXISTS sessions_workspace_id;
+        DROP INDEX IF EXISTS idx_sessions_tenant_order;
+        DROP INDEX IF EXISTS idx_sessions_tenant_workspace_order;
         DROP INDEX IF EXISTS idx_sessions_tenant_workspace_updated;
         ALTER TABLE sessions DROP COLUMN workspace_id;
         ALTER TABLE workspaces DROP COLUMN name;`);
       raw.close();
       const upgraded = new Store(path);
       try {
-        assert.equal(upgraded.schemaVersion, 23);
+        assert.equal(upgraded.schemaVersion, 24);
         assert.equal(upgraded.listSessions()[0]?.id, session.id);
       } finally {
         upgraded.close();
@@ -93,7 +96,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         }[];
         assert.deepEqual(
           rows.map((row) => row.version),
-          [15, 16, 17, 18, 19, 20, 21, 22, 23],
+          [15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
         );
         assert.equal(rows[1]!.name, '002_v16.sql');
         assert.equal(rows[2]!.name, '003_v17_view.sql');
@@ -103,6 +106,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         assert.equal(rows[6]!.name, '007_v21_session_scope_index.sql');
         assert.equal(rows[7]!.name, '008_v22_session_search.sql');
         assert.equal(rows[8]!.name, '009_v23_session_search_version.sql');
+        assert.equal(rows[9]!.name, '010_v24_session_list_indexes.sql');
         const searchTables = verified
           .prepare("SELECT name FROM sqlite_master WHERE name IN ('session_search','session_search_state') ORDER BY name")
           .all() as { name: string }[];
@@ -111,7 +115,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
           ['session_search', 'session_search_state'],
         );
         const sessionIndexes = verified.prepare("PRAGMA index_list('sessions')").all() as { name: string }[];
-        assert.ok(sessionIndexes.some((index) => index.name === 'idx_sessions_tenant_workspace_updated'));
+        assert.ok(sessionIndexes.some((index) => index.name === 'idx_sessions_tenant_workspace_order'));
         const columns = verified.prepare('PRAGMA table_info(organization_society_tasks_v1)').all() as { name: string }[];
         assert.ok(columns.some((column) => column.name === 'capability_source'));
         assert.ok(columns.some((column) => column.name === 'team_mode'));
@@ -124,7 +128,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
       }
       const reopened = new Store(path);
       try {
-        assert.equal(reopened.schemaVersion, 23);
+        assert.equal(reopened.schemaVersion, 24);
       } finally {
         reopened.close();
       }
@@ -154,6 +158,8 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         ALTER TABLE messages DROP COLUMN view_json;
         ALTER TABLE sessions DROP COLUMN workspace;
         DROP INDEX IF EXISTS sessions_workspace_id;
+        DROP INDEX IF EXISTS idx_sessions_tenant_order;
+        DROP INDEX IF EXISTS idx_sessions_tenant_workspace_order;
         DROP INDEX IF EXISTS idx_sessions_tenant_workspace_updated;
         ALTER TABLE sessions DROP COLUMN workspace_id;
         ALTER TABLE workspaces DROP COLUMN name;`);
@@ -165,7 +171,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
 
       const upgraded = new Store(path);
       try {
-        assert.equal(upgraded.schemaVersion, 23);
+        assert.equal(upgraded.schemaVersion, 24);
         assert.equal(upgraded.listSessions()[0]?.workspace, root);
         assert.equal(upgraded.listMessages(session.id)[0]?.content, '历史答复');
         upgraded.addMessage({
@@ -211,6 +217,8 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         DROP TABLE IF EXISTS session_search;
         DROP TABLE IF EXISTS session_search_state;
         DROP INDEX IF EXISTS sessions_workspace_id;
+        DROP INDEX IF EXISTS idx_sessions_tenant_order;
+        DROP INDEX IF EXISTS idx_sessions_tenant_workspace_order;
         DROP INDEX IF EXISTS idx_sessions_tenant_workspace_updated;
         ALTER TABLE sessions DROP COLUMN workspace_id;
         PRAGMA user_version = 18;`);
@@ -253,7 +261,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
 
       const upgraded = new Store(path);
       try {
-        assert.equal(upgraded.schemaVersion, 23);
+        assert.equal(upgraded.schemaVersion, 24);
         assert.equal(upgraded.listWorkspaces().length, 1, '等价路径只保留最早一行');
         assert.equal(upgraded.getSession(session.id)?.workspaceId, project.id, '会话引用应迁到保留项');
         const raw = new Database(path);
@@ -949,6 +957,68 @@ describe('OPS-01 会话租户作用域', () => {
     }
   });
 
+  test('会话列表与单条详情补水同一条最后可见消息', () => {
+    const { store, cleanup } = newStore();
+    try {
+      const session = store.createSession('m');
+      store.addMessage({ sessionId: session.id, role: 'user', content: '问题' });
+      store.addMessage({
+        sessionId: session.id,
+        role: 'assistant',
+        content: '过程旁白',
+        toolCalls: [{ id: 'call-1', type: 'function', function: { name: 'read_file', arguments: '{}' } }],
+      });
+      store.addMessage({ sessionId: session.id, role: 'tool', content: '{"ok":true}', toolCallId: 'call-1' });
+      store.addMessage({ sessionId: session.id, role: 'assistant', content: '最终答复' });
+
+      for (const listed of [store.listSessions()[0], store.listSessionsPage('default', 1)[0], store.getSession(session.id)]) {
+        assert.equal(listed?.lastMsg, '最终答复');
+        assert.equal(listed?.lastRole, 'assistant');
+      }
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('长会话消息分页不切断工具轮，且按 user 边界向前翻页', () => {
+    const { store, cleanup } = newStore();
+    try {
+      const session = store.createSession('长会话');
+      for (let turn = 1; turn <= 3; turn += 1) {
+        store.addMessage({ sessionId: session.id, role: 'user', content: `问题 ${turn}` });
+        store.addMessage({
+          sessionId: session.id,
+          role: 'assistant',
+          content: `旁白 ${turn}`,
+          toolCalls: [{ id: `call-${turn}`, type: 'function', function: { name: 'read_file', arguments: '{}' } }],
+        });
+        store.addMessage({ sessionId: session.id, role: 'tool', content: '{"ok":true}', toolCallId: `call-${turn}` });
+        store.addMessage({ sessionId: session.id, role: 'assistant', content: `答复 ${turn}` });
+      }
+      const full = store.listMessages(session.id).filter((message) => message.role !== 'system');
+      const pages: typeof full = [];
+      let cursor: string | null = null;
+      for (let guard = 0; guard < 10; guard += 1) {
+        const page = store.listMessagesPage(session.id, 2, cursor ? (decodeMessageCursor(cursor) ?? undefined) : undefined);
+        pages.unshift(...page.messages);
+        if (!page.hasMore) break;
+        cursor = page.nextCursor;
+      }
+      assert.deepEqual(
+        pages.map((message) => message.content),
+        full.map((message) => message.content),
+        '逐页拼接必须还原完整消息序列',
+      );
+      assert.equal(pages[0]?.role, 'user', '每页应从 user 边界开始');
+      assert.equal(pages.filter((message) => message.role === 'tool').length, 3, '工具结果不能被分页丢弃');
+      const latest = store.listMessagesPage(session.id, 2);
+      assert.equal(latest.messages.length, 4, '不足一页时也要补齐整轮工具调用');
+      assert.equal(latest.messages[0]?.content, '问题 3');
+    } finally {
+      cleanup();
+    }
+  });
+
   test('会话分页查询计划命中租户/工作区复合索引', () => {
     const root = mkdtempSync(join(tmpdir(), 'mh-db-plan-'));
     const dbPath = join(root, 'test.db');
@@ -958,11 +1028,16 @@ describe('OPS-01 会话租户作用域', () => {
       const plan = (query: { sql: string; params: Array<string | number> }): string =>
         (raw.prepare(`EXPLAIN QUERY PLAN ${query.sql}`).all(...query.params) as { detail: string }[]).map((row) => row.detail).join('\n');
       const projectPlan = plan(sessionListQuery({ tenantId: 'default', workspaceId: 'project-1', limit: 51 }));
-      assert.match(projectPlan, /idx_sessions_tenant_workspace_updated/, '项目分页必须走复合索引');
+      assert.match(projectPlan, /idx_sessions_tenant_workspace_order/, '项目分页必须走新的项目排序索引');
+      assert.doesNotMatch(projectPlan, /TEMP B-TREE/, '项目分页不应再临时排序');
       const allPlan = plan(sessionListQuery({ tenantId: 'default', limit: 51 }));
-      assert.match(allPlan, /idx_sessions_tenant/, '全部工作区分页必须走租户索引');
+      assert.match(allPlan, /idx_sessions_tenant_order/, '全部工作区分页必须走新的租户排序索引');
+      assert.doesNotMatch(allPlan, /TEMP B-TREE/, '全部工作区分页不应再临时排序');
+      assert.doesNotMatch(allPlan, /CORRELATED SCALAR SUBQUERY/, '列表 SQL 不应再带相关子查询');
       const countPlan = plan(sessionCountQuery('default', 'project-1'));
-      assert.match(countPlan, /idx_sessions_tenant_workspace_updated/, '项目 total 计数必须走复合索引');
+      assert.match(countPlan, /idx_sessions_tenant_workspace_order/, '项目 total 计数必须走项目索引');
+      const lastMessagePlan = plan(sessionLastMessageQuery(['s1', 's2'])!);
+      assert.match(lastMessagePlan, /idx_messages_session/, '最后消息查询必须走消息会话索引');
     } finally {
       raw.close();
       store.close();

@@ -2,10 +2,12 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 
-import type { LLMRole, Message, Session, ToolCall } from '../../../kernel/types';
+import type { Message, Session } from '../../../kernel/types';
 import type { SessionCursor } from '../../session-cursor';
+import type { MessageCursor } from '../../message-cursor';
 import type { SessionPort } from '../ports';
-import { sessionByIdQuery, sessionCountQuery, sessionListQuery } from './session-query';
+import { mapMessageRow, queryMessagePage, type SessionMessagePage } from './message-page';
+import { sessionByIdQuery, sessionCountQuery, sessionLastMessageQuery, sessionListQuery } from './session-query';
 import {
   ensureSessionSearchIndex,
   indexMessage,
@@ -25,6 +27,8 @@ export interface SessionCursorPage {
   sessions: Session[];
   hasMore: boolean;
 }
+
+export type { SessionMessagePage };
 
 function mapSessionRow(r: Record<string, unknown>): Session {
   return {
@@ -55,6 +59,28 @@ export class SqliteSessionRepo implements SessionPort {
     ensureSessionSearchIndex(db);
   }
 
+  /** 列表基表查询后只对当前页补水，避免每个会话执行两条相关子查询。 */
+  private hydrateLastMessages(sessions: Session[]): Session[] {
+    if (sessions.length === 0) return sessions;
+    const byId = new Map(sessions.map((session) => [session.id, session]));
+    for (let index = 0; index < sessions.length; index += 400) {
+      const query = sessionLastMessageQuery(sessions.slice(index, index + 400).map((session) => session.id));
+      if (!query) continue;
+      const rows = this.db.prepare(query.sql).all(...query.params) as Array<{
+        sessionId: string;
+        lastMsg: string;
+        lastRole: 'user' | 'assistant';
+      }>;
+      for (const row of rows) {
+        const session = byId.get(row.sessionId);
+        if (!session) continue;
+        session.lastMsg = row.lastMsg;
+        session.lastRole = row.lastRole;
+      }
+    }
+    return sessions;
+  }
+
   countSessions(tenantId = 'default'): number {
     const query = sessionCountQuery(tenantId);
     return (this.db.prepare(query.sql).get(...query.params) as { n: number }).n;
@@ -80,10 +106,11 @@ export class SqliteSessionRepo implements SessionPort {
   /** 分页查询：侧栏首屏只取一页，避免会话多时全量返回 + 每行两条相关子查询。 */
   listSessionsPage(tenantId = 'default', limit?: number, offset = 0, workspaceId?: string): Session[] {
     const query = sessionListQuery({ tenantId, workspaceId, limit, offset });
-    return this.db
+    const rows = this.db
       .prepare(query.sql)
       .all(...query.params)
       .map((row) => mapSessionRow(row as Record<string, unknown>));
+    return this.hydrateLastMessages(rows);
   }
 
   /** 游标分页：多取一条判断 hasMore，调用方只保留 limit 条。 */
@@ -93,13 +120,14 @@ export class SqliteSessionRepo implements SessionPort {
       .prepare(query.sql)
       .all(...query.params)
       .map((row) => mapSessionRow(row as Record<string, unknown>));
-    return { sessions: rows.slice(0, limit), hasMore: rows.length > limit };
+    const page = this.hydrateLastMessages(rows.slice(0, limit));
+    return { sessions: page, hasMore: rows.length > limit };
   }
 
   getSession(id: string, tenantId?: string): Session | undefined {
     const query = sessionByIdQuery(id, tenantId);
     const row = this.db.prepare(query.sql).get(...query.params) as Record<string, unknown> | undefined;
-    return row ? mapSessionRow(row) : undefined;
+    return row ? this.hydrateLastMessages([mapSessionRow(row)])[0] : undefined;
   }
 
   createSession(model: string, provider = '', tenantId = 'default', workspace?: string, workspaceId?: string): Session {
@@ -198,14 +226,18 @@ export class SqliteSessionRepo implements SessionPort {
           for (const table of [
             'run_history_v2',
             'run_model_inputs_v2',
+            'run_model_calls_v2',
             'run_tool_calls_v2',
             'run_events_v2',
             'run_checkpoints_v2',
             'run_messages_v2',
             'run_materials_v1',
+            'run_artifacts_v2',
+            'run_plugins_v2',
           ])
             this.db.prepare(`DELETE FROM ${table} WHERE run_id=?`).run(run.id);
           this.db.prepare('DELETE FROM run_budget_reservations_v2 WHERE run_id=? OR parent_id=?').run(run.id, run.id);
+          this.db.prepare('DELETE FROM run_token_reservations_v2 WHERE run_id=? OR parent_id=?').run(run.id, run.id);
           this.db.prepare('DELETE FROM agent_tool_effects WHERE run_id=?').run(run.id);
         }
         this.db.prepare('DELETE FROM runs_v2 WHERE session_id=?').run(id);
@@ -224,22 +256,15 @@ export class SqliteSessionRepo implements SessionPort {
       // rowid 次排序：同毫秒消息顺序固定，保证历史字节一致（L3 前缀缓存依赖前缀稳定）
       .prepare('SELECT * FROM messages WHERE session_id = ? ORDER BY created_at ASC, rowid ASC')
       .all(sessionId) as Array<Record<string, unknown>>;
-    return rows.map((r) => ({
-      id: r.id as string,
-      sessionId: r.session_id as string,
-      role: r.role as LLMRole,
-      content: r.content as string | null,
-      reasoning: (r.reasoning as string | null) ?? undefined,
-      toolCalls: r.tool_calls ? (JSON.parse(r.tool_calls as string) as ToolCall[]) : undefined,
-      toolCallId: (r.tool_call_id as string) ?? undefined,
-      tokensIn: r.tokens_in as number,
-      tokensOut: r.tokens_out as number,
-      cost: r.cost as number,
-      traceId: (r.trace_id as string) ?? undefined,
-      taskVerification: r.task_verification ? (JSON.parse(r.task_verification as string) as Message['taskVerification']) : undefined,
-      view: r.view_json ? (JSON.parse(r.view_json as string) as unknown) : undefined,
-      createdAt: r.created_at as number,
-    }));
+    return rows.map(mapMessageRow);
+  }
+
+  /**
+   * 最近一页消息。页首强制扩到所属 user 消息，保证 replayMessages 不会把一个
+   * assistant 气泡切在两页；因此一页可能略多于 limit。
+   */
+  listMessagesPage(sessionId: string, limit = 200, before?: MessageCursor): SessionMessagePage {
+    return queryMessagePage(this.db, sessionId, limit, before);
   }
 
   replaceMessages(sessionId: string, messages: Omit<Message, 'id' | 'createdAt' | 'sessionId'>[]): void {

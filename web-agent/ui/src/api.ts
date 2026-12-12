@@ -8,6 +8,7 @@ import type {
   LockSkill,
   LockValidation,
   Message,
+  MessagePage,
   ModelInfo,
   PersonaInfo,
   PlanState,
@@ -217,6 +218,14 @@ export const sessionApi = {
   batchRemove: (ids: string[]) =>
     api<{ ok: boolean; removed: number }>('/api/sessions/batch-delete', { method: 'POST', body: JSON.stringify({ ids }) }),
   messages: (id: string) => api<Message[]>(`/api/sessions/${id}/messages`),
+  messagePage: async (id: string, options: { limit?: number; before?: string | null } = {}): Promise<MessagePage> => {
+    const params = new URLSearchParams({ limit: String(options.limit ?? 200) });
+    if (options.before) params.set('before', options.before);
+    const result = await api<MessagePage | Message[]>(`/api/sessions/${id}/messages?${params.toString()}`);
+    if (Array.isArray(result))
+      return { messages: result, hasMore: false, nextCursor: null, totalCost: result.reduce((sum, m) => sum + (m.cost ?? 0), 0) };
+    return { ...result, nextCursor: result.nextCursor ?? null };
+  },
   /** 断点状态（checkpoint：任务中断后「继续任务」入口的数据源） */
   checkpoint: (id: string) => api<CheckpointInfo>(`/api/sessions/${id}/checkpoint`),
 };

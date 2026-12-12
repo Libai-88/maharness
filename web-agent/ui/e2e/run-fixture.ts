@@ -166,7 +166,7 @@ export async function setupTaskPage(page: Page, mode = 'normal', session: Record
       ],
     }),
   );
-  await page.route('**/api/sessions/*/messages', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/sessions/*/messages*', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/models', (route) =>
     route.fulfill({ json: [{ id: 'e2e-provider@e2e-model', provider: 'e2e-provider', label: 'E2E Model', model: 'e2e-model' }] }),
   );

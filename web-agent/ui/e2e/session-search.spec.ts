@@ -77,7 +77,7 @@ test('搜索结果落到首屏外会话时保留标题/摘要/项目，并定位
       },
     }),
   );
-  await page.route('**/api/sessions/old-session/messages', (route) =>
+  await page.route('**/api/sessions/old-session/messages*', (route) =>
     route.fulfill({
       json: [{ id: 'm-old', sessionId: oldSession.id, role: 'user', content: '旧项目里的分页记录', createdAt: 1 }],
     }),

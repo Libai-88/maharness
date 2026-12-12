@@ -5,6 +5,7 @@ export type {
   Session,
   SessionPage,
   Message,
+  MessagePage,
   ModelInfo,
   ModelCapabilityInfo,
   ProviderInfo,

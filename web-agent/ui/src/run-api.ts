@@ -1,7 +1,6 @@
 import type { Material, MaterialRef } from './material-api';
 import { api, authHeaders, type ChatHandlers, type ErrorKind } from './api';
 import { readHarnessProfile, type HarnessProfile } from './harness-profile';
-
 export type RunStatus = 'queued' | 'running' | 'waiting_approval' | 'stopping' | 'interrupted' | 'completed' | 'failed' | 'cancelled';
 export type RuleSource = 'runtime' | 'user' | 'project' | 'skill' | 'plugin' | 'example';
 export interface RuleDescriptor {
@@ -41,6 +40,7 @@ export interface RunInfo {
   verification?: unknown;
   createdAt: number;
   updatedAt: number;
+  prunedAt?: number;
   problem?: { code: string; stage: string; hint: string };
   authorization: { workspace: string; profile: 'standard' | 'developer'; readOnly: boolean; revision: number };
   capabilityResolution?: {

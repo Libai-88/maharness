@@ -28,6 +28,8 @@ export interface RunRecord {
   authorization: RunAuthorization;
   createdAt: number;
   updatedAt: number;
+  /** 运行明细已按保留策略清理；审计字段仍保留。 */
+  prunedAt?: number;
   cost: number;
   tokensIn: number;
   tokensOut: number;

@@ -33,7 +33,7 @@ async function setup(page: Page) {
       json: [{ id: 'workbench', title: '办公学习', provider: 'e2e-provider', model: 'e2e-model', createdAt: 0, updatedAt: 0 }],
     }),
   );
-  await page.route('**/api/sessions/*/messages', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/sessions/*/messages*', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/models', (route) =>
     route.fulfill({ json: [{ id: 'e2e-provider@e2e-model', label: 'E2E', model: 'e2e-model', provider: 'e2e-provider' }] }),
   );

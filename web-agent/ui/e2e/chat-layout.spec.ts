@@ -37,7 +37,7 @@ function history(count = 1): Message[] {
 async function setup(page: Page, messages = history(), events?: (route: Route) => Promise<void>) {
   await installRunMocks(page);
   await page.route('**/api/sessions*', (route) => route.fulfill({ json: sessions }));
-  await page.route('**/api/sessions/*/messages', (route) =>
+  await page.route('**/api/sessions/*/messages*', (route) =>
     route.fulfill({ json: route.request().url().includes(sessions[0].id) ? messages : history(1) }),
   );
   await page.route('**/api/sessions/*/checkpoint', (route) => route.fulfill({ json: { exists: false } }));

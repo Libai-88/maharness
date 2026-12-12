@@ -80,6 +80,15 @@ export interface Message {
   view?: unknown;
 }
 
+/** 长会话消息分页响应（带 limit/before 时返回对象；不带参数仍返回旧数组）。 */
+export interface MessagePage {
+  messages: Message[];
+  hasMore: boolean;
+  nextCursor: string | null;
+  /** 整个会话的真实成本，分页时用来保持侧栏/头部统计不缩水。 */
+  totalCost: number;
+}
+
 /** 模型能力位（模型行口径：0/1 存储；运行时能力表另用布尔）。 */
 export interface ModelCapabilityInfo {
   providerId?: string;

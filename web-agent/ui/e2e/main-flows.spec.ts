@@ -13,7 +13,7 @@ test('首个会话创建完成前保留输入，完成后只发送一次', async
     await sessionReady;
     return route.fulfill({ json: { id: 'first-session', title: '新会话', model: 'e2e-model', createdAt: 0, updatedAt: 0 } });
   });
-  await page.route('**/api/sessions/*/messages', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/sessions/*/messages*', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/models', (route) =>
     route.fulfill({ json: [{ id: 'e2e-provider@e2e-model', provider: 'e2e-provider', label: 'E2E Model', model: 'e2e-model' }] }),
   );

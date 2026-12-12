@@ -155,6 +155,19 @@ function StepRow({
   );
 }
 
+function TraceEmptyState({ pruned }: { pruned: boolean }) {
+  return (
+    <Empty className="py-10">
+      <EmptyHeader>
+        <EmptyTitle>{pruned ? '运行明细已清理' : '暂无运行记录'}</EmptyTitle>
+        <EmptyDescription>
+          {pruned ? '该运行超过保留窗口，步骤明细已清理；运行审计字段仍保留。' : '发送消息后，每一步动作都会实时出现在这里。'}
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
 export default memo(function TracePanel({ steps, stats, onRefresh, run }: Props) {
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [typeFilter, setTypeFilter] = useState('');
@@ -331,14 +344,7 @@ export default memo(function TracePanel({ steps, stats, onRefresh, run }: Props)
               )}
             </details>
           )}
-          {steps.length === 0 && (
-            <Empty className="py-10">
-              <EmptyHeader>
-                <EmptyTitle>暂无运行记录</EmptyTitle>
-                <EmptyDescription>发送消息后，每一步动作都会实时出现在这里。</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          )}
+          {steps.length === 0 && <TraceEmptyState pruned={!!run?.prunedAt} />}
           {renderTree()}
           <div className="flex justify-center px-0 py-2.5">
             <Button

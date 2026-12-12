@@ -20,8 +20,8 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Message, Session } from '../kernel/types';
-import { decryptSecret, encryptSecret, isEncrypted, SECRET_PREFIX } from './secrets';
-import { decryptPurposeSecret, encryptPurposeSecret, isPurposeEncrypted, PURPOSE_SECRET_PREFIX } from '../kernel/secret-box';
+import { decryptSecret, encryptSecret, isEncrypted } from './secrets';
+import { decryptPurposeSecret, encryptPurposeSecret, isPurposeEncrypted } from '../kernel/secret-box';
 import type { SecretKeyInfo } from './secrets';
 import { RUN_SCHEMA, RunRepository } from './run-store';
 import { MATERIAL_SCHEMA, MaterialRepository } from './materials';
@@ -31,10 +31,12 @@ import { EXPERIENCE_SCHEMA, ExperienceRepository } from './experience-store';
 import { applyMigrations } from './migrations/runner';
 import { SqliteModelRepo } from './store/sqlite/models';
 import { SqliteProviderRepo } from './store/sqlite/providers';
-import { SqliteSessionRepo, type SessionCursorPage } from './store/sqlite/sessions';
+import { SqliteSessionRepo, type SessionCursorPage, type SessionMessagePage } from './store/sqlite/sessions';
 import type { SessionCursor } from './session-cursor';
+import type { MessageCursor } from './message-cursor';
 import { SqliteTenantRepo } from './store/sqlite/tenants';
 import { workspacePathKey } from './workspace-path';
+export { hasEncryptedProviderKeys } from './provider-key-probe';
 
 export class Store {
   private db: Database.Database;
@@ -202,6 +204,9 @@ export class Store {
       this.db.pragma('user_version = 15');
       current = 15;
     }
+    // v24 的排序索引需要 sessions.pinned；历史无版本库可能还没有该列，
+    // 在迁移前补一次，不能等迁移后的列级兼容阶段。
+    this.ensureSessionOrderingColumns();
     const originalVersion = current;
     try {
       const result = applyMigrations(this.db, current, { empty: !hasData });
@@ -386,7 +391,7 @@ export class Store {
   }
 
   /** 数据库 schema 当前版本；结构变更必须追加不可变迁移文件并同步 manifest。 */
-  static readonly DB_SCHEMA_VERSION = 23;
+  static readonly DB_SCHEMA_VERSION = 24;
   /** 启动备份保留份数（data/backups/ 下最多保留多少份） */
   static readonly BACKUP_KEEP = 7;
 
@@ -409,6 +414,14 @@ export class Store {
   }
 
   /** 列级幂等迁移与凭据加密迁移（migrate 版本推进之后执行，兼容旧库增列） */
+  private ensureSessionOrderingColumns(): void {
+    if (!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'").get()) return;
+    const columns = this.db.prepare('PRAGMA table_info(sessions)').all() as { name: string }[];
+    if (!columns.some((column) => column.name === 'pinned')) {
+      this.db.exec('ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0');
+    }
+  }
+
   private applyColumnMigrations(): void {
     // 迁移：providers.protocol 列（协议族，旧库默认 openai 兼容）
     const pCols = this.db.prepare(`PRAGMA table_info(providers)`).all() as { name: string }[];
@@ -1128,6 +1141,10 @@ export class Store {
     return this.sessionRepo.listMessages(sessionId);
   }
 
+  listMessagesPage(sessionId: string, limit = 200, before?: MessageCursor): SessionMessagePage {
+    return this.sessionRepo.listMessagesPage(sessionId, limit, before);
+  }
+
   addMessage(m: Omit<Message, 'id' | 'createdAt'>): Message {
     return this.sessionRepo.addMessage(m);
   }
@@ -1401,46 +1418,3 @@ export class Store {
     };
   }
 }
-
-/**
- * A7-3 判定支撑：库里是否已存在 `v1:` 密文（在 Store 打开**之前**问一次）。
- * 用途：主密钥文件缺失/异常时，决定是否允许自动重新生成——有密文就不许静默换密钥。
- * 策略（宁可误保守，不可误覆盖）：
- *  1) 首选只读打开 + SQL 精确判定；
- *  2) 只读打开失败（WAL 需要写 -shm、文件被占用、库刚被别的连接建起等）→
- *     退化为原始字节扫描 `v1:` 前缀：假阳性只会多一次「拒绝重建 + 指引」的告警，
- *     方向是安全的；假阴性才会静默作废密文，所以要尽量避免。
- * 任何异常都不抛出：判定失败按「无密文」处理会让行为回到历史默认（生成新密钥），
- * 因此这里保守返回 true（视为有密文）更合适——只有明确查到 0 行才返回 false。
- */
-export function hasEncryptedProviderKeys(dbFile: string): boolean {
-  if (!existsSync(dbFile)) return false;
-  try {
-    const db = new Database(dbFile, { readonly: true, fileMustExist: true });
-    try {
-      const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name='providers'`).all();
-      if (!tables.length) return false; // 老库/空库：没有 providers 表
-      const hit = db
-        .prepare('SELECT 1 AS x FROM providers WHERE api_key LIKE ? OR api_key LIKE ? LIMIT 1')
-        .get(`${SECRET_PREFIX}%`, `${PURPOSE_SECRET_PREFIX}%`) as { x?: number } | undefined;
-      return !!hit?.x;
-    } finally {
-      try {
-        db.close();
-      } catch {
-        /* 忽略 */
-      }
-    }
-  } catch (err) {
-    console.warn('[store] 只读探测 api_key 密文失败，改用字节扫描兜底:', err instanceof Error ? err.message : String(err));
-    try {
-      const raw = readFileSync(dbFile, 'latin1');
-      return raw.includes(SECRET_LIKE_PREFIX) || raw.includes(PURPOSE_SECRET_PREFIX);
-    } catch {
-      return true; // 读都读不动：按「可能有密文」处理，宁可拒绝重建密钥
-    }
-  }
-}
-
-/** 密文前缀字面量（与 secrets.ts SECRET_PREFIX 一致；SQL LIKE 里用不到通配转义） */
-const SECRET_LIKE_PREFIX = 'v1:';

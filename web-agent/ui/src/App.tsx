@@ -22,6 +22,7 @@ import { useProjectList } from './hooks/use-project-list';
 import { useProjectSelection } from './hooks/use-project-selection';
 import { useSessionPagination } from './hooks/use-session-pagination';
 import { useSessionSelection } from './hooks/use-session-selection';
+import { useMessagePage } from './hooks/use-message-page';
 import { prepareInitialSession } from './session-bootstrap';
 import { roleResetOf, sendTarget, sessionModePatch } from './session-helpers';
 import { sessionChrome } from './app-chrome';
@@ -93,6 +94,7 @@ export default function App() {
   const [budgetHit, setBudgetHit] = useState<{ cost: number; budget: number } | null>(null);
   // 会话累计成本（composer 区域实时显示：harness 管理认知资源的可见性）
   const [sessionCost, setSessionCost] = useState(0);
+  const paging = useMessagePage({ activeId, activeIdRef, streaming, setMessages, setSessionCost });
   // provider 重试的截断边界现在挂在消息自身（ChatMessage.retryFrom）——
   // 旧的并行 Record 会随会话数无限增长，且与消息生命周期不同步。
   // 前置重活（历史压缩等）的播报文本：让"开口前的十几秒"有话说，而不是干等
@@ -130,6 +132,7 @@ export default function App() {
     setStreaming(false);
     setCurrentRun(null);
     setMessages([]);
+    paging.reset();
     clearTraceSteps();
     traceIdsRef.current.clear();
     setPlan(null);
@@ -160,7 +163,6 @@ export default function App() {
     onGlobalApproval: onApprovalFromBus,
     respond: respondApproval,
   } = useApprovals({ activeId, pushSystemMessage });
-
   useEffect(() => {
     const applyLocation = () => {
       const next = viewFromLocation();
@@ -188,14 +190,12 @@ export default function App() {
       window.removeEventListener('keydown', onEscape);
     };
   }, [activeTab, settingsOpen]);
-
   // ---- 流式文本 rAF 合帧缓冲 ----
   // SSE 每 chunk 一次 setState 会让 App 整树以 chunk 频率全量重渲染（长会话下明显卡顿）。
   // 增量先累积进缓冲，requestAnimationFrame 每帧只提交一次——渲染频率 ≤ 显示器刷新率，
   // 输入法/滚动等交互不再被流式输出抢占主线程。
   const pendingStreamRef = useRef<{ id: string; content: string; reasoning: string } | null>(null);
   const streamRafRef = useRef(0);
-
   const flushStreamBuffer = useCallback(() => {
     if (streamRafRef.current) {
       cancelAnimationFrame(streamRafRef.current);
@@ -208,7 +208,6 @@ export default function App() {
       prev.map((m) => (m.id === p.id ? { ...m, content: m.content + p.content, reasoning: (m.reasoning ?? '') + p.reasoning } : m)),
     );
   }, []);
-
   const queueStreamText = useCallback(
     (id: string, patch: { content?: string; reasoning?: string }) => {
       const p = pendingStreamRef.current;
@@ -228,7 +227,6 @@ export default function App() {
     },
     [flushStreamBuffer],
   );
-
   // 主题：写 dataset + localStorage + Sonner 主题同步（首帧由 main.tsx 预置，避免闪烁）
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -243,7 +241,6 @@ export default function App() {
       /* 忽略 */
     }
   }, [theme]);
-
   // 品牌色板预设（与明暗正交）：写 dataset + localStorage，并让 favicon 取新主色
   useEffect(() => {
     document.documentElement.dataset.brand = brand;
@@ -254,12 +251,10 @@ export default function App() {
     }
     applyFavicon();
   }, [brand, theme]);
-
   // 初始加载
   useEffect(() => {
     void loadAll();
   }, []);
-
   useEffect(() => {
     const off = subscribeEvents((e: BusEvent) => {
       if (e.type === 'trace.step') {
@@ -338,7 +333,6 @@ export default function App() {
       off();
     };
   }, []);
-
   // trace 统计轮询：只在轨迹面板可见时进行（关面板 = 零后台请求）
   useEffect(() => {
     if (!traceOpen || activeTab !== 'chat') return;
@@ -354,7 +348,6 @@ export default function App() {
     }, 2000);
     return () => clearInterval(t);
   }, [traceOpen, activeTab]);
-
   // ---- 审批：状态机已抽到 hooks/useApprovals.ts（三个挂起来源 + 超时撤卡 + 回答）----
 
   // 次要视图 chunk 预取：首屏渲染完成后 idle 时拉取，首次切 Tab 无加载等待
@@ -366,7 +359,6 @@ export default function App() {
     const t = window.setTimeout(preloadSecondaryViews, 1500);
     return () => window.clearTimeout(t);
   }, []);
-
   async function loadAll() {
     try {
       const [page, ms, pl, pvs, diagnostics, workspaceRows] = await Promise.all([
@@ -902,14 +894,15 @@ export default function App() {
     if (!activeId) return;
     setCurrentRun(null);
     setStreaming(false);
+    paging.reset();
     const ac = new AbortController();
     setStreaming(true);
-    void Promise.all([runsApi.list(activeId), sessionApi.messages(activeId), planApi.get(activeId).catch(() => null)])
-      .then(async ([rows, msgs, pl]) => {
+    void Promise.all([runsApi.list(activeId), paging.loadInitial(activeId, focusMessageId), planApi.get(activeId).catch(() => null)])
+      .then(async ([rows, page, pl]) => {
         if (ac.signal.aborted || activeIdRef.current !== activeId) return;
-        const history = replayMessages(msgs);
+        const history = replayMessages(page.messages);
         setPlan(pl?.plan ?? null);
-        setSessionCost(msgs.reduce((total, message) => total + (message.cost ?? 0), 0));
+        paging.apply(page);
         const run = rows.find((run) => !run.parentId);
         setCurrentRun(run ?? null);
         if (run && activeRun(run)) {
@@ -948,7 +941,7 @@ export default function App() {
       ac.abort();
       abortRef.current?.abort();
     };
-  }, [activeId]);
+  }, [activeId, focusMessageId]);
 
   // 稳定引用回调：配合 memo 化的 Sidebar/TracePanel，流式渲染期间跳过无关子树 reconcile
   const handleRoleReset = useCallback(async () => {
@@ -1093,6 +1086,9 @@ export default function App() {
       hasMoreSessions={sessionPage.hasMore}
       loadingMoreSessions={loadingMoreSessions}
       onLoadMoreSessions={() => void loadMoreSessions()}
+      hasEarlierMessages={paging.page.hasMore}
+      loadingEarlierMessages={paging.loadingEarlier}
+      onLoadEarlierMessages={() => void paging.loadEarlier()}
       activeId={activeId}
       messages={messages}
       streaming={streaming}

@@ -14,7 +14,7 @@ async function mockShell(page: Page) {
     updatedAt: 1,
   };
   await page.route('**/api/sessions*', (route) => route.fulfill({ json: route.request().method() === 'GET' ? [session] : session }));
-  await page.route('**/api/sessions/sse-reconnect/messages', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/sessions/sse-reconnect/messages*', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/sessions/sse-reconnect/checkpoint', (route) => route.fulfill({ json: { exists: false } }));
   await page.route('**/api/models', (route) =>
     route.fulfill({ json: [{ id: 'e2e-provider@e2e-model', provider: 'e2e-provider', label: 'E2E Model', model: 'e2e-model' }] }),

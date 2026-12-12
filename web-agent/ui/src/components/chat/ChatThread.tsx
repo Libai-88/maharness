@@ -15,12 +15,16 @@ import {
   useMessageScroller,
 } from '@/components/ui/message-scroller';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 import { AssistantRun, UserMessage } from './message';
 import WelcomeHero from './WelcomeHero';
 
 interface Props {
   timeline: ChatTimelineItem[];
   hasModels: boolean;
+  hasEarlierMessages?: boolean;
+  loadingEarlierMessages?: boolean;
+  onLoadEarlierMessages?: () => void;
   onSend: (text: string) => void;
   onDraft?: (text: string) => void;
   canResend: boolean;
@@ -107,6 +111,9 @@ function useMaterialCapabilities() {
 export default function ChatThread({
   timeline,
   hasModels,
+  hasEarlierMessages = false,
+  loadingEarlierMessages = false,
+  onLoadEarlierMessages,
   onSend,
   onDraft,
   canResend,
@@ -129,11 +136,20 @@ export default function ChatThread({
   return (
     <MessageScrollerProvider defaultScrollPosition="end">
       <MessageScroller className="min-h-0 flex-1">
-        <MessageScrollerViewport aria-label="对话消息">
+        <MessageScrollerViewport aria-label="对话消息" preserveScrollOnPrepend>
           <MessageScrollerContent
             aria-busy={streaming}
             className="mx-auto w-full max-w-3xl min-w-0 gap-8 px-5 pt-5 pb-40 sm:px-8 sm:pt-9 sm:pb-44"
           >
+            {hasEarlierMessages && (
+              <MessageScrollerItem messageId="load-earlier">
+                <div className="flex justify-center">
+                  <Button variant="ghost" size="sm" disabled={loadingEarlierMessages} onClick={onLoadEarlierMessages}>
+                    {loadingEarlierMessages ? '加载中…' : '加载更早消息'}
+                  </Button>
+                </div>
+              </MessageScrollerItem>
+            )}
             {timeline.length === 0 && (
               <MessageScrollerItem messageId="hero">
                 <WelcomeHero
@@ -145,7 +161,6 @@ export default function ChatThread({
                 />
               </MessageScrollerItem>
             )}
-
             {timeline.flatMap((item) => {
               if (item.kind === 'marker') {
                 return [<TimelineMarker key={item.id} item={item} />];

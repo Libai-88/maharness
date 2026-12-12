@@ -77,9 +77,9 @@ export function replayMessages(rows: Message[]): ChatMessage[] {
   // 赋值发生在闭包里，TS 的控制流分析看不到，裸 let 会被误判成恒 null。
   const run: { cur: ChatMessage | null } = { cur: null };
 
-  const openBubble = (ts: number): ChatMessage => {
+  const openBubble = (ts: number, sourceId?: string): ChatMessage => {
     const b: ChatMessage = {
-      id: `rb-${ts}-${out.length}`,
+      id: sourceId ? `rb-${sourceId}` : `rb-${ts}-${out.length}`,
       role: 'assistant',
       content: '',
       streaming: false,
@@ -113,7 +113,7 @@ export function replayMessages(rows: Message[]): ChatMessage[] {
     }
     // assistant
     if (isWorkingTurn(m)) {
-      const b = run.cur ?? openBubble(m.createdAt);
+      const b = run.cur ?? openBubble(m.createdAt, m.id);
       b.sourceIds = [...(b.sourceIds ?? []), m.id];
       const text = (m.content ?? '').trim();
       if (text) b.narration = [...(b.narration ?? []), text];
@@ -135,7 +135,7 @@ export function replayMessages(rows: Message[]): ChatMessage[] {
       continue;
     }
     // 最终轮：正文归属当前气泡（没有气泡就自己立一条）
-    const b = run.cur ?? openBubble(m.createdAt);
+    const b = run.cur ?? openBubble(m.createdAt, m.id);
     b.sourceIds = [...(b.sourceIds ?? []), m.id];
     b.content = m.content ?? '';
     b.reasoning = m.reasoning || undefined;

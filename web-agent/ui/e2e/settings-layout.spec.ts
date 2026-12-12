@@ -231,7 +231,7 @@ async function openAdvancedPage(page: Page, label: '插件管理' | '运行记�
 
 test('侧边栏选择当前或其他会话会退出功能页及设置，保留会话内容', async ({ page }) => {
   await setup(page);
-  await page.route('**/api/sessions/*/messages', (route) =>
+  await page.route('**/api/sessions/*/messages*', (route) =>
     route.fulfill({ json: [{ id: 'saved-message', role: 'user', content: '已保存的会话内容', ts: 1 }] }),
   );
   await page.reload();

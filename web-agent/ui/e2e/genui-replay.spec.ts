@@ -190,7 +190,7 @@ const reviewView: ViewPayload = {
 test('工具视图经 SSE 显示并在会话刷新后回放', async ({ page }) => {
   await setupTaskPage(page);
   let savedMessages: unknown[] = [];
-  await page.route('**/api/sessions/task-session/messages', (route) => route.fulfill({ json: savedMessages }));
+  await page.route('**/api/sessions/task-session/messages*', (route) => route.fulfill({ json: savedMessages }));
   await mockTaskEvents(page, (route) =>
     route.fulfill({
       body: frames([

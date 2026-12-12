@@ -19,18 +19,29 @@ export interface SessionListSql {
 }
 
 const SESSION_SELECT = `SELECT s.id, s.title, s.model, s.provider, s.mode, s.plan_pending AS planPending, s.role, s.tenant_id AS tenantId,
-                       s.workspace, s.workspace_id AS workspaceId, s.archived, s.pinned, s.created_at AS createdAt, s.updated_at AS updatedAt,
-                       (SELECT SUBSTR(m.content, 1, 120) FROM messages m
-                         WHERE m.session_id = s.id AND m.role IN ('user','assistant')
-                           AND m.content IS NOT NULL AND m.content <> ''
-                           AND (m.tool_calls IS NULL OR m.tool_calls = '' OR m.tool_calls = '[]')
-                         ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS lastMsg,
-                       (SELECT m.role FROM messages m
-                         WHERE m.session_id = s.id AND m.role IN ('user','assistant')
-                           AND m.content IS NOT NULL AND m.content <> ''
-                           AND (m.tool_calls IS NULL OR m.tool_calls = '' OR m.tool_calls = '[]')
-                         ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS lastRole
+                       s.workspace, s.workspace_id AS workspaceId, s.archived, s.pinned, s.created_at AS createdAt, s.updated_at AS updatedAt
                 FROM sessions s`;
+
+const LAST_MESSAGE_FILTER = `m.role IN ('user','assistant')
+  AND m.content IS NOT NULL AND m.content <> ''
+  AND (m.tool_calls IS NULL OR m.tool_calls = '' OR m.tool_calls = '[]')`;
+
+/** 当前页每个会话的最后一条可见消息；只在仓储补水时执行，避免列表 SQL 逐行相关子查询。 */
+export function sessionLastMessageQuery(sessionIds: string[]): SessionListSql | null {
+  if (sessionIds.length === 0) return null;
+  const marks = sessionIds.map(() => '?').join(',');
+  return {
+    sql: `SELECT sessionId, lastMsg, lastRole FROM (
+            SELECT m.session_id AS sessionId,
+                   SUBSTR(m.content, 1, 120) AS lastMsg,
+                   m.role AS lastRole,
+                   ROW_NUMBER() OVER (PARTITION BY m.session_id ORDER BY m.created_at DESC, m.rowid DESC) AS rn
+            FROM messages m
+            WHERE m.session_id IN (${marks}) AND ${LAST_MESSAGE_FILTER}
+          ) WHERE rn = 1`,
+    params: sessionIds,
+  };
+}
 
 export function sessionListQuery(options: SessionListQueryOptions): SessionListSql {
   const where = ['s.tenant_id = ?'];
@@ -69,7 +80,7 @@ export function sessionCountQuery(tenantId: string, workspaceId?: string): Sessi
   return { sql: `SELECT COUNT(*) AS n FROM sessions WHERE ${where.join(' AND ')}`, params };
 }
 
-/** 单会话详情：复用列表的 lastMsg/lastRole 派生列，搜索结果插入侧栏时不会丢摘要。 */
+/** 单会话详情：只查 sessions 基表，最后一条消息由仓储统一补水。 */
 export function sessionByIdQuery(id: string, tenantId?: string): SessionListSql {
   const where = tenantId ? 's.id = ? AND s.tenant_id = ?' : 's.id = ?';
   return {

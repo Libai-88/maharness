@@ -81,7 +81,6 @@ export default function AppView(props: Props) {
     activePluginNav,
     pendingInference,
   } = props;
-
   const { pendingFile, setPendingFile, viewing, setViewing, handleUseMaterial } = useMaterialAttach({
     hasActiveSession: !!activeId,
     sessionWorkspace: currentSession?.workspace,
@@ -115,7 +114,6 @@ export default function AppView(props: Props) {
   useEffect(() => {
     if (activeTab !== 'chat' || settingsOpen) props.onTraceOpenChange(false);
   }, [activeTab, settingsOpen, props.onTraceOpenChange]);
-
   const viewFallback = (
     <div className="flex min-h-32 flex-1 items-center justify-center gap-2 p-6 text-sm text-muted-foreground" aria-busy="true">
       <Spinner />
@@ -123,7 +121,6 @@ export default function AppView(props: Props) {
     </div>
   );
   const tabTitle = settingsOpen ? '设置' : (activePluginNav?.pluginName ?? TAB_TITLES[activeTab] ?? '缓存与成本');
-
   return (
     <TooltipProvider>
       <SidebarProvider
@@ -300,6 +297,9 @@ export default function AppView(props: Props) {
                         </>
                       }
                       messages={messages}
+                      hasEarlierMessages={props.hasEarlierMessages}
+                      loadingEarlierMessages={props.loadingEarlierMessages}
+                      onLoadEarlierMessages={props.onLoadEarlierMessages}
                       streaming={streaming}
                       onSend={props.onSend}
                       pendingInference={pendingInference}

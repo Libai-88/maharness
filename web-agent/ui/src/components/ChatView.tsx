@@ -39,6 +39,9 @@ interface Props {
   onMaterialAttached?: () => void;
   runControls?: import('react').ReactNode;
   messages: ChatMessage[];
+  hasEarlierMessages?: boolean;
+  loadingEarlierMessages?: boolean;
+  onLoadEarlierMessages?: () => void;
   streaming: boolean;
   onSend: (text: string, materials?: MaterialRef[]) => void;
   pendingInference?: { objective: string; rationale: string; confidence: number } | null;
@@ -74,6 +77,9 @@ export default function ChatView({
   onMaterialAttached,
   runControls,
   messages,
+  hasEarlierMessages = false,
+  loadingEarlierMessages = false,
+  onLoadEarlierMessages,
   streaming,
   onSend,
   onStop,
@@ -227,6 +233,9 @@ export default function ChatView({
         key={sessionKey}
         timeline={timeline}
         hasModels={hasModels}
+        hasEarlierMessages={hasEarlierMessages}
+        loadingEarlierMessages={loadingEarlierMessages}
+        onLoadEarlierMessages={onLoadEarlierMessages}
         onSend={onSend}
         onDraft={(value) => composer.setInput((previous) => [previous.trim(), value].filter(Boolean).join('\n\n'))}
         canResend={!streaming}
