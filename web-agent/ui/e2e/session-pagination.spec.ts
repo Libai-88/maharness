@@ -109,6 +109,24 @@ test('点击历史项目会话时补拉该项目分页，不被首屏 50 条截�
   expect(scoped).toContain('p1');
 });
 
+test('首屏自动定位项目时按该项目补拉分页', async ({ page }) => {
+  await setupTaskPage(page);
+  await page.route('**/api/workspaces', (route) => route.fulfill({ json: [{ id: 'p1', name: '项目一', path: 'D:/demo/one' }] }));
+  const scoped: string[] = [];
+  await page.route('**/api/sessions*', (route) => {
+    const workspaceId = new URL(route.request().url()).searchParams.get('workspaceId');
+    if (workspaceId) scoped.push(workspaceId);
+    if (workspaceId === 'p1') {
+      return route.fulfill({ json: [projectSession('s1a', '项目一历史 A', 'p1'), projectSession('s1b', '项目一历史 B', 'p1')] });
+    }
+    return route.fulfill({ json: [projectSession('s1a', '项目一历史 A', 'p1')] });
+  });
+  await page.reload();
+
+  await expect(page.getByTitle('项目一历史 B')).toBeVisible();
+  expect(scoped).toContain('p1');
+});
+
 test('快速连续切换工作区，慢的旧响应不会覆盖新项目', async ({ page }) => {
   await setupTaskPage(page);
   await page.route('**/api/workspaces', (route) =>

@@ -380,6 +380,7 @@ export default function App() {
       ss = initial.sessions;
       setSessions(ss);
       hydrateProjects(workspaceRows, initial.initialSession);
+      if (initial.initialSession.workspaceId) void switchSessionScope(initial.initialSession.workspaceId);
       setActiveId(initial.initialId);
       writeViewLocation(settingsOpen ? 'settings' : activeTab, initial.initialId, true);
     } catch (err) {
@@ -387,7 +388,6 @@ export default function App() {
       toast.error(`初始加载失败：${err instanceof Error ? err.message : String(err)}`);
     }
   }
-
   const selectSession = useCallback(
     async (id: string) => {
       setActiveTab('chat');

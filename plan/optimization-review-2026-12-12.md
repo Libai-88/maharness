@@ -138,6 +138,12 @@
 - 改动：新增 `useSessionScopeSync`，只在 `currentSession.id` 真正变化时触发；项目不同则 `setProjectId` 并补拉该项目分页。`lastSessionId` 防止用户显式切换项目时被尚未更换的旧会话拉回原项目。
 - 验证：新增 E2E“点击历史项目会话时补拉该项目分页，不被首屏 50 条截断”；`session-pagination` + `project-picker` 6/6，`chat-layout` 29/29，UI 单测 47/47，UI typecheck 与 `check:complexity` 通过。
 
+### 5.5 P4.4（首屏项目范围）
+
+- 现象：首屏 `hydrateProjects` 会按当前会话把 `projectId` 定位到某个项目，但 `useSessionPagination` 的初始 scope 仍是 `all`；侧栏继续在首屏 50 条全局会话里过滤，项目历史仍可能不全。
+- 改动：`loadAll` 在 `hydrateProjects` 后，若初始会话带 `workspaceId`，显式调用 `switchSessionScope` 补拉该项目分页；当前会话由 `withActiveSession` 保留，不会因换 scope 丢失。
+- 验证：新增 E2E“首屏自动定位项目时按该项目补拉分页”；`session-pagination` + `project-picker` 7/7，UI typecheck 与 `check:complexity` 通过。
+
 
 ## 6. 建议提交顺序
 
