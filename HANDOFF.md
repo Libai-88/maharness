@@ -29,13 +29,14 @@
 
 ## 数据库与恢复
 
-日常数据库为 `D:\\DEEPSEEK\\maharness\\web-agent\\data\\agent.db`，当前 schema 为 19（最低支持 v15，v14 及以下 fail-closed）。v18 引入项目名称与 `sessions.workspace`，v19 增加 `sessions.workspace_id` 并按项目路径/团队 `.tenants` 子目录回填。迁移由 `server/migrations/` 下的不可变 SQL 文件与 `manifest.json` 校验和驱动，`schema_migrations` 记录已应用版本；迁移前生成 SQLite 快照，失败不启动新执行。可用 `npm run db:export` / `db:upgrade` / `db:verify` 单独执行迁移与校验。
+日常数据库为 `D:\\DEEPSEEK\\maharness\\web-agent\\data\\agent.db`，当前 schema 为 20（最低支持 v15，v14 及以下 fail-closed）。v18 引入项目名称与 `sessions.workspace`，v19 增加 `sessions.workspace_id` 并按项目路径/团队 `.tenants` 子目录回填；v20 合并等价工作区路径、建唯一索引，并为删除工作区补 409/force 语义。迁移由 `server/migrations/` 下的不可变 SQL 文件与 `manifest.json` 校验和驱动，`schema_migrations` 记录已应用版本；迁移前生成 SQLite 快照，失败不启动新执行。可用 `npm run db:export` / `db:upgrade` / `db:verify` 单独执行迁移与校验。
 
 清理文件前按明确路径核对 ignored 文件及本地运行数据，避免宽泛的 `git clean`。数据库、WAL、密钥与配置的恢复步骤见 [Windows 运维手册](plan/windows-ops-runbook.md)。
 
 ## 已完成的关键改动
 
 - 质量门禁恢复（2026-12-12）：Linux 专属 `auth` 用例改为平台无关根路径；复盘 E2E 对 `/api/workspaces` 返回 `[]` 且前端归一化；复杂度恶化 12 个文件全部拆回基线；`requestWorkspace` 对 session/project/fallback 统一复检，堵住修复前危险会话的文件入口。
+- 工作区收口（2026-12-12）：schema v20 合并等价 `workspaces.path` 并建唯一索引；删除仍有会话的工作区默认 409，`force=1` 解绑后删除；危险根判定统一到 `server/workspace-path.ts`，登记/切换/文件入口均先 `realpath`；技能扫描改 LRU + realpath 去重，团队技能走 `.tenants/<tenant>`；技能导入默认 2000 文件 / 20MB，超限 413、取消 499；会话列表首屏 50 条分页并支持深链接单条补取。UI 统一“工作区”命名。
 - 项目身份与切换（2026-12-12）：`sessions.workspace_id`（schema v19）保留 `workspace` 兼容列；UI 按 id 过滤项目会话，团队 `.tenants` 子目录也能归属同一项目；文件入口优先按 id 解析项目路径。`/api/workspaces/switch` 改为 `setPersistent`，重启后保持；`GET /api/workspaces` 的 current 比较在 Windows 上大小写不敏感。
 - 生成式 UI P1/P2（2026-12-10）：`present_view` 单工具 + 8 个 recipe；视图走 `messages.view_json`（schema v17）、`tool_result.view` SSE、刷新回放；聊天内支持本地排序/筛选/勾选、Tabs、文件树折叠、prompt 填输入框、open/copy/export、限流与 axe；内置浏览器 12/12 验收。发现率仍未达 40%，详见 [进展备忘](plan/genui-p2.1-status-2026-12-10.md)。
 - 命令执行器恢复：本机 dsh-ops 的 Niubash 准备目录要求位于会话工作区外；在 `D:\\DEEPSEEK\\.dsh\\profiles\\desktop\\cordis.patch.yml` 的 `dsh-ops` 行配置 `bashPath: D:\\mingit\\bin\\bash.exe`，恢复 `ops_bash`。
@@ -62,7 +63,7 @@
 | --- | --- |
 | 双端类型检查与构建 | 通过（`npm run build`：ui:typecheck + ui:build + tsc） |
 | 单测（2026-12-12） | **1637 通过、2 跳过、0 失败**（`npm test`，1639 个用例） |
-| 数据库迁移（2026-12-12） | schema **19**；v18→v19 的 `sessions.workspace_id` 回填（含团队 `.tenants` 子目录）与 v15→v19 升级测试通过 |
+| 数据库迁移（2026-12-12） | schema **20**；v18→v19 的 `sessions.workspace_id` 回填（含团队 `.tenants` 子目录）与 v19→v20 等价路径合并/唯一索引/删除保护测试通过；真实库 `db:verify` 无 checksum 不匹配 |
 | 体验复盘 v2 真实模型 | 6/7，四项门禁通过（通过率 86%、裁决一致 86%、证据有效 100%、建议可用 100%） |
 | 安全回归 | 402/402 |
 | 产品自检 | 90/90 |

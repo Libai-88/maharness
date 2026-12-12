@@ -107,6 +107,18 @@
 5. **导入配额**：`POST /api/skills/import` 无文件数/字节上限，`cpSync` 可把大目录复制进 `data/`；加配额和取消。
 6. **会话列表**：两条相关子查询 + 全量返回，无分页；会话多时侧栏会变慢。
 
+### 5.1 P3 执行进展（2026-12-12 收口）
+
+- P3.1 命名/IA：新增 `ui/src/workspace-label.ts`，统一工作区显示名（登记名 → 团队 `.tenants` 的父目录名 → 普通路径末段）；ProjectPicker / FilesWorkspaceMenu / SkillsView / SettingsSkillsSection / GettingStarted / use-material-attach 统一改称“工作区”，完整路径只放在 `title`。新增 3 条 `workspace-label` 单测；`project-picker` E2E 选择器同步改词。
+- P3.2 约束与删除：新增 `006_v20_workspace_integrity.sql`（schema 20）。迁移按 `lower(rtrim(replace(path, char(92), '/'), '/'))` 合并等价路径并把会话引用迁到保留行，再建唯一索引 `idx_workspaces_path_key`；`addWorkspace` 按平台感知键查找；`DELETE /api/workspaces/:id` 默认对仍有会话的工作区返回 409，`force=1` 解绑后删除。db/auth 回归覆盖迁移、引用搬迁、唯一索引与 409。
+- P3.3 危险根：判定集中到 `server/workspace-path.ts`，补齐 `LOCALAPPDATA` / `APPDATA`；登记、切换、列表与 `assertWorkspaceRoot` 均先 `realpath` 再评估并返回真实根；`kernel/sandbox.ts` 的根部 junction/symlink 按真实根判定。新增根链接测试与 LocalAppData/AppData 拒绝断言。
+- P3.4 技能缓存/可见性：`core/skills/scan.ts` 改为默认 32 项的 LRU，父目录与条目按 realpath + Windows 大小写去重；技能列表、lock、read 统一走 `tenantSandboxPath`，与 Agent 的 `.tenants/<tenant>` 工作区一致。新增 LRU 淘汰、重复 project 去重与团队可见性测试。
+- P3.5 导入配额：导入逻辑抽到 `server/skills-import.ts`，默认 2000 文件 / 20MB（`MAHARNESS_SKILL_IMPORT_MAX_FILES` / `_BYTES` 可覆盖）；异步复制支持取消，拒绝根/内部 symlink 与特殊文件，staging 成功后 rename。超配额 413、取消 499；`skills-manage.spec.ts` 扩到 7 条。
+- P3.6 会话分页：`GET /api/sessions` 默认仍返回全量数组；带 `limit`/`x-maharness-limit` 时返回分页数组，offset 支持 query 或 `x-maharness-offset`；新增 `GET /api/sessions/:id`。UI 首屏 50 条，“加载更多会话”按 offset 追加并去重，深链接缺页时单条补取；分页状态抽到 `use-session-pagination.ts`，首屏选择抽到 `session-bootstrap.ts`。
+- P3 质量门禁：`npm test` 1,649 项（1,647 通过 / 2 跳过 / 0 失败）；UI 单测 47/47；`npm run typecheck` 与 `npm --prefix ui run typecheck` 通过；`npm run lint` 0 error；`npm run check:complexity` 通过（464 文件 / 基线 166，无恶化）；`npm run db:verify` 显示真实库 schema 20、无 checksum 不匹配。
+- P3 E2E：本轮改动后复跑 `project-picker.spec.ts` + `chat-layout.spec.ts` + 新增 `session-pagination.spec.ts` 共 32/32 通过；分页用例验证首屏 50 条、按 offset 追加、按钮消失。未重跑完整 67 条套件，`bubble-menu.spec.ts` 的既存下载环境问题仍待全量复核。
+
+
 ## 6. 建议提交顺序
 
 1. `fix(test): make workspace root test platform-neutral` → 重跑 quality。
@@ -117,7 +129,8 @@
 
 ## 7. 本轮边界
 
-- 已修改源码并完成 P1/P2.1–P2.3/P2.5；P2.4 的常驻 30 条 live A/B 已启动，报告与 ADR 决策在跑完后回填。
-- 未提交、未推送；提交前需清理 `span-check.cjs`、`lint.out` 等诊断残留。
-- 未在 Linux 本机复跑，Linux 结论来自 GitHub Actions 日志；P1.1 已做平台无关化，等远端 CI 复核。
-- 全量 E2E 148/149，唯一失败已在 HEAD `2507c24` 复现，属既存环境问题。
+- 已修改源码并完成 P1/P2/P3 全部六项；P3 代码在 2026-12-12 收口，待提交。
+- 已提交并推送 P1/P2 的 3 个提交（`85ca478` / `aa0296a` / `2c29a94`），远端 `maharness` 已由 `gh api` 核对到 `2c29a94`。
+- 全量单测与选定 E2E 已在 Windows 本机复跑；未在 Linux 本机复跑，Linux 结论仍待 GitHub Actions 复核。
+- 未重跑完整 66 条 E2E；`bubble-menu.spec.ts` 的 `download.path: canceled` 已在 `2507c24` 复现，属 Playwright 1.63 环境既存问题。
+- 真实库 `web-agent/data/agent.db` 已执行到 schema 20，`db:verify` 无 checksum 不匹配。

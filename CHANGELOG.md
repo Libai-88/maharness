@@ -4,13 +4,18 @@
 
 ## [Unreleased] - 2026-12-12
 
-质量门禁恢复 + 项目身份/工作区切换收口。数据库 schema 升到 19；`present_view` 默认仍按 P0 保持 0 常驻，新增 `present_view.resident` 实验开关。
+质量门禁恢复 + 项目身份/工作区收口。数据库 schema 升到 20；`present_view` 默认仍按 P0 保持 0 常驻，新增 `present_view.resident` 实验开关。
 
 ### Added
 
 - `sessions.workspace_id`（schema v19）作为稳定的项目身份；`workspace` 保留为兼容绝对路径。迁移按项目路径与团队 `.tenants` 子目录回填。
+- schema v20：合并等价 `workspaces.path`（分隔符/尾斜杠/大小写）并迁走会话引用，再建唯一索引；删除仍有会话的工作区默认 409，`force=1` 解绑后删除。
+- 工作区显示名统一：登记名优先，团队 `.tenants` 回退父目录名；UI 入口统一改称“工作区”，完整路径只作为 `title`。
+- 技能扫描 LRU（默认 32 个工作区）与 realpath/大小写去重；技能列表、lock、read 统一使用团队租户工作区。
+- 技能导入配额：默认 2000 文件 / 20MB，可用 `MAHARNESS_SKILL_IMPORT_MAX_FILES` / `_BYTES` 覆盖；支持取消，超限 413、取消 499。
+- 会话列表分页：`GET /api/sessions` 支持 `limit`/`offset`（header 兼容），新增 `GET /api/sessions/:id`；UI 首屏 50 条并支持“加载更多会话”。
 - `present_view.resident` / `PRESENT_VIEW_RESIDENT=1` 常驻实验开关（默认关闭），用于同口径 A/B；默认发现式行为不变。
-- 技能导入安全回归（根目录/内部 symlink、重名与大小写冲突、缺 `SKILL.md`、remote 模式）与工作区切换持久化测试。
+- 技能导入安全回归（根目录/内部 symlink、重名与大小写冲突、缺 `SKILL.md`、remote 模式、文件数/字节配额）与工作区切换持久化测试。
 - `GET /api/skills?workspaceId=` 的合法/未知项目回归；`POST /api/sessions` 持久化 `workspaceId`。
 
 ### Changed
@@ -19,6 +24,8 @@
 - 文件/git 入口的 `requestWorkspace` 优先按 `workspaceId` 解析项目，项目目录移动后旧会话仍可用。
 - `/api/workspaces/switch` 改为 `config.setPersistent`，重启后保持；`GET /api/workspaces` 的 current 比较在 Windows 上大小写不敏感。
 - 单测/质量门禁恢复：Linux 专属根路径用例平台无关化；复盘 E2E 的 `/api/workspaces` mock 返回 `[]`；12 个复杂度恶化文件拆回基线；`requestWorkspace` 统一复检危险根。
+- 危险根判定集中到 `server/workspace-path.ts`，补齐 `LOCALAPPDATA` / `APPDATA`；登记、切换、列表与文件入口均先 `realpath` 再评估，根部 junction/symlink 按真实目录判定。
+- 会话侧栏不再全量查询：`use-session-pagination` 管理首屏/加载更多，`session-bootstrap` 处理空库建会话与深链接单条补取；`api.ts` 的 HTTP 凭据与分页请求拆到 `http.ts` / `session-page-api.ts`。
 
 ### Fixed
 
@@ -30,8 +37,9 @@
 
 - GenUI 247 token 双轮发现率 11/60（18.3%），严格 9/60（15.0%），低于 40%；常驻 A/B 结果见 `evals/reports/genui-discovery/2026-12-12-resident-on-30case.json` 与 ADR。
 - 审阅类两轮 0/10，待 P3“文件工具结果自带 review 视图”。
-- 全量 Playwright E2E 为 148/149；`bubble-menu.spec.ts` 的 `download.path: canceled` 已在 HEAD `2507c24` 复现，属既存环境问题。
+- 本轮复跑的选定 E2E 为 32/32；全量 67 条套件未重跑，`bubble-menu.spec.ts` 的 `download.path: canceled` 已在 HEAD `2507c24` 复现，属 Playwright 1.63 环境既存问题。
 - 常驻 A/B：8/30 发现、6/30 严格（20%）、无效视图 1/8（12.5%），未达 ≥12/30 与 ≤10% 门槛；ADR 已 rejected，默认保持发现式。
+- Linux 结论仍待 GitHub Actions 复核；本机 Windows 已通过 1,649 项单测、47 项 UI 单测、typecheck、lint、复杂度与 `db:verify`。
 
 ## [0.2.0] - 2026-11-21
 
