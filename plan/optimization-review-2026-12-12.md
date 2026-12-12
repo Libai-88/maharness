@@ -115,8 +115,16 @@
 - P3.4 技能缓存/可见性：`core/skills/scan.ts` 改为默认 32 项的 LRU，父目录与条目按 realpath + Windows 大小写去重；技能列表、lock、read 统一走 `tenantSandboxPath`，与 Agent 的 `.tenants/<tenant>` 工作区一致。新增 LRU 淘汰、重复 project 去重与团队可见性测试。
 - P3.5 导入配额：导入逻辑抽到 `server/skills-import.ts`，默认 2000 文件 / 20MB（`MAHARNESS_SKILL_IMPORT_MAX_FILES` / `_BYTES` 可覆盖）；异步复制支持取消，拒绝根/内部 symlink 与特殊文件，staging 成功后 rename。超配额 413、取消 499；`skills-manage.spec.ts` 扩到 7 条。
 - P3.6 会话分页：`GET /api/sessions` 默认仍返回全量数组；带 `limit`/`x-maharness-limit` 时返回分页数组，offset 支持 query 或 `x-maharness-offset`；新增 `GET /api/sessions/:id`。UI 首屏 50 条，“加载更多会话”按 offset 追加并去重，深链接缺页时单条补取；分页状态抽到 `use-session-pagination.ts`，首屏选择抽到 `session-bootstrap.ts`。
+- P3.6 后续修正：项目视图的分页改为服务端 `workspaceId` 过滤；UI 把“项目筛选”和“列表查询范围”分开，用户显式切项目时才换范围并重拉，避免第一页全是其他项目导致项目列表空白。
 - P3 质量门禁：`npm test` 1,649 项（1,647 通过 / 2 跳过 / 0 失败）；UI 单测 47/47；`npm run typecheck` 与 `npm --prefix ui run typecheck` 通过；`npm run lint` 0 error；`npm run check:complexity` 通过（464 文件 / 基线 166，无恶化）；`npm run db:verify` 显示真实库 schema 20、无 checksum 不匹配。
 - P3 E2E：本轮改动后复跑 `project-picker.spec.ts` + `chat-layout.spec.ts` + 新增 `session-pagination.spec.ts` 共 32/32 通过；分页用例验证首屏 50 条、按 offset 追加、按钮消失。未重跑完整 67 条套件，`bubble-menu.spec.ts` 的既存下载环境问题仍待全量复核。
+
+### 5.2 P4.1（接续优化）
+
+- 现象：P3.6 之后首屏只取 50 条，但项目视图仍在客户端从这 50 条里过滤。项目较多时，选中一个老项目可能显示“还没有对话”，即使该项目有大量历史会话。
+- 改动：`GET /api/sessions` 新增 `workspaceId` 查询条件；`listSessionsPage` 在 SQL 的 `WHERE` 中过滤 `s.workspace_id`，分页和无 limit 分支都生效。UI 的 `sessionScope` 与 `projectId` 分离：点会话自动同步项目筛选时不重拉列表，用户显式切项目才以新 scope 拉取；项目页的加载更多也保持在同一工作区；切回“全部工作区”用 `all` 哨兵，避免 `undefined` 触发默认参数而误拉旧项目。
+- 验证：`npm test` 1,650 项（1,648 通过 / 2 跳过 / 0 失败）；UI 单测 47/47；`chat-layout` + `project-picker` + `session-pagination` E2E 33/33；两端 typecheck、`lint`、`check:quality` 均通过。
+- 边界：本次只解决“项目分页被其他项目挤占”，没有新增会话全文搜索；搜索仍留待后续单独评估索引与匹配成本。
 
 
 ## 6. 建议提交顺序

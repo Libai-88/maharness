@@ -66,9 +66,10 @@ import AppView from './components/AppView';
 export default function App() {
   const initialView = viewFromLocation();
   const activeIdRef = useRef<string | null>(null);
-  const { sessions, setSessions, sessionsRef, sessionPage, setSessionPage, loadingMoreSessions, refreshSessionPage, loadMoreSessions } =
-    useSessionPagination(activeIdRef);
   const { projects, projectId, setProjectId, hydrateProjects, mergeProject } = useProjectList();
+  const pagination = useSessionPagination(activeIdRef, projectId);
+  const { sessions, setSessions, sessionsRef, sessionPage, setSessionPage } = pagination;
+  const { loadingMoreSessions, refreshSessionPage, switchSessionScope, loadMoreSessions } = pagination;
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
@@ -360,7 +361,7 @@ export default function App() {
   async function loadAll() {
     try {
       const [page, ms, pl, pvs, diagnostics, workspaceRows] = await Promise.all([
-        sessionApi.page(50, 0),
+        sessionApi.page(50, 0, projectId === 'all' ? undefined : projectId),
         modelsApi.list(),
         pluginsApi.list(),
         providersApi.list(),
@@ -1085,6 +1086,7 @@ export default function App() {
     resetSessionView,
     setActiveId,
     onTab,
+    onProjectScopeChange: switchSessionScope,
   });
 
   return (

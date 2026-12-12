@@ -40,8 +40,14 @@ function registerSessionReadRoutes(app: Express, deps: RouteDeps): void {
   const { store } = deps;
   app.get('/api/sessions', (req, res) => {
     const page = sessionPageParams(req);
-    if (!page) return res.json(store.listSessions(tenantIdOf(req)));
-    res.json(store.listSessionsPage(tenantIdOf(req), page.limit, page.offset));
+    const workspaceId =
+      typeof req.query.workspaceId === 'string' && req.query.workspaceId.trim() ? req.query.workspaceId.trim() : undefined;
+    if (!page) {
+      return res.json(
+        workspaceId ? store.listSessionsPage(tenantIdOf(req), undefined, 0, workspaceId) : store.listSessions(tenantIdOf(req)),
+      );
+    }
+    res.json(store.listSessionsPage(tenantIdOf(req), page.limit, page.offset, page.workspaceId ?? workspaceId));
   });
   app.get('/api/sessions/:id', (req, res) => {
     const session = store.getSession(req.params.id, tenantIdOf(req));

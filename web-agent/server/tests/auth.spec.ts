@@ -712,6 +712,36 @@ describe('A6-a 危险工作区根', () => {
     assert.equal((await jsonOf<{ id: string }>(one)).id, created[0]);
   });
 
+  test('GET /api/sessions 按 workspaceId 过滤，分页不会串项目', async () => {
+    const project = await jsonOf<{ id: string }>(await post('/api/workspaces', { path: workspaceDir }));
+    const created = [] as string[];
+    for (let i = 0; i < 3; i++) {
+      const response = await post('/api/sessions', { title: `项目分页 ${i}`, workspaceId: project.id });
+      assert.equal(response.status, 200);
+      created.push((await jsonOf<{ id: string }>(response)).id);
+    }
+    const scoped = await fetch(`${base}/api/sessions?limit=2&offset=0&workspaceId=${project.id}`);
+    assert.equal(scoped.status, 200);
+    const page = await jsonOf<{ id: string; workspaceId?: string }[]>(scoped);
+    assert.equal(page.length, 2);
+    assert.ok(
+      page.every((row) => row.workspaceId === project.id),
+      '分页结果不得混入其他工作区',
+    );
+    assert.ok(
+      page.some((row) => created.includes(row.id)),
+      '本工作区的新会话必须出现',
+    );
+
+    const allScoped = await fetch(`${base}/api/sessions?workspaceId=${project.id}`);
+    const all = await jsonOf<{ id: string; workspaceId?: string }[]>(allScoped);
+    assert.ok(all.length >= 3);
+    assert.ok(
+      all.every((row) => row.workspaceId === project.id),
+      '无 limit 的项目过滤也必须生效',
+    );
+  });
+
   test('团队租户的技能列表使用与 Agent 相同的 .tenants 工作区', async () => {
     const tenantId = 'skills-tenant';
     if (!started!.store.hasTenant(tenantId)) started!.store.createTenant(tenantId, '技能租户');

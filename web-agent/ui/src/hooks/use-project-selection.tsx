@@ -26,6 +26,34 @@ function projectOfSession(session: Session | undefined, projects: WorkspaceInfo[
   return projects.find((project) => project.path === session.workspace);
 }
 
+/** 切到项目页后：优先打开该项目最新会话；没有会话就回到空白会话页。 */
+function focusScopedProject(
+  id: string,
+  scoped: Session[],
+  projects: WorkspaceInfo[],
+  selectSession: (id: string) => Promise<void>,
+  resetSessionView: () => void,
+  setActiveId: (id: string | null) => void,
+  onTab: (tab: MainTab) => void,
+): void {
+  if (id === 'all') return;
+  const project = projects.find((entry) => entry.id === id);
+  if (!project) {
+    resetSessionView();
+    setActiveId(null);
+    return;
+  }
+  const latest = scoped.find((session) => sessionInProject(session, project) && !session.archived);
+  if (latest) {
+    void selectSession(latest.id);
+    return;
+  }
+  resetSessionView();
+  setActiveId(null);
+  onTab('chat');
+  writeViewLocation('chat');
+}
+
 function useProjectActions({
   projects,
   setProjectId,
@@ -35,6 +63,7 @@ function useProjectActions({
   resetSessionView,
   setActiveId,
   onTab,
+  onProjectScopeChange,
 }: {
   projects: WorkspaceInfo[];
   setProjectId: (id: string) => void;
@@ -44,6 +73,7 @@ function useProjectActions({
   resetSessionView: () => void;
   setActiveId: (id: string | null) => void;
   onTab: (tab: MainTab) => void;
+  onProjectScopeChange: (id: string) => Promise<Session[]>;
 }) {
   const focusProject = useCallback(
     (project: WorkspaceInfo | undefined) => {
@@ -61,22 +91,25 @@ function useProjectActions({
     },
     [onTab, resetSessionView, selectSession, sessions, setActiveId, setProjectId],
   );
-
   const selectProject = useCallback(
     (id: string) => {
       setProjectId(id);
-      if (id === 'all') return;
-      focusProject(projects.find((entry) => entry.id === id));
+      void onProjectScopeChange(id)
+        .then((scoped) => focusScopedProject(id, scoped, projects, selectSession, resetSessionView, setActiveId, onTab))
+        .catch(() => {
+          resetSessionView();
+          setActiveId(null);
+        });
     },
-    [focusProject, projects, setProjectId],
+    [onProjectScopeChange, onTab, projects, resetSessionView, selectSession, setActiveId, setProjectId],
   );
-
   const addProject = useCallback(
     (project: WorkspaceInfo) => {
       mergeProject(project);
       focusProject(project);
+      void onProjectScopeChange(project.id).catch(() => undefined);
     },
-    [focusProject, mergeProject],
+    [focusProject, mergeProject, onProjectScopeChange],
   );
 
   return { selectProject, addProject };
@@ -93,6 +126,7 @@ export function useProjectSelection({
   resetSessionView,
   setActiveId,
   onTab,
+  onProjectScopeChange,
 }: {
   projects: WorkspaceInfo[];
   projectId: string;
@@ -104,6 +138,7 @@ export function useProjectSelection({
   resetSessionView: () => void;
   setActiveId: (id: string | null) => void;
   onTab: (tab: MainTab) => void;
+  onProjectScopeChange: (id: string) => Promise<Session[]>;
 }) {
   const selectedProject = projects.find((project) => project.id === projectId);
   const sessionProject = projectOfSession(currentSession, projects);
@@ -124,6 +159,7 @@ export function useProjectSelection({
     resetSessionView,
     setActiveId,
     onTab,
+    onProjectScopeChange,
   });
 
   const projectViewProps = {

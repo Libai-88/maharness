@@ -10,7 +10,7 @@ test('项目列表按 workspaceId 过滤：路径不同的团队租户也能归�
       json: [project('p1', '项目一', 'D:/demo/one', true), project('p2', '项目二', 'D:/demo/two')],
     }),
   );
-  await page.route('**/api/sessions', (route) =>
+  await page.route('**/api/sessions*', (route) =>
     route.fulfill({
       json: [
         {

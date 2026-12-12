@@ -25,9 +25,13 @@ export class SqliteSessionRepo implements SessionPort {
   }
 
   /** 分页查询：侧栏首屏只取一页，避免会话多时全量返回 + 每行两条相关子查询。 */
-  listSessionsPage(tenantId = 'default', limit?: number, offset = 0): Session[] {
+  listSessionsPage(tenantId = 'default', limit?: number, offset = 0, workspaceId?: string): Session[] {
     // lastMsg/lastRole：只取 user/assistant 真正说出口的话（排除带 tool_calls 的过程轮与空正文）
     const paged = limit !== undefined;
+    const scoped = workspaceId !== undefined;
+    const where = `WHERE s.tenant_id = ?${scoped ? ' AND s.workspace_id = ?' : ''}`;
+    const params: Array<string | number> = workspaceId !== undefined ? [tenantId, workspaceId] : [tenantId];
+    if (paged) params.push(limit, offset);
     const rows = this.db
       .prepare(`SELECT s.id, s.title, s.model, s.provider, s.mode, s.plan_pending AS planPending, s.role, s.tenant_id AS tenantId,
                        s.workspace, s.workspace_id AS workspaceId, s.archived, s.pinned, s.created_at AS createdAt, s.updated_at AS updatedAt,
@@ -41,8 +45,8 @@ export class SqliteSessionRepo implements SessionPort {
                            AND m.content IS NOT NULL AND m.content <> ''
                            AND (m.tool_calls IS NULL OR m.tool_calls = '' OR m.tool_calls = '[]')
                          ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS lastRole
-                FROM sessions s WHERE s.tenant_id = ? ORDER BY s.pinned DESC, s.updated_at DESC${paged ? ' LIMIT ? OFFSET ?' : ''}`)
-      .all(...(paged ? [tenantId, limit, offset] : [tenantId])) as Array<Record<string, unknown>>;
+                FROM sessions s ${where} ORDER BY s.pinned DESC, s.updated_at DESC${paged ? ' LIMIT ? OFFSET ?' : ''}`)
+      .all(...params) as Array<Record<string, unknown>>;
     return rows.map((r) => ({
       id: r.id as string,
       title: r.title as string,

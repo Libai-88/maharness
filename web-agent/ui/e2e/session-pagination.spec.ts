@@ -10,6 +10,16 @@ const session = (index: number) => ({
   updatedAt: index,
 });
 
+const projectSession = (id: string, title: string, workspaceId: string) => ({
+  id,
+  title,
+  model: 'e2e-model',
+  provider: 'e2e-provider',
+  workspaceId,
+  createdAt: 99,
+  updatedAt: 99,
+});
+
 test('会话列表首屏 50 条，加载更多按 offset 追加并去重', async ({ page }) => {
   await setupTaskPage(page);
   const offsets: number[] = [];
@@ -28,4 +38,38 @@ test('会话列表首屏 50 条，加载更多按 offset 追加并去重', async
   await expect(page.getByTitle('分页会话 51')).toBeVisible();
   await expect(loadMore).toHaveCount(0);
   expect(offsets).toContain(50);
+});
+
+test('切换工作区后按 workspaceId 拉取该工作区会话，不受首屏其他项目挤占', async ({ page }) => {
+  await setupTaskPage(page);
+  await page.route('**/api/workspaces', (route) =>
+    route.fulfill({
+      json: [
+        { id: 'p1', name: '项目一', path: 'D:/demo/one', current: true },
+        { id: 'p2', name: '项目二', path: 'D:/demo/two' },
+      ],
+    }),
+  );
+  const scoped: string[] = [];
+  await page.route('**/api/sessions*', (route) => {
+    const workspaceId = new URL(route.request().url()).searchParams.get('workspaceId');
+    if (workspaceId) scoped.push(workspaceId);
+    if (workspaceId === 'p2') return route.fulfill({ json: [projectSession('s2', '项目二会话', 'p2')] });
+    return route.fulfill({
+      json: Array.from({ length: 50 }, (_, i) => projectSession(`s1-${i}`, `项目一会话 ${i}`, 'p1')),
+    });
+  });
+  await page.reload();
+  await expect(page.getByTitle('项目一会话 0')).toBeVisible();
+
+  await page.getByLabel('会话工作区').click();
+  await page.getByRole('option', { name: '项目二' }).click();
+
+  await expect(page.getByTitle('项目二会话')).toBeVisible();
+  await expect(page.getByTitle('项目一会话 0')).toHaveCount(0);
+  expect(scoped).toContain('p2');
+
+  await page.getByLabel('会话工作区').click();
+  await page.getByRole('option', { name: '全部工作区' }).click();
+  await expect(page.getByTitle('项目一会话 0')).toBeVisible();
 });

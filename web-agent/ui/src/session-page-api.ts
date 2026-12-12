@@ -2,9 +2,10 @@
 import { api } from './http';
 import type { Session, SessionPage } from './types';
 
-export async function fetchSessionPage(limit = 50, offset = 0): Promise<SessionPage> {
+export async function fetchSessionPage(limit = 50, offset = 0, workspaceId?: string): Promise<SessionPage> {
+  const query = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
   try {
-    const result = await api<SessionPage | Session[]>('/api/sessions', {
+    const result = await api<SessionPage | Session[]>(`/api/sessions${query}`, {
       headers: { 'x-maharness-limit': String(limit), 'x-maharness-offset': String(offset) },
     });
     if (Array.isArray(result)) {
@@ -15,7 +16,7 @@ export async function fetchSessionPage(limit = 50, offset = 0): Promise<SessionP
   } catch {
     /* 旧服务：回退到完整列表，保持兼容 */
   }
-  const rows = await api<Session[]>('/api/sessions');
+  const rows = await api<Session[]>(`/api/sessions${query}`);
   return { sessions: rows, total: rows.length, nextOffset: rows.length, hasMore: false };
 }
 

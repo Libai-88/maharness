@@ -61,7 +61,7 @@ const API_CONTRACT_ENTRIES: readonly Omit<ApiContractEntry, 'schema'>[] = [
   { method: 'GET', path: '/api/health', response: 'object', description: '进程存活与版本' },
   { method: 'GET', path: '/api/ready', response: 'object', description: '就绪检查' },
   { method: 'GET', path: '/api/storage', response: 'object', description: '存储容量状态' },
-  { method: 'GET', path: '/api/sessions', response: 'array', description: '会话列表（?limit/offset 分页）' },
+  { method: 'GET', path: '/api/sessions', response: 'array', description: '会话列表（?limit/offset 分页，?workspaceId 按工作区过滤）' },
   { method: 'GET', path: '/api/sessions/:id', response: 'object', description: '读取单个会话' },
   { method: 'POST', path: '/api/sessions', response: 'object', description: '创建会话' },
   { method: 'GET', path: '/api/sessions/:id/messages', response: 'array', description: '会话消息' },

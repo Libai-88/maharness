@@ -1030,8 +1030,8 @@ export class Store {
     return this.sessionRepo.listSessions(tenantId);
   }
 
-  listSessionsPage(tenantId = 'default', limit = 50, offset = 0): Session[] {
-    return this.sessionRepo.listSessionsPage(tenantId, limit, offset);
+  listSessionsPage(tenantId = 'default', limit?: number, offset = 0, workspaceId?: string): Session[] {
+    return this.sessionRepo.listSessionsPage(tenantId, limit, offset, workspaceId);
   }
 
   getSession(id: string, tenantId?: string): Session | undefined {

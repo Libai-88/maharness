@@ -5,28 +5,51 @@
  */
 import { useCallback, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import type { Session } from '../types';
+import type { Session, SessionPage } from '../types';
 import { fetchSessionPage } from '../session-page-api';
 
-export function useSessionPagination(activeIdRef: { current: string | null }) {
+/** 保留当前会话：它若不在新页里，仍置顶，避免刷新后侧栏选中态丢失。 */
+function withActiveSession(previous: Session[], page: SessionPage, activeId: string | null): Session[] {
+  const active = previous.find((session) => session.id === activeId);
+  return active && !page.sessions.some((session) => session.id === active.id) ? [active, ...page.sessions] : page.sessions;
+}
+
+/** 追加下一页并按 id 去重。 */
+function appendUnique(previous: Session[], page: SessionPage): Session[] {
+  const seen = new Set(previous.map((session) => session.id));
+  return [...previous, ...page.sessions.filter((session) => !seen.has(session.id))];
+}
+
+export function useSessionPagination(activeIdRef: { current: string | null }, initialScope = 'all') {
+  const [scope, setScope] = useState(initialScope);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionPage, setSessionPage] = useState({ nextOffset: 0, hasMore: false });
   const [loadingMoreSessions, setLoadingMoreSessions] = useState(false);
+  const scopeId = scope === 'all' ? undefined : scope;
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
   const sessionPageRef = useRef(sessionPage);
   sessionPageRef.current = sessionPage;
 
+  /** 刷新某一页；返回实际写入的会话，供项目切换后立即定位最近会话。 */
   const refreshSessionPage = useCallback(
-    async (preserveActive = true) => {
-      const page = await fetchSessionPage(50, 0);
-      setSessions((prev) => {
-        const active = preserveActive ? prev.find((session) => session.id === activeIdRef.current) : undefined;
-        return active && !page.sessions.some((session) => session.id === active.id) ? [active, ...page.sessions] : page.sessions;
-      });
+    async (preserveActive = true, targetScope = scope): Promise<Session[]> => {
+      const page = await fetchSessionPage(50, 0, targetScope === 'all' ? undefined : targetScope);
+      const rows = preserveActive ? withActiveSession(sessionsRef.current, page, activeIdRef.current) : page.sessions;
+      setSessions(rows);
       setSessionPage({ nextOffset: page.nextOffset, hasMore: page.hasMore });
+      return rows;
     },
-    [activeIdRef],
+    [activeIdRef, scope],
+  );
+
+  /** 用户显式切换项目时才换查询范围；点会话自动同步项目筛选不调用它。 */
+  const switchSessionScope = useCallback(
+    (id: string) => {
+      setScope(id);
+      return refreshSessionPage(id === 'all', id);
+    },
+    [refreshSessionPage],
   );
 
   const loadMoreSessions = useCallback(async () => {
@@ -34,18 +57,15 @@ export function useSessionPagination(activeIdRef: { current: string | null }) {
     if (loadingMoreSessions || !current.hasMore) return;
     setLoadingMoreSessions(true);
     try {
-      const page = await fetchSessionPage(50, current.nextOffset);
-      setSessions((prev) => {
-        const seen = new Set(prev.map((session) => session.id));
-        return [...prev, ...page.sessions.filter((session) => !seen.has(session.id))];
-      });
+      const page = await fetchSessionPage(50, current.nextOffset, scopeId);
+      setSessions((prev) => appendUnique(prev, page));
       setSessionPage({ nextOffset: page.nextOffset, hasMore: page.hasMore });
     } catch (err) {
       toast.error(`加载更多会话失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setLoadingMoreSessions(false);
     }
-  }, [loadingMoreSessions]);
+  }, [loadingMoreSessions, scopeId]);
 
   return {
     sessions,
@@ -55,6 +75,7 @@ export function useSessionPagination(activeIdRef: { current: string | null }) {
     setSessionPage,
     loadingMoreSessions,
     refreshSessionPage,
+    switchSessionScope,
     loadMoreSessions,
   };
 }
