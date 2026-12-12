@@ -34,6 +34,7 @@ import { SqliteModelRepo } from './store/sqlite/models';
 import { SqliteProviderRepo } from './store/sqlite/providers';
 import { SqliteSessionRepo } from './store/sqlite/sessions';
 import { SqliteTenantRepo } from './store/sqlite/tenants';
+import { workspacePathKey } from './workspace-path';
 
 export class Store {
   private db: Database.Database;
@@ -259,6 +260,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS workspaces (
         id TEXT PRIMARY KEY, path TEXT NOT NULL, created_at INTEGER NOT NULL
       );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_workspaces_path_key
+        ON workspaces (lower(rtrim(replace(path, char(92), '/'), '/')));
       CREATE TABLE IF NOT EXISTS agent_checkpoints (
         session_id TEXT PRIMARY KEY, turn INTEGER NOT NULL, run_id TEXT,
         history TEXT NOT NULL, created_at INTEGER NOT NULL
@@ -383,7 +386,7 @@ export class Store {
   }
 
   /** 数据库 schema 当前版本；结构变更必须追加不可变迁移文件并同步 manifest。 */
-  static readonly DB_SCHEMA_VERSION = 19;
+  static readonly DB_SCHEMA_VERSION = 20;
   /** 启动备份保留份数（data/backups/ 下最多保留多少份） */
   static readonly BACKUP_KEEP = 7;
 
@@ -1027,6 +1030,10 @@ export class Store {
     return this.sessionRepo.listSessions(tenantId);
   }
 
+  listSessionsPage(tenantId = 'default', limit = 50, offset = 0): Session[] {
+    return this.sessionRepo.listSessionsPage(tenantId, limit, offset);
+  }
+
   getSession(id: string, tenantId?: string): Session | undefined {
     return this.sessionRepo.getSession(id, tenantId);
   }
@@ -1087,7 +1094,8 @@ export class Store {
   }
 
   addWorkspace(path: string, name?: string): ReturnType<Store['listWorkspaces']>[number] {
-    const existing = this.db.prepare('SELECT id FROM workspaces WHERE path = ?').get(path) as { id: string } | undefined;
+    const key = workspacePathKey(path);
+    const existing = this.listWorkspaces().find((workspace) => workspacePathKey(workspace.path) === key);
     if (existing) {
       if (name) this.db.prepare('UPDATE workspaces SET name = ? WHERE id = ?').run(name, existing.id);
       return this.listWorkspaces().find((w) => w.id === existing.id)!;
@@ -1098,9 +1106,20 @@ export class Store {
     return { id, path, name: name ?? null, createdAt };
   }
 
-  removeWorkspace(id: string): boolean {
-    const r = this.db.prepare('DELETE FROM workspaces WHERE id = ?').run(id);
-    return r.changes > 0;
+  countSessionsForWorkspace(workspaceId: string): number {
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE workspace_id = ?').get(workspaceId) as { n: number }).n;
+  }
+
+  /** 删除登记项；默认拒绝有会话引用的工作区，force=true 时先解绑再删（保留会话自身路径）。 */
+  removeWorkspace(id: string, force = false): boolean {
+    const remove = this.db.transaction(() => {
+      if (this.countSessionsForWorkspace(id) > 0) {
+        if (!force) return false;
+        this.db.prepare('UPDATE sessions SET workspace_id = NULL WHERE workspace_id = ?').run(id);
+      }
+      return this.db.prepare('DELETE FROM workspaces WHERE id = ?').run(id).changes > 0;
+    });
+    return remove();
   }
 
   // ---------- messages ----------

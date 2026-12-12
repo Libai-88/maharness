@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 19,
+  "schemaVersion": 20,
   "minSupportedVersion": 15,
   "migrations": [
     {
@@ -31,6 +31,12 @@
       "file": "005_v19_session_workspace_id.sql",
       "description": "stable workspace identity for sessions",
       "sha256": "9d1a32f3cf27370e33356a90f8cbaedff45ebe0d6e2524ac5b57a5fabc8dffbc"
+    },
+    {
+      "version": 20,
+      "file": "006_v20_workspace_integrity.sql",
+      "description": "deduplicate workspace paths and enforce a unique path key",
+      "sha256": "866e2b0aba11a6a374e5dfbaab1260da43560dcb41542aceff3aa438781fdae4"
     }
   ]
 }

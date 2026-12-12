@@ -4,7 +4,7 @@
  * 只负责“发现 + 解析 + 5s 缓存”，不关心路由/注入/台账。
  * 拆出的直接原因：按工作区扫描后 scan 变长，挤爆了单函数行数预算。
  */
-import { existsSync, readdirSync, type Dirent } from 'node:fs';
+import { existsSync, readdirSync, realpathSync, type Dirent } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { SkillInfo } from './index';
 
@@ -61,6 +61,8 @@ export interface SkillScannerOptions {
   defaultRoot: () => string;
   /** 扫描缓存有效期（毫秒）。 */
   ttl: number;
+  /** 扫描缓存最多保留多少个工作区（LRU，避免长驻进程按工作区无限增长）。 */
+  maxEntries?: number;
   /** frontmatter 解析留在 index.ts（core-sdk 进口不扩散），扫描器只负责找目录。 */
   readEntry: (dir: string, name: string, source: SkillSource, packRoot?: string) => SkillEntry | null;
 }
@@ -98,6 +100,17 @@ function childNames(dir: string): string[] {
   }
 }
 
+/** 去重键：真实路径 + 平台大小写语义；解析失败回退绝对路径。 */
+function dedupeKey(path: string): string {
+  let real = resolve(path);
+  try {
+    real = realpathSync.native(real);
+  } catch {
+    /* 目录不存在/无权限：按绝对路径去重 */
+  }
+  return process.platform === 'win32' ? real.toLowerCase() : real;
+}
+
 function entriesInParent(parent: SkillParent, readEntry: SkillScannerOptions['readEntry']): SkillEntry[] {
   if (parent.selfName) {
     const entry = readEntry(parent.dir, parent.selfName, 'pack', parent.packRoot);
@@ -121,23 +134,45 @@ function collectEntries(
 ): { entries: SkillEntry[]; index: Map<string, SkillIndexValue> } {
   const index = new Map<string, SkillIndexValue>();
   const entries: SkillEntry[] = [];
+  const seenParents = new Set<string>();
+  const seenEntries = new Set<string>();
   for (const parent of parents) {
+    const parentKey = dedupeKey(parent.dir);
+    if (seenParents.has(parentKey)) continue;
+    seenParents.add(parentKey);
     if (!existsSync(parent.dir)) continue;
-    for (const entry of entriesInParent(parent, readEntry)) addEntry(entries, index, entry);
+    for (const entry of entriesInParent(parent, readEntry)) {
+      const entryKey = dedupeKey(entry.dir);
+      if (seenEntries.has(entryKey)) continue;
+      seenEntries.add(entryKey);
+      addEntry(entries, index, entry);
+    }
   }
   return { entries, index };
 }
 
 export function createSkillScanner(opts: SkillScannerOptions): SkillScanner {
   const cache = new Map<string, SkillScanResult>();
+  const maxEntries = Math.max(1, opts.maxEntries ?? 32);
 
   function scan(workspace?: string): SkillScanResult {
     const projectRoot = resolve(workspace ?? opts.defaultRoot());
     const cached = cache.get(projectRoot);
-    if (cached && Date.now() - cached.at < opts.ttl) return cached;
+    if (cached && Date.now() - cached.at < opts.ttl) {
+      // LRU：命中后移到队尾，淘汰最久未使用的工作区。
+      cache.delete(projectRoot);
+      cache.set(projectRoot, cached);
+      return cached;
+    }
     const { entries, index } = collectEntries(buildParents(projectRoot, opts), opts.readEntry);
     const result = { at: Date.now(), root: projectRoot, entries, index };
+    cache.delete(projectRoot);
     cache.set(projectRoot, result);
+    while (cache.size > maxEntries) {
+      const oldest = cache.keys().next().value;
+      if (oldest === undefined) break;
+      cache.delete(oldest);
+    }
     return result;
   }
 

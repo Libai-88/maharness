@@ -3,8 +3,9 @@
  */
 import type { Express } from 'express';
 import { isHiddenMessage } from '../db';
-import { tenantIdOf, type RouteDeps } from './shared';
+import { sessionPageParams } from './session-list';
 import { resolveSessionWorkspace, sessionQuotaError } from './session-workspace';
+import { tenantIdOf, type RouteDeps } from './shared';
 
 function sessionMessages(sessionId: string, tenantId: string, deps: RouteDeps) {
   const session = deps.store.getSession(sessionId, tenantId);
@@ -34,10 +35,24 @@ function sessionMessages(sessionId: string, tenantId: string, deps: RouteDeps) {
   });
 }
 
+/** 读路由独立注册：分页与单条查询在 registerSessionRoutes 外，避免主注册函数继续变长。 */
+function registerSessionReadRoutes(app: Express, deps: RouteDeps): void {
+  const { store } = deps;
+  app.get('/api/sessions', (req, res) => {
+    const page = sessionPageParams(req);
+    if (!page) return res.json(store.listSessions(tenantIdOf(req)));
+    res.json(store.listSessionsPage(tenantIdOf(req), page.limit, page.offset));
+  });
+  app.get('/api/sessions/:id', (req, res) => {
+    const session = store.getSession(req.params.id, tenantIdOf(req));
+    if (!session) return res.status(404).json({ error: '会话不存在' });
+    res.json(session);
+  });
+}
+
 export function registerSessionRoutes(app: Express, deps: RouteDeps): void {
   const { store } = deps;
-
-  app.get('/api/sessions', (req, res) => res.json(store.listSessions(tenantIdOf(req))));
+  registerSessionReadRoutes(app, deps);
 
   app.post('/api/sessions', (req, res) => {
     const model = String(req.body?.model ?? '');

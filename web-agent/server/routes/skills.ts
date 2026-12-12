@@ -4,7 +4,8 @@
 import type { Express } from 'express';
 import { existsSync, readdirSync, readFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { RouteDeps } from './shared';
+import { tenantIdOf, type RouteDeps } from './shared';
+import { tenantSandboxPath } from '../tenant-workspace';
 import { registerSkillImportRoute, registerSkillInstallRoutes } from './skills-manage';
 import { readLockFile, installSkill, validateLockFile } from '../../kernel/skillsSync';
 import { parseFrontMatter, fmString } from '../../kernel/frontmatter';
@@ -48,11 +49,14 @@ export function registerSkillRoutes(app: Express, deps: RouteDeps): void {
     }
   };
 
-  app.get('/api/skills', (_req, res) => {
-    const workspaceId = _req.query.workspaceId;
+  app.get('/api/skills', (req, res) => {
+    const workspaceId = req.query.workspaceId;
     const project = typeof workspaceId === 'string' ? deps.store.listWorkspaces().find((entry) => entry.id === workspaceId) : undefined;
     if (workspaceId !== undefined && !project) return res.status(404).json({ error: '项目不存在' });
-    const installed = getSkillsService()?.list(project?.path) ?? [];
+    // 团队租户的 Agent 在 <project>/.tenants/<tenant> 下工作；UI 必须看同一目录，否则
+    // 项目技能列表与 Agent 实际可见技能会分叉。
+    const workspaceRoot = project ? tenantSandboxPath(project.path, tenantIdOf(req)) : undefined;
+    const installed = getSkillsService()?.list(workspaceRoot) ?? [];
     const market: { name: string; description: string }[] = [];
     if (existsSync(marketDir)) {
       for (const e of readdirSync(marketDir, { withFileTypes: true })) {
@@ -73,7 +77,8 @@ export function registerSkillRoutes(app: Express, deps: RouteDeps): void {
     if (workspaceId !== undefined && !project) return res.status(404).json({ error: '项目不存在' });
     const { file, data, error } = readLockFile(kernel.rootDir);
     const validation = data ? validateLockFile(data) : undefined;
-    const installed = new Set((getSkillsService()?.list(project?.path) ?? []).map((s) => s.name));
+    const workspaceRoot = project ? tenantSandboxPath(project.path, tenantIdOf(_req)) : undefined;
+    const installed = new Set((getSkillsService()?.list(workspaceRoot) ?? []).map((s) => s.name));
     const skills = Object.entries(data?.skills ?? {}).map(([name, e]) => ({
       name,
       source: e.source,
@@ -128,8 +133,9 @@ export function registerSkillRoutes(app: Express, deps: RouteDeps): void {
     const workspaceId = req.query.workspaceId;
     const project = typeof workspaceId === 'string' ? deps.store.listWorkspaces().find((entry) => entry.id === workspaceId) : undefined;
     if (workspaceId !== undefined && !project) return res.status(404).json({ error: '项目不存在' });
+    const workspaceRoot = project ? tenantSandboxPath(project.path, tenantIdOf(req)) : undefined;
     const svc = getSkillsService();
-    const content = svc?.readBySource ? svc.readBySource(source, name, project?.path) : null;
+    const content = svc?.readBySource ? svc.readBySource(source, name, workspaceRoot) : null;
     if (content !== null) return res.json({ name, content });
     // 兜底：老式按来源目录直读（服务未提供 readBySource 时）
     const dir =

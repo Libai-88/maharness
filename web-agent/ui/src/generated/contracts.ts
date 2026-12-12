@@ -37,6 +37,13 @@ export interface Session {
   lastRole?: 'user' | 'assistant';
 }
 
+export interface SessionPage {
+  sessions: Session[];
+  total: number;
+  nextOffset: number;
+  hasMore: boolean;
+}
+
 export interface ToolCallWire {
   id: string;
   type?: string;

@@ -633,6 +633,10 @@ describe('A6-a 危险工作区根', () => {
     assert.equal(assessWorkspaceRoot('/').rule, 'fs-root');
     assert.equal(assessWorkspaceRoot(join(tmp, 'project', 'demo-app')).ok, true);
     assert.equal(assessWorkspaceRoot(webAgentRoot).ok, true, '不误伤现有部署（项目根可作工作区）');
+    if (process.env.LOCALAPPDATA) {
+      assert.equal(assessWorkspaceRoot(join(process.env.LOCALAPPDATA, 'SomeApp')).rule, 'system-dir', 'LocalAppData 子目录必须拒绝');
+      assert.equal(assessWorkspaceRoot(join(process.env.LOCALAPPDATA, '..')).rule, 'system-dir', 'AppData 层必须拒绝');
+    }
   });
 
   test('POST 家目录 → 400 且理由明确', async () => {
@@ -682,6 +686,78 @@ describe('A6-a 危险工作区根', () => {
     assert.equal(skills.status, 200, '合法 workspaceId 可读取项目技能目录');
     const missingProject = await fetch(`${base}/api/skills?workspaceId=not-a-project`);
     assert.equal(missingProject.status, 404, '未知 workspaceId 必须明确 404');
+  });
+
+  test('GET /api/sessions?limit/offset 分页且单条可按 id 取回', async () => {
+    const created = [] as string[];
+    for (let i = 0; i < 3; i++) {
+      const response = await post('/api/sessions', { title: `分页会话 ${i}` });
+      assert.equal(response.status, 200);
+      created.push((await jsonOf<{ id: string }>(response)).id);
+    }
+    const first = await fetch(`${base}/api/sessions?limit=2&offset=0`);
+    assert.equal(first.status, 200, await first.clone().text());
+    const page = await jsonOf<{ id: string }[]>(first);
+    assert.equal(page.length, 2);
+    const second = await fetch(`${base}/api/sessions?limit=2&offset=2`);
+    const page2 = await jsonOf<{ id: string }[]>(second);
+    assert.equal(
+      page2.some((row) => page.some((prev) => prev.id === row.id)),
+      false,
+      '两页不应重复',
+    );
+
+    const one = await fetch(`${base}/api/sessions/${created[0]}`);
+    assert.equal(one.status, 200);
+    assert.equal((await jsonOf<{ id: string }>(one)).id, created[0]);
+  });
+
+  test('团队租户的技能列表使用与 Agent 相同的 .tenants 工作区', async () => {
+    const tenantId = 'skills-tenant';
+    if (!started!.store.hasTenant(tenantId)) started!.store.createTenant(tenantId, '技能租户');
+    const dir = join(tmp, 'project', 'team-skills');
+    const project = started!.store.addWorkspace(dir, '团队技能项目');
+    const skillDir = join(dir, '.tenants', tenantId, '.maharness', 'skills', 'tenant-only');
+    mkdirSync(skillDir, { recursive: true });
+    writeFileSync(join(skillDir, 'SKILL.md'), '---\nname: tenant-only\ndescription: 团队租户技能\n---\n', 'utf8');
+
+    const tenantResponse = await fetch(`${base}/api/skills?workspaceId=${project.id}`, {
+      headers: { 'x-maharness-tenant': tenantId },
+    });
+    assert.equal(tenantResponse.status, 200);
+    const tenantBody = await jsonOf<{ installed: { name: string }[] }>(tenantResponse);
+    assert.ok(
+      tenantBody.installed.some((skill) => skill.name === 'tenant-only'),
+      '租户 UI 应看到 Agent 同目录技能',
+    );
+
+    const defaultResponse = await fetch(`${base}/api/skills?workspaceId=${project.id}`);
+    const defaultBody = await jsonOf<{ installed: { name: string }[] }>(defaultResponse);
+    assert.ok(!defaultBody.installed.some((skill) => skill.name === 'tenant-only'), 'default 租户不应看到团队目录技能');
+  });
+
+  test('DELETE /api/workspaces/:id 默认保护会话，force=1 解绑后删除', async () => {
+    const dir = join(tmp, 'project', 'delete-me');
+    mkdirSync(dir, { recursive: true });
+    const project = started!.store.addWorkspace(dir, '待删工作区');
+    const session = started!.store.createSession('', '', 'default', dir, project.id);
+    const denied = await fetch(`${base}/api/workspaces/${project.id}`, {
+      method: 'DELETE',
+      headers: { [MUTATION_TOKEN_HEADER]: TOKEN },
+    });
+    assert.equal(denied.status, 409);
+    const deniedBody = await jsonOf<{ sessions?: number; error?: string }>(denied);
+    assert.equal(deniedBody.sessions, 1);
+    assert.match(String(deniedBody.error), /force=1/);
+    assert.equal(started!.store.getSession(session.id)?.workspaceId, project.id);
+
+    const forced = await fetch(`${base}/api/workspaces/${project.id}?force=1`, {
+      method: 'DELETE',
+      headers: { [MUTATION_TOKEN_HEADER]: TOKEN },
+    });
+    assert.equal(forced.status, 200);
+    assert.equal(started!.store.getSession(session.id)?.workspaceId, undefined, 'force 删除应解绑会话身份');
+    assert.equal(started!.store.getSession(session.id)?.workspace, dir, '兼容路径仍保留');
   });
 });
 

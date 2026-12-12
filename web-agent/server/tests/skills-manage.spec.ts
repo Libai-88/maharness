@@ -56,7 +56,11 @@ describe('技能文件夹导入', () => {
     makeSkill(source, 'valid-skill');
     const response = await post({ path: source });
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { ok: true, name: 'valid-skill' });
+    const body = (await response.json()) as { ok: boolean; name: string; files: number; bytes: number };
+    assert.equal(body.ok, true);
+    assert.equal(body.name, 'valid-skill');
+    assert.equal(body.files, 1);
+    assert.ok(body.bytes > 0);
     assert.equal(existsSync(join(dataDir, 'skills', 'valid-skill', 'SKILL.md')), true);
     assert.equal(invalidated, 1);
   });
@@ -124,6 +128,35 @@ describe('技能文件夹导入', () => {
       assert.match(String(((await remote.json()) as { error?: string }).error), /本机/);
     } finally {
       delete process.env.MAHARNESS_MODE;
+    }
+  });
+
+  test('超过文件数配额返回 413，且不留下半成品', async () => {
+    const source = join(root, 'quota-source');
+    makeSkill(source, 'quota-skill');
+    writeFileSync(join(source, 'extra-1.txt'), '1', 'utf8');
+    writeFileSync(join(source, 'extra-2.txt'), '2', 'utf8');
+    process.env.MAHARNESS_SKILL_IMPORT_MAX_FILES = '2';
+    try {
+      const response = await post({ path: source });
+      assert.equal(response.status, 413);
+      assert.match(String(((await response.json()) as { error?: string }).error), /文件数超过导入上限/);
+      assert.equal(existsSync(join(dataDir, 'skills', 'quota-skill')), false);
+    } finally {
+      delete process.env.MAHARNESS_SKILL_IMPORT_MAX_FILES;
+    }
+  });
+
+  test('超过字节配额返回 413', async () => {
+    const source = join(root, 'bytes-source');
+    makeSkill(source, 'bytes-skill');
+    process.env.MAHARNESS_SKILL_IMPORT_MAX_BYTES = '10';
+    try {
+      const response = await post({ path: source });
+      assert.equal(response.status, 413);
+      assert.match(String(((await response.json()) as { error?: string }).error), /超过导入上限/);
+    } finally {
+      delete process.env.MAHARNESS_SKILL_IMPORT_MAX_BYTES;
     }
   });
 });

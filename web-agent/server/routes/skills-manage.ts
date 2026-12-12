@@ -5,21 +5,10 @@
  * 也避免 registerSkillRoutes 的单函数行数继续膨胀。
  */
 import type { Express } from 'express';
-import {
-  cpSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-} from 'node:fs';
-import { basename, isAbsolute, join } from 'node:path';
+import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
 import type { RouteDeps } from './shared';
-import { fmString, parseFrontMatter } from '../../kernel/frontmatter';
+import { importSkillFolder, SkillImportLimitError } from '../skills-import';
 
 type SkillService = { invalidateCache?: () => void } | undefined;
 
@@ -69,45 +58,33 @@ export function registerSkillImportRoute(app: Express, deps: RouteDeps, ctx: Ski
   const { kernel } = deps;
   const userSkillsDir = join(kernel.paths.data, 'skills');
 
-  app.post('/api/skills/import', (req, res) => {
+  app.post('/api/skills/import', async (req, res) => {
     const path = typeof req.body?.path === 'string' ? req.body.path.trim() : '';
     if (process.env.MAHARNESS_MODE === 'remote' || !isAbsolute(path)) {
       return res.status(400).json({ error: '请选择本机技能文件夹' });
     }
     const service = ctx.getSkillsService();
     if (!service?.invalidateCache) return res.status(503).json({ error: '技能系统未运行' });
-    let staging: string | undefined;
+    const abort = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) abort.abort();
+    };
+    res.on('close', onClose);
     try {
-      if (lstatSync(path).isSymbolicLink()) throw new Error('技能文件夹不能是符号链接');
-      const source = realpathSync(path);
-      const guide = join(source, 'SKILL.md');
-      if (!lstatSync(guide).isFile()) throw new Error('文件夹必须包含 SKILL.md');
-      const meta = parseFrontMatter(readFileSync(guide, 'utf8'));
-      const name = fmString(meta.data, 'name') || basename(source);
-      if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error('技能名称仅支持字母、数字、连字符和下划线');
-      const destination = join(userSkillsDir, name);
-      const collision =
-        existsSync(destination) ||
-        (existsSync(userSkillsDir) && readdirSync(userSkillsDir).some((entry) => entry.toLowerCase() === name.toLowerCase()));
-      if (collision) throw new Error(`技能已安装: ${name}`);
-      mkdirSync(userSkillsDir, { recursive: true });
-      staging = mkdtempSync(join(kernel.paths.data, 'skill-import-'));
-      const staged = join(staging, name);
-      cpSync(source, staged, {
-        recursive: true,
-        filter: (entry) => {
-          const info = lstatSync(entry);
-          if (!info.isFile() && !info.isDirectory()) throw new Error('技能文件夹必须由普通文件和目录组成');
-          return true;
-        },
+      const result = await importSkillFolder({
+        sourcePath: path,
+        userSkillsDir,
+        dataDir: kernel.paths.data,
+        signal: abort.signal,
       });
-      renameSync(staged, destination);
       service.invalidateCache();
-      return res.json({ ok: true, name });
+      return res.json({ ok: true, ...result });
     } catch (error) {
-      return res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+      if (abort.signal.aborted) return res.status(499).json({ error: '技能导入已取消' });
+      const status = error instanceof SkillImportLimitError ? error.status : 400;
+      return res.status(status).json({ error: error instanceof Error ? error.message : String(error) });
     } finally {
-      if (staging) rmSync(staging, { recursive: true, force: true });
+      res.off('close', onClose);
     }
   });
 }

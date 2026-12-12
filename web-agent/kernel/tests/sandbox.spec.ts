@@ -9,7 +9,7 @@
  */
 import { describe, test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -126,5 +126,16 @@ describe('B10：沙箱根不存在时报错归因正确', () => {
 
   test('越界仍然拒绝', () => {
     assert.throws(() => resolveInSandbox(r.sandboxRoot, '../../etc/passwd'), /越界/);
+  });
+
+  test('沙箱根本身是 junction/symlink 时，根内文件仍可解析', () => {
+    const real = join(r.base, 'real-root');
+    const link = join(r.base, 'linked-root');
+    mkdirSync(real, { recursive: true });
+    writeFileSync(join(real, 'inside.md'), 'ok', 'utf-8');
+    symlinkSync(real, link, process.platform === 'win32' ? 'junction' : 'dir');
+    const resolved = resolveInSandbox(link, 'inside.md');
+    assert.equal(resolved.toLowerCase(), join(real, 'inside.md').toLowerCase(), '应返回真实路径而不是误报逃逸');
+    assert.throws(() => resolveInSandbox(link, '../outside.md'), /越界|沙箱外/);
   });
 });

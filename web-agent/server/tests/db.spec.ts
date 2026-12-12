@@ -47,7 +47,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
     assert.equal(minSupportedVersion, 15);
     assert.deepEqual(
       migrations.map((entry) => entry.version),
-      [15, 16, 17, 18, 19],
+      [15, 16, 17, 18, 19, 20],
     );
     for (const entry of migrations) {
       assert.equal(fileChecksum(entry), entry.sha256, `migration ${entry.file} checksum drifted; published migrations are immutable`);
@@ -76,7 +76,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
       raw.close();
       const upgraded = new Store(path);
       try {
-        assert.equal(upgraded.schemaVersion, 19);
+        assert.equal(upgraded.schemaVersion, 20);
         assert.equal(upgraded.listSessions()[0]?.id, session.id);
       } finally {
         upgraded.close();
@@ -89,12 +89,13 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         }[];
         assert.deepEqual(
           rows.map((row) => row.version),
-          [15, 16, 17, 18, 19],
+          [15, 16, 17, 18, 19, 20],
         );
         assert.equal(rows[1]!.name, '002_v16.sql');
         assert.equal(rows[2]!.name, '003_v17_view.sql');
         assert.equal(rows[3]!.name, '004_v18_workspace.sql');
         assert.equal(rows[4]!.name, '005_v19_session_workspace_id.sql');
+        assert.equal(rows[5]!.name, '006_v20_workspace_integrity.sql');
         const columns = verified.prepare('PRAGMA table_info(organization_society_tasks_v1)').all() as { name: string }[];
         assert.ok(columns.some((column) => column.name === 'capability_source'));
         assert.ok(columns.some((column) => column.name === 'team_mode'));
@@ -105,7 +106,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
       }
       const reopened = new Store(path);
       try {
-        assert.equal(reopened.schemaVersion, 19);
+        assert.equal(reopened.schemaVersion, 20);
       } finally {
         reopened.close();
       }
@@ -143,7 +144,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
 
       const upgraded = new Store(path);
       try {
-        assert.equal(upgraded.schemaVersion, 19);
+        assert.equal(upgraded.schemaVersion, 20);
         assert.equal(upgraded.listSessions()[0]?.workspace, root);
         assert.equal(upgraded.listMessages(session.id)[0]?.content, '历史答复');
         upgraded.addMessage({
@@ -199,6 +200,70 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         upgraded.close();
       }
     } finally {
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  });
+
+  test('v20 迁移合并等价工作区路径并把会话迁到保留项', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mh-v20-workspace-integrity-'));
+    const path = join(root, 'agent.db');
+    const projectPath = join(root, 'project');
+    mkdirSync(projectPath, { recursive: true });
+    try {
+      const initial = new Store(path);
+      const project = initial.addWorkspace(projectPath, '示例项目');
+      const session = initial.createSession('m', '', 'default', projectPath, project.id);
+      initial.close();
+
+      const raw = new Database(path);
+      raw.exec(`DROP INDEX IF EXISTS idx_workspaces_path_key;
+        DELETE FROM schema_migrations WHERE version = 20;
+        PRAGMA user_version = 19;`);
+      raw
+        .prepare('INSERT INTO workspaces (id, path, created_at, name) VALUES (?,?,?,?)')
+        .run('duplicate-workspace', `${projectPath.replace(/\\/g, '/')}/`, Date.now() + 1000, '重复项');
+      raw.prepare('UPDATE sessions SET workspace_id = ? WHERE id = ?').run('duplicate-workspace', session.id);
+      raw.close();
+
+      const upgraded = new Store(path);
+      try {
+        assert.equal(upgraded.schemaVersion, 20);
+        assert.equal(upgraded.listWorkspaces().length, 1, '等价路径只保留最早一行');
+        assert.equal(upgraded.getSession(session.id)?.workspaceId, project.id, '会话引用应迁到保留项');
+        const raw = new Database(path);
+        try {
+          assert.throws(
+            () =>
+              raw
+                .prepare('INSERT INTO workspaces (id, path, created_at, name) VALUES (?,?,?,?)')
+                .run('another-duplicate', `${projectPath.replace(/\\/g, '/')}/`, Date.now() + 2000, '再次重复'),
+            /UNIQUE|unique/i,
+            '唯一索引应兜住再次插入',
+          );
+        } finally {
+          raw.close();
+        }
+      } finally {
+        upgraded.close();
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  });
+
+  test('删除工作区默认保护会话，force 时解绑后删除', () => {
+    const { store, cleanup } = newStore();
+    const root = mkdtempSync(join(tmpdir(), 'mh-workspace-delete-'));
+    try {
+      const project = store.addWorkspace(root, '待删工作区');
+      const session = store.createSession('m', '', 'default', root, project.id);
+      assert.equal(store.removeWorkspace(project.id), false, '有会话引用时默认拒绝');
+      assert.equal(store.getSession(session.id)?.workspaceId, project.id);
+      assert.equal(store.removeWorkspace(project.id, true), true, 'force 应解绑并删除');
+      assert.equal(store.getSession(session.id)?.workspaceId, undefined);
+      assert.equal(store.getSession(session.id)?.workspace, root, '兼容路径保留');
+    } finally {
+      cleanup();
       rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });

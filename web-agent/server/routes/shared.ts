@@ -20,14 +20,16 @@ export * from '../http/chat-service';
 import type { Request } from 'express';
 import { tenantSandboxRoot } from '../tenant-workspace';
 import { tenantIdOf, type RouteDeps } from '../http/scope';
-import { assessWorkspaceRoot } from './workspaces';
+import { assessWorkspaceRoot, workspaceRealPath } from './workspaces';
 
 /** 所有经 query 进入文件/git/materials 的工作区都必须过同一套根判定。
- *  修复前入库的危险会话（如 session.workspace=C:\）不能借 ?session= 绕过 /switch 的复检。 */
+ *  修复前入库的危险会话（如 session.workspace=C:\）不能借 ?session= 绕过 /switch 的复检。
+ *  junction/symlink 先落真实路径再判定，返回真实根给沙箱使用。 */
 function assertWorkspaceRoot(path: string): string {
-  const verdict = assessWorkspaceRoot(path);
+  const real = workspaceRealPath(path);
+  const verdict = assessWorkspaceRoot(real);
   if (!verdict.ok) throw new Error(verdict.message);
-  return path;
+  return real;
 }
 
 export function requestWorkspace(req: Request, { kernel, store }: RouteDeps): string {

@@ -10,7 +10,10 @@ import { resolve, relative, join, sep } from 'node:path';
 /** 将相对路径解析到沙箱内；越界（含 .. 穿越、符号链接逃逸）一律拒绝。
  *  realpath 强化：校验通过后返回真实路径，消除 TOCTOU 窗口。 */
 export function resolveInSandbox(sandboxRoot: string, relPath: string): string {
-  const root = resolve(sandboxRoot);
+  const rootInput = resolve(sandboxRoot);
+  // 工作区根本身可能是 junction/symlink：后续 realpath 比较必须用真实根，
+  // 否则根内的合法文件会被误判成“指向沙箱外”。
+  const root = existsSync(rootInput) ? resolveSync(rootInput) : rootInput;
   const target = resolve(root, relPath || '.');
   const rootLower = root.toLowerCase();
   const targetLower = target.toLowerCase();
