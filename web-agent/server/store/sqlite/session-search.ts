@@ -26,6 +26,8 @@ interface MessageDoc {
 
 const MAX_PREVIEW = 400;
 const MAX_TERMS = 8;
+/** 更换分词/规范化规则时递增；旧状态行会触发一次整轮重建。 */
+export const SEARCH_INDEX_VERSION = 2;
 const CJK = /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}/u;
 const SEARCHABLE = /[\p{L}\p{N}]/u;
 
@@ -106,10 +108,8 @@ export function removeSessionMessageDocs(db: Database.Database, sessionId: strin
   db.prepare("DELETE FROM session_search WHERE session_id = ? AND kind = 'message'").run(sessionId);
 }
 
-/** 首次启动或迁移后重建；状态行只在整轮重建成功后写入。 */
-export function ensureSessionSearchIndex(db: Database.Database): void {
-  const ready = db.prepare('SELECT 1 FROM session_search_state WHERE id = 1').get();
-  if (ready) return;
+/** 整轮重建索引并写入版本；删除、索引与状态行在同一个事务里，失败不会留下半成品。 */
+export function rebuildSessionSearchIndex(db: Database.Database): number {
   const rebuild = db.transaction(() => {
     db.prepare('DELETE FROM session_search').run();
     const sessions = db.prepare('SELECT id, title, tenant_id AS tenantId, workspace_id AS workspaceId FROM sessions').all() as Array<{
@@ -125,9 +125,22 @@ export function ensureSessionSearchIndex(db: Database.Database): void {
       .prepare("SELECT id, session_id AS sessionId, role, content FROM messages WHERE content IS NOT NULL AND content <> ''")
       .all() as MessageDoc[];
     for (const message of messages) indexMessage(db, message);
-    db.prepare('INSERT OR REPLACE INTO session_search_state (id, rebuilt_at) VALUES (1, ?)').run(Date.now());
+    db.prepare('INSERT OR REPLACE INTO session_search_state (id, rebuilt_at, index_version) VALUES (1, ?, ?)').run(
+      Date.now(),
+      SEARCH_INDEX_VERSION,
+    );
+    return (db.prepare('SELECT COUNT(*) AS n FROM session_search').get() as { n: number }).n;
   });
-  rebuild();
+  return rebuild();
+}
+
+/** 首次启动、迁移或索引版本变化时重建；版本一致时直接复用。 */
+export function ensureSessionSearchIndex(db: Database.Database): void {
+  const state = db.prepare('SELECT index_version AS version FROM session_search_state WHERE id = 1').get() as
+    | { version: number }
+    | undefined;
+  if (state?.version === SEARCH_INDEX_VERSION) return;
+  rebuildSessionSearchIndex(db);
 }
 
 function excerpt(raw: string, query: string): string {
@@ -147,10 +160,12 @@ export function searchSessionDocs(
   tenantId: string,
   workspaceId?: string,
   limit = 20,
+  includeArchived = false,
 ): SessionSearchHit[] {
   const match = buildSearchMatch(query);
   if (!match || Array.from(query.trim()).length < 2) return [];
   const scope = workspaceId ? 'AND s.workspace_id = ?' : '';
+  const archived = includeArchived ? '' : 'AND s.archived = 0';
   const params: Array<string | number> = [match, tenantId, ...(workspaceId ? [workspaceId] : []), 200];
   const rows = db
     .prepare(
@@ -158,7 +173,7 @@ export function searchSessionDocs(
               session_search.kind, session_search.preview, bm25(session_search) AS score
          FROM session_search
          JOIN sessions s ON s.id = session_search.session_id
-        WHERE session_search MATCH ? AND s.tenant_id = ? AND s.archived = 0 ${scope}
+        WHERE session_search MATCH ? AND s.tenant_id = ? ${archived} ${scope}
         ORDER BY score LIMIT ?`,
     )
     .all(...params) as Array<{

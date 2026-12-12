@@ -133,6 +133,8 @@ export default function AppView(props: Props) {
       >
         <Sidebar
           projectPicker={props.projectPicker}
+          projectId={props.projectId}
+          projects={props.projects}
           sessions={sessions}
           hasMoreSessions={props.hasMoreSessions}
           loadingMoreSessions={props.loadingMoreSessions}

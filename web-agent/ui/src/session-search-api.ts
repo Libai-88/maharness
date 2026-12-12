@@ -10,9 +10,15 @@ export interface SessionSearchHit {
   session: Session;
 }
 
-export async function searchSessions(query: string, workspaceId?: string): Promise<SessionSearchHit[]> {
+export interface SessionSearchOptions {
+  workspaceId?: string;
+  includeArchived?: boolean;
+}
+
+export async function searchSessions(query: string, options: SessionSearchOptions = {}): Promise<SessionSearchHit[]> {
   const params = new URLSearchParams({ q: query, limit: '20' });
-  if (workspaceId) params.set('workspaceId', workspaceId);
+  if (options.workspaceId) params.set('workspaceId', options.workspaceId);
+  if (options.includeArchived) params.set('includeArchived', '1');
   const body = await api<{ results?: SessionSearchHit[] }>(`/api/sessions/search?${params.toString()}`);
   return Array.isArray(body.results) ? body.results : [];
 }

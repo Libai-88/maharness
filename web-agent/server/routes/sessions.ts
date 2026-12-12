@@ -71,7 +71,8 @@ function registerSessionReadRoutes(app: Express, deps: RouteDeps): void {
     const workspaceId =
       typeof req.query.workspaceId === 'string' && req.query.workspaceId.trim() ? req.query.workspaceId.trim() : undefined;
     const limit = Math.min(50, Math.max(1, Math.trunc(Number(req.query.limit) || 20)));
-    const hits = store.searchSessions(query, tenantId, workspaceId, limit);
+    const includeArchived = req.query.includeArchived === '1' || req.query.includeArchived === 'true';
+    const hits = store.searchSessions(query, tenantId, workspaceId, limit, includeArchived);
     const results = hits
       .map((hit) => ({ ...hit, session: store.getSession(hit.sessionId, tenantId) }))
       .filter((hit) => hit.session !== undefined);

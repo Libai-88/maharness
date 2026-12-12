@@ -765,6 +765,23 @@ describe('A6-a 危险工作区根', () => {
       '工作区过滤不得串项目',
     );
 
+    started!.store.updateSession(created.id, { archived: 1 });
+    const hidden = await jsonOf<{ results: { sessionId: string }[] }>(
+      await fetch(`${base}/api/sessions/search?q=${encodeURIComponent('分页')}`),
+    );
+    assert.equal(
+      hidden.results.some((hit) => hit.sessionId === created.id),
+      false,
+      '归档会话默认不返回',
+    );
+    const archived = await jsonOf<{ results: { sessionId: string }[] }>(
+      await fetch(`${base}/api/sessions/search?q=${encodeURIComponent('分页')}&includeArchived=1`),
+    );
+    assert.ok(
+      archived.results.some((hit) => hit.sessionId === created.id),
+      '显式包含归档后应返回',
+    );
+
     const short = await fetch(`${base}/api/sessions/search?q=${encodeURIComponent('项')}`);
     assert.equal(short.status, 400, '单字搜索必须拒绝');
   });

@@ -16,9 +16,12 @@ import type { MainTab } from './sidebar-tabs';
 import type { MaterialRef } from '../material-api';
 import type { PlanState } from '../types';
 import type { SessionSearchHit } from '../session-search-api';
+import type { WorkspaceInfo } from '../workspace-types';
 
 export interface AppViewProps {
   projectPicker?: React.ReactNode;
+  projectId?: string;
+  projects?: WorkspaceInfo[];
   projectName?: string;
   skillsWorkspaceId?: string;
   skillsWorkspaceName?: string;

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { Store } from '../db';
-import { buildSearchMatch } from '../store/sqlite/session-search';
+import { buildSearchMatch, SEARCH_INDEX_VERSION } from '../store/sqlite/session-search';
 
 function tempStore(): { store: Store; root: string; dbPath: string } {
   const root = mkdtempSync(join(tmpdir(), 'mh-search-'));
@@ -99,6 +99,37 @@ test('会话搜索按租户与工作区隔离', () => {
   }
 });
 
+test('归档会话默认不返回，显式 includeArchived 可检索', () => {
+  const { store, root } = tempStore();
+  try {
+    const session = store.createSession('m');
+    store.addMessage({ sessionId: session.id, role: 'user', content: '归档里的排期记录' });
+    store.updateSession(session.id, { archived: 1 });
+
+    assert.equal(store.searchSessions('排期').length, 0);
+    assert.equal(store.searchSessions('排期', 'default', undefined, 20, true)[0]?.sessionId, session.id);
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('索引写入失败时消息主表写入一并回滚', () => {
+  const { store, root, dbPath } = tempStore();
+  try {
+    const session = store.createSession('m');
+    const raw = new Database(dbPath);
+    raw.exec('DROP TABLE session_search');
+    raw.close();
+
+    assert.throws(() => store.addMessage({ sessionId: session.id, role: 'user', content: '不应留下的消息' }));
+    assert.equal(store.listMessages(session.id).length, 0);
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('标题/正文更新重建索引，删除会话清除索引', () => {
   const { store, root } = tempStore();
   try {
@@ -124,6 +155,40 @@ test('标题/正文更新重建索引，删除会话清除索引', () => {
     assert.equal(store.searchSessions('新正文').length, 0);
   } finally {
     store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('索引版本落后时重开数据库会整轮重建并写回版本', () => {
+  const { store, root, dbPath } = tempStore();
+  let closed = false;
+  try {
+    const session = store.createSession('m');
+    store.addMessage({ sessionId: session.id, role: 'user', content: '版本重建消息' });
+    store.close();
+    closed = true;
+
+    const raw = new Database(dbPath);
+    raw.exec('DELETE FROM session_search; UPDATE session_search_state SET index_version = 1;');
+    raw.close();
+
+    const reopened = new Store(dbPath);
+    try {
+      assert.equal(reopened.searchSessions('版本重建')[0]?.sessionId, session.id);
+      const marker = new Database(dbPath, { readonly: true });
+      try {
+        const state = marker.prepare('SELECT index_version AS version FROM session_search_state WHERE id = 1').get() as {
+          version: number;
+        };
+        assert.equal(state.version, SEARCH_INDEX_VERSION);
+      } finally {
+        marker.close();
+      }
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    if (!closed) store.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

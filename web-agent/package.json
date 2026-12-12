@@ -61,6 +61,7 @@
     "db:export": "tsx scripts/db-migrate.ts export",
     "db:upgrade": "tsx scripts/db-migrate.ts upgrade",
     "db:verify": "tsx scripts/db-migrate.ts verify",
+    "db:reindex-search": "tsx scripts/db-migrate.ts reindex-search",
     "eval:experience:v2": "tsx evals/experience-v2.ts",
     "check:coverage": "node scripts/check-coverage.mjs",
     "check:complexity": "node scripts/check-complexity.mjs",

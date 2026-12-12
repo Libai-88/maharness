@@ -189,20 +189,23 @@
 - 全程只在 Windows 本机验证；按用户要求不再跟进 Linux 兼容或 Linux CI。
 - 已跑完整服务端测试 1,657 项（1,655 通过 / 2 跳过 / 0 失败）；搜索、分页、项目选择、聊天布局 E2E 37/37；`check:quality`、`check:complexity` 通过。
 - 已重跑完整 E2E 158 项：157 通过；唯一失败 `bubble-menu.spec.ts` 的 `download.path: canceled` 是 Playwright 1.63 / Windows 环境既存问题，与本轮改动无关。
-- 真实库 `web-agent/data/agent.db` 已执行到 schema 22，并回填 20 条搜索文档，`db:verify` 无 checksum 不匹配。
+- 真实库 `web-agent/data/agent.db` 截至 P2.4 已执行到 schema 23，并重建 20 条搜索文档，`db:verify` 无 checksum 不匹配。
 
 ## 8. 新候选（2026-12-13）
 
-> 本轮先落地 P1/P2.1/P2.2；P2.3/P2.4/P3 仍只做证据收集，不混入本次提交。
+> P2.3/P2.4 已按顺序落地；P3 仍只做证据收集，不混入本次提交。
 
-### 8.0 落地状态（P1 + P2.1 + P2.2）
+### 8.0 落地状态（P1 + P2.1 + P2.2 + P2.3 + P2.4）
 
 - P1 搜索结果上下文：搜索响应复用列表 SQL 返回 `lastMsg/lastRole`，结果点击携带完整 `hit.session`；侧栏缺失会话先 seed 插入，再同步项目范围；聊天时间线把折叠后的原始消息 id 映射到气泡锚点，打开后滚动并高亮命中消息。
 - P1 时序修正：自动跟随搜索结果切项目时，`switchSessionScope(id, preserveActive)` 保留刚插入的 active 会话；显式切项目仍走原逻辑聚焦项目最新会话。否则分页刷新会把 active 会话丢掉，头部退回“新会话”。E2E 已锁定。
 - P2.1 多词搜索：`buildSearchMatch` 先按空白切词，再逐词规范化，词项间用 `AND`；显式中英文引号保留整段短语，中文无空格仍按整段短语，最多 8 个词。
 - P2.2 键盘与 a11y：搜索框改为 combobox/listbox 语义，支持上下键、Enter、Escape、`aria-activedescendant`；Tab 进入结果时不再立刻卸载浮层；hover 与键盘共用 activeIndex。
-- 可维护性：`SessionSearch` 拆出 controller hook；`ChatThread` 拆出 `TimelineMarker`；`replay` 抽出 `flushBubble`；分页 hook 抽出 `mergeSession` / `loadNextSessionPage`。未使用 `--update-baseline`，复杂度门禁通过。
-- 验证：`npm test` 1,659 项（1,657 通过 / 2 跳过 / 0 失败）；UI 单测 48/48；`npm run check:quality`、`check:complexity`、服务端与 UI typecheck、UI build 均通过；搜索 E2E 4/4；完整 E2E 157/158，唯一失败即上述 Playwright 下载环境问题。
+- P2.3 搜索范围：UI 默认跟随当前项目并传 `workspaceId`；结果浮层提供“全部项目/只搜当前项目”切换；归档会话默认包含并标“归档”，结果行显示项目名。服务端 `includeArchived` 默认仍为 false，旧客户端行为不变。
+- P2.4 索引生命周期：schema v23 给 `session_search_state` 增加 `index_version`（当前规则版本 2）；启动时版本不匹配自动整轮重建；新增 `db:reindex-search`（含 FTS5 `integrity-check`）；`createSession`、标题更新、`addMessage`、`updateMessageContent` 的主表与索引写入收进同一事务。
+- 真实库：升级前备份 `data/backups/agent-2026-12-13T02-17-15.db`（完整性 `ok` / schema 22），随后升到 schema 23，`db:reindex-search` 重建 20 条文档并 `integrity: ok`。
+- 可维护性：`SessionSearch` 拆出 scope/keyboard/row 组件；`ChatThread` 拆出 `TimelineMarker`；`replay` 抽出 `flushBubble`；分页 hook 抽出 `mergeSession` / `loadNextSessionPage`。未使用 `--update-baseline`，复杂度门禁通过。
+- 验证：`npm test` 1,662 项（1,660 通过 / 2 跳过 / 0 失败）；UI 单测 48/48；`npm run check:quality`、`check:complexity`、服务端与 UI typecheck、UI build 均通过；搜索 E2E 5/5；完整 E2E 158/159，唯一失败即上述 Playwright 下载环境问题。
 
 ### 8.1 P1 搜索结果打开后上下文丢失
 
@@ -229,14 +232,14 @@
 
 - 证据：UI `searchSessions(query)` 不传 `workspaceId`，服务端虽然支持工作区过滤；接口默认 `archived = 0`，但侧栏有“归档”分组，归档会话无法被搜索到；结果也没有项目名，跨项目同名会话不可区分。
 - 影响：用户在项目视图下搜索会看到其他项目结果；归档历史只能翻列表不能搜；结果缺少归属信息。
-- 动作：默认跟随当前 `projectId`，提供“全部工作区”切换；增加“包含归档”选项或在结果上标出归档；结果行显示项目名/工作区标签。需先拍板默认值。
+- 动作：默认跟随当前 `projectId`，提供“全部项目”切换；归档默认包含并在结果上标“归档”；结果行显示项目名。服务端 `includeArchived` 默认仍为 false，兼容旧客户端。
 - 验收：项目内搜索只返回该项目；切换全部工作区后返回跨项目结果；归档开关行为有 E2E。
 
 ### 8.5 P2 FTS 索引生命周期与一致性
 
 - 证据：`ensureSessionSearchIndex` 只检查 `session_search_state.id = 1`，状态表没有索引版本；以后改分词/过滤规则不会自动重建。`addMessage` 的 `messages` 插入与 FTS 写入、`updateMessageContent` 的正文更新与 FTS 写入并非始终在同一个事务里，异常中断可能留下“消息在、索引不在”的漂移；当前只有首次回填，没有校验/重建入口。
 - 影响：搜索会静默漏结果，且难以发现；改索引规则后旧库继续用旧索引。
-- 动作：状态表加 `index_version`，版本不匹配时重建；补 `db:reindex-search` 与 FTS `integrity-check`；把消息写入和索引写入收进同一事务，或增加可重入的对账修复。先评估事务对现有 run 写入路径的影响。
+- 动作：状态表加 `index_version`，版本不匹配时重建；补 `db:reindex-search` 与 FTS `integrity-check`；消息/标题写入和索引写入收进同一事务。已在 v23 落地。
 - 验收：升级索引版本自动重建；人为删一条 FTS 文档后 `db:reindex-search` 可修复；对账测试覆盖新增、更新、删除、清空。
 
 ### 8.6 P3 数据库体积与运行记录保留

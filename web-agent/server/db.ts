@@ -386,7 +386,7 @@ export class Store {
   }
 
   /** 数据库 schema 当前版本；结构变更必须追加不可变迁移文件并同步 manifest。 */
-  static readonly DB_SCHEMA_VERSION = 22;
+  static readonly DB_SCHEMA_VERSION = 23;
   /** 启动备份保留份数（data/backups/ 下最多保留多少份） */
   static readonly BACKUP_KEEP = 7;
 
@@ -1036,8 +1036,8 @@ export class Store {
   countSessionsScoped(tenantId = 'default', workspaceId?: string): number {
     return this.sessionRepo.countSessionsScoped(tenantId, workspaceId);
   }
-  searchSessions(query: string, tenantId = 'default', workspaceId?: string, limit = 20): ReturnType<SqliteSessionRepo['searchSessions']> {
-    return this.sessionRepo.searchSessions(query, tenantId, workspaceId, limit);
+  searchSessions(...args: Parameters<SqliteSessionRepo['searchSessions']>): ReturnType<SqliteSessionRepo['searchSessions']> {
+    return this.sessionRepo.searchSessions(...args);
   }
   getSession(id: string, tenantId?: string): Session | undefined {
     return this.sessionRepo.getSession(id, tenantId);

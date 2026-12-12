@@ -65,8 +65,8 @@ export class SqliteSessionRepo implements SessionPort {
     return (this.db.prepare(query.sql).get(...query.params) as { n: number }).n;
   }
 
-  searchSessions(query: string, tenantId = 'default', workspaceId?: string, limit = 20): SessionSearchHit[] {
-    return searchSessionDocs(this.db, query, tenantId, workspaceId, limit);
+  searchSessions(query: string, tenantId = 'default', workspaceId?: string, limit = 20, includeArchived = false): SessionSearchHit[] {
+    return searchSessionDocs(this.db, query, tenantId, workspaceId, limit, includeArchived);
   }
 
   clearMessageSearch(sessionId: string): void {
@@ -118,26 +118,29 @@ export class SqliteSessionRepo implements SessionPort {
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
-    this.db
-      .prepare(
-        'INSERT INTO sessions (id, title, model, provider, mode, plan_pending, archived, pinned, tenant_id, created_at, updated_at, workspace, workspace_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      )
-      .run(
-        s.id,
-        s.title,
-        s.model,
-        s.provider,
-        s.mode,
-        s.planPending,
-        s.archived,
-        s.pinned,
-        tenantId,
-        s.createdAt,
-        s.updatedAt,
-        workspace ?? null,
-        workspaceId ?? null,
-      );
-    indexSessionTitle(this.db, { id: s.id, title: s.title, tenantId, workspaceId });
+    const create = this.db.transaction(() => {
+      this.db
+        .prepare(
+          'INSERT INTO sessions (id, title, model, provider, mode, plan_pending, archived, pinned, tenant_id, created_at, updated_at, workspace, workspace_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        )
+        .run(
+          s.id,
+          s.title,
+          s.model,
+          s.provider,
+          s.mode,
+          s.planPending,
+          s.archived,
+          s.pinned,
+          tenantId,
+          s.createdAt,
+          s.updatedAt,
+          workspace ?? null,
+          workspaceId ?? null,
+        );
+      indexSessionTitle(this.db, { id: s.id, title: s.title, tenantId, workspaceId });
+    });
+    create();
     return s;
   }
 
@@ -147,33 +150,35 @@ export class SqliteSessionRepo implements SessionPort {
   ): void {
     const cur = this.getSession(id);
     if (!cur) return;
-    this.db
-      .prepare(
-        'UPDATE sessions SET title = ?, model = ?, provider = ?, mode = ?, plan_pending = ?, role = ?, archived = ?, pinned = ?, updated_at = ? WHERE id = ?',
-      )
-      .run(
-        patch.title ?? cur.title,
-        patch.model ?? cur.model,
-        patch.provider ?? cur.provider,
-        patch.mode ?? cur.mode,
-        patch.planPending ?? cur.planPending,
-        // role 允许显式清空（'' = 交回主代理）：不能用 ??（空串是合法值）
-        patch.role !== undefined ? patch.role : (cur.role ?? ''),
-        patch.archived ?? cur.archived,
-        patch.pinned ?? cur.pinned,
-        Date.now(),
-        id,
-      );
-    if (patch.title !== undefined && patch.title !== cur.title) {
-      indexSessionTitle(this.db, {
-        id,
-        title: patch.title,
-        tenantId: cur.tenantId ?? 'default',
-        workspaceId: cur.workspaceId,
-      });
-    }
+    const write = this.db.transaction(() => {
+      this.db
+        .prepare(
+          'UPDATE sessions SET title = ?, model = ?, provider = ?, mode = ?, plan_pending = ?, role = ?, archived = ?, pinned = ?, updated_at = ? WHERE id = ?',
+        )
+        .run(
+          patch.title ?? cur.title,
+          patch.model ?? cur.model,
+          patch.provider ?? cur.provider,
+          patch.mode ?? cur.mode,
+          patch.planPending ?? cur.planPending,
+          // role 允许显式清空（'' = 交回主代理）：不能用 ??（空串是合法值）
+          patch.role !== undefined ? patch.role : (cur.role ?? ''),
+          patch.archived ?? cur.archived,
+          patch.pinned ?? cur.pinned,
+          Date.now(),
+          id,
+        );
+      if (patch.title !== undefined && patch.title !== cur.title) {
+        indexSessionTitle(this.db, {
+          id,
+          title: patch.title,
+          tenantId: cur.tenantId ?? 'default',
+          workspaceId: cur.workspaceId,
+        });
+      }
+    });
+    write();
   }
-
   touchSession(id: string): void {
     this.db.prepare('UPDATE sessions SET updated_at = ? WHERE id = ?').run(Date.now(), id);
   }
@@ -248,35 +253,41 @@ export class SqliteSessionRepo implements SessionPort {
 
   addMessage(m: Omit<Message, 'id' | 'createdAt'>): Message {
     const msg: Message = { ...m, id: randomUUID(), createdAt: Date.now() };
-    this.db
-      .prepare(`INSERT INTO messages (id, session_id, role, content, reasoning, tool_calls, tool_call_id, tokens_in, tokens_out, cost, trace_id, task_verification, view_json, created_at)
+    const write = this.db.transaction(() => {
+      this.db
+        .prepare(`INSERT INTO messages (id, session_id, role, content, reasoning, tool_calls, tool_call_id, tokens_in, tokens_out, cost, trace_id, task_verification, view_json, created_at)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-      .run(
-        msg.id,
-        msg.sessionId,
-        msg.role,
-        msg.content,
-        msg.reasoning ?? null,
-        msg.toolCalls ? JSON.stringify(msg.toolCalls) : null,
-        msg.toolCallId ?? null,
-        msg.tokensIn ?? 0,
-        msg.tokensOut ?? 0,
-        msg.cost ?? 0,
-        msg.traceId ?? null,
-        msg.taskVerification ? JSON.stringify(msg.taskVerification) : null,
-        msg.view !== undefined ? JSON.stringify(msg.view) : null,
-        msg.createdAt,
-      );
-    indexMessage(this.db, { id: msg.id, sessionId: msg.sessionId, role: msg.role, content: msg.content });
+        .run(
+          msg.id,
+          msg.sessionId,
+          msg.role,
+          msg.content,
+          msg.reasoning ?? null,
+          msg.toolCalls ? JSON.stringify(msg.toolCalls) : null,
+          msg.toolCallId ?? null,
+          msg.tokensIn ?? 0,
+          msg.tokensOut ?? 0,
+          msg.cost ?? 0,
+          msg.traceId ?? null,
+          msg.taskVerification ? JSON.stringify(msg.taskVerification) : null,
+          msg.view !== undefined ? JSON.stringify(msg.view) : null,
+          msg.createdAt,
+        );
+      indexMessage(this.db, { id: msg.id, sessionId: msg.sessionId, role: msg.role, content: msg.content });
+    });
+    write();
     return msg;
   }
 
   updateMessageContent(id: string, content: string): void {
-    this.db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(content, id);
-    const row = this.db.prepare('SELECT session_id AS sessionId, role FROM messages WHERE id = ?').get(id) as
-      | { sessionId: string; role: string }
-      | undefined;
-    if (row) indexMessage(this.db, { id, sessionId: row.sessionId, role: row.role, content });
+    const write = this.db.transaction(() => {
+      this.db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(content, id);
+      const row = this.db.prepare('SELECT session_id AS sessionId, role FROM messages WHERE id = ?').get(id) as
+        | { sessionId: string; role: string }
+        | undefined;
+      if (row) indexMessage(this.db, { id, sessionId: row.sessionId, role: row.role, content });
+    });
+    write();
   }
 
   /** 消息结算回填：assistant 消息先入库保证历史字节一致，run 结束后再补 tokens/cost/reasoning */

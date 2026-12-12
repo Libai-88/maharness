@@ -3,6 +3,7 @@ import { Archive, ListChecks, MoreHorizontal, Pin, Plus, Settings, Trash2, X } f
 import BrandStroke from '@/brand/BrandStroke';
 import BrandWordmark from '@/brand/BrandWordmark';
 import type { Session } from '../types';
+import type { WorkspaceInfo } from '../workspace-types';
 import type { SessionSearchHit } from '../session-search-api';
 import { AGENT_NAME, APP_VERSION, chatTime, displayTitle, previewOf } from '../voice';
 import { Button } from '@/components/ui/button';
@@ -46,7 +47,6 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { BUILTIN_TABS, type MainTab } from './sidebar-tabs';
-
 function SessionManageBar({
   allSelected,
   selectedCount,
@@ -70,9 +70,10 @@ function SessionManageBar({
     </div>
   );
 }
-
 interface Props {
   projectPicker?: React.ReactNode;
+  projectId?: string;
+  projects?: WorkspaceInfo[];
   sessions: Session[];
   hasMoreSessions?: boolean;
   loadingMoreSessions?: boolean;
@@ -107,6 +108,8 @@ function loadReads(): Record<string, number> {
 }
 export default memo(function Sidebar({
   projectPicker,
+  projectId,
+  projects,
   sessions,
   hasMoreSessions,
   loadingMoreSessions,
@@ -149,24 +152,20 @@ export default memo(function Sidebar({
       return next;
     });
   }, []);
-
   useEffect(() => {
     markRead(activeId);
   }, [activeId, markRead]);
-
   const pinned = sessions.filter((s) => s.pinned && !s.archived);
   const normal = sessions.filter((s) => !s.pinned && !s.archived);
   const archived = sessions.filter((s) => s.archived);
   const allIds = sessions.map((s) => s.id);
   const allSelected = allIds.length > 0 && allIds.every((id) => selected.has(id));
-
   const commitRename = () => {
     if (renameCommitted.current) return;
     renameCommitted.current = true;
     if (editingId && draft.trim()) onRename(editingId, draft.trim());
     setEditingId(null);
   };
-
   const toggleSelect = (id: string) => {
     setSelected((prev) => {
       const next = new Set(prev);
@@ -175,13 +174,11 @@ export default memo(function Sidebar({
       return next;
     });
   };
-
   const toggleAll = () => setSelected(allSelected ? new Set() : new Set(allIds));
   const exitManage = () => {
     setManaging(false);
     setSelected(new Set());
   };
-
   const doBatchDelete = () => {
     if (!selected.size) return;
     const n = selected.size;
@@ -195,7 +192,6 @@ export default memo(function Sidebar({
       },
     });
   };
-
   const doBatchArchive = () => {
     if (!selected.size) return;
     const n = selected.size;
@@ -383,7 +379,11 @@ export default memo(function Sidebar({
 
         <SidebarGroup>
           <SidebarGroupLabel>对话</SidebarGroupLabel>
-          <SessionSearch onSelect={(hit) => (onSelectSearchHit ?? ((item) => onSelect(item.sessionId)))(hit)} />
+          <SessionSearch
+            projectId={projectId}
+            projects={projects}
+            onSelect={(hit) => (onSelectSearchHit ?? ((item) => onSelect(item.sessionId)))(hit)}
+          />
           {projectPicker}
           <div className="flex gap-2 px-3 pb-2">
             <Button

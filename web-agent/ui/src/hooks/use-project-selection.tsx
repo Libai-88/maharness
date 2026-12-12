@@ -188,6 +188,8 @@ export function useProjectSelection({
 
   const projectViewProps = {
     sessions: selectedProject ? sessions.filter((session) => sessionInProject(session, selectedProject)) : sessions,
+    projectId,
+    projects,
     projectName: sessionProject ? workspaceLabel(sessionProject) : selectedProject ? workspaceLabel(selectedProject) : undefined,
     skillsWorkspaceId: selectedProject?.id ?? sessionProject?.id,
     skillsWorkspaceName: selectedProject ? workspaceLabel(selectedProject) : sessionProject ? workspaceLabel(sessionProject) : undefined,

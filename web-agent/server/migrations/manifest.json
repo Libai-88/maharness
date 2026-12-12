@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 22,
+  "schemaVersion": 23,
   "minSupportedVersion": 15,
   "migrations": [
     {
@@ -49,6 +49,12 @@
       "file": "008_v22_session_search.sql",
       "description": "session title and visible message full-text index",
       "sha256": "8cf387fe6166abb1d2bc939ede49e4ecac9ab21e0cd5a7ccda5119152cf74584"
+    },
+    {
+      "version": 23,
+      "file": "009_v23_session_search_version.sql",
+      "description": "version marker for full-text index rebuilds",
+      "sha256": "88256300066779a2d31befd9c43765187574041cca38d53226c40b51fffe25cb"
     }
   ]
 }
