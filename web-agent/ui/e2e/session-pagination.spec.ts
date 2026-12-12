@@ -74,6 +74,41 @@ test('切换工作区后按 workspaceId 拉取该工作区会话，不受首屏�
   await expect(page.getByTitle('项目一会话 0')).toBeVisible();
 });
 
+test('点击历史项目会话时补拉该项目分页，不被首屏 50 条截断', async ({ page }) => {
+  await setupTaskPage(page);
+  await page.route('**/api/workspaces', (route) =>
+    route.fulfill({
+      json: [
+        { id: 'p1', name: '项目一', path: 'D:/demo/one' },
+        { id: 'p2', name: '项目二', path: 'D:/demo/two' },
+      ],
+    }),
+  );
+  const scoped: string[] = [];
+  await page.route('**/api/sessions*', (route) => {
+    const workspaceId = new URL(route.request().url()).searchParams.get('workspaceId');
+    if (workspaceId) scoped.push(workspaceId);
+    if (workspaceId === 'p1') {
+      return route.fulfill({ json: [projectSession('s1a', '项目一历史 A', 'p1'), projectSession('s1b', '项目一历史 B', 'p1')] });
+    }
+    if (workspaceId === 'p2') return route.fulfill({ json: [projectSession('s2', '项目二会话', 'p2')] });
+    return route.fulfill({
+      json: [
+        { id: 's0', title: '全局会话', model: 'e2e-model', provider: 'e2e-provider', createdAt: 100, updatedAt: 100 },
+        projectSession('s1a', '项目一历史 A', 'p1'),
+        projectSession('s1b', '项目一历史 B', 'p1'),
+        projectSession('s2', '项目二会话', 'p2'),
+      ],
+    });
+  });
+  await page.reload();
+  await page.getByTitle('项目一历史 A').click();
+
+  await expect(page.getByTitle('项目一历史 B')).toBeVisible();
+  await expect(page.getByTitle('项目二会话')).toHaveCount(0);
+  expect(scoped).toContain('p1');
+});
+
 test('快速连续切换工作区，慢的旧响应不会覆盖新项目', async ({ page }) => {
   await setupTaskPage(page);
   await page.route('**/api/workspaces', (route) =>

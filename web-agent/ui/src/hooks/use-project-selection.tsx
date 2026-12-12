@@ -4,7 +4,7 @@
  * 从 App 拆出：选择项目后“跳到该项目最近会话，或清空到空白页”这段分支最占行数，
  * 连同项目名/技能工作区/会话过滤一起收在这里。
  */
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { Session } from '../types';
 import type { MainTab } from '../components/sidebar-tabs';
 import type { WorkspaceInfo } from '../workspace-types';
@@ -29,6 +29,37 @@ function projectOfSession(session: Session | undefined, projects: WorkspaceInfo[
 function clearSessionSelection(resetSessionView: () => void, setActiveId: (id: string | null) => void): void {
   resetSessionView();
   setActiveId(null);
+}
+
+function useSessionScopeSync({
+  currentSession,
+  projects,
+  projectId,
+  setProjectId,
+  onProjectScopeChange,
+}: {
+  currentSession?: Session;
+  projects: WorkspaceInfo[];
+  projectId: string;
+  setProjectId: (id: string) => void;
+  onProjectScopeChange: (id: string) => Promise<Session[] | null>;
+}): void {
+  const lastSessionId = useRef<string | null>(null);
+  // 只在用户真正换会话时同步项目范围；用户显式切项目时不要被旧会话拉回去。
+  useEffect(() => {
+    const sessionId = currentSession?.id ?? null;
+    if (!sessionId) {
+      lastSessionId.current = null;
+      return;
+    }
+    if (sessionId === lastSessionId.current) return;
+    lastSessionId.current = sessionId;
+    const match = projectOfSession(currentSession, projects);
+    if (match && match.id !== projectId) {
+      setProjectId(match.id);
+      void onProjectScopeChange(match.id).catch(() => undefined);
+    }
+  }, [currentSession, projects, projectId, setProjectId, onProjectScopeChange]);
 }
 
 /** 切到项目页后：优先打开该项目最新会话；没有会话就回到空白会话页。 */
@@ -142,14 +173,7 @@ export function useProjectSelection({
 }) {
   const selectedProject = projects.find((project) => project.id === projectId);
   const sessionProject = projectOfSession(currentSession, projects);
-
-  // 会话切换后让下拉框跟上它所属的项目；当前为“全部会话”且会话未变时保持不动。
-  useEffect(() => {
-    if (!currentSession?.workspace && !currentSession?.workspaceId) return;
-    const match = projectOfSession(currentSession, projects);
-    if (match) setProjectId(match.id);
-  }, [currentSession, projects, setProjectId]);
-
+  useSessionScopeSync({ currentSession, projects, projectId, setProjectId, onProjectScopeChange });
   const { selectProject, addProject } = useProjectActions({
     projects,
     setProjectId,

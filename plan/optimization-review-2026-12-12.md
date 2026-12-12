@@ -132,6 +132,12 @@
 - 改动：`useSessionPagination` 增加 `requestSeq`；刷新响应若已过期返回 `null` 且不写 `sessions`/`sessionPage`；`loadMoreSessions` 发请求前记录序号，响应后校验；`useProjectSelection` 只在 scoped 结果非空时聚焦，失败时清空选中。
 - 验证：新增 E2E“快速连续切换工作区，慢的旧响应不会覆盖新项目”；`session-pagination` + `project-picker` 5/5，UI 单测 47/47，UI typecheck 与 `check:complexity` 通过。
 
+### 5.4 P4.3（点击会话补拉项目分页）
+
+- 现象：P4.1 为区分“项目筛选”和“列表查询范围”，点会话时只同步 `projectId` 不换 scope。若项目会话不在首屏 50 条里，侧栏仍只能显示当前页里的少量项目会话。
+- 改动：新增 `useSessionScopeSync`，只在 `currentSession.id` 真正变化时触发；项目不同则 `setProjectId` 并补拉该项目分页。`lastSessionId` 防止用户显式切换项目时被尚未更换的旧会话拉回原项目。
+- 验证：新增 E2E“点击历史项目会话时补拉该项目分页，不被首屏 50 条截断”；`session-pagination` + `project-picker` 6/6，`chat-layout` 29/29，UI 单测 47/47，UI typecheck 与 `check:complexity` 通过。
+
 
 ## 6. 建议提交顺序
 
