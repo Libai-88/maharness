@@ -126,6 +126,12 @@
 - 验证：`npm test` 1,650 项（1,648 通过 / 2 跳过 / 0 失败）；UI 单测 47/47；`chat-layout` + `project-picker` + `session-pagination` E2E 33/33；两端 typecheck、`lint`、`check:quality` 均通过。
 - 边界：本次只解决“项目分页被其他项目挤占”，没有新增会话全文搜索；搜索仍留待后续单独评估索引与匹配成本。
 
+### 5.3 P4.2（切换竞态）
+
+- 现象：快速连续切换项目时，较慢的旧 `/api/sessions` 响应可能覆盖新 scope；旧项目的“加载更多”响应也可能被追加到新列表。
+- 改动：`useSessionPagination` 增加 `requestSeq`；刷新响应若已过期返回 `null` 且不写 `sessions`/`sessionPage`；`loadMoreSessions` 发请求前记录序号，响应后校验；`useProjectSelection` 只在 scoped 结果非空时聚焦，失败时清空选中。
+- 验证：新增 E2E“快速连续切换工作区，慢的旧响应不会覆盖新项目”；`session-pagination` + `project-picker` 5/5，UI 单测 47/47，UI typecheck 与 `check:complexity` 通过。
+
 
 ## 6. 建议提交顺序
 

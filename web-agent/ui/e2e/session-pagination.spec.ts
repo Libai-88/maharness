@@ -73,3 +73,37 @@ test('切换工作区后按 workspaceId 拉取该工作区会话，不受首屏�
   await page.getByRole('option', { name: '全部工作区' }).click();
   await expect(page.getByTitle('项目一会话 0')).toBeVisible();
 });
+
+test('快速连续切换工作区，慢的旧响应不会覆盖新项目', async ({ page }) => {
+  await setupTaskPage(page);
+  await page.route('**/api/workspaces', (route) =>
+    route.fulfill({
+      json: [
+        { id: 'p1', name: '项目一', path: 'D:/demo/one', current: true },
+        { id: 'p3', name: '项目三', path: 'D:/demo/three' },
+        { id: 'p4', name: '项目四', path: 'D:/demo/four' },
+      ],
+    }),
+  );
+  await page.route('**/api/sessions*', async (route) => {
+    const workspaceId = new URL(route.request().url()).searchParams.get('workspaceId');
+    if (workspaceId === 'p3') {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return route.fulfill({ json: [projectSession('s3', '项目三会话', 'p3')] });
+    }
+    if (workspaceId === 'p4') return route.fulfill({ json: [projectSession('s4', '项目四会话', 'p4')] });
+    return route.fulfill({ json: [projectSession('s1', '项目一会话', 'p1')] });
+  });
+  await page.reload();
+  await expect(page.getByTitle('项目一会话')).toBeVisible();
+
+  await page.getByLabel('会话工作区').click();
+  await page.getByRole('option', { name: '项目三' }).click();
+  await page.getByLabel('会话工作区').click();
+  await page.getByRole('option', { name: '项目四' }).click();
+
+  await expect(page.getByTitle('项目四会话')).toBeVisible();
+  await page.waitForTimeout(400);
+  await expect(page.getByTitle('项目四会话')).toBeVisible();
+  await expect(page.getByTitle('项目三会话')).toHaveCount(0);
+});

@@ -26,15 +26,17 @@ export function useSessionPagination(activeIdRef: { current: string | null }, in
   const [sessionPage, setSessionPage] = useState({ nextOffset: 0, hasMore: false });
   const [loadingMoreSessions, setLoadingMoreSessions] = useState(false);
   const scopeId = scope === 'all' ? undefined : scope;
+  const requestSeq = useRef(0);
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
   const sessionPageRef = useRef(sessionPage);
   sessionPageRef.current = sessionPage;
-
-  /** 刷新某一页；返回实际写入的会话，供项目切换后立即定位最近会话。 */
+  /** 刷新某一页；返回实际写入的会话，供项目切换后立即定位最近会话。过期响应返回 null。 */
   const refreshSessionPage = useCallback(
-    async (preserveActive = true, targetScope = scope): Promise<Session[]> => {
+    async (preserveActive = true, targetScope = scope): Promise<Session[] | null> => {
+      const seq = ++requestSeq.current;
       const page = await fetchSessionPage(50, 0, targetScope === 'all' ? undefined : targetScope);
+      if (seq !== requestSeq.current) return null;
       const rows = preserveActive ? withActiveSession(sessionsRef.current, page, activeIdRef.current) : page.sessions;
       setSessions(rows);
       setSessionPage({ nextOffset: page.nextOffset, hasMore: page.hasMore });
@@ -42,7 +44,6 @@ export function useSessionPagination(activeIdRef: { current: string | null }, in
     },
     [activeIdRef, scope],
   );
-
   /** 用户显式切换项目时才换查询范围；点会话自动同步项目筛选不调用它。 */
   const switchSessionScope = useCallback(
     (id: string) => {
@@ -51,13 +52,14 @@ export function useSessionPagination(activeIdRef: { current: string | null }, in
     },
     [refreshSessionPage],
   );
-
   const loadMoreSessions = useCallback(async () => {
     const current = sessionPageRef.current;
     if (loadingMoreSessions || !current.hasMore) return;
+    const seq = requestSeq.current;
     setLoadingMoreSessions(true);
     try {
       const page = await fetchSessionPage(50, current.nextOffset, scopeId);
+      if (seq !== requestSeq.current) return;
       setSessions((prev) => appendUnique(prev, page));
       setSessionPage({ nextOffset: page.nextOffset, hasMore: page.hasMore });
     } catch (err) {
@@ -66,7 +68,6 @@ export function useSessionPagination(activeIdRef: { current: string | null }, in
       setLoadingMoreSessions(false);
     }
   }, [loadingMoreSessions, scopeId]);
-
   return {
     sessions,
     setSessions,
