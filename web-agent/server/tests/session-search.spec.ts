@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { Store } from '../db';
+import { buildSearchMatch } from '../store/sqlite/session-search';
 
 function tempStore(): { store: Store; root: string; dbPath: string } {
   const root = mkdtempSync(join(tmpdir(), 'mh-search-'));
@@ -12,6 +13,31 @@ function tempStore(): { store: Store; root: string; dbPath: string } {
   const store = new Store(dbPath);
   return { store, root, dbPath };
 }
+
+test('多词查询按词项 AND 组合，不要求原顺序；显式引号保留整段短语', () => {
+  assert.equal(buildSearchMatch('项目 管理'), '"项 目" AND "管 理"');
+  assert.equal(buildSearchMatch('管理 项目'), '"管 理" AND "项 目"');
+  assert.equal(buildSearchMatch('"项目 管理"'), '"项 目 管 理"');
+  assert.equal(buildSearchMatch('session search'), '"session" AND "search"');
+  assert.equal(buildSearchMatch('   '), null);
+  assert.equal(buildSearchMatch('!!!'), null);
+});
+
+test('会话搜索反向词序仍能命中，且单会话详情带侧栏摘要', () => {
+  const { store, root } = tempStore();
+  try {
+    const session = store.createSession('m');
+    store.addMessage({ sessionId: session.id, role: 'user', content: '项目管理和排期' });
+    assert.equal(store.searchSessions('管理 项目')[0]?.sessionId, session.id);
+    assert.equal(store.searchSessions('项目 管理')[0]?.sessionId, session.id);
+    const detail = store.getSession(session.id);
+    assert.equal(detail?.lastMsg, '项目管理和排期');
+    assert.equal(detail?.lastRole, 'user');
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test('会话搜索命中中文标题与可见消息，隐藏角色不入索引', () => {
   const { store, root } = tempStore();

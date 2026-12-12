@@ -25,7 +25,9 @@ interface MessageDoc {
 }
 
 const MAX_PREVIEW = 400;
+const MAX_TERMS = 8;
 const CJK = /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}/u;
+const SEARCHABLE = /[\p{L}\p{N}]/u;
 
 /** 中文逐字加空格；unicode61 才能把连续中文切成可检索的短语 token。 */
 export function normalizeSearchText(input: string): string {
@@ -36,10 +38,23 @@ export function normalizeSearchText(input: string): string {
   return out.replace(/\s+/g, ' ').trim();
 }
 
-/** 用户输入转成 FTS5 短语；引号和通配符不交给解析器。 */
+/**
+ * 用户输入转成 FTS5 查询：空白分隔的词项用 AND 组合，显式引号保留为整段短语。
+ * 例如「管理 项目」不再要求原文按这个顺序出现；中文无空格查询仍按整段短语。
+ */
 export function buildSearchMatch(query: string): string | null {
-  const normalized = normalizeSearchText(query).replace(/["'*]/g, ' ').replace(/\s+/g, ' ').trim();
-  return normalized ? `"${normalized}"` : null;
+  const text = query.normalize('NFKC').replace(/[“”]/g, '"');
+  const segments: string[] = [];
+  const pattern = /"([^"]*)"|(\S+)/g;
+  for (const match of text.matchAll(pattern)) {
+    const raw = (match[1] ?? match[2] ?? '').trim();
+    if (raw) segments.push(raw);
+    if (segments.length >= MAX_TERMS) break;
+  }
+  const terms = segments
+    .map((segment) => normalizeSearchText(segment).replace(/["'*]/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter((term) => term && SEARCHABLE.test(term));
+  return terms.length ? terms.map((term) => `"${term}"`).join(' AND ') : null;
 }
 
 function previewOf(raw: string): string {
