@@ -20,13 +20,33 @@ const projectSession = (id: string, title: string, workspaceId: string) => ({
   updatedAt: 99,
 });
 
-test('会话列表首屏 50 条，加载更多按 offset 追加并去重', async ({ page }) => {
+const pageBody = (sessions: unknown[], extra: Record<string, unknown> = {}) => ({
+  sessions,
+  total: sessions.length,
+  nextCursor: null,
+  hasMore: false,
+  ...extra,
+});
+
+test('会话列表首屏 50 条，加载更多按 cursor 追加并去重', async ({ page }) => {
   await setupTaskPage(page);
-  const offsets: number[] = [];
-  await page.route('**/api/sessions', (route) => {
-    const offset = Number(route.request().headers()['x-maharness-offset'] ?? '0');
-    offsets.push(offset);
-    return route.fulfill({ json: offset === 0 ? Array.from({ length: 50 }, (_, i) => session(i + 1)) : [session(51)] });
+  const cursors: string[] = [];
+  await page.route('**/api/sessions*', (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor') ?? '';
+    cursors.push(cursor);
+    return route.fulfill({
+      json:
+        cursor === ''
+          ? pageBody(
+              Array.from({ length: 50 }, (_, i) => session(i + 1)),
+              {
+                total: 51,
+                nextCursor: 'page-2',
+                hasMore: true,
+              },
+            )
+          : pageBody([session(51)]),
+    });
   });
   await page.reload();
 
@@ -37,7 +57,7 @@ test('会话列表首屏 50 条，加载更多按 offset 追加并去重', async
 
   await expect(page.getByTitle('分页会话 51')).toBeVisible();
   await expect(loadMore).toHaveCount(0);
-  expect(offsets).toContain(50);
+  expect(cursors).toContain('page-2');
 });
 
 test('切换工作区后按 workspaceId 拉取该工作区会话，不受首屏其他项目挤占', async ({ page }) => {
@@ -54,9 +74,9 @@ test('切换工作区后按 workspaceId 拉取该工作区会话，不受首屏�
   await page.route('**/api/sessions*', (route) => {
     const workspaceId = new URL(route.request().url()).searchParams.get('workspaceId');
     if (workspaceId) scoped.push(workspaceId);
-    if (workspaceId === 'p2') return route.fulfill({ json: [projectSession('s2', '项目二会话', 'p2')] });
+    if (workspaceId === 'p2') return route.fulfill({ json: pageBody([projectSession('s2', '项目二会话', 'p2')]) });
     return route.fulfill({
-      json: Array.from({ length: 50 }, (_, i) => projectSession(`s1-${i}`, `项目一会话 ${i}`, 'p1')),
+      json: pageBody(Array.from({ length: 50 }, (_, i) => projectSession(`s1-${i}`, `项目一会话 ${i}`, 'p1'))),
     });
   });
   await page.reload();
@@ -89,16 +109,18 @@ test('点击历史项目会话时补拉该项目分页，不被首屏 50 条截�
     const workspaceId = new URL(route.request().url()).searchParams.get('workspaceId');
     if (workspaceId) scoped.push(workspaceId);
     if (workspaceId === 'p1') {
-      return route.fulfill({ json: [projectSession('s1a', '项目一历史 A', 'p1'), projectSession('s1b', '项目一历史 B', 'p1')] });
+      return route.fulfill({
+        json: pageBody([projectSession('s1a', '项目一历史 A', 'p1'), projectSession('s1b', '项目一历史 B', 'p1')]),
+      });
     }
-    if (workspaceId === 'p2') return route.fulfill({ json: [projectSession('s2', '项目二会话', 'p2')] });
+    if (workspaceId === 'p2') return route.fulfill({ json: pageBody([projectSession('s2', '项目二会话', 'p2')]) });
     return route.fulfill({
-      json: [
+      json: pageBody([
         { id: 's0', title: '全局会话', model: 'e2e-model', provider: 'e2e-provider', createdAt: 100, updatedAt: 100 },
         projectSession('s1a', '项目一历史 A', 'p1'),
         projectSession('s1b', '项目一历史 B', 'p1'),
         projectSession('s2', '项目二会话', 'p2'),
-      ],
+      ]),
     });
   });
   await page.reload();
@@ -117,9 +139,11 @@ test('首屏自动定位项目时按该项目补拉分页', async ({ page }) => 
     const workspaceId = new URL(route.request().url()).searchParams.get('workspaceId');
     if (workspaceId) scoped.push(workspaceId);
     if (workspaceId === 'p1') {
-      return route.fulfill({ json: [projectSession('s1a', '项目一历史 A', 'p1'), projectSession('s1b', '项目一历史 B', 'p1')] });
+      return route.fulfill({
+        json: pageBody([projectSession('s1a', '项目一历史 A', 'p1'), projectSession('s1b', '项目一历史 B', 'p1')]),
+      });
     }
-    return route.fulfill({ json: [projectSession('s1a', '项目一历史 A', 'p1')] });
+    return route.fulfill({ json: pageBody([projectSession('s1a', '项目一历史 A', 'p1')]) });
   });
   await page.reload();
 
@@ -142,10 +166,10 @@ test('快速连续切换工作区，慢的旧响应不会覆盖新项目', async
     const workspaceId = new URL(route.request().url()).searchParams.get('workspaceId');
     if (workspaceId === 'p3') {
       await new Promise((resolve) => setTimeout(resolve, 300));
-      return route.fulfill({ json: [projectSession('s3', '项目三会话', 'p3')] });
+      return route.fulfill({ json: pageBody([projectSession('s3', '项目三会话', 'p3')]) });
     }
-    if (workspaceId === 'p4') return route.fulfill({ json: [projectSession('s4', '项目四会话', 'p4')] });
-    return route.fulfill({ json: [projectSession('s1', '项目一会话', 'p1')] });
+    if (workspaceId === 'p4') return route.fulfill({ json: pageBody([projectSession('s4', '项目四会话', 'p4')]) });
+    return route.fulfill({ json: pageBody([projectSession('s1', '项目一会话', 'p1')]) });
   });
   await page.reload();
   await expect(page.getByTitle('项目一会话')).toBeVisible();

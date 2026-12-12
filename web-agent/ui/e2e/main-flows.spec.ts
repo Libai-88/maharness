@@ -8,7 +8,7 @@ test('首个会话创建完成前保留输入，完成后只发送一次', async
   const sessionReady = new Promise<void>((resolve) => {
     releaseSession = resolve;
   });
-  await page.route('**/api/sessions', async (route) => {
+  await page.route('**/api/sessions*', async (route) => {
     if (route.request().method() !== 'POST') return route.fulfill({ json: [] });
     await sessionReady;
     return route.fulfill({ json: { id: 'first-session', title: '新会话', model: 'e2e-model', createdAt: 0, updatedAt: 0 } });

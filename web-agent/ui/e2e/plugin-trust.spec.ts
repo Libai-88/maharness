@@ -17,7 +17,7 @@ const NAV_ITEM = {
 };
 
 async function mockShell(page: Page) {
-  await page.route('**/api/sessions', (route) =>
+  await page.route('**/api/sessions*', (route) =>
     route.fulfill({
       json: [
         {

@@ -712,6 +712,40 @@ describe('A6-a 危险工作区根', () => {
     assert.equal((await jsonOf<{ id: string }>(one)).id, created[0]);
   });
 
+  test('GET /api/sessions?cursor 稳定游标分页并返回真实 total', async () => {
+    const projectDir = join(tmp, 'project', `cursor-${Date.now()}`);
+    mkdirSync(projectDir, { recursive: true });
+    const project = await jsonOf<{ id: string }>(await post('/api/workspaces', { path: projectDir }));
+    for (let i = 0; i < 3; i++) {
+      const response = await post('/api/sessions', { title: `游标分页 ${i}`, workspaceId: project.id });
+      assert.equal(response.status, 200);
+    }
+    const first = await fetch(`${base}/api/sessions?limit=2&cursor=&workspaceId=${project.id}`);
+    assert.equal(first.status, 200, await first.clone().text());
+    const page1 = await jsonOf<{ sessions: { id: string }[]; total?: number; nextCursor?: string | null; hasMore: boolean }>(first);
+    assert.equal(page1.sessions.length, 2);
+    assert.equal(page1.total, 3, '首屏应返回真实总数');
+    assert.equal(page1.hasMore, true);
+    assert.ok(page1.nextCursor);
+
+    const second = await fetch(`${base}/api/sessions?limit=2&cursor=${encodeURIComponent(page1.nextCursor!)}&workspaceId=${project.id}`);
+    const page2 = await jsonOf<{ sessions: { id: string }[]; total?: number; nextCursor?: string | null; hasMore: boolean }>(second);
+    assert.equal(page2.sessions.length, 1);
+    assert.equal(page2.total, undefined, '后续页不应重复 COUNT');
+    assert.equal(page2.hasMore, false);
+    assert.equal(page2.nextCursor, null);
+    assert.equal(
+      page2.sessions.some((row) => page1.sessions.some((prev) => prev.id === row.id)),
+      false,
+      '游标页不得重复',
+    );
+
+    const invalid = await fetch(`${base}/api/sessions?limit=2&cursor=not-a-cursor`);
+    assert.equal(invalid.status, 400);
+    const mixed = await fetch(`${base}/api/sessions?limit=2&cursor=&offset=0`);
+    assert.equal(mixed.status, 400, 'cursor 与 offset 互斥');
+  });
+
   test('GET /api/sessions 按 workspaceId 过滤，分页不会串项目', async () => {
     const project = await jsonOf<{ id: string }>(await post('/api/workspaces', { path: workspaceDir }));
     const created = [] as string[];

@@ -361,7 +361,7 @@ export default function App() {
   async function loadAll() {
     try {
       const [page, ms, pl, pvs, diagnostics, workspaceRows] = await Promise.all([
-        sessionApi.page(50, 0, projectId === 'all' ? undefined : projectId),
+        sessionApi.page(50, '', projectId === 'all' ? undefined : projectId),
         modelsApi.list(),
         pluginsApi.list(),
         providersApi.list(),
@@ -370,7 +370,7 @@ export default function App() {
       ]);
       let ss = page.sessions;
       setSessions(ss);
-      setSessionPage({ nextOffset: page.nextOffset, hasMore: page.hasMore });
+      setSessionPage({ nextCursor: page.nextCursor ?? null, hasMore: page.hasMore });
       setModels(ms);
       setPlugins(pl);
       setPluginDiagnostics(diagnostics);

@@ -28,7 +28,7 @@ test('Real plugin startup exposes the shared document service and lightweight ac
 async function setup(page: Page) {
   const fixture = await installRunMocks(page);
   fixture.materials.set(material.id, material);
-  await page.route('**/api/sessions', (route) =>
+  await page.route('**/api/sessions*', (route) =>
     route.fulfill({
       json: [{ id: 'workbench', title: '办公学习', provider: 'e2e-provider', model: 'e2e-model', createdAt: 0, updatedAt: 0 }],
     }),

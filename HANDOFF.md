@@ -1,6 +1,6 @@
 # maharness 开发交接
 
-更新日期：2026-12-12（P1 质量门禁恢复 + P2 项目身份/切换持久化）；2026-12-10 追加生成式 UI P2.1 注记。
+更新日期：2026-12-12（P1 稳定游标分页 + P4.5 项目分页索引）；2026-12-10 追加生成式 UI P2.1 注记。
 
 > **2026-12-05 架构审计注记**：AI 劳动组织层与 AI 社会运行层已下线，`?view=society` 入口与 `server/services/society|organization` 已移除；数据库中的 `organization_*` 表仅作为已发布迁移的兼容层保留，领域代码已无读写者，经审计决定不执行 drop（见 `plan/agent-os-reset-v1.md`）。本文件 2026-11-23 的验收数字是历史快照，不代表当前全量状态。当前框架边界、预算与整改顺序见 [框架宪章](web-agent/docs/FRAMEWORK-CHARTER.md) 与 [框架审计](plan/framework-audit-2026-12.md)。
 
@@ -29,7 +29,7 @@
 
 ## 数据库与恢复
 
-日常数据库为 `D:\\DEEPSEEK\\maharness\\web-agent\\data\\agent.db`，当前 schema 为 20（最低支持 v15，v14 及以下 fail-closed）。v18 引入项目名称与 `sessions.workspace`，v19 增加 `sessions.workspace_id` 并按项目路径/团队 `.tenants` 子目录回填；v20 合并等价工作区路径、建唯一索引，并为删除工作区补 409/force 语义。迁移由 `server/migrations/` 下的不可变 SQL 文件与 `manifest.json` 校验和驱动，`schema_migrations` 记录已应用版本；迁移前生成 SQLite 快照，失败不启动新执行。可用 `npm run db:export` / `db:upgrade` / `db:verify` 单独执行迁移与校验。
+日常数据库为 `D:\\DEEPSEEK\\maharness\\web-agent\\data\\agent.db`，当前 schema 为 21（最低支持 v15，v14 及以下 fail-closed）。v18 引入项目名称与 `sessions.workspace`，v19 增加 `sessions.workspace_id` 并按项目路径/团队 `.tenants` 子目录回填；v20 合并等价工作区路径、建唯一索引，并为删除工作区补 409/force 语义；v21 增加 `idx_sessions_tenant_workspace_updated` 支撑项目会话分页。迁移由 `server/migrations/` 下的不可变 SQL 文件与 `manifest.json` 校验和驱动，`schema_migrations` 记录已应用版本；迁移前生成 SQLite 快照，失败不启动新执行。可用 `npm run db:export` / `db:upgrade` / `db:verify` 单独执行迁移与校验。
 
 清理文件前按明确路径核对 ignored 文件及本地运行数据，避免宽泛的 `git clean`。数据库、WAL、密钥与配置的恢复步骤见 [Windows 运维手册](plan/windows-ops-runbook.md)。
 

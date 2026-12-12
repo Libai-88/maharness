@@ -150,6 +150,15 @@
 - 改动：新增 v21 迁移 `007_v21_session_scope_index.sql`，建立 `idx_sessions_tenant_workspace_updated(tenant_id, workspace_id, updated_at DESC)`；“全部工作区”继续使用 `idx_sessions_tenant`。手工 `EXPLAIN QUERY PLAN` 已确认项目查询使用新索引做过滤。
 - 验证：`db.spec.ts` 35/35；迁移清单从 15 连续到 21，checksum、重开幂等、旧库升级和索引存在性均有断言。
 
+### 5.7 P1（会话稳定游标分页）
+
+- 现象：旧 `limit/offset` 在会话更新时会让同一条记录跨页漂移；UI 只靠 `nextOffset` 推断下一页，服务端也没有真实 `total`。
+- 改动：新增 `server/session-cursor.ts`，游标为不透明 base64url 编码的 `(pinned, updatedAt, id)`；新增 `server/store/sqlite/session-query.ts` 作为会话列表/计数 SQL 的唯一构造处，排序统一为 `pinned DESC, updated_at DESC, id DESC`，游标用三元组 keyset 条件，查询 `limit + 1` 判断 `hasMore`。
+- 接口：`GET /api/sessions` 支持 `cursor=`（空串表示首屏）；首屏返回真实 `total`，后续页省略 `total`、返回 `nextCursor` 与 `hasMore`。`cursor` 与 `offset` 互斥，非法游标返回 400；旧 `limit/offset` 仍返回数组，保持兼容。`SessionPage` 契约新增可选 `total` / `nextCursor`，保留可选 `nextOffset`。
+- UI：`fetchSessionPage` 首屏传空游标，`use-session-pagination` 用 `nextCursor` 加载更多，`App.loadAll` 同步分页对象；所有会话 E2E mock 的 `**/api/sessions` 改为 `**/api/sessions*`，首屏分页用例按 cursor 返回对象。
+- 验证（Windows 本机）：`npm test` 1,651 项，1,649 通过、2 跳过、0 失败；UI 单测 47/47；`session-pagination` 5/5，`project-picker` + `chat-layout` 31/31；`npm run check:quality` 通过，`check:complexity` 通过。
+- 边界：本项不改 schema；`server/db.ts` 通过压缩委托方法保持 1,446 行基线，新增分页逻辑集中在仓储与路由文件。
+
 
 ## 6. 建议提交顺序
 

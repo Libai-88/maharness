@@ -3,11 +3,39 @@ import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 
 import type { LLMRole, Message, Session, ToolCall } from '../../../kernel/types';
+import type { SessionCursor } from '../../session-cursor';
 import type { SessionPort } from '../ports';
+import { sessionCountQuery, sessionListQuery } from './session-query';
 
 export interface SessionRepoDeps {
   /** 删除前必须确认会话没有活动 Run（判定留在 Store，仓库不解释运行态） */
   assertIdle(sessionId: string): void;
+}
+
+export interface SessionCursorPage {
+  sessions: Session[];
+  hasMore: boolean;
+}
+
+function mapSessionRow(r: Record<string, unknown>): Session {
+  return {
+    id: r.id as string,
+    title: r.title as string,
+    model: r.model as string,
+    provider: (r.provider as string) ?? '',
+    mode: (r.mode as string) ?? 'normal',
+    planPending: (r.planPending as number) ?? 0,
+    role: (r.role as string) || undefined,
+    tenantId: (r.tenantId as string) ?? 'default',
+    workspace: (r.workspace as string | null) ?? undefined,
+    workspaceId: (r.workspaceId as string | null) ?? undefined,
+    archived: (r.archived as number) ?? 0,
+    pinned: (r.pinned as number) ?? 0,
+    createdAt: r.createdAt as number,
+    updatedAt: r.updatedAt as number,
+    lastMsg: (r.lastMsg as string) ?? '',
+    lastRole: (r.lastRole as 'user' | 'assistant' | undefined) ?? undefined,
+  };
 }
 
 export class SqliteSessionRepo implements SessionPort {
@@ -17,7 +45,13 @@ export class SqliteSessionRepo implements SessionPort {
   ) {}
 
   countSessions(tenantId = 'default'): number {
-    return (this.db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE tenant_id = ?').get(tenantId) as { n: number }).n;
+    const query = sessionCountQuery(tenantId);
+    return (this.db.prepare(query.sql).get(...query.params) as { n: number }).n;
+  }
+
+  countSessionsScoped(tenantId = 'default', workspaceId?: string): number {
+    const query = sessionCountQuery(tenantId, workspaceId);
+    return (this.db.prepare(query.sql).get(...query.params) as { n: number }).n;
   }
 
   listSessions(tenantId = 'default'): Session[] {
@@ -26,45 +60,21 @@ export class SqliteSessionRepo implements SessionPort {
 
   /** 分页查询：侧栏首屏只取一页，避免会话多时全量返回 + 每行两条相关子查询。 */
   listSessionsPage(tenantId = 'default', limit?: number, offset = 0, workspaceId?: string): Session[] {
-    // lastMsg/lastRole：只取 user/assistant 真正说出口的话（排除带 tool_calls 的过程轮与空正文）
-    const paged = limit !== undefined;
-    const scoped = workspaceId !== undefined;
-    const where = `WHERE s.tenant_id = ?${scoped ? ' AND s.workspace_id = ?' : ''}`;
-    const params: Array<string | number> = workspaceId !== undefined ? [tenantId, workspaceId] : [tenantId];
-    if (paged) params.push(limit, offset);
+    const query = sessionListQuery({ tenantId, workspaceId, limit, offset });
+    return this.db
+      .prepare(query.sql)
+      .all(...query.params)
+      .map((row) => mapSessionRow(row as Record<string, unknown>));
+  }
+
+  /** 游标分页：多取一条判断 hasMore，调用方只保留 limit 条。 */
+  listSessionsCursorPage(tenantId = 'default', limit = 50, workspaceId?: string, cursor?: SessionCursor): SessionCursorPage {
+    const query = sessionListQuery({ tenantId, workspaceId, limit: limit + 1, cursor });
     const rows = this.db
-      .prepare(`SELECT s.id, s.title, s.model, s.provider, s.mode, s.plan_pending AS planPending, s.role, s.tenant_id AS tenantId,
-                       s.workspace, s.workspace_id AS workspaceId, s.archived, s.pinned, s.created_at AS createdAt, s.updated_at AS updatedAt,
-                       (SELECT SUBSTR(m.content, 1, 120) FROM messages m
-                         WHERE m.session_id = s.id AND m.role IN ('user','assistant')
-                           AND m.content IS NOT NULL AND m.content <> ''
-                           AND (m.tool_calls IS NULL OR m.tool_calls = '' OR m.tool_calls = '[]')
-                         ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS lastMsg,
-                       (SELECT m.role FROM messages m
-                         WHERE m.session_id = s.id AND m.role IN ('user','assistant')
-                           AND m.content IS NOT NULL AND m.content <> ''
-                           AND (m.tool_calls IS NULL OR m.tool_calls = '' OR m.tool_calls = '[]')
-                         ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS lastRole
-                FROM sessions s ${where} ORDER BY s.pinned DESC, s.updated_at DESC${paged ? ' LIMIT ? OFFSET ?' : ''}`)
-      .all(...params) as Array<Record<string, unknown>>;
-    return rows.map((r) => ({
-      id: r.id as string,
-      title: r.title as string,
-      model: r.model as string,
-      provider: (r.provider as string) ?? '',
-      mode: (r.mode as string) ?? 'normal',
-      planPending: (r.planPending as number) ?? 0,
-      role: (r.role as string) || undefined,
-      tenantId: (r.tenantId as string) ?? 'default',
-      workspace: (r.workspace as string | null) ?? undefined,
-      workspaceId: (r.workspaceId as string | null) ?? undefined,
-      archived: (r.archived as number) ?? 0,
-      pinned: (r.pinned as number) ?? 0,
-      createdAt: r.createdAt as number,
-      updatedAt: r.updatedAt as number,
-      lastMsg: (r.lastMsg as string) ?? '',
-      lastRole: (r.lastRole as 'user' | 'assistant' | undefined) ?? undefined,
-    }));
+      .prepare(query.sql)
+      .all(...query.params)
+      .map((row) => mapSessionRow(row as Record<string, unknown>));
+    return { sessions: rows.slice(0, limit), hasMore: rows.length > limit };
   }
 
   getSession(id: string, tenantId?: string): Session | undefined {

@@ -1,23 +1,23 @@
-/** 会话分页请求；兼容旧服务返回全量数组的形态。 */
+/** 会话游标分页请求；首屏传 cursor=''，旧服务返回数组时降级为单页完整列表。 */
 import { api } from './http';
 import type { Session, SessionPage } from './types';
 
-export async function fetchSessionPage(limit = 50, offset = 0, workspaceId?: string): Promise<SessionPage> {
-  const query = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : '';
+export async function fetchSessionPage(limit = 50, cursor: string | null = null, workspaceId?: string): Promise<SessionPage> {
+  const params = new URLSearchParams({ limit: String(limit), cursor: cursor ?? '' });
+  if (workspaceId) params.set('workspaceId', workspaceId);
   try {
-    const result = await api<SessionPage | Session[]>(`/api/sessions${query}`, {
-      headers: { 'x-maharness-limit': String(limit), 'x-maharness-offset': String(offset) },
+    const result = await api<SessionPage | Session[]>(`/api/sessions?${params.toString()}`, {
+      headers: { 'x-maharness-limit': String(limit) },
     });
     if (Array.isArray(result)) {
-      const hasMore = result.length >= limit;
-      return { sessions: result, total: offset + result.length + (hasMore ? 1 : 0), nextOffset: offset + result.length, hasMore };
+      return { sessions: result, total: result.length, nextCursor: null, hasMore: false };
     }
-    if (result && Array.isArray(result.sessions)) return result;
+    if (result && Array.isArray(result.sessions)) return { ...result, nextCursor: result.nextCursor ?? null };
   } catch {
     /* 旧服务：回退到完整列表，保持兼容 */
   }
-  const rows = await api<Session[]>(`/api/sessions${query}`);
-  return { sessions: rows, total: rows.length, nextOffset: rows.length, hasMore: false };
+  const rows = await api<Session[]>(`/api/sessions${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''}`);
+  return { sessions: rows, total: rows.length, nextCursor: null, hasMore: false };
 }
 
 export function fetchSession(id: string): Promise<Session> {

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 async function mockPluginShell(page: Page) {
-  await page.route('**/api/sessions', (route) =>
+  await page.route('**/api/sessions*', (route) =>
     route.fulfill({
       json: [
         {

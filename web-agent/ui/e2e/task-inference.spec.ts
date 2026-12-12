@@ -16,7 +16,7 @@ test('开放式目标直接执行，不强制推断验收或额外确认', async
   const fixture = await installRunMocks(page);
   const requestBodies: string[] = [];
 
-  await page.route('**/api/sessions', (route) => route.fulfill({ json: [session] }));
+  await page.route('**/api/sessions*', (route) => route.fulfill({ json: [session] }));
   await page.route('**/api/sessions/e2e-goal-session/messages', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/sessions/e2e-goal-session/checkpoint', (route) => route.fulfill({ json: { exists: false } }));
   await page.route('**/api/models', (route) =>

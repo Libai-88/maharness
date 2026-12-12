@@ -39,8 +39,11 @@ export interface Session {
 
 export interface SessionPage {
   sessions: Session[];
-  total: number;
-  nextOffset: number;
+  /** 首屏返回真实总数；后续游标页省略，避免重复 COUNT(*)。 */
+  total?: number;
+  /** 兼容旧 offset 客户端；新接口以 nextCursor 为准。 */
+  nextOffset?: number;
+  nextCursor?: string | null;
   hasMore: boolean;
 }
 

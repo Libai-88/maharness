@@ -1,7 +1,7 @@
 /**
  * ui/src/hooks/use-session-pagination.ts —— 侧栏会话分页状态。
  *
- * 首屏只取一页；变更会话后刷新首屏而不是全量重拉；加载更多按 offset 追加并去重。
+ * 首屏只取一页；变更会话后刷新首屏而不是全量重拉；加载更多按 cursor 追加并去重。
  */
 import { useCallback, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -23,7 +23,7 @@ function appendUnique(previous: Session[], page: SessionPage): Session[] {
 export function useSessionPagination(activeIdRef: { current: string | null }, initialScope = 'all') {
   const [scope, setScope] = useState(initialScope);
   const [sessions, setSessions] = useState<Session[]>([]);
-  const [sessionPage, setSessionPage] = useState({ nextOffset: 0, hasMore: false });
+  const [sessionPage, setSessionPage] = useState<{ nextCursor: string | null; hasMore: boolean }>({ nextCursor: null, hasMore: false });
   const [loadingMoreSessions, setLoadingMoreSessions] = useState(false);
   const scopeId = scope === 'all' ? undefined : scope;
   const requestSeq = useRef(0);
@@ -35,11 +35,11 @@ export function useSessionPagination(activeIdRef: { current: string | null }, in
   const refreshSessionPage = useCallback(
     async (preserveActive = true, targetScope = scope): Promise<Session[] | null> => {
       const seq = ++requestSeq.current;
-      const page = await fetchSessionPage(50, 0, targetScope === 'all' ? undefined : targetScope);
+      const page = await fetchSessionPage(50, '', targetScope === 'all' ? undefined : targetScope);
       if (seq !== requestSeq.current) return null;
       const rows = preserveActive ? withActiveSession(sessionsRef.current, page, activeIdRef.current) : page.sessions;
       setSessions(rows);
-      setSessionPage({ nextOffset: page.nextOffset, hasMore: page.hasMore });
+      setSessionPage({ nextCursor: page.nextCursor ?? null, hasMore: page.hasMore });
       return rows;
     },
     [activeIdRef, scope],
@@ -54,14 +54,14 @@ export function useSessionPagination(activeIdRef: { current: string | null }, in
   );
   const loadMoreSessions = useCallback(async () => {
     const current = sessionPageRef.current;
-    if (loadingMoreSessions || !current.hasMore) return;
+    if (loadingMoreSessions || !current.hasMore || !current.nextCursor) return;
     const seq = requestSeq.current;
     setLoadingMoreSessions(true);
     try {
-      const page = await fetchSessionPage(50, current.nextOffset, scopeId);
+      const page = await fetchSessionPage(50, current.nextCursor, scopeId);
       if (seq !== requestSeq.current) return;
       setSessions((prev) => appendUnique(prev, page));
-      setSessionPage({ nextOffset: page.nextOffset, hasMore: page.hasMore });
+      setSessionPage({ nextCursor: page.nextCursor ?? null, hasMore: page.hasMore });
     } catch (err) {
       toast.error(`加载更多会话失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {

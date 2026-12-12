@@ -32,7 +32,8 @@ import { EXPERIENCE_SCHEMA, ExperienceRepository } from './experience-store';
 import { applyMigrations } from './migrations/runner';
 import { SqliteModelRepo } from './store/sqlite/models';
 import { SqliteProviderRepo } from './store/sqlite/providers';
-import { SqliteSessionRepo } from './store/sqlite/sessions';
+import { SqliteSessionRepo, type SessionCursorPage } from './store/sqlite/sessions';
+import type { SessionCursor } from './session-cursor';
 import { SqliteTenantRepo } from './store/sqlite/tenants';
 import { workspacePathKey } from './workspace-path';
 
@@ -1021,34 +1022,33 @@ export class Store {
   private hashApiToken(token: string): string {
     return createHash('sha256').update(String(token)).digest('hex');
   }
-
   countSessions(tenantId = 'default'): number {
     return this.sessionRepo.countSessions(tenantId);
   }
-
   listSessions(tenantId = 'default'): Session[] {
     return this.sessionRepo.listSessions(tenantId);
   }
-
   listSessionsPage(tenantId = 'default', limit?: number, offset = 0, workspaceId?: string): Session[] {
     return this.sessionRepo.listSessionsPage(tenantId, limit, offset, workspaceId);
   }
-
+  listSessionsCursorPage(tenantId = 'default', limit = 50, workspaceId?: string, cursor?: SessionCursor): SessionCursorPage {
+    return this.sessionRepo.listSessionsCursorPage(tenantId, limit, workspaceId, cursor);
+  }
+  countSessionsScoped(tenantId = 'default', workspaceId?: string): number {
+    return this.sessionRepo.countSessionsScoped(tenantId, workspaceId);
+  }
   getSession(id: string, tenantId?: string): Session | undefined {
     return this.sessionRepo.getSession(id, tenantId);
   }
-
   createSession(model: string, provider = '', tenantId = 'default', workspace?: string, workspaceId?: string): Session {
     return this.sessionRepo.createSession(model, provider, tenantId, workspace, workspaceId);
   }
-
   updateSession(
     id: string,
     patch: Partial<Pick<Session, 'title' | 'model' | 'provider' | 'mode' | 'planPending' | 'role' | 'archived' | 'pinned'>>,
   ): void {
     this.sessionRepo.updateSession(id, patch);
   }
-
   touchSession(id: string): void {
     this.sessionRepo.touchSession(id);
   }

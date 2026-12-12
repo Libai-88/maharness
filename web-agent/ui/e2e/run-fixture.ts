@@ -150,7 +150,7 @@ export const chatPlaceholder = '跟 maharness 说点什么…（按 / 看命令�
 /** 通用的任务页夹具：装好运行态 mock、会话与模型接口，再进入首页。 */
 export async function setupTaskPage(page: Page, mode = 'normal') {
   const fixture = await installRunMocks(page);
-  await page.route('**/api/sessions', (route) =>
+  await page.route('**/api/sessions*', (route) =>
     route.fulfill({
       json: [{ id: 'task-session', title: '任务测试', model: 'e2e-model', provider: 'e2e-provider', mode, createdAt: 0, updatedAt: 0 }],
     }),

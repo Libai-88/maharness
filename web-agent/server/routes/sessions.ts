@@ -3,6 +3,7 @@
  */
 import type { Express } from 'express';
 import { isHiddenMessage } from '../db';
+import { decodeSessionCursor, encodeSessionCursor } from '../session-cursor';
 import { sessionPageParams } from './session-list';
 import { resolveSessionWorkspace, sessionQuotaError } from './session-workspace';
 import { tenantIdOf, type RouteDeps } from './shared';
@@ -46,6 +47,20 @@ function registerSessionReadRoutes(app: Express, deps: RouteDeps): void {
       return res.json(
         workspaceId ? store.listSessionsPage(tenantIdOf(req), undefined, 0, workspaceId) : store.listSessions(tenantIdOf(req)),
       );
+    }
+    if (page.cursor !== undefined) {
+      if (page.offsetProvided) return res.status(400).json({ error: 'cursor 与 offset 不能同时使用' });
+      const cursor = page.cursor ? decodeSessionCursor(page.cursor) : undefined;
+      if (page.cursor && !cursor) return res.status(400).json({ error: '游标无效' });
+      const scope = page.workspaceId ?? workspaceId;
+      const result = store.listSessionsCursorPage(tenantIdOf(req), page.limit, scope, cursor ?? undefined);
+      const last = result.sessions.at(-1);
+      return res.json({
+        sessions: result.sessions,
+        total: cursor ? undefined : store.countSessionsScoped(tenantIdOf(req), scope),
+        nextCursor: result.hasMore && last ? encodeSessionCursor(last) : null,
+        hasMore: result.hasMore,
+      });
     }
     res.json(store.listSessionsPage(tenantIdOf(req), page.limit, page.offset, page.workspaceId ?? workspaceId));
   });

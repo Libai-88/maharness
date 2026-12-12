@@ -289,7 +289,7 @@ test('快速连续切换模型时晚到的旧响应不覆盖后发选择', async
 
 test('会话模型失效时回退到可用模型而不沿用上一个会话', async ({ page }) => {
   await setup(page);
-  await page.route('**/api/sessions', (route) => {
+  await page.route('**/api/sessions*', (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     return route.fulfill({
       json: [

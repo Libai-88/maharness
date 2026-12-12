@@ -36,7 +36,7 @@ function history(count = 1): Message[] {
 
 async function setup(page: Page, messages = history(), events?: (route: Route) => Promise<void>) {
   await installRunMocks(page);
-  await page.route('**/api/sessions', (route) => route.fulfill({ json: sessions }));
+  await page.route('**/api/sessions*', (route) => route.fulfill({ json: sessions }));
   await page.route('**/api/sessions/*/messages', (route) =>
     route.fulfill({ json: route.request().url().includes(sessions[0].id) ? messages : history(1) }),
   );
@@ -209,7 +209,7 @@ test('带参数的斜杠命令带引用时仍按命令执行', async ({ page }) 
 
 test('没有活动会话时斜杠命令仍可执行', async ({ page }) => {
   await setup(page, []);
-  await page.route('**/api/sessions', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/sessions*', (route) => route.fulfill({ json: [] }));
   await page.reload();
   await expect(page.getByTestId('chat-welcome')).toBeVisible();
   let body: Record<string, unknown> | undefined;
