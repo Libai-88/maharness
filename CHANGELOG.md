@@ -15,6 +15,7 @@
 - 技能扫描 LRU（默认 32 个工作区）与 realpath/大小写去重；技能列表、lock、read 统一使用团队租户工作区。
 - 技能导入配额：默认 2000 文件 / 20MB，可用 `MAHARNESS_SKILL_IMPORT_MAX_FILES` / `_BYTES` 覆盖；支持取消，超限 413、取消 499。
 - 会话列表分页：`GET /api/sessions` 支持稳定游标 `cursor`（空串为首屏）与旧 `limit`/`offset` 兼容，返回真实首屏 `total`、`nextCursor`、`hasMore`；`cursor` 与 `offset` 互斥。新增 `GET /api/sessions/:id`；UI 首屏 50 条并支持“加载更多会话”，切换工作区后分页只在该工作区内进行。首屏自动定位到项目、点击项目历史会话或快速连续切换工作区时都会补拉/只接受最后一次项目分页，旧项目的加载更多结果不会追加到新列表。
+- 会话分页查询计划回归：EXPLAIN QUERY PLAN 断言项目分页/计数命中 `idx_sessions_tenant_workspace_updated`，“全部工作区”命中 `idx_sessions_tenant`；首屏 total 为真实 COUNT，后续 cursor 页不重复计数。
 - `present_view.resident` / `PRESENT_VIEW_RESIDENT=1` 常驻实验开关（默认关闭），用于同口径 A/B；默认发现式行为不变。
 - 技能导入安全回归（根目录/内部 symlink、重名与大小写冲突、缺 `SKILL.md`、remote 模式、文件数/字节配额）与工作区切换持久化测试。
 - `GET /api/skills?workspaceId=` 的合法/未知项目回归；`POST /api/sessions` 持久化 `workspaceId`。

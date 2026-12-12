@@ -159,6 +159,11 @@
 - 验证（Windows 本机）：`npm test` 1,651 项，1,649 通过、2 跳过、0 失败；UI 单测 47/47；`session-pagination` 5/5，`project-picker` + `chat-layout` 31/31；`npm run check:quality` 通过，`check:complexity` 通过。
 - 边界：本项不改 schema；`server/db.ts` 通过压缩委托方法保持 1,446 行基线，新增分页逻辑集中在仓储与路由文件。
 
+### 5.8 P3（查询计划与真实 total 收口）
+
+- 查询计划：`server/tests/db.spec.ts` 新增 EXPLAIN QUERY PLAN 回归，直接复用线上同一套 `sessionListQuery` / `sessionCountQuery`；断言项目分页与项目 total 命中 `idx_sessions_tenant_workspace_updated`，全部工作区分页命中 `idx_sessions_tenant`。
+- 真实 total：首屏 cursor 分页返回 `countSessionsScoped` 的真实计数；后续页省略 `total`，避免每页重复 COUNT；旧 offset 数组响应保持兼容。
+- 验证：`db.spec.ts` 36/36；P1 的 cursor 用例已断言首屏 total=3、后续页 total 缺省。
 
 ## 6. 建议提交顺序
 

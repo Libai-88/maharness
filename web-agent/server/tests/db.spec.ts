@@ -15,6 +15,7 @@ import { MIGRATION_MANIFEST, fileChecksum } from '../migrations/runner';
 import { encryptSecret, decryptSecret, isEncrypted } from '../secrets';
 import { decryptPurposeSecret, isPurposeEncrypted, secretPurpose } from '../../kernel/secret-box';
 import type { ViewPayload } from '../../contracts/ui';
+import { sessionCountQuery, sessionListQuery } from '../store/sqlite/session-query';
 
 const roots: string[] = [];
 
@@ -926,6 +927,27 @@ describe('OPS-01 会话租户作用域', () => {
       assert.equal(store.aggregateSessions('tenant-b').length, 0);
     } finally {
       cleanup();
+    }
+  });
+
+  test('会话分页查询计划命中租户/工作区复合索引', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mh-db-plan-'));
+    const dbPath = join(root, 'test.db');
+    const store = new Store(dbPath);
+    const raw = new Database(dbPath, { readonly: true });
+    try {
+      const plan = (query: { sql: string; params: Array<string | number> }): string =>
+        (raw.prepare(`EXPLAIN QUERY PLAN ${query.sql}`).all(...query.params) as { detail: string }[]).map((row) => row.detail).join('\n');
+      const projectPlan = plan(sessionListQuery({ tenantId: 'default', workspaceId: 'project-1', limit: 51 }));
+      assert.match(projectPlan, /idx_sessions_tenant_workspace_updated/, '项目分页必须走复合索引');
+      const allPlan = plan(sessionListQuery({ tenantId: 'default', limit: 51 }));
+      assert.match(allPlan, /idx_sessions_tenant/, '全部工作区分页必须走租户索引');
+      const countPlan = plan(sessionCountQuery('default', 'project-1'));
+      assert.match(countPlan, /idx_sessions_tenant_workspace_updated/, '项目 total 计数必须走复合索引');
+    } finally {
+      raw.close();
+      store.close();
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });
