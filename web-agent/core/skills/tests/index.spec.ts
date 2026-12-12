@@ -152,17 +152,21 @@ describe('技能契约索引', () => {
       );
     }
 
-    let service: {
-      list: (workspace?: string) => Array<Record<string, unknown>>;
-      get: (name: string, workspace?: string) => { ok: boolean; content?: string };
-    } | undefined;
-    let context: {
-      contentFn: (ctx: {
-        history: { role: string; content: string }[];
-        scratchpad: Record<string, unknown>;
-        sandboxRoot?: string;
-      }) => { content: string } | null;
-    } | undefined;
+    let service:
+      | {
+          list: (workspace?: string) => Array<Record<string, unknown>>;
+          get: (name: string, workspace?: string) => { ok: boolean; content?: string };
+        }
+      | undefined;
+    let context:
+      | {
+          contentFn: (ctx: {
+            history: { role: string; content: string }[];
+            scratchpad: Record<string, unknown>;
+            sandboxRoot?: string;
+          }) => { content: string } | null;
+        }
+      | undefined;
     let beforeLlm: ((event: { data: unknown }) => Promise<void>) | undefined;
     const ctx = {
       config: {

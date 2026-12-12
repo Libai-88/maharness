@@ -6,7 +6,6 @@ import {
   Clock3,
   ExternalLink,
   FileText,
-  FolderKanban,
   ListTodo,
   Play,
   Plus,
@@ -28,6 +27,7 @@ import { Field, FieldLabel } from './ui/field';
 import { ScrollArea } from './ui/scroll-area';
 import { Skeleton } from './ui/skeleton';
 import { ExperienceFindingsPanel } from './ExperienceFindingsPanel';
+import WorkbenchProjectsCard from './WorkbenchProjectsCard';
 
 interface Props {
   onSession: (id: string) => void;
@@ -388,28 +388,7 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
               {summary!.artifacts.length === 0 && <p className="text-sm text-muted-foreground">还没有生成文件。</p>}
             </CardContent>
           </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>项目</CardTitle>
-              <CardDescription>{onOpenWorkbench ? '工作台项目' : '完整工作台插件未运行'}</CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-2">
-              {summary!.projects.slice(0, 6).map((project) => (
-                <button
-                  key={project.id}
-                  type="button"
-                  disabled={!onOpenWorkbench}
-                  className="flex items-center gap-2 rounded-md p-2 text-left hover:bg-muted"
-                  onClick={onOpenWorkbench}
-                >
-                  <FolderKanban className="size-4 text-muted-foreground" />
-                  <span className="truncate text-sm">{project.name}</span>
-                  <ArrowRight className="ml-auto size-4 text-muted-foreground" />
-                </button>
-              ))}
-              {!summary!.projects.length && <p className="text-sm text-muted-foreground">暂无项目，可在完整工作台中创建。</p>}
-            </CardContent>
-          </Card>
+          <WorkbenchProjectsCard projects={summary!.projects} onOpenWorkbench={onOpenWorkbench} />
           <Card>
             <CardHeader>
               <CardTitle>笔记</CardTitle>

@@ -1,18 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Archive,
-  BriefcaseBusiness,
-  CalendarClock,
-  Folder,
-  ListChecks,
-  MessageCircle,
-  MoreHorizontal,
-  Pin,
-  Plus,
-  Settings,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { Archive, ListChecks, MoreHorizontal, Pin, Plus, Settings, Trash2, X } from 'lucide-react';
 import BrandStroke from '@/brand/BrandStroke';
 import BrandWordmark from '@/brand/BrandWordmark';
 import type { Session } from '../types';
@@ -56,20 +43,31 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 
-export type MainTab = string;
+import { BUILTIN_TABS, type MainTab } from './sidebar-tabs';
 
-export interface TabDef {
-  key: string;
-  label: string;
-  icon: React.ReactNode;
+function SessionManageBar({
+  allSelected,
+  selectedCount,
+  onToggleAll,
+}: {
+  allSelected: boolean;
+  selectedCount: number;
+  onToggleAll: () => void;
+}) {
+  return (
+    <div className="mx-2 mb-1.5 flex items-center justify-between rounded-lg bg-sidebar-accent px-2.5 py-1.5 text-[11px]">
+      <span className="flex cursor-pointer items-center gap-2">
+        <Checkbox
+          aria-label="全选会话"
+          checked={allSelected ? true : selectedCount ? 'indeterminate' : false}
+          onCheckedChange={() => onToggleAll()}
+        />
+        全选
+      </span>
+      <span className="text-muted-foreground">{selectedCount} 已选</span>
+    </div>
+  );
 }
-
-export const BUILTIN_TABS: TabDef[] = [
-  { key: 'chat', label: '会话', icon: <MessageCircle /> },
-  { key: 'files', label: '文件', icon: <Folder /> },
-  { key: 'workbench', label: '工作台', icon: <BriefcaseBusiness /> },
-  { key: 'automations', label: '自动化', icon: <CalendarClock /> },
-];
 
 interface Props {
   projectPicker?: React.ReactNode;
@@ -406,19 +404,7 @@ export default memo(function Sidebar({
             </Button>
           </div>
 
-          {managing && (
-            <div className="mx-2 mb-1.5 flex items-center justify-between rounded-lg bg-sidebar-accent px-2.5 py-1.5 text-[11px]">
-              <span className="flex cursor-pointer items-center gap-2">
-                <Checkbox
-                  aria-label="全选会话"
-                  checked={allSelected ? true : selected.size ? 'indeterminate' : false}
-                  onCheckedChange={toggleAll}
-                />
-                全选
-              </span>
-              <span className="text-muted-foreground">{selected.size} 已选</span>
-            </div>
-          )}
+          {managing && <SessionManageBar allSelected={allSelected} selectedCount={selected.size} onToggleAll={toggleAll} />}
 
           {sessions.length === 0 && (
             <Empty className="px-3 py-8">

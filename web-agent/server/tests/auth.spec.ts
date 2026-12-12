@@ -628,7 +628,7 @@ describe('A6-a 危险工作区根', () => {
   test('判定函数：家目录/其祖先/过短路径拒；普通项目目录与本项目根放行', () => {
     assert.equal(assessWorkspaceRoot(homedir()).rule, 'home');
     assert.equal(assessWorkspaceRoot(join(homedir(), '..')).rule, 'home-ancestor');
-    assert.equal(assessWorkspaceRoot('D:\\a').rule, 'too-shallow');
+    assert.equal(assessWorkspaceRoot(join(parse(tmp).root, 'a')).rule, 'too-shallow');
     assert.equal(assessWorkspaceRoot(join(parse(tmp).root, 'Work', 'a')).ok, true);
     assert.equal(assessWorkspaceRoot('/').rule, 'fs-root');
     assert.equal(assessWorkspaceRoot(join(tmp, 'project', 'demo-app')).ok, true);
@@ -652,6 +652,36 @@ describe('A6-a 危险工作区根', () => {
     const list = await jsonOf<{ id: string; path: string; dangerous?: boolean }[]>(await fetch(`${base}/api/workspaces`));
     assert.equal(list.find((w) => w.path === legacy)?.dangerous, true);
     assert.equal(started!.store.removeWorkspace(row.id), true);
+  });
+
+  test('文件入口对修复前入库的危险会话复检拒绝（?session= 不能绕过）', async () => {
+    const legacy = started!.store.createSession('', '', 'default', parse(tmp).root); // 模拟修复前已入库
+    const denied = await fetch(`${base}/api/files?session=${legacy.id}`);
+    assert.equal(denied.status, 400, '危险会话工作区必须被文件入口拒绝');
+    const body = await jsonOf<{ error?: string }>(denied);
+    assert.match(String(body.error), /拒绝/);
+    // 合法会话仍可正常列目录，确认复检没有误伤
+    const safe = started!.store.createSession('', '', 'default', workspaceDir);
+    const allowed = await fetch(`${base}/api/files?session=${safe.id}`);
+    assert.equal(allowed.status, 200);
+  });
+
+  test('POST /api/sessions 持久化 workspaceId；文件入口优先按身份解析（旧路径失效仍可用）', async () => {
+    const project = await jsonOf<{ id: string; path: string }>(await post('/api/workspaces', { path: workspaceDir }));
+    const created = await jsonOf<{ id: string; workspaceId?: string; workspace?: string }>(
+      await post('/api/sessions', { model: '', provider: '', workspaceId: project.id }),
+    );
+    assert.equal(created.workspaceId, project.id, '新会话必须记录稳定项目身份');
+    assert.equal(created.workspace, workspaceDir, '兼容列仍写绝对路径');
+    // 直接造一个“路径已失效、身份仍正确”的会话：文件入口应跟随 id，而不是旧的 workspace 字符串。
+    const stale = started!.store.createSession('', '', 'default', join(tmp, 'moved-away'), project.id);
+    const files = await fetch(`${base}/api/files?session=${stale.id}`);
+    assert.equal(files.status, 200, 'workspaceId 可解析时不应被失效旧路径拖死');
+
+    const skills = await fetch(`${base}/api/skills?workspaceId=${project.id}`);
+    assert.equal(skills.status, 200, '合法 workspaceId 可读取项目技能目录');
+    const missingProject = await fetch(`${base}/api/skills?workspaceId=not-a-project`);
+    assert.equal(missingProject.status, 404, '未知 workspaceId 必须明确 404');
   });
 });
 

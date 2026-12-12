@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 18,
+  "schemaVersion": 19,
   "minSupportedVersion": 15,
   "migrations": [
     {
@@ -25,6 +25,12 @@
       "file": "004_v18_workspace.sql",
       "description": "project names and session workspaces",
       "sha256": "a0462b33989da8ea599818ada4fce4df36d27cfd6132216f250c3bc15263b5e1"
+    },
+    {
+      "version": 19,
+      "file": "005_v19_session_workspace_id.sql",
+      "description": "stable workspace identity for sessions",
+      "sha256": "9d1a32f3cf27370e33356a90f8cbaedff45ebe0d6e2524ac5b57a5fabc8dffbc"
     }
   ]
 }

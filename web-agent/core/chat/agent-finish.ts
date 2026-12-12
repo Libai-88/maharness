@@ -12,16 +12,17 @@ import { classifyTask, verifyTaskContract } from './agent-runtime';
 async function* verifyAnswer(input: AnswerFinishInput): AsyncGenerator<AgentEvent> {
   input.syncHistory();
   const { opts, traceId, text, turn, sandboxRoot, runStats, trace } = input;
-  const verification = opts.task?.acceptance.length
-    ? verifyTaskContract(opts.task, { answer: text, toolResults: runStats.toolResults, sandboxRoot })
+  const task = opts.task;
+  const verification = task?.acceptance.length
+    ? verifyTaskContract(task, { answer: text, toolResults: runStats.toolResults, sandboxRoot })
     : undefined;
-  if (!verification) return;
+  if (!verification || !task) return;
   const step = trace.startStep({
     traceId,
     turn,
     type: 'system',
     name: 'task-verification',
-    inputSummary: opts.task!.objective,
+    inputSummary: task.objective,
     parentId: opts.parentStepId,
   });
   step[verification.verified ? 'finish' : 'fail'](verification.verified ? '任务验收完成' : '任务验收未完成', {
@@ -33,10 +34,10 @@ async function* verifyAnswer(input: AnswerFinishInput): AsyncGenerator<AgentEven
       : [{ ok: false, reason: '任务缺少可检查的验收条件，无法验证完成' }];
   const evidence = verification.evidence.map((e) => ({ source: e.source, detail: e.detail, traceStepId: step.id }));
   yield verification.status === 'verified'
-    ? { type: 'task_verified', objective: opts.task!.objective, checks, evidence }
+    ? { type: 'task_verified', objective: task.objective, checks, evidence }
     : verification.status === 'partial'
-      ? { type: 'task_partial', objective: opts.task!.objective, checks, evidence }
-      : { type: 'task_failed', objective: opts.task!.objective, checks, evidence };
+      ? { type: 'task_partial', objective: task.objective, checks, evidence }
+      : { type: 'task_failed', objective: task.objective, checks, evidence };
 }
 
 /** 完成事件与答案缓存：只在用户显式启用缓存时写入。 */

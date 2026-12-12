@@ -1,4 +1,4 @@
-import { materialApi, type Material, type MaterialRef } from '../material-api';
+import { materialApi, type MaterialRef } from '../material-api';
 import { toast } from 'sonner';
 import RunFiles from './RunFiles';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -17,8 +17,9 @@ import type {
   TraceStep,
 } from '../types';
 import type { Brand, Theme } from '../app-shell';
-import type { MainTab } from './Sidebar';
-import { AGENT_NAME, APP_VERSION, sys } from '../voice';
+import type { MainTab } from './sidebar-tabs';
+import { APP_VERSION, sys } from '../voice';
+import { useMaterialAttach } from '../hooks/use-material-attach';
 import { Toaster } from '@/components/ui/sonner';
 import { MessageCircle, PanelRight, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -29,6 +30,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Spinner } from '@/components/ui/spinner';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import Sidebar from './Sidebar';
+import SessionHeader from './SessionHeader';
 import ChatView from './ChatView';
 import TracePanel from './TracePanel';
 import PluginTabView from './PluginTabView';
@@ -169,17 +171,11 @@ export default function AppView(props: Props) {
     pendingInference,
   } = props;
 
-  const [pendingFile, setPendingFile] = useState<{ material: Material; quote?: string }>();
-  const [viewing, setViewing] = useState<{ material: Material; block?: string; page?: number }>();
-  const handleUseMaterial = (material: Material, quote?: string) => {
-    if (!activeId || (currentSession?.workspace && currentSession.workspace !== material.workspace)) {
-      toast.error('请打开此文件所属项目的会话后再添加附件');
-      return;
-    }
-    setPendingFile({ material, quote });
-    setViewing(undefined);
-    props.onActiveTabChange('chat');
-  };
+  const { pendingFile, setPendingFile, viewing, setViewing, handleUseMaterial } = useMaterialAttach({
+    hasActiveSession: !!activeId,
+    sessionWorkspace: currentSession?.workspace,
+    onOpenChat: () => props.onActiveTabChange('chat'),
+  });
   useEffect(() => {
     const openSource = () => {
       const query = new URLSearchParams(location.hash.slice(1));
@@ -250,26 +246,16 @@ export default function AppView(props: Props) {
             <div className="flex min-w-0 items-center gap-3">
               <SidebarTrigger className="size-8 shrink-0" />
               {activeTab === 'chat' && !settingsOpen ? (
-                <div className="min-w-0">
-                  <div className="truncate text-[15px] leading-tight font-medium tracking-[-0.01em]">
-                    {currentSession?.title ?? '新会话'}
-                  </div>
-                  {currentSession?.workspace && <div className="truncate text-xs text-muted-foreground" title={currentSession.workspace}>{props.projectName ?? currentSession.workspace}</div>}
-                  <div className="mt-1 flex items-center gap-1.5 text-[12px] leading-4 text-muted-foreground">
-                    <span
-                      className={cn('size-1.5 rounded-full', liveState === 'down' ? 'bg-destructive' : 'bg-[var(--brand-secondary)]')}
-                    />
-                    <span className="truncate" data-testid="connection-status" data-state={liveState}>
-                      {liveState === 'down'
-                        ? sys.offline
-                        : streaming
-                          ? (activity ?? streamStatus ?? sys.started)
-                          : groupMembers.length
-                            ? `${groupMembers.length} 位帮手协作中`
-                            : `${AGENT_NAME} · 在线`}
-                    </span>
-                  </div>
-                </div>
+                <SessionHeader
+                  title={currentSession?.title}
+                  workspace={currentSession?.workspace}
+                  projectName={props.projectName}
+                  liveState={liveState}
+                  streaming={streaming}
+                  activity={activity}
+                  streamStatus={streamStatus}
+                  groupMemberCount={groupMembers.length}
+                />
               ) : (
                 <span className="truncate text-[15px] font-medium tracking-[-0.01em]">{tabTitle}</span>
               )}
@@ -344,8 +330,7 @@ export default function AppView(props: Props) {
             <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden" key={settingsOpen ? 'settings' : activeTab}>
               {settingsOpen ? (
                 <SettingsView
-                  skillsWorkspaceId={props.skillsWorkspaceId}
-                  skillsWorkspaceName={props.skillsWorkspaceName}
+                  skillsWorkspace={{ id: props.skillsWorkspaceId, name: props.skillsWorkspaceName }}
                   onStartTask={() => {
                     props.onSettingsOpenChange(false);
                     props.onActiveTabChange('chat');

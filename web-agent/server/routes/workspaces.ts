@@ -14,10 +14,11 @@
  * /switch 会对**已登记**路径复检，正是为了兜住修复前就已入库的危险行。
  */
 import type { Express } from 'express';
-import { existsSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, parse, relative, resolve, sep } from 'node:path';
+import { existsSync, statSync } from 'node:fs';
+import { dirname, parse, relative, resolve, sep } from 'node:path';
 import * as os from 'node:os';
 import type { RouteDeps } from './shared';
+import { registerWorkspaceFolderRoutes } from './workspace-folders';
 
 /** 拒绝理由 + 中文提示（ok=false 时 message 必填，直接进 4xx body） */
 export interface WorkspaceRootVerdict {
@@ -119,8 +120,7 @@ export function assessWorkspaceRoot(rawPath: string): WorkspaceRootVerdict {
     return {
       ok: false,
       rule: 'too-shallow',
-      message:
-        `拒绝：工作区路径过浅或过短（${abs}）。请选一个具体的项目目录。`,
+      message: `拒绝：工作区路径过浅或过短（${abs}）。请选一个具体的项目目录。`,
     };
   }
   return { ok: true };
@@ -134,22 +134,7 @@ export function isSafeWorkspaceRoot(p: string): boolean {
 export function registerWorkspaceRoutes(app: Express, deps: RouteDeps): void {
   const { kernel, store } = deps;
 
-  app.post('/api/workspaces/folders', (req, res) => {
-    if (process.env.MAHARNESS_MODE === 'remote') {
-      return res.status(403).json({ error: '远程部署请使用服务器上的绝对路径' });
-    }
-    const path = resolve(typeof req.body?.path === 'string' ? req.body.path : os.homedir());
-    try {
-      const includeHidden = req.body?.includeHidden === true;
-      const folders = readdirSync(path, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory() && (includeHidden || !entry.name.startsWith('.')))
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .map((entry) => ({ name: entry.name, path: join(path, entry.name) }));
-      res.json({ path, parent: dirname(path), folders, selectable: isSafeWorkspaceRoot(path) });
-    } catch {
-      res.status(400).json({ error: '无法打开文件夹' });
-    }
-  });
+  registerWorkspaceFolderRoutes(app);
 
   app.get('/api/workspaces', (_req, res) => {
     const current = resolve(kernel.config.get<string>('sandboxRoot', kernel.rootDir));
@@ -158,7 +143,7 @@ export function registerWorkspaceRoutes(app: Express, deps: RouteDeps): void {
         id: w.id,
         path: w.path,
         name: w.name,
-        current: resolve(w.path) === current,
+        current: canonical(w.path) === canonical(current),
         // A6-2：修复前就可能登记过盘符根/家目录；这里如实标出，前端可禁用切换并提示删除
         dangerous: !isSafeWorkspaceRoot(w.path),
       })),
@@ -199,7 +184,13 @@ export function registerWorkspaceRoutes(app: Express, deps: RouteDeps): void {
     const verdict = assessWorkspaceRoot(match);
     if (!verdict.ok) return res.status(400).json({ error: verdict.message, rule: verdict.rule });
     if (!existsSync(match) || !statSync(match).isDirectory()) return res.status(400).json({ error: '目录不存在或不是目录' });
-    kernel.config.set('sandboxRoot', match); // 运行时热切换（文件工具/文件 API 下一轮生效）
+    // 用户显式切换：必须落盘（config.json），否则重启后回到旧的工作区。
+    const previous = kernel.config.get<string>('sandboxRoot', kernel.rootDir);
+    kernel.config.setPersistent('sandboxRoot', match);
+    if (!kernel.config.persistNow()) {
+      kernel.config.set('sandboxRoot', previous);
+      return res.status(500).json({ error: '工作区切换未能写入配置文件，请检查 config.json 是否可写' });
+    }
     res.json({ ok: true, current: match });
   });
 }

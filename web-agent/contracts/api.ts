@@ -11,6 +11,8 @@
 /** 会话行（/api/sessions，含侧栏派生摘要字段）。 */
 export interface Session {
   workspace?: string;
+  /** 稳定的工作区/项目身份；workspace 是兼容的绝对路径（团队租户为其 .tenants 子目录） */
+  workspaceId?: string;
   id: string;
   /** 会话所属租户（默认 default；单用户模式不改变现有行为） */
   tenantId?: string;

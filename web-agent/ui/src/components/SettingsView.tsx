@@ -23,7 +23,7 @@ import type { PluginNavItem, ProviderInfo, StatsInfo } from '../types';
 import type { Brand, Theme } from '../app-shell';
 import { toast } from 'sonner';
 import { Plus, ShieldAlert, Trash2 } from 'lucide-react';
-import SkillsView from './SkillsView';
+import SettingsSkillsSection from './SettingsSkillsSection';
 import PersonaPanel from './PersonaPanel';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -43,8 +43,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useIsMobile } from '@/hooks/use-mobile';
 
 interface Props {
-  skillsWorkspaceId?: string;
-  skillsWorkspaceName?: string;
+  skillsWorkspace?: { id?: string; name?: string };
   onStartTask?: () => void;
   onOpenPlugins?: () => void;
   onOpenRuns?: () => void;
@@ -921,8 +920,7 @@ function SecuritySection() {
 }
 
 export default function SettingsView({
-  skillsWorkspaceId,
-  skillsWorkspaceName,
+  skillsWorkspace,
   providers,
   onChanged,
   theme,
@@ -993,13 +991,7 @@ export default function SettingsView({
           <TabsContent value="rules" className="flex flex-col gap-5">
             <RulesSection />
           </TabsContent>
-          <TabsContent value="skills" className="flex flex-col gap-5">
-            <SettingsHeading
-              title="技能系统"
-              description={skillsWorkspaceName ? `项目 ${skillsWorkspaceName} 可用的技能，以及全局已安装技能。` : '查看已安装技能、来源与可调用的工作流。'}
-            />
-            <SkillsView workspaceId={skillsWorkspaceId} workspaceName={skillsWorkspaceName} />
-          </TabsContent>
+          <SettingsSkillsSection workspace={skillsWorkspace} />
           <TabsContent value="advanced" className="flex flex-col gap-5">
             <>
               <SettingsHeading title="高级" description="审计日志、本地存储与安全。" />

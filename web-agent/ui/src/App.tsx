@@ -18,6 +18,10 @@ import {
 } from './api';
 import { useApprovals } from './hooks/useApprovals';
 import { useTraceSteps } from './hooks/useTraceSteps';
+import { useProjectList } from './hooks/use-project-list';
+import { useProjectSelection } from './hooks/use-project-selection';
+import { roleResetOf, sendTarget, sessionModePatch } from './session-helpers';
+import { sessionChrome } from './app-chrome';
 import type { ErrorKind } from './api';
 import type {
   BusEvent,
@@ -32,10 +36,8 @@ import type {
   TaskVerificationInfo,
   TodoCard,
   TraceStep,
-  WorkspaceInfo,
 } from './types';
 import { toolActivityLabel } from './types';
-import ProjectPicker, { projectLabel } from './components/ProjectPicker';
 // 演出重建：DB 行 → 界面消息（刷新前后同一形态）；文案中心：所有系统话术统一出口
 import { collectMembers, replayMessages } from './replay';
 import { resolveSessionModel } from './chat/modelSelection';
@@ -52,7 +54,7 @@ import {
   viewFromLocation,
   writeViewLocation,
 } from './app-shell';
-import type { MainTab } from './components/Sidebar';
+import type { MainTab } from './components/sidebar-tabs';
 
 export type { Brand, Theme } from './app-shell';
 
@@ -60,20 +62,10 @@ import { toast } from 'sonner';
 import { applyFavicon } from './brand/favicon';
 import AppView from './components/AppView';
 
-function roleResetOf(value: unknown) {
-  return value === true ? { role: '' } : {};
-}
-
-function sessionModePatch(mode: string) {
-  return { mode, ...roleResetOf(mode === 'normal') };
-}
-
-const sendTarget = (t: string, a: string | null) => (t.trim() && (a || t.trim().startsWith('/')) ? (a ?? '') : null);
 export default function App() {
   const initialView = viewFromLocation();
   const [sessions, setSessions] = useState<Session[]>([]);
-  const [projects, setProjects] = useState<WorkspaceInfo[]>([]);
-  const [projectId, setProjectId] = useState('all');
+  const { projects, projectId, setProjectId, hydrateProjects, mergeProject } = useProjectList();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
@@ -373,9 +365,8 @@ export default function App() {
         pluginsApi.list(),
         providersApi.list(),
         pluginsApi.diagnostics(),
-        workspacesApi.list().catch(() => [] as WorkspaceInfo[]),
+        workspacesApi.list().catch(() => []),
       ]);
-      setProjects(workspaceRows);
       setSessions(ss);
       setModels(ms);
       setPlugins(pl);
@@ -392,7 +383,7 @@ export default function App() {
         initialSession = ss.find((session) => session.id === new URLSearchParams(location.search).get('session')) ?? ss[0];
         initialId = initialSession.id;
       }
-      setProjectId(workspaceRows.find((project) => project.path === initialSession?.workspace)?.id ?? 'all');
+      hydrateProjects(workspaceRows, initialSession);
       setActiveId(initialId);
       writeViewLocation(settingsOpen ? 'settings' : activeTab, initialId, true);
     } catch (err) {
@@ -403,8 +394,6 @@ export default function App() {
 
   const selectSession = useCallback(
     async (id: string) => {
-      const session = sessionsRef.current.find((entry) => entry.id === id);
-      setProjectId(projects.find((project) => project.path === session?.workspace)?.id ?? 'all');
       setActiveTab('chat');
       setSettingsOpen(false);
       writeViewLocation('chat', id);
@@ -412,7 +401,7 @@ export default function App() {
       resetSessionView();
       setActiveId(id);
     },
-    [projects, resetSessionView],
+    [resetSessionView],
   );
 
   const createSession = useCallback(async () => {
@@ -999,8 +988,6 @@ export default function App() {
   const toggleSettings = useCallback(() => setSettingsOpenWithRoute(!settingsOpen), [setSettingsOpenWithRoute, settingsOpen]);
 
   const currentSession = sessions.find((s) => s.id === activeId);
-  const selectedProject = projects.find((project) => project.id === projectId);
-  const sessionProject = projects.find((project) => project.path === currentSession?.workspace);
   // 微信群聊隐喻：会话头显示成员数（maharness + 你 + 已入群的子代理）
   const groupMembers = useMemo(() => collectMembers(messages), [messages]);
   // 活的状态：会话头实时显示 agent 正在忙什么（像朋友的微信签名）
@@ -1042,11 +1029,7 @@ export default function App() {
   const removeMessage = useCallback((id: string) => {
     setMessages((prev) => prev.filter((m) => m.id !== id));
   }, []);
-  const pluginRunning = plugins.filter((p) => p.state === 'started').length;
-  const modeLabel = currentSession?.mode === 'plan' ? '计划模式' : currentSession?.mode === 'goal' ? '目标模式' : '普通模式';
-  const selModel = sel ? models.find((m) => m.id === `${sel.provider}@${sel.model}`) : undefined;
-  const modelLabel = selModel ? `${selModel.label} · ${selModel.model}` : sel?.model ? `${sel.provider} · ${sel.model}` : '';
-  const modelTag = selModel?.model ?? sel?.model ?? '';
+  const { pluginRunning, modeLabel, modelLabel, modelTag } = sessionChrome(plugins, currentSession, models, sel);
   // 当前 provider 密钥失效（健康回报）：会话横幅即时提示，不等 failover 链耗尽
   const activeProvider = sel?.provider ? providers.find((p) => p.id === sel.provider) : undefined;
   const providerAuthFailed = activeProvider?.health?.authFailed
@@ -1096,44 +1079,22 @@ export default function App() {
     setSettingsOpen(false);
     writeViewLocation(t, activeIdRef.current);
   }, []);
-  const selectProject = useCallback((id: string) => {
-    setProjectId(id);
-    if (id === 'all') return;
-    const project = projects.find((entry) => entry.id === id);
-    const latest = sessions.find((session) => session.workspace === project?.path && !session.archived);
-    if (latest) void selectSession(latest.id);
-    else {
-      resetSessionView();
-      setActiveId(null);
-      onTab('chat');
-      writeViewLocation('chat');
-    }
-  }, [onTab, projects, resetSessionView, selectSession, sessions]);
+  const { projectViewProps } = useProjectSelection({
+    projects,
+    projectId,
+    setProjectId,
+    mergeProject,
+    sessions,
+    currentSession,
+    selectSession,
+    resetSessionView,
+    setActiveId,
+    onTab,
+  });
 
   return (
     <AppView
-      sessions={selectedProject ? sessions.filter((session) => session.workspace === selectedProject.path) : sessions}
-      projectName={sessionProject ? projectLabel(sessionProject) : selectedProject ? projectLabel(selectedProject) : undefined}
-      skillsWorkspaceId={selectedProject?.id ?? sessionProject?.id}
-      skillsWorkspaceName={selectedProject ? projectLabel(selectedProject) : sessionProject ? projectLabel(sessionProject) : undefined}
-      projectPicker={<ProjectPicker projects={projects} selected={projectId} onSelect={(id) => {
-        selectProject(id);
-      }} onAdd={(project) => {
-        setProjects((previous) => [...previous.filter((entry) => entry.id !== project.id), project]);
-        setProjectId(project.id);
-        const latest = sessions.find((session) => session.workspace === project.path && !session.archived);
-        if (latest) {
-          void selectSession(latest.id);
-          setProjectId(project.id);
-        }
-        else {
-          resetSessionView();
-          setActiveId(null);
-          onTab('chat');
-          writeViewLocation('chat');
-        }
-      }} />}
-      onSelectProject={selectProject}
+      {...projectViewProps}
       activeId={activeId}
       messages={messages}
       streaming={streaming}

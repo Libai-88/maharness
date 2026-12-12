@@ -151,6 +151,7 @@ async function setup(page: Page, initialStatus: 'completed' | 'queued' | 'insuff
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (path === '/api/workspaces') return route.fulfill({ json: [] });
     if (path === '/api/events') return route.fulfill({ contentType: 'text/event-stream', body: '' });
     if (path === '/api/sessions') {
       return route.fulfill({

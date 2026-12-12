@@ -383,7 +383,7 @@ export class Store {
   }
 
   /** 数据库 schema 当前版本；结构变更必须追加不可变迁移文件并同步 manifest。 */
-  static readonly DB_SCHEMA_VERSION = 18;
+  static readonly DB_SCHEMA_VERSION = 19;
   /** 启动备份保留份数（data/backups/ 下最多保留多少份） */
   static readonly BACKUP_KEEP = 7;
 
@@ -1031,8 +1031,8 @@ export class Store {
     return this.sessionRepo.getSession(id, tenantId);
   }
 
-  createSession(model: string, provider = '', tenantId = 'default', workspace?: string): Session {
-    return this.sessionRepo.createSession(model, provider, tenantId, workspace);
+  createSession(model: string, provider = '', tenantId = 'default', workspace?: string, workspaceId?: string): Session {
+    return this.sessionRepo.createSession(model, provider, tenantId, workspace, workspaceId);
   }
 
   updateSession(

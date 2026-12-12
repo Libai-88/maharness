@@ -2,23 +2,12 @@ import { lazy, Suspense } from 'react';
 import { materialApi, type Material } from '../material-api';
 const MaterialViewer = lazy(() => import('./MaterialViewer'));
 import FrameworkChangesPanel from './FrameworkChangesPanel';
+import FilesWorkspaceMenu from './FilesWorkspaceMenu';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Check,
-  ChevronRight,
-  ChevronsUpDown,
-  FileText,
-  Folder,
-  FolderOpen,
-  GitBranch,
-  Maximize2,
-  Plus,
-  RefreshCw,
-  Upload,
-  X,
-} from 'lucide-react';
+import { Check, ChevronRight, FileText, Folder, FolderOpen, GitBranch, Maximize2, RefreshCw, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { fileApi, gitApi, workspacesApi, type GitStatus } from '../api';
+import type { WorkspaceInfo } from '../workspace-types';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -33,14 +22,11 @@ import {
 } from '@/components/ui/code-block';
 import { Attachment, AttachmentContent, AttachmentDescription, AttachmentMedia, AttachmentTitle } from '@/components/ui/attachment';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { Command, CommandEmpty, CommandGroup, CommandItem, CommandList } from '@/components/ui/command';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Separator } from '@/components/ui/separator';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
@@ -125,7 +111,16 @@ function TreeNode({
           <p className="px-6 py-2 text-xs text-muted-foreground">空目录</p>
         ) : (
           children.map((child) => (
-            <TreeNode key={child.name} entry={child} path={rel} depth={depth + 1} selected={selected} session={session} workspaceId={workspaceId} onOpen={onOpen} />
+            <TreeNode
+              key={child.name}
+              entry={child}
+              path={rel}
+              depth={depth + 1}
+              selected={selected}
+              session={session}
+              workspaceId={workspaceId}
+              onOpen={onOpen}
+            />
           ))
         )}
       </CollapsibleContent>
@@ -251,8 +246,6 @@ function GitPanel({ onOpen, session, workspaceId }: { onOpen: (path: string) => 
   );
 }
 
-import FolderPicker from './FolderPicker';
-
 export default function FilesView({
   onFrameworkTask,
   onUseMaterial,
@@ -270,10 +263,8 @@ export default function FilesView({
 }) {
   const [current, setCurrent] = useState('');
   const [material, setMaterial] = useState<Material>();
-  const [workspaces, setWorkspaces] = useState<{ id: string; path: string; dangerous?: boolean }[]>([]);
+  const [workspaces, setWorkspaces] = useState<WorkspaceInfo[]>([]);
   const [wsOpen, setWsOpen] = useState(false);
-  const [folderPicker, setFolderPicker] = useState(false);
-  const [newPath, setNewPath] = useState('');
   const [roots, setRoots] = useState<TreeEntry[] | null>(null);
   const [preview, setPreview] = useState<{ path: string; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -291,7 +282,13 @@ export default function FilesView({
     try {
       const items = await workspacesApi.list();
       setWorkspaces(items);
-      setCurrent(sessionWorkspace ?? items.find((item) => item.id === workspaceId)?.path ?? items.find((item) => item.current)?.path ?? items[0]?.path ?? '');
+      setCurrent(
+        sessionWorkspace ??
+          items.find((item) => item.id === workspaceId)?.path ??
+          items.find((item) => item.current)?.path ??
+          items[0]?.path ??
+          '',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -389,93 +386,35 @@ export default function FilesView({
     setEditing(false);
     setFullscreen(false);
   };
+  const handleSelectWorkspace = (workspace: WorkspaceInfo) => {
+    if (sessionId || workspaceId) onSelectProject?.(workspace.id);
+    else
+      void workspacesApi
+        .switchTo(workspace.path)
+        .then(loadWorkspaces)
+        .catch((err) => setError(String(err)));
+  };
+  const handleAddWorkspace = async (path: string) => {
+    try {
+      const workspace = await workspacesApi.add(path);
+      if (sessionId || workspaceId) onSelectProject?.(workspace.id);
+      else await workspacesApi.switchTo(workspace.path);
+      await loadWorkspaces();
+    } catch (err) {
+      setError(String(err));
+    }
+  };
   const explorer = (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="px-4 pt-4">
-        <Popover open={wsOpen} onOpenChange={setWsOpen}>
-          <PopoverTrigger asChild>
-            <Button
-              variant="outline"
-              className="w-full justify-between"
-              aria-label={`切换工作区，${current.split(/[\\/]/).pop() || '选择工作区'}`}
-              title={current}
-            >
-              <FolderOpen data-icon="inline-start" />
-              <span className="truncate">{current.split(/[\\/]/).pop() || '选择工作区'}</span>
-              <ChevronsUpDown data-icon="inline-end" />
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-0">
-            <Command>
-              <CommandList>
-                <CommandEmpty>暂无工作区</CommandEmpty>
-                <CommandGroup heading="工作区">
-                  {workspaces.filter((workspace) => !workspace.dangerous).map((workspace) => (
-                    <CommandItem
-                      key={workspace.id}
-                      value={workspace.path}
-                      onSelect={() => {
-                        setWsOpen(false);
-                        if (sessionId || workspaceId) {
-                          onSelectProject?.(workspace.id);
-                        } else {
-                          void workspacesApi.switchTo(workspace.path).then(loadWorkspaces).catch((err) => setError(String(err)));
-                        }
-                      }}
-                    >
-                      <Folder />
-                      <span className="min-w-0 flex-1 truncate" title={workspace.path}>
-                        {workspace.path}
-                      </span>
-                      {workspace.path === current && <Check />}
-                    </CommandItem>
-                  ))}
-                </CommandGroup>
-              </CommandList>
-            </Command>
-            <Separator />
-            <form
-              className="flex items-end gap-2 p-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (newPath.trim())
-                  void workspacesApi
-                    .add(newPath.trim())
-                    .then(async (workspace) => {
-                      if (sessionId || workspaceId) onSelectProject?.(workspace.id);
-                      else await workspacesApi.switchTo(workspace.path);
-                      await loadWorkspaces();
-                      setNewPath('');
-                    })
-                    .catch((err) => setError(String(err)));
-              }}
-            >
-              <Field className="flex-1">
-                <FieldLabel htmlFor="workspace-path">添加工作区</FieldLabel>
-                <Input
-                  id="workspace-path"
-                  value={newPath}
-                  onChange={(event) => setNewPath(event.target.value)}
-                  placeholder="添加目录（绝对路径）…"
-                />
-              </Field>
-              <Button size="icon" aria-label="添加工作区" disabled={!newPath.trim()}>
-                <Plus />
-              </Button>
-            </form>
-            <div className="px-3 pb-3">
-              <Button variant="outline" size="sm" onClick={() => { setWsOpen(false); setFolderPicker(true); }}>浏览文件夹</Button>
-            </div>
-          </PopoverContent>
-        </Popover>
-        {folderPicker && <FolderPicker initialPath={current} onClose={() => setFolderPicker(false)} onSelect={(path) => {
-          setFolderPicker(false);
-          void workspacesApi.add(path).then(async (workspace) => {
-            if (sessionId || workspaceId) onSelectProject?.(workspace.id);
-            else await workspacesApi.switchTo(path);
-            await loadWorkspaces();
-          }).catch((err) => setError(String(err)));
-        }} />}
+        <FilesWorkspaceMenu
+          current={current}
+          workspaces={workspaces}
+          open={wsOpen}
+          onOpenChange={setWsOpen}
+          onSelect={handleSelectWorkspace}
+          onAdd={handleAddWorkspace}
+        />
         <p className="mt-2 truncate text-xs text-muted-foreground" title={current}>
           {current}
         </p>
@@ -550,7 +489,12 @@ export default function FilesView({
           </ScrollArea>
         </TabsContent>
         <TabsContent value="git" className="flex min-h-0 flex-1">
-          <GitPanel key={`${current}-${sessionId ?? ''}-${workspaceId ?? ''}`} session={sessionId} workspaceId={workspaceId} onOpen={(path) => void openFile(path)} />
+          <GitPanel
+            key={`${current}-${sessionId ?? ''}-${workspaceId ?? ''}`}
+            session={sessionId}
+            workspaceId={workspaceId}
+            onOpen={(path) => void openFile(path)}
+          />
         </TabsContent>
       </Tabs>
     </div>

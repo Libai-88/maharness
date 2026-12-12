@@ -2,9 +2,10 @@
  * server/routes/skills.ts —— Skills 管理（发现源/市场安装/GitHub 锁文件同步/用量台账）
  */
 import type { Express } from 'express';
-import { existsSync, readdirSync, readFileSync, mkdirSync, cpSync, rmSync, realpathSync, lstatSync, mkdtempSync, renameSync } from 'node:fs';
-import { basename, isAbsolute, join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import type { RouteDeps } from './shared';
+import { registerSkillImportRoute, registerSkillInstallRoutes } from './skills-manage';
 import { readLockFile, installSkill, validateLockFile } from '../../kernel/skillsSync';
 import { parseFrontMatter, fmString } from '../../kernel/frontmatter';
 import type { SkillSource } from '../host/adapters/skills';
@@ -121,70 +122,6 @@ export function registerSkillRoutes(app: Express, deps: RouteDeps): void {
     res.json({ usage: getSkillsService()?.usage?.() ?? {} });
   });
 
-  app.post('/api/skills/install', async (req, res) => {
-    const name = String(req.body?.name ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
-    if (!name) return res.status(400).json({ error: '缺少技能名' });
-    const src = join(marketDir, name);
-    if (!existsSync(join(src, 'SKILL.md'))) return res.status(404).json({ error: `市场中不存在技能: ${name}` });
-    const dest = join(userSkillsDir, name);
-    if (existsSync(dest)) return res.status(400).json({ error: `技能已安装: ${name}` });
-    mkdirSync(userSkillsDir, { recursive: true });
-    cpSync(src, dest, { recursive: true });
-    try {
-      getSkillsService()?.invalidateCache?.();
-      await kernel.plugins.reload('skills');
-    } catch (err) {
-      rmSync(dest, { recursive: true, force: true });
-      return res.status(500).json({ error: `技能安装失败（重载插件出错）: ${err instanceof Error ? err.message : String(err)}` });
-    }
-    res.json({ ok: true, name });
-  });
-
-  app.post('/api/skills/import', (req, res) => {
-    const path = typeof req.body?.path === 'string' ? req.body.path.trim() : '';
-    if (process.env.MAHARNESS_MODE === 'remote' || !isAbsolute(path)) {
-      return res.status(400).json({ error: '请选择本机技能文件夹' });
-    }
-    const service = getSkillsService();
-    if (!service?.invalidateCache) return res.status(503).json({ error: '技能系统未运行' });
-    let staging: string | undefined;
-    try {
-      const source = realpathSync(path);
-      const guide = join(source, 'SKILL.md');
-      if (!lstatSync(guide).isFile()) throw new Error('文件夹必须包含 SKILL.md');
-      const meta = parseFrontMatter(readFileSync(guide, 'utf8'));
-      const name = fmString(meta.data, 'name') || basename(source);
-      if (!/^[a-zA-Z0-9_-]+$/.test(name)) throw new Error('技能名称仅支持字母、数字、连字符和下划线');
-      const destination = join(userSkillsDir, name);
-      if (existsSync(destination)) throw new Error(`技能已安装: ${name}`);
-      mkdirSync(userSkillsDir, { recursive: true });
-      staging = mkdtempSync(join(kernel.paths.data, 'skill-import-'));
-      const staged = join(staging, name);
-      cpSync(source, staged, { recursive: true, filter: (entry) => {
-        const info = lstatSync(entry);
-        if (!info.isFile() && !info.isDirectory()) throw new Error('技能文件夹必须由普通文件和目录组成');
-        return true;
-      } });
-      renameSync(staged, destination);
-      service.invalidateCache();
-      return res.json({ ok: true, name });
-    } catch (error) {
-      return res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
-    } finally {
-      if (staging) rmSync(staging, { recursive: true, force: true });
-    }
-  });
-
-  app.post('/api/skills/:name/uninstall', async (req, res) => {
-    const name = String(req.params.name).replace(/[^a-zA-Z0-9_-]/g, '');
-    const dest = join(userSkillsDir, name);
-    if (!existsSync(dest)) return res.status(404).json({ error: `技能未安装: ${name}` });
-    rmSync(dest, { recursive: true, force: true });
-    getSkillsService()?.invalidateCache?.();
-    await kernel.plugins.reload('skills');
-    res.json({ ok: true, name });
-  });
-
   app.get('/api/skills/:source/:name/read', (req, res) => {
     const source = String(req.params.source) as SkillSource;
     const name = String(req.params.name).replace(/[^a-zA-Z0-9_-]/g, '');
@@ -213,4 +150,7 @@ export function registerSkillRoutes(app: Express, deps: RouteDeps): void {
     }
     res.status(404).json({ error: '技能不存在' });
   });
+
+  registerSkillInstallRoutes(app, deps, { getSkillsService });
+  registerSkillImportRoute(app, deps, { getSkillsService });
 }

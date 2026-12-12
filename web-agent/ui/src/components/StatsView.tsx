@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { cacheApi, statsApi } from '../api';
 import { toast } from 'sonner';
 import { money } from '../voice';
@@ -14,6 +14,26 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 
 const format = (value: number) => value.toLocaleString('zh-CN');
 const percent = (value: number) => `${value.toFixed(1)}%`;
+
+const StatValue = ({ children }: { children: ReactNode }) => (
+  <span className="text-2xl font-semibold tracking-[-0.035em] tabular-nums">{children}</span>
+);
+
+function MetricCard({ metric }: { metric: { title: string; value: string; description: string } }) {
+  return (
+    <Card size="sm">
+      <CardHeader>
+        <CardDescription>{metric.title}</CardDescription>
+        <CardTitle>
+          <StatValue>{metric.value}</StatValue>
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <p className="text-xs text-muted-foreground">{metric.description}</p>
+      </CardContent>
+    </Card>
+  );
+}
 
 export default function StatsView() {
   const [stats, setStats] = useState<StatsInfo | null>(null);
@@ -151,17 +171,7 @@ export default function StatsView() {
           <>
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
               {metrics.map((metric) => (
-                <Card key={metric.title} size="sm">
-                  <CardHeader>
-                    <CardDescription>{metric.title}</CardDescription>
-                    <CardTitle>
-                      <span className="text-2xl font-semibold tracking-[-0.035em] tabular-nums">{metric.value}</span>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="text-xs text-muted-foreground">{metric.description}</p>
-                  </CardContent>
-                </Card>
+                <MetricCard key={metric.title} metric={metric} />
               ))}
             </div>
             {cache && (
@@ -170,7 +180,7 @@ export default function StatsView() {
                   <CardHeader>
                     <CardDescription>L1 语义缓存命中率</CardDescription>
                     <CardTitle>
-                      <span className="text-2xl font-semibold tracking-[-0.035em] tabular-nums">{cache.l1Enabled ? percent(cache.l1.rate) : '已关闭'}</span>
+                      <StatValue>{cache.l1Enabled ? percent(cache.l1.rate) : '已关闭'}</StatValue>
                     </CardTitle>
                     <CardAction>
                       <Badge variant="secondary">累计</Badge>
@@ -187,7 +197,9 @@ export default function StatsView() {
                   <CardHeader>
                     <CardDescription>累计避免的调用</CardDescription>
                     <CardTitle>
-                      <span className="text-2xl font-semibold tracking-[-0.035em] tabular-nums">模型 {format(cache.l1.hits)} · 工具 {format(cache.l2.hits)}</span>
+                      <StatValue>
+                        模型 {format(cache.l1.hits)} · 工具 {format(cache.l2.hits)}
+                      </StatValue>
                     </CardTitle>
                   </CardHeader>
                   <CardContent>

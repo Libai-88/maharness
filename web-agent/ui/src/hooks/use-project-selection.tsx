@@ -1,0 +1,138 @@
+/**
+ * ui/src/hooks/use-project-selection.tsx —— 项目选择、聚焦与 AppView 项目 props
+ *
+ * 从 App 拆出：选择项目后“跳到该项目最近会话，或清空到空白页”这段分支最占行数，
+ * 连同项目名/技能工作区/会话过滤一起收在这里。
+ */
+import { useCallback, useEffect } from 'react';
+import type { Session } from '../types';
+import type { MainTab } from '../components/sidebar-tabs';
+import type { WorkspaceInfo } from '../workspace-types';
+import ProjectPicker, { projectLabel } from '../components/ProjectPicker';
+import { writeViewLocation } from '../app-shell';
+
+/** 会话归属项目：优先稳定 workspaceId；旧会话（无 id）退回路径比较。 */
+function sessionInProject(session: Session, project: WorkspaceInfo): boolean {
+  return session.workspaceId ? session.workspaceId === project.id : session.workspace === project.path;
+}
+
+function projectOfSession(session: Session | undefined, projects: WorkspaceInfo[]): WorkspaceInfo | undefined {
+  if (!session) return undefined;
+  if (session.workspaceId) {
+    const byId = projects.find((project) => project.id === session.workspaceId);
+    if (byId) return byId;
+  }
+  return projects.find((project) => project.path === session.workspace);
+}
+
+function useProjectActions({
+  projects,
+  setProjectId,
+  mergeProject,
+  sessions,
+  selectSession,
+  resetSessionView,
+  setActiveId,
+  onTab,
+}: {
+  projects: WorkspaceInfo[];
+  setProjectId: (id: string) => void;
+  mergeProject: (project: WorkspaceInfo) => void;
+  sessions: Session[];
+  selectSession: (id: string) => Promise<void>;
+  resetSessionView: () => void;
+  setActiveId: (id: string | null) => void;
+  onTab: (tab: MainTab) => void;
+}) {
+  const focusProject = useCallback(
+    (project: WorkspaceInfo | undefined) => {
+      const latest = project ? sessions.find((session) => sessionInProject(session, project) && !session.archived) : undefined;
+      if (latest && project) {
+        setProjectId(project.id);
+        void selectSession(latest.id);
+        return;
+      }
+      setProjectId(project?.id ?? 'all');
+      resetSessionView();
+      setActiveId(null);
+      onTab('chat');
+      writeViewLocation('chat');
+    },
+    [onTab, resetSessionView, selectSession, sessions, setActiveId, setProjectId],
+  );
+
+  const selectProject = useCallback(
+    (id: string) => {
+      setProjectId(id);
+      if (id === 'all') return;
+      focusProject(projects.find((entry) => entry.id === id));
+    },
+    [focusProject, projects, setProjectId],
+  );
+
+  const addProject = useCallback(
+    (project: WorkspaceInfo) => {
+      mergeProject(project);
+      focusProject(project);
+    },
+    [focusProject, mergeProject],
+  );
+
+  return { selectProject, addProject };
+}
+
+export function useProjectSelection({
+  projects,
+  projectId,
+  setProjectId,
+  mergeProject,
+  sessions,
+  currentSession,
+  selectSession,
+  resetSessionView,
+  setActiveId,
+  onTab,
+}: {
+  projects: WorkspaceInfo[];
+  projectId: string;
+  setProjectId: (id: string) => void;
+  mergeProject: (project: WorkspaceInfo) => void;
+  sessions: Session[];
+  currentSession?: Session;
+  selectSession: (id: string) => Promise<void>;
+  resetSessionView: () => void;
+  setActiveId: (id: string | null) => void;
+  onTab: (tab: MainTab) => void;
+}) {
+  const selectedProject = projects.find((project) => project.id === projectId);
+  const sessionProject = projectOfSession(currentSession, projects);
+
+  // 会话切换后让下拉框跟上它所属的项目；当前为“全部会话”且会话未变时保持不动。
+  useEffect(() => {
+    if (!currentSession?.workspace && !currentSession?.workspaceId) return;
+    const match = projectOfSession(currentSession, projects);
+    if (match) setProjectId(match.id);
+  }, [currentSession, projects, setProjectId]);
+
+  const { selectProject, addProject } = useProjectActions({
+    projects,
+    setProjectId,
+    mergeProject,
+    sessions,
+    selectSession,
+    resetSessionView,
+    setActiveId,
+    onTab,
+  });
+
+  const projectViewProps = {
+    sessions: selectedProject ? sessions.filter((session) => sessionInProject(session, selectedProject)) : sessions,
+    projectName: sessionProject ? projectLabel(sessionProject) : selectedProject ? projectLabel(selectedProject) : undefined,
+    skillsWorkspaceId: selectedProject?.id ?? sessionProject?.id,
+    skillsWorkspaceName: selectedProject ? projectLabel(selectedProject) : sessionProject ? projectLabel(sessionProject) : undefined,
+    projectPicker: <ProjectPicker projects={projects} selected={projectId} onSelect={selectProject} onAdd={addProject} />,
+    onSelectProject: selectProject,
+  };
+
+  return { selectProject, addProject, projectViewProps };
+}

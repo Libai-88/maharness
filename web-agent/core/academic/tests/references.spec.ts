@@ -37,9 +37,11 @@ test('Crossref discovery retains source, time, candidates and abstract boundarie
     }),
   }));
   assert.equal(results.length, 2);
-  assert.match(results[0]!.source, /api.crossref.org/);
-  assert.equal(results[0]!.abstract, 'Abstract only');
-  assert.equal(results[0]!.verification, 'metadata_retrieved');
+  const first = results[0];
+  assert.ok(first);
+  assert.match(first.source, /api.crossref.org/);
+  assert.equal(first.abstract, 'Abstract only');
+  assert.equal(first.verification, 'metadata_retrieved');
 });
 test('DOI verification negotiates CSL JSON and detects a deliberately wrong year', async () => {
   let accept: string | undefined;

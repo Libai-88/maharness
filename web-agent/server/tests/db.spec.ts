@@ -33,7 +33,7 @@ function newStore(): { store: Store; cleanup: () => void } {
 after(() => {
   for (const root of roots) {
     try {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     } catch {
       /* 句柄迟释放 */
     }
@@ -47,7 +47,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
     assert.equal(minSupportedVersion, 15);
     assert.deepEqual(
       migrations.map((entry) => entry.version),
-      [15, 16, 17, 18],
+      [15, 16, 17, 18, 19],
     );
     for (const entry of migrations) {
       assert.equal(fileChecksum(entry), entry.sha256, `migration ${entry.file} checksum drifted; published migrations are immutable`);
@@ -70,11 +70,13 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         ALTER TABLE experience_reviews_v1 DROP COLUMN reviewer_model;
         ALTER TABLE messages DROP COLUMN view_json;
         ALTER TABLE sessions DROP COLUMN workspace;
+        DROP INDEX IF EXISTS sessions_workspace_id;
+        ALTER TABLE sessions DROP COLUMN workspace_id;
         ALTER TABLE workspaces DROP COLUMN name;`);
       raw.close();
       const upgraded = new Store(path);
       try {
-        assert.equal(upgraded.schemaVersion, 18);
+        assert.equal(upgraded.schemaVersion, 19);
         assert.equal(upgraded.listSessions()[0]?.id, session.id);
       } finally {
         upgraded.close();
@@ -87,11 +89,12 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         }[];
         assert.deepEqual(
           rows.map((row) => row.version),
-          [15, 16, 17, 18],
+          [15, 16, 17, 18, 19],
         );
         assert.equal(rows[1]!.name, '002_v16.sql');
         assert.equal(rows[2]!.name, '003_v17_view.sql');
         assert.equal(rows[3]!.name, '004_v18_workspace.sql');
+        assert.equal(rows[4]!.name, '005_v19_session_workspace_id.sql');
         const columns = verified.prepare('PRAGMA table_info(organization_society_tasks_v1)').all() as { name: string }[];
         assert.ok(columns.some((column) => column.name === 'capability_source'));
         assert.ok(columns.some((column) => column.name === 'team_mode'));
@@ -102,12 +105,12 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
       }
       const reopened = new Store(path);
       try {
-        assert.equal(reopened.schemaVersion, 18);
+        assert.equal(reopened.schemaVersion, 19);
       } finally {
         reopened.close();
       }
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 
@@ -129,15 +132,18 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
       raw.exec(`DELETE FROM schema_migrations WHERE version >= 17;
         ALTER TABLE messages DROP COLUMN view_json;
         ALTER TABLE sessions DROP COLUMN workspace;
+        DROP INDEX IF EXISTS sessions_workspace_id;
+        ALTER TABLE sessions DROP COLUMN workspace_id;
         ALTER TABLE workspaces DROP COLUMN name;`);
-      raw.prepare('INSERT INTO runs_v2 (id, session_id, tenant_id, status, record) VALUES (?, ?, ?, ?, ?)')
+      raw
+        .prepare('INSERT INTO runs_v2 (id, session_id, tenant_id, status, record) VALUES (?, ?, ?, ?, ?)')
         .run('legacy-run', session.id, 'default', 'completed', JSON.stringify({ authorization: { workspace: root } }));
       raw.pragma('user_version = 16');
       raw.close();
 
       const upgraded = new Store(path);
       try {
-        assert.equal(upgraded.schemaVersion, 18);
+        assert.equal(upgraded.schemaVersion, 19);
         assert.equal(upgraded.listSessions()[0]?.workspace, root);
         assert.equal(upgraded.listMessages(session.id)[0]?.content, '历史答复');
         upgraded.addMessage({
@@ -162,7 +168,38 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         reopened.close();
       }
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  });
+
+  test('v18 库升级按项目路径与团队租户子目录回填 workspace_id', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mh-v18-workspace-id-'));
+    const path = join(root, 'agent.db');
+    const projectPath = join(root, 'project');
+    mkdirSync(projectPath, { recursive: true });
+    try {
+      const initial = new Store(path);
+      const project = initial.addWorkspace(projectPath, '示例项目');
+      const defaultSession = initial.createSession('m', '', 'default', projectPath);
+      const teamSession = initial.createSession('m', '', 'tenant-1', join(projectPath, '.tenants', 'tenant-1'));
+      initial.close();
+
+      const raw = new Database(path);
+      raw.exec(`DELETE FROM schema_migrations WHERE version >= 19;
+        DROP INDEX IF EXISTS sessions_workspace_id;
+        ALTER TABLE sessions DROP COLUMN workspace_id;
+        PRAGMA user_version = 18;`);
+      raw.close();
+
+      const upgraded = new Store(path);
+      try {
+        assert.equal(upgraded.getSession(defaultSession.id)?.workspaceId, project.id);
+        assert.equal(upgraded.getSession(teamSession.id)?.workspaceId, project.id, '团队租户的 .tenants 子目录应回填到项目 id');
+      } finally {
+        upgraded.close();
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 
@@ -194,7 +231,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
       assert.equal(restored.pragma('user_version', { simple: true }), 15);
       restored.close();
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
   test('低于最低支持版本的旧库 fail-closed 并提示导出或恢复备份', () => {
@@ -218,7 +255,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         untouched.close();
       }
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
   test('新库与历史库都推进到当前 schema 版本，数据在重开后保留', () => {
@@ -247,7 +284,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         reopened.close();
       }
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 
@@ -269,7 +306,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
       }
       assert.equal(rejected, true, '更高版本的库应被拒绝打开');
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 
@@ -293,7 +330,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         reopened.close();
       }
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 
@@ -312,7 +349,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
       const remaining = readdirSync(join(root, 'backups')).filter((f) => f.startsWith('agent-'));
       assert.equal(remaining.length, Store.BACKUP_KEEP, `轮转后应剩 ${Store.BACKUP_KEEP} 份`);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 });
@@ -351,7 +388,7 @@ describe('Store 级联清理（会话 ↔ 断点）', () => {
         reopened.close();
       }
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 
@@ -387,7 +424,7 @@ describe('Store 级联清理（会话 ↔ 断点）', () => {
         reopened.close();
       }
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 
@@ -597,7 +634,7 @@ describe('Store 级联清理（会话 ↔ 断点）', () => {
       assert.equal(reopened.loadCheckpoint(s.id)?.history[0]?.content, 'kept');
     } finally {
       reopened.close();
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 
@@ -670,7 +707,7 @@ describe('Store 级联清理（会话 ↔ 断点）', () => {
     } finally {
       first.close();
       second.close();
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 });
@@ -696,7 +733,7 @@ describe('Store api_key 加密存储（R1）', () => {
       }
       store.close();
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 
@@ -724,7 +761,7 @@ describe('Store api_key 加密存储（R1）', () => {
         again.close();
       }
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 
@@ -739,7 +776,7 @@ describe('Store api_key 加密存储（R1）', () => {
       assert.equal(other.getProvider('p1')?.apiKey, '', '密钥不符解密失败置空');
       other.close();
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 
@@ -761,7 +798,7 @@ describe('Store api_key 加密存储（R1）', () => {
         raw.close();
       }
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 

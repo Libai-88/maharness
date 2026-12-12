@@ -10,14 +10,96 @@
  *   全文仍由 get_skill 懒加载，读取量记入 data/skill-usage.json 台账。
  * frontmatter 走 kernel/frontmatter 真解析（name/description/license/allowed-tools/metadata/契约字段）。
  */
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync, mkdirSync, type Dirent } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AgentHookCtx, Plugin, ToolContext } from '../../kernel/plugin-api';
-import { parseFrontMatter, fmString, fmList, fmMap } from '../../kernel/core-sdk/content';
 import { estimateTokens } from '../../kernel/core-sdk/model';
 import { adminToolDenied, listSkillBackups, rollbackSkill } from '../../kernel/core-sdk/tools';
+import { fmList, fmMap, fmString, parseFrontMatter } from '../../kernel/core-sdk/content';
 import { scoreSkillEntries } from './router';
+import { createSkillScanner, type SkillEntry, type SkillSource } from './scan';
+
+export type { SkillSource } from './scan';
+
+function textOr(value: string, fallback: string): string;
+function textOr(value: string): string | undefined;
+function textOr(value: string, fallback?: string) {
+  return value || fallback;
+}
+
+function listOr(values: string[]) {
+  return values.length ? values : undefined;
+}
+
+function metaOr(meta: Record<string, string>) {
+  return Object.keys(meta).length ? meta : undefined;
+}
+
+function listOf(fm: ReturnType<typeof parseFrontMatter>, primary: string, fallback: string) {
+  return listOr(fmList(fm.data, primary).length ? fmList(fm.data, primary) : fmList(fm.data, fallback));
+}
+
+function entryLists(fm: ReturnType<typeof parseFrontMatter>) {
+  return {
+    allowed: listOf(fm, 'allowed-tools', 'allowed_tools'),
+    requires: listOr(fmList(fm.data, 'requires')),
+    triggers: listOr(fmList(fm.data, 'triggers')),
+    appliesWhen: listOf(fm, 'applies-when', 'applies_when'),
+    rejectWhen: listOf(fm, 'reject-when', 'reject_when'),
+    input: textOr(fmString(fm.data, 'input')),
+    output: textOr(fmString(fm.data, 'output')),
+    meta: fmMap(fm.data, 'metadata'),
+  };
+}
+
+function contractWarningsOf(lists: ReturnType<typeof entryLists>): string[] {
+  const checks: [boolean, string][] = [
+    [!!lists.triggers, '缺少 triggers（至少一个触发场景）'],
+    [!!lists.appliesWhen, '缺少 applies-when（至少一个适用条件）'],
+    [!!lists.rejectWhen, '缺少 reject-when（至少一个拒绝条件）'],
+    [!!lists.input, '缺少 input（输入契约）'],
+    [!!lists.output, '缺少 output（输出契约）'],
+  ];
+  return checks.filter(([ok]) => !ok).map(([, message]) => message);
+}
+
+function readFrontMatter(dir: string): ReturnType<typeof parseFrontMatter> | null {
+  const mdPath = join(dir, 'SKILL.md');
+  if (!existsSync(mdPath)) return null;
+  try {
+    return parseFrontMatter(readFileSync(mdPath, 'utf-8'));
+  } catch {
+    return null;
+  }
+}
+
+/** 单个技能目录 → SkillEntry；扫描器只负责找目录，frontmatter 解析留在本文件。 */
+export function readEntry(dir: string, name: string, source: SkillSource, packRoot?: string): SkillEntry | null {
+  const fm = readFrontMatter(dir);
+  if (!fm) return null;
+  const lists = entryLists(fm);
+  const contractWarnings = contractWarningsOf(lists);
+  return {
+    name: textOr(fmString(fm.data, 'name'), name),
+    description: textOr(fmString(fm.data, 'description'), '(无描述)'),
+    source,
+    packRoot,
+    dir,
+    license: textOr(fmString(fm.data, 'license')),
+    version: textOr(fmString(fm.data, 'version')),
+    requires: lists.requires,
+    allowedTools: lists.allowed,
+    metadata: metaOr(lists.meta),
+    triggers: lists.triggers,
+    appliesWhen: lists.appliesWhen,
+    rejectWhen: lists.rejectWhen,
+    input: lists.input,
+    output: lists.output,
+    contractWarnings: listOr(contractWarnings),
+    bodyChars: fm.body.length,
+  };
+}
 
 const rootDir = fileURLToPath(new URL('../..', import.meta.url));
 const builtinDir = join(rootDir, 'core', 'skills', 'builtin');
@@ -30,7 +112,6 @@ const SCAN_TTL = 5_000;
 /** 项目级技能目录候选（兼容 Claude Code / Codex 生态） */
 const PROJECT_DIRS = ['.maharness/skills', '.claude/skills', '.agents/skills'];
 
-export type SkillSource = 'builtin' | 'pack' | 'user' | 'project';
 const PRECEDENCE: SkillSource[] = ['project', 'user', 'pack', 'builtin'];
 
 let flushNow: (() => void) | null = null;
@@ -61,84 +142,6 @@ export interface SkillInfo {
   contractWarnings?: string[];
   /** 正文字符数（索引预算与台账用） */
   bodyChars?: number;
-}
-
-interface SkillEntry extends SkillInfo {
-  dir: string;
-  packRoot?: string;
-}
-
-/** 技能包根扫描：支持 vendor/<pack>/<skill>/ 与 vendor/<pack>/skills/<skill>/ 两种上游布局；
- *  vendor/<pack>/SKILL.md（整包即一个技能）→ 以 pack 自身为技能目录、其父目录为资源根。 */
-function packRoots(vendorRoot = vendorDir): { packRoot: string; skillParent: string; selfAsSkill?: string }[] {
-  if (!existsSync(vendorRoot)) return [];
-  const out: { packRoot: string; skillParent: string; selfAsSkill?: string }[] = [];
-  let entries: Dirent[];
-  try {
-    entries = readdirSync(vendorRoot, { withFileTypes: true });
-  } catch {
-    return out;
-  }
-  for (const e of entries) {
-    if (!e.isDirectory()) continue;
-    const packRoot = join(vendorRoot, e.name);
-    if (existsSync(join(packRoot, 'SKILL.md'))) {
-      out.push({ packRoot: dirname(packRoot), skillParent: packRoot, selfAsSkill: e.name });
-      continue;
-    }
-    const nested = join(packRoot, 'skills');
-    out.push({ packRoot, skillParent: packRoot });
-    if (existsSync(nested)) out.push({ packRoot, skillParent: nested });
-  }
-  return out;
-}
-
-function readEntry(dir: string, name: string, source: SkillSource, packRoot?: string): SkillEntry | null {
-  const mdPath = join(dir, 'SKILL.md');
-  if (!existsSync(mdPath)) return null;
-  let md: string;
-  try {
-    md = readFileSync(mdPath, 'utf-8');
-  } catch {
-    return null;
-  }
-  const fm = parseFrontMatter(md);
-  const meta = fmMap(fm.data, 'metadata');
-  const allowed = fmList(fm.data, 'allowed-tools').length ? fmList(fm.data, 'allowed-tools') : fmList(fm.data, 'allowed_tools');
-  const requires = fmList(fm.data, 'requires');
-  const triggers = fmList(fm.data, 'triggers');
-  const appliesWhen = fmList(fm.data, 'applies-when').length ? fmList(fm.data, 'applies-when') : fmList(fm.data, 'applies_when');
-  const rejectWhen = fmList(fm.data, 'reject-when').length ? fmList(fm.data, 'reject-when') : fmList(fm.data, 'reject_when');
-  const input = fmString(fm.data, 'input') || undefined;
-  const output = fmString(fm.data, 'output') || undefined;
-  const contractWarnings = [
-    [triggers.length > 0, '缺少 triggers（至少一个触发场景）'],
-    [appliesWhen.length > 0, '缺少 applies-when（至少一个适用条件）'],
-    [rejectWhen.length > 0, '缺少 reject-when（至少一个拒绝条件）'],
-    [!!input, '缺少 input（输入契约）'],
-    [!!output, '缺少 output（输出契约）'],
-  ]
-    .filter(([ok]) => !ok)
-    .map(([, message]) => message as string);
-  return {
-    name: fmString(fm.data, 'name') || name,
-    description: fmString(fm.data, 'description') || '(无描述)',
-    source,
-    packRoot,
-    dir,
-    license: fmString(fm.data, 'license') || undefined,
-    version: fmString(fm.data, 'version') || undefined,
-    requires: requires.length ? requires : undefined,
-    allowedTools: allowed.length ? allowed : undefined,
-    metadata: Object.keys(meta).length ? meta : undefined,
-    triggers: triggers.length ? triggers : undefined,
-    appliesWhen: appliesWhen.length ? appliesWhen : undefined,
-    rejectWhen: rejectWhen.length ? rejectWhen : undefined,
-    input,
-    output,
-    contractWarnings: contractWarnings.length ? contractWarnings : undefined,
-    bodyChars: fm.body.length,
-  };
 }
 
 function publicInfo(e: SkillEntry, shadows: SkillSource[]): SkillInfo {
@@ -182,59 +185,15 @@ export default {
     const skillVectors = new Map<string, number[]>();
     const skillVectorSigs = new Map<string, string>();
 
-    const scanCache = new Map<
-      string,
-      { at: number; root: string; entries: SkillEntry[]; index: Map<string, { entry: SkillEntry; shadows: SkillSource[] }> }
-    >();
-
-    function scan(workspace?: string): {
-      root: string;
-      entries: SkillEntry[];
-      index: Map<string, { entry: SkillEntry; shadows: SkillSource[] }>;
-    } {
-      const projectRoot = resolve(workspace ?? ctx.config.get<string>('sandboxRoot', rootDir));
-      const cached = scanCache.get(projectRoot);
-      if (cached && Date.now() - cached.at < SCAN_TTL) return cached;
-      const parents: { dir: string; source: SkillSource; packRoot?: string; selfName?: string }[] = [];
-      for (const rel of PROJECT_DIRS) parents.push({ dir: join(resolve(projectRoot), rel), source: 'project' });
-      parents.push({ dir: userSkillsDir, source: 'user' });
-      for (const { packRoot, skillParent, selfAsSkill } of packRoots(skillVendorDir)) {
-        parents.push({ dir: skillParent, source: 'pack', packRoot, selfName: selfAsSkill });
-      }
-      parents.push({ dir: builtinDir, source: 'builtin' });
-
-      const index = new Map<string, { entry: SkillEntry; shadows: SkillSource[] }>();
-      const entries: SkillEntry[] = [];
-      const addEntry = (entry: SkillEntry) => {
-        entries.push(entry);
-        const cur = index.get(entry.name);
-        if (!cur) index.set(entry.name, { entry, shadows: [] });
-        else cur.shadows.push(entry.source);
-      };
-      for (const p of parents) {
-        if (!existsSync(p.dir)) continue;
-        if (p.selfName) {
-          const entry = readEntry(p.dir, p.selfName, 'pack', p.packRoot);
-          if (entry) addEntry(entry);
-          continue;
-        }
-        let names: string[] = [];
-        try {
-          names = readdirSync(p.dir, { withFileTypes: true })
-            .filter((e) => e.isDirectory())
-            .map((e) => e.name);
-        } catch {
-          continue;
-        }
-        for (const n of names) {
-          const entry = readEntry(join(p.dir, n), n, p.source, p.packRoot);
-          if (entry) addEntry(entry);
-        }
-      }
-      const result = { at: Date.now(), root: projectRoot, entries, index };
-      scanCache.set(projectRoot, result);
-      return result;
-    }
+    const { scan, clear: clearScanCache } = createSkillScanner({
+      userSkillsDir,
+      vendorDir: skillVendorDir,
+      builtinDir,
+      projectDirs: PROJECT_DIRS,
+      defaultRoot: () => ctx.config.get<string>('sandboxRoot', rootDir),
+      ttl: SCAN_TTL,
+      readEntry,
+    });
 
     const list = (workspace?: string): SkillInfo[] => {
       const { index } = scan(workspace);
@@ -391,7 +350,14 @@ export default {
     });
 
     ctx.on?.('agent.before_tool', (e) => {
-      const h = e.data as { sessionId?: string; tenantId?: string; sandboxRoot?: string; tool?: { name?: string }; blocked?: boolean; blockReason?: string };
+      const h = e.data as {
+        sessionId?: string;
+        tenantId?: string;
+        sandboxRoot?: string;
+        tool?: { name?: string };
+        blocked?: boolean;
+        blockReason?: string;
+      };
       const key = activeKey(h.tenantId, h.sessionId);
       const active = activeSkills.get(key);
       if (!active) return;
@@ -450,7 +416,7 @@ export default {
           },
           usage: () => usage,
           invalidateCache: () => {
-            scanCache.clear();
+            clearScanCache();
             skillVectors.clear();
             skillVectorSigs.clear();
           },
@@ -715,7 +681,7 @@ export default {
           if (!name) return { ok: false, error: '缺少 name' };
           const result = rollbackSkill(name, userSkillsDir, args.backup ? String(args.backup) : undefined);
           if (!result.ok) return { ok: false, error: result.error ?? '回滚失败' };
-          scanCache.clear();
+          clearScanCache();
           return { ok: true, data: result };
         },
       },

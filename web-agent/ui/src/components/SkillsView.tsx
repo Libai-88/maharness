@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { BookOpen, Download, RefreshCw, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { evolveApi, skillsApi } from '../api';
-import type { LockSkill, LockValidation, SkillInfo, SkillProposal, SkillUsageRow } from '../types';
+import { useSkillsCatalog } from '../hooks/use-skills-catalog';
+import type { SkillInfo, SkillProposal } from '../types';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
   AlertDialog,
@@ -31,62 +32,28 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
-import FolderPicker from './FolderPicker';
+import SkillImportButton from './SkillImportButton';
 
 const SOURCE_LABEL: Record<SkillInfo['source'], string> = { builtin: '内置', pack: '技能包', user: '用户', project: '项目' };
 
+function descriptionFor(workspaceName?: string): string {
+  return workspaceName ? `项目 ${workspaceName} 可用的技能，以及全局已安装技能。` : '管理 Agent 可读取的指南、技能包和项目技能。';
+}
+
 export default function SkillsView({ workspaceId, workspaceName }: { workspaceId?: string; workspaceName?: string }) {
-  const [installed, setInstalled] = useState<SkillInfo[]>([]);
-  const [market, setMarket] = useState<{ name: string; description: string }[]>([]);
+  const { installed, market, lock, lockValidation, usage, proposals, loading, error, load } = useSkillsCatalog(workspaceId);
   const [selected, setSelected] = useState<SkillInfo | null>(null);
   const [guide, setGuide] = useState<string | null>(null);
   const [guideError, setGuideError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [importOpen, setImportOpen] = useState(false);
-  const [lock, setLock] = useState<LockSkill[]>([]);
-  const [lockValidation, setLockValidation] = useState<LockValidation | null>(null);
-  const [usage, setUsage] = useState<Record<string, SkillUsageRow>>({});
-  const [proposals, setProposals] = useState<SkillProposal[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ text: string; onOk: () => void } | null>(null);
   const guideRequest = useRef(0);
-  const loadRequest = useRef(0);
-  const load = async () => {
-    const requestId = ++loadRequest.current;
-    try {
-      const [result, locked, used, evolved] = await Promise.all([
-        skillsApi.list(workspaceId),
-        skillsApi.lock(workspaceId).catch(() => ({ file: null, count: 0, skills: [] as LockSkill[], validation: undefined })),
-        skillsApi.usage().catch(() => ({ usage: {} as Record<string, SkillUsageRow> })),
-        evolveApi.list().catch(() => ({ proposals: [] as SkillProposal[] })),
-      ]);
-      if (requestId !== loadRequest.current) return;
-      setInstalled(result.installed);
-      setMarket(result.market);
-      setLock(locked.skills ?? []);
-      setLockValidation(locked.validation ?? null);
-      setUsage(used.usage ?? {});
-      setProposals((evolved.proposals ?? []).filter((proposal) => proposal.status === 'pending'));
-      setError(null);
-    } catch (err) {
-      if (requestId !== loadRequest.current) return;
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      if (requestId === loadRequest.current) setLoading(false);
-    }
-  };
   useEffect(() => {
-    setLoading(true);
     setSelected(null);
     setGuide(null);
     setGuideError(null);
     guideRequest.current++;
-    void load();
-    return () => {
-      loadRequest.current++;
-    };
   }, [workspaceId]);
   const run = async (key: string, action: () => Promise<void>) => {
     if (busy) return;
@@ -150,22 +117,21 @@ export default function SkillsView({ workspaceId, workspaceName }: { workspaceId
         <div>
           <p className="text-[11px] tracking-[0.06em] text-muted-foreground">扩展</p>
           <h1 className="mt-0.5 text-2xl font-semibold tracking-[-0.02em]">技能系统</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {workspaceName ? `项目 ${workspaceName} 可用的技能，以及全局已安装技能。` : '管理 Agent 可读取的指南、技能包和项目技能。'}
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">{descriptionFor(workspaceName)}</p>
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="secondary">已安装 {installed.length}</Badge>
-          <Button variant="outline" disabled={busy !== null} onClick={() => setImportOpen(true)}>导入技能文件夹</Button>
+          <SkillImportButton
+            disabled={busy !== null}
+            onImport={(path) => {
+              void run('import', async () => {
+                const { name } = await skillsApi.importFolder(path);
+                toast.success(`已导入 ${name}`);
+              });
+            }}
+          />
         </div>
       </header>
-      {importOpen && <FolderPicker allowAnyFolder showHidden onClose={() => setImportOpen(false)} onSelect={(path) => {
-        setImportOpen(false);
-        void run('import', async () => {
-          const { name } = await skillsApi.importFolder(path);
-          toast.success(`已导入 ${name}`);
-        });
-      }} />}
       <Input
         className="max-w-sm"
         aria-label="搜索技能"

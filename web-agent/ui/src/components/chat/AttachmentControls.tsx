@@ -160,7 +160,12 @@ export default function AttachmentControls({ composer }: { composer: ChatCompose
           {composer.uploading ? <Spinner /> : <Paperclip className="text-muted-foreground" />}
           添加文件
         </Button>
-        <WorkspacePicker key={composer.sessionKey} session={composer.sessionKey} disabled={full || !composer.sessionKey} onPick={composer.addMaterial} />
+        <WorkspacePicker
+          key={composer.sessionKey}
+          session={composer.sessionKey}
+          disabled={full || !composer.sessionKey}
+          onPick={composer.addMaterial}
+        />
         <span className="pl-1.5 text-[12px] text-muted-foreground">可拖入文件 · 单个 ≤20 MB · 最多 10 个</span>
       </div>
       {composer.materials.length > 0 && (

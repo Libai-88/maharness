@@ -20,18 +20,34 @@ export * from '../http/chat-service';
 import type { Request } from 'express';
 import { tenantSandboxRoot } from '../tenant-workspace';
 import { tenantIdOf, type RouteDeps } from '../http/scope';
+import { assessWorkspaceRoot } from './workspaces';
+
+/** 所有经 query 进入文件/git/materials 的工作区都必须过同一套根判定。
+ *  修复前入库的危险会话（如 session.workspace=C:\）不能借 ?session= 绕过 /switch 的复检。 */
+function assertWorkspaceRoot(path: string): string {
+  const verdict = assessWorkspaceRoot(path);
+  if (!verdict.ok) throw new Error(verdict.message);
+  return path;
+}
 
 export function requestWorkspace(req: Request, { kernel, store }: RouteDeps): string {
   const tenant = tenantIdOf(req);
+  const fallback = tenantSandboxRoot(kernel.config.get<string>('sandboxRoot', kernel.rootDir), tenant);
   if (typeof req.query.session === 'string') {
     const session = store.getSession(req.query.session, tenant);
     if (!session) throw new Error('会话不存在');
-    return session.workspace ?? tenantSandboxRoot(kernel.config.get<string>('sandboxRoot', kernel.rootDir), tenant);
+    // 优先用稳定身份解析：项目目录被移动/改名后，旧 workspace 路径会失效，workspaceId 仍指向同一项目。
+    if (session.workspaceId) {
+      const project = store.listWorkspaces().find((entry) => entry.id === session.workspaceId);
+      if (project) return tenantSandboxRoot(assertWorkspaceRoot(project.path), tenant);
+    }
+    return assertWorkspaceRoot(session.workspace ?? fallback);
   }
   if (typeof req.query.workspaceId === 'string') {
     const project = store.listWorkspaces().find((entry) => entry.id === req.query.workspaceId);
     if (!project) throw new Error('项目不存在');
+    assertWorkspaceRoot(project.path);
     return tenantSandboxRoot(project.path, tenant);
   }
-  return tenantSandboxRoot(kernel.config.get<string>('sandboxRoot', kernel.rootDir), tenant);
+  return assertWorkspaceRoot(fallback);
 }

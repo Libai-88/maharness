@@ -4,7 +4,7 @@
  * 这里只放与 React 无关的东西：URL 视图映射、主题/品牌持久化、模型 id 解析、
  * 提示音、次要视图预取。App.tsx 只保留状态协调与流式处理，两者互不反向依赖。
  */
-import type { MainTab } from './components/Sidebar';
+import type { MainTab } from './components/sidebar-tabs';
 
 /** 切到后台时的消息提醒：标题角标 + 一声轻响（像微信的消息音） */
 let audioCtxRef: AudioContext | null = null;
