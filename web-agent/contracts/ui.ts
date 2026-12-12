@@ -27,6 +27,27 @@ export const VIEW_MAX_DEPTH = 6;
 /** 接受子节点的组件。其余组件均为叶节点。 */
 export const VIEW_CONTAINER_COMPONENTS = ['Stack', 'Grid', 'Card', 'Tabs'] as const;
 
+/** 前后端唯一组件白名单：服务端校验与前端目录都从这里取，禁止再维护第二份。 */
+export const VIEW_COMPONENT_NAMES = [
+  ...VIEW_CONTAINER_COMPONENTS,
+  'Text',
+  'List',
+  'KeyValue',
+  'Metric',
+  'Badge',
+  'Table',
+  'Timeline',
+  'Chart',
+  'Progress',
+  'Diff',
+  'Media',
+  'FileTree',
+  'SourceList',
+  'Button',
+  'Form',
+  'Callout',
+] as const;
+
 /** 可格式化的展示类型；不参与数据语义，只影响显示。 */
 export type ViewFormat = 'percent' | 'currency' | 'number' | 'date';
 

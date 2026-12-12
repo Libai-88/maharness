@@ -5,33 +5,9 @@
  * 这里只描述「名字 + 允许的 props + 子节点约束」，具体渲染在 registry/。
  */
 
-export const COMPONENT_NAMES = [
-  // 布局 4
-  'Stack',
-  'Grid',
-  'Card',
-  'Tabs',
-  // 数据 7
-  'Text',
-  'List',
-  'KeyValue',
-  'Metric',
-  'Badge',
-  'Table',
-  'Timeline',
-  // 视觉 4
-  'Chart',
-  'Progress',
-  'Diff',
-  'Media',
-  // 文件 / 来源 2
-  'FileTree',
-  'SourceList',
-  // 动作 3
-  'Button',
-  'Form',
-  'Callout',
-] as const;
+import { VIEW_COMPONENT_NAMES } from '../generated/ui';
+
+export const COMPONENT_NAMES = VIEW_COMPONENT_NAMES;
 
 export type ComponentName = (typeof COMPONENT_NAMES)[number];
 

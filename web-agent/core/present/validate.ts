@@ -6,6 +6,7 @@
  */
 import type { ViewAction, ViewPayload, ViewValue } from '../../contracts/ui';
 import {
+  VIEW_COMPONENT_NAMES,
   VIEW_CONTAINER_COMPONENTS,
   VIEW_MAX_ACTIONS,
   VIEW_MAX_DEPTH,
@@ -15,25 +16,7 @@ import {
   VIEW_SCHEMA_VERSION,
 } from '../../contracts/ui';
 
-const COMPONENTS = new Set([
-  ...VIEW_CONTAINER_COMPONENTS,
-  'Text',
-  'List',
-  'KeyValue',
-  'Metric',
-  'Badge',
-  'Table',
-  'Timeline',
-  'Chart',
-  'Progress',
-  'Diff',
-  'Media',
-  'FileTree',
-  'SourceList',
-  'Button',
-  'Form',
-  'Callout',
-]);
+const COMPONENTS = new Set<string>(VIEW_COMPONENT_NAMES);
 const CONTAINERS = new Set<string>(VIEW_CONTAINER_COMPONENTS);
 
 const ACTION_KINDS = new Set(['prompt', 'open', 'copy', 'export']);

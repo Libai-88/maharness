@@ -201,6 +201,10 @@ const presentViewDefinition: Omit<ToolDef, 'handler'> = {
   },
 };
 
-export function createPresentViewTool(): ToolDef {
-  return { ...presentViewDefinition, handler: handlePresentView };
+export function createPresentViewTool(resident = false): ToolDef {
+  return {
+    ...presentViewDefinition,
+    discovery: resident ? { ...presentViewDefinition.discovery, onDemand: false, initial: true } : presentViewDefinition.discovery,
+    handler: handlePresentView,
+  };
 }

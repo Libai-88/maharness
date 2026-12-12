@@ -51,6 +51,20 @@ test('模型面 schema 保持在 250 token 以内', () => {
   assert.ok(tokens <= 250, `present_view schema 为 ${tokens} token，超出 250 预算`);
 });
 
+test('resident 开关只改暴露方式：默认发现式，常驻时首轮可见', () => {
+  const discovered = createPresentViewTool();
+  assert.equal(discovered.discovery?.onDemand, true);
+  assert.equal(discovered.discovery?.initial, false);
+
+  const resident = createPresentViewTool(true);
+  assert.equal(resident.discovery?.onDemand, false);
+  assert.equal(resident.discovery?.initial, true);
+  const tokens = estimateTokens(
+    JSON.stringify({ name: resident.name, description: resident.description, parameters: resident.parameters }),
+  );
+  assert.ok(tokens <= 250, `常驻版 schema 仍应 ≤250 token，实际 ${tokens}`);
+});
+
 test('catalog 返回版式说明，不生成视图', async () => {
   const result = await render({ action: 'catalog' });
   assert.equal(result.ok, true);

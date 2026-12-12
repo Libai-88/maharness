@@ -235,9 +235,9 @@ export default {
       embedding: () => embeddingService ?? undefined,
     };
     ctx.register({ kind: 'service', service: { id: 'provider-gateway', instance: providerGateway } });
-
-    for (const tool of [createResultTool(), createPresentViewTool()]) ctx.register({ kind: 'tool', tool });
-
+    // C-lite 常驻实验：默认仍走 P0 的发现式（0 常驻）；显式打开才把 present_view 放进首轮工具面。
+    const presentResident = ctx.kernel.config.get<boolean>('present_view.resident', process.env.PRESENT_VIEW_RESIDENT === '1') === true;
+    for (const tool of [createResultTool(), createPresentViewTool(presentResident)]) ctx.register({ kind: 'tool', tool });
     ctx.logger.info(
       providers.length
         ? `已加载 Provider: ${providers.map((p) => `${p.label}(${p.defaultModel})`).join(', ')}`
