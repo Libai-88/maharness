@@ -1,8 +1,8 @@
 # P5 方案：MCP 客户端与 Store 启动层架构拆分（2026-12-13）
 
-> 状态：执行中。P5.1、P5.2 已提交；P5.3/P5.4 未开工。  
+> 状态：执行中。P5.1-P5.3 已提交；P5.4 未开工。  
 > 范围：仅 Windows 本机开发与验证，不引入 Linux 路径/CI。  
-> 证据基线：`maharness` 分支 HEAD `c61f9d8`（P5.2 后），工作区仅余本文档变更。  
+> 证据基线：`maharness` 分支 HEAD `970fd44`（P5.3 后），工作区仅余本文档变更。  
 > 关联复盘：`plan/optimization-review-2026-12-12.md` 8.12；P1-P4 已完成。
 
 ## 1. 结论先行
@@ -375,8 +375,20 @@ git diff --check
 - 验证：`typecheck`、`lint`、`check:boundaries`、`check:complexity` 全部通过；MCP 全部 52 项测试通过。
 - 提交：`c61f9d8 refactor(mcp): extract stdio http transports and tool adapter`（9 文件，736 insertions / 687 deletions）。
 
+### P5.3 MCP 运行时与管理工具（已完成）
+
+- `index.ts` 从 1,023 行降到 59 行，只保留插件对象与兼容 re-export；`onLoad` 缩到 3 行，委托 `McpRuntime.start()`。
+- 新建 `runtime-types.ts`（35 行）定义 `McpRuntimeHost`；`runtime.ts`（324 行）承接连接表、限流/熔断/OAuth 表、sampling、刷新、启动/卸载清理与 persona。
+- 管理工具按注册顺序拆到 `admin/read-tools.ts`（5 个只读工具，243 行）、`admin/manage-tools.ts`（重连 + 4 个 OAuth 工具，251 行）、`admin/registry-tools.ts`（registry 搜索/安装，176 行）。
+- 与原方案偏差：`manage-tools.ts` 首次落盘 427 行、超过 400 行文件门禁，因此把 registry 两个工具单独拆到 `registry-tools.ts`；调用顺序仍是 read → manage → registry → persona → endpoint。
+- 新建 `server-endpoint.ts`（65 行）承接可选 `/api/plugins/mcp/rpc`，`createRpcRouter` 与 `invokeRpcTool` 分开，Trace/ToolContext 语义不变。
+- 新建 `sdk.ts` 作为 MCP 对 core-sdk 的唯一进口面。拆分后 `runtime.ts` 与 `stdio-connection.ts` 曾各自 import core-sdk，使框架审计的 core-sdk 依赖文件数从 34 升到 35；收口到 `sdk.ts` 后恢复为 34。
+- 新增 `tests/plugin-lifecycle.spec.ts`：真实 `loadAll` → 校验 12 个 `mcp_*` 工具顺序、`mcp-rules` persona、`mcp_status` 空配置形状、readonly principal 拒绝重连；再 `reload('mcp')` 校验工具与 persona 无残留。
+- 修复工具契约测试：`kernel/tests/plugin-tool-contract.spec.ts` 原来只扫 `core/*/index.ts`，拆分后漏掉子目录工具；改为递归扫描插件源码（跳过 tests/spec/快照），继续强制 `sideEffect`、`contentTrust`、`timeoutMs`、`outputSchema`。
+- 验证：MCP 53 项通过；全量 `npm test` 1,674 项（1,672 通过 / 2 跳过 / 0 失败）；`npm run check:quality` 全通过。
+- 提交：`970fd44 refactor(mcp): extract runtime and admin tools`（11 文件，1,243 insertions / 997 deletions）。
+
 ### 下一步
 
-- P5.3：把 `index.ts` 剩余 933 行 `onLoad` 拆到 `runtime-types.ts`、`runtime.ts`、`admin/read-tools.ts`、`admin/manage-tools.ts`、`server-endpoint.ts`；12 个 `mcp_*` 工具契约、`mcp-rules` persona、可选 RPC 端点保持不变。
 - P5.4：拆 `server/db.ts` 启动/迁移/备份到 `server/store/sqlite/bootstrap.ts`、`baseline-schema.ts`、`backup.ts`；schema 仍为 v24，不改迁移文件。
-- P5.3/P5.4 完成后再跑全量 `npm test` 与 `npm run check:quality`，统一推送 P5.1-P5.4。
+- P5.4 完成后跑 `server/tests/db.spec.ts`、全量 `npm test` 与 `npm run check:quality`，再统一推送 P5.1-P5.4。
