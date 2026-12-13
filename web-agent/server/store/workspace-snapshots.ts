@@ -32,10 +32,12 @@ import { MergeLimiter, mergeSnapshotText } from './workspace-snapshot-merge';
 import { MergeBufferCache, RewindPlanCache, rewindPlanKey, snapshotFingerprint } from './workspace-snapshot-cache';
 import { pruneOldRuns, pruneSnapshotTurns } from './workspace-snapshot-prune';
 import { stageChanges } from './workspace-snapshot-stage';
+import { listSnapshotTurns } from './workspace-snapshot-list';
 import type { StagedChange } from './workspace-snapshot-model';
 import {
   manifestFiles,
   readJson,
+  rewindSummary,
   SCHEMA_VERSION,
   SnapshotConflictError,
   SnapshotLayout,
@@ -45,7 +47,6 @@ import {
   type RewindPlan,
   type RewindResult,
   type SnapshotManifest,
-  type SnapshotTurn,
   type SnapshotTurnList,
   type WorkspaceSnapshotOptions,
 } from './workspace-snapshot-types';
@@ -54,6 +55,19 @@ export { SnapshotConflictError, type RewindPlan } from './workspace-snapshot-typ
 
 function hashBytes(data: Buffer): string {
   return createHash('sha256').update(data).digest('hex');
+}
+
+/** 优先硬链接旧快照，失败或没有旧快照时复制当前文件。 */
+function linkOrCopyStartFile(source: string, target: string, oldFile: string | undefined): void {
+  if (oldFile && existsSync(oldFile)) {
+    try {
+      linkSync(oldFile, target);
+      return;
+    } catch {
+      /* 硬链接失败时回退复制 */
+    }
+  }
+  copyFileSync(source, target);
 }
 
 /** 计划观察到的当前状态是否仍成立；undefined 表示计划时该路径不存在。 */
@@ -86,6 +100,13 @@ export class WorkspaceSnapshots {
       if (this.locks.get(runId) === tail) this.locks.delete(runId);
     });
     return next;
+  }
+
+  /** 禁用或快照缺失时直接返回 undefined，避免无意义地索引整个工作区。 */
+  private readyIndex(runId: string, turn: number, workspace: string): SnapshotIndex | undefined {
+    if (this.layout.meta(runId)?.disabled) return undefined;
+    if (!existsSync(join(this.layout.turnDir(runId, turn), 'start.json'))) return undefined;
+    return indexWorkspace(workspace, this.layout.indexOptions);
   }
 
   /** 轮次第一次写工具前调用；重复调用幂等。临时失败只记 lastError，下一轮重试。 */
@@ -133,15 +154,7 @@ export class WorkspaceSnapshots {
       mkdirSync(dirname(target), { recursive: true });
       const old = priorFiles.get(entry.path);
       const oldFile = prior && old?.hash === entry.hash ? snapshotFile(prior.dir, entry.path) : undefined;
-      if (oldFile && existsSync(oldFile)) {
-        try {
-          linkSync(oldFile, target);
-        } catch {
-          copyFileSync(resolveInSandbox(workspace, entry.path), target);
-        }
-      } else {
-        copyFileSync(resolveInSandbox(workspace, entry.path), target);
-      }
+      linkOrCopyStartFile(resolveInSandbox(workspace, entry.path), target, oldFile);
       files.push(entry);
       bytes += entry.size;
       if (bytes > this.layout.config.maxRunBytes) {
@@ -163,8 +176,9 @@ export class WorkspaceSnapshots {
     };
     writeJson(join(dir, 'start.json'), manifest);
     this.layout.saveMeta(runId, { schemaVersion: SCHEMA_VERSION, workspace, files: index.files.size, bytes });
-    pruneSnapshotTurns(this.layout, runId, turn);
-    this.layout.gcBlobs(runId);
+    const pruned = pruneSnapshotTurns(this.layout, runId, turn);
+    this.layout.cleanBlobTemps(runId);
+    if (pruned > 0 || turn % 20 === 0) this.layout.gcBlobs(runId);
   }
 
   /** checkpoint 落盘前调用；没有 start 或已经写过 end 时幂等。 */
@@ -184,7 +198,7 @@ export class WorkspaceSnapshots {
     if (!existsSync(join(dir, 'start.json')) || existsSync(join(dir, 'end.json'))) return;
     const index = indexWorkspace(workspace, this.layout.indexOptions);
     const start = this.layout.readManifest(join(dir, 'start.json'), 'start');
-    if (start) this.storeChangedBlobs(runId, start, index.files, workspace);
+    const changedFiles = start ? this.storeChangedBlobs(runId, start, index.files, workspace) : undefined;
     const manifest: SnapshotManifest = {
       schemaVersion: SCHEMA_VERSION,
       runId,
@@ -194,15 +208,17 @@ export class WorkspaceSnapshots {
       workspace,
       complete: !index.truncated,
       files: [...index.files.values()],
+      ...(changedFiles === undefined ? {} : { changedFiles }),
       skipped: index.skipped,
     };
     writeJson(join(dir, 'end.json'), manifest);
   }
 
   /** 只保存本轮变化的文件内容；行级合并需要 end 侧基线，未变化文件可由相邻 start 提供。 */
-  private storeChangedBlobs(runId: string, start: SnapshotManifest, current: Map<string, SnapshotEntry>, workspace: string): void {
+  private storeChangedBlobs(runId: string, start: SnapshotManifest, current: Map<string, SnapshotEntry>, workspace: string): number {
     let budget = this.layout.config.maxBlobBytes - this.layout.blobBytes(runId);
-    for (const change of diffIndexes(manifestFiles(start), current)) {
+    const changes = diffIndexes(manifestFiles(start), current);
+    for (const change of changes) {
       if (!change.after || budget <= 0) continue;
       try {
         const data = readFileSync(resolveInSandbox(workspace, change.after.path));
@@ -212,12 +228,14 @@ export class WorkspaceSnapshots {
         /* 单个文件读失败只降低可合并性，不阻断 checkpoint */
       }
     }
+    return changes.length;
   }
 
   /** 读取回滚预览；不写任何文件。 */
   plan(runId: string, turn: number, workspace: string): Promise<RewindPlan> {
     return this.lock(runId, async () => {
-      const current = indexWorkspace(workspace, this.layout.indexOptions);
+      const current = this.readyIndex(runId, turn, workspace);
+      if (!current) return this.planSync(runId, turn, workspace);
       const merged = new MergeBufferCache();
       const plan = await this.planSync(runId, turn, workspace, current, (change, data) => merged.remember(change, data));
       this.planCache.set(rewindPlanKey(runId, turn, workspace), plan, snapshotFingerprint(current), merged);
@@ -235,10 +253,8 @@ export class WorkspaceSnapshots {
   }
 
   private async applySync(runId: string, turn: number, workspace: string): Promise<RewindResult> {
-    const current = indexWorkspace(workspace, this.layout.indexOptions);
-    const cached = this.layout.meta(runId)?.disabled
-      ? undefined
-      : this.planCache.take(rewindPlanKey(runId, turn, workspace), snapshotFingerprint(current));
+    const current = this.readyIndex(runId, turn, workspace);
+    const cached = current ? this.planCache.take(rewindPlanKey(runId, turn, workspace), snapshotFingerprint(current)) : undefined;
     const merged = cached?.merged ?? new MergeBufferCache();
     const plan = cached
       ? cached.plan
@@ -254,11 +270,9 @@ export class WorkspaceSnapshots {
       this.rollbackChanges(applied, staged);
       throw error;
     }
-    const restored = plan.changes.filter((item) => item.action === 'restore').length;
-    const deleted = plan.changes.filter((item) => item.action === 'delete').length;
-    const mergedCount = plan.changes.filter((item) => item.mode === 'merge').length;
-    writeJson(join(this.layout.runDir(runId), 'rewind.json'), { turn, at: Date.now(), restored, deleted, merged: mergedCount });
-    return { ...plan, restored, deleted, merged: mergedCount };
+    const summary = rewindSummary(plan.changes);
+    writeJson(join(this.layout.runDir(runId), 'rewind.json'), { turn, at: Date.now(), ...summary });
+    return { ...plan, ...summary };
   }
 
   private async stageChange(
@@ -352,38 +366,9 @@ export class WorkspaceSnapshots {
 
   /** 读取 UI 所需的轮次摘要；不回读文件内容。 */
   list(runId: string): Promise<SnapshotTurnList> {
-    return this.lock(runId, () => this.listSync(runId));
+    return this.lock(runId, () => listSnapshotTurns(this.layout, runId));
   }
 
-  private listSync(runId: string): SnapshotTurnList {
-    const meta = this.layout.meta(runId);
-    const turns: SnapshotTurn[] = [];
-    for (const turn of this.layout.turnNumbers(runId).sort((a, b) => a - b)) {
-      const dir = this.layout.turnDir(runId, turn);
-      const start = this.layout.readManifest(join(dir, 'start.json'), 'start');
-      if (!start) continue;
-      const end = this.layout.readManifest(join(dir, 'end.json'), 'end');
-      const changed = end ? diffIndexes(manifestFiles(start), manifestFiles(end)).length : 0;
-      const complete = !!end && start.complete && end.complete;
-      turns.push({
-        turn,
-        startedAt: start.createdAt,
-        ...(end ? { endedAt: end.createdAt } : {}),
-        files: start.files.length,
-        changedFiles: changed,
-        complete,
-        restorable: complete && !meta?.disabled,
-        ...(meta?.disabled ? { reason: meta.disabled } : !end ? { reason: '本轮尚未结束，不能回滚' } : {}),
-      });
-    }
-    return {
-      enabled: !meta?.disabled,
-      retentionTurns: this.layout.config.maxTurns,
-      ...(meta?.disabled ? { reason: meta.disabled } : {}),
-      ...(meta?.lastError ? { lastError: meta.lastError, lastErrorAt: meta.lastErrorAt } : {}),
-      turns,
-    };
-  }
   /** 删除一个 run 的全部快照；会话/运行清理调用。 */
   disposeRun(runId: string): Promise<void> {
     return this.lock(runId, () => {

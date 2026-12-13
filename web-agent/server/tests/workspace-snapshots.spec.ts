@@ -68,6 +68,37 @@ test('snapshot blob read rejects corrupt bytes and write repairs them', () => {
   }
 });
 
+test('snapshot rewind falls back to an earlier start manifest when a blob is missing', { skip: !GIT_AVAILABLE }, async () => {
+  const f = fixture();
+  try {
+    const base = 'one\nbase\nthree\nfour\n';
+    const agent = 'one\nagent\nthree\nfour\n';
+    writeFileSync(join(f.workspace, 'a.txt'), base);
+
+    await f.manager.beginTurn('run-merge-fallback', 0, f.workspace);
+    writeFileSync(join(f.workspace, 'a.txt'), agent);
+    await f.manager.endTurn('run-merge-fallback', 0, f.workspace);
+
+    await f.manager.beginTurn('run-merge-fallback', 1, f.workspace);
+    await f.manager.endTurn('run-merge-fallback', 1, f.workspace);
+    rmSync(join(f.root, 'data', 'workspace-snapshots', 'run-merge-fallback', 'blobs'), { recursive: true, force: true });
+
+    writeFileSync(join(f.workspace, 'a.txt'), `${agent}user\n`);
+    const plan = await f.manager.plan('run-merge-fallback', 0, f.workspace);
+    assert.equal(plan.conflicts.length, 0);
+    assert.deepEqual(
+      plan.changes.filter((change) => change.path === 'a.txt').map((change) => change.mode),
+      ['merge'],
+    );
+
+    const result = await f.manager.apply('run-merge-fallback', 0, f.workspace);
+    assert.equal(result.merged, 1);
+    assert.equal(readFileSync(join(f.workspace, 'a.txt'), 'utf8'), 'one\nbase\nthree\nfour\nuser\n');
+  } finally {
+    f.cleanup();
+  }
+});
+
 test('snapshot rewind preserves a case-only Windows rename', { skip: process.platform !== 'win32' }, async () => {
   const f = fixture();
   try {
@@ -189,6 +220,24 @@ test('snapshot rewind cleans staged temps when staging fails midway', async () =
       readdirSync(f.workspace).filter((name) => name.endsWith('.rewind.tmp')),
       [],
     );
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('snapshot plan fails for missing or disabled runs', async () => {
+  const f = fixture();
+  try {
+    const missing = await f.manager.plan('run-missing', 0, f.workspace);
+    assert.equal(missing.complete, false);
+    assert.equal(missing.conflicts[0]?.reason, 'missing-snapshot');
+    await assert.rejects(f.manager.apply('run-missing', 0, f.workspace), SnapshotConflictError);
+
+    const layout = (f.manager as unknown as { layout: SnapshotLayout }).layout;
+    layout.disable('run-disabled', f.workspace, 'test-disabled');
+    const disabled = await f.manager.plan('run-disabled', 0, f.workspace);
+    assert.equal(disabled.complete, false);
+    assert.equal(disabled.conflicts[0]?.reason, 'missing-snapshot');
   } finally {
     f.cleanup();
   }
@@ -397,6 +446,26 @@ test('snapshot index excludes large files and node_modules', async () => {
   }
 });
 
+test('snapshot list reuses the end manifest changed-file count', async () => {
+  const f = fixture();
+  try {
+    await f.manager.beginTurn('run-count', 0, f.workspace);
+    writeFileSync(join(f.workspace, 'a.txt'), 'a1');
+    await f.manager.endTurn('run-count', 0, f.workspace);
+
+    const endFile = join(f.root, 'data', 'workspace-snapshots', 'run-count', 'turn-0000', 'end.json');
+    const end = JSON.parse(readFileSync(endFile, 'utf8')) as { changedFiles?: number };
+    assert.equal(end.changedFiles, 1);
+    assert.equal((await f.manager.list('run-count')).turns[0]?.changedFiles, 1);
+
+    delete end.changedFiles;
+    writeFileSync(endFile, JSON.stringify(end));
+    assert.equal((await f.manager.list('run-count')).turns[0]?.changedFiles, 1);
+  } finally {
+    f.cleanup();
+  }
+});
+
 test('snapshot index excludes sensitive, protected and symlink paths', async () => {
   const f = fixture();
   try {
@@ -508,6 +577,37 @@ test('snapshot retention also garbage-collects unreferenced blobs', async () => 
     const blobs = join(data, 'workspace-snapshots', 'run-gc', 'blobs');
     assert.equal(existsSync(join(blobs, createHash('sha256').update('a1').digest('hex'))), false);
     assert.equal(existsSync(join(blobs, createHash('sha256').update('a3').digest('hex'))), true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('snapshot begin skips full blob gc when no turn was pruned', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'maharness-snap-'));
+  const workspace = join(root, 'workspace');
+  const data = join(root, 'data');
+  mkdirSync(workspace, { recursive: true });
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(workspace, 'a.txt'), 'a0');
+  const manager = new WorkspaceSnapshots({ dataDir: data, projectRoot: workspace, maxTurns: 10 });
+  try {
+    await manager.beginTurn('run-gc-skip', 0, workspace);
+    writeFileSync(join(workspace, 'a.txt'), 'a1');
+    await manager.endTurn('run-gc-skip', 0, workspace);
+    const blobs = join(data, 'workspace-snapshots', 'run-gc-skip', 'blobs');
+    writeFileSync(join(blobs, 'orphan.tmp'), 'temp');
+    const layout = (manager as unknown as { layout: SnapshotLayout }).layout;
+    const original = layout.gcBlobs.bind(layout);
+    let gcCalls = 0;
+    layout.gcBlobs = (runId: string) => {
+      gcCalls++;
+      return original(runId);
+    };
+
+    await manager.beginTurn('run-gc-skip', 1, workspace);
+    assert.equal(gcCalls, 0);
+    assert.equal(existsSync(join(blobs, 'orphan.tmp')), false);
+    assert.equal(existsSync(join(blobs, createHash('sha256').update('a1').digest('hex'))), true);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

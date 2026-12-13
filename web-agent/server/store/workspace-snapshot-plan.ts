@@ -24,6 +24,8 @@ interface RangeItem {
   index: number;
   start: SnapshotManifest;
   end: SnapshotManifest;
+  startFiles: Map<string, SnapshotEntry>;
+  endFiles: Map<string, SnapshotEntry>;
 }
 
 interface Range {
@@ -48,8 +50,8 @@ function entriesByKey(entries: ReadonlyMap<string, SnapshotEntry>): Map<string, 
 
 interface MergeContext {
   runId: string;
-  range: Range;
   baseline: SnapshotManifest;
+  startFiles: ReadonlyMap<string, { turn: number; path: string }>;
 }
 
 export type MergeSink = (change: RewindChange, data: Buffer) => void;
@@ -62,22 +64,17 @@ function baseContent(
 ): { data: Buffer; turn?: number; path: string } | undefined {
   const blob = layout.readBlob(context.runId, entry.hash);
   if (blob) return { data: blob, path: entry.path };
-  for (const item of context.range.items) {
-    const candidate = [...manifestFiles(item.start).values()].find(
-      (value) => pathKey(value.path) === pathKey(entry.path) && value.hash === entry.hash,
-    );
-    if (!candidate) continue;
-    try {
-      return {
-        data: readFileSync(snapshotFile(layout.turnDir(context.runId, item.start.turn), candidate.path)),
-        turn: item.start.turn,
-        path: candidate.path,
-      };
-    } catch {
-      return undefined;
-    }
+  const candidate = context.startFiles.get(`${pathKey(entry.path)}\0${entry.hash}`);
+  if (!candidate) return undefined;
+  try {
+    return {
+      data: readFileSync(snapshotFile(layout.turnDir(context.runId, candidate.turn), candidate.path)),
+      turn: candidate.turn,
+      path: candidate.path,
+    };
+  } catch {
+    return undefined;
   }
-  return undefined;
 }
 
 function failure(runId: string, turn: number, baselineTurn: number, reason: RewindConflict['reason']): RewindPlan {
@@ -95,7 +92,7 @@ function rangeManifests(layout: SnapshotLayout, runId: string, from: number, to:
     const end = layout.readManifest(join(dir, 'end.json'), 'end');
     if (!start || !end) return { items, end: last ?? first ?? emptyManifest(runId, turn), complete: false, conflict: 'missing-snapshot' };
     if (!start.complete || !end.complete) complete = false;
-    items.push({ index: items.length, start, end });
+    items.push({ index: items.length, start, end, startFiles: manifestFiles(start), endFiles: manifestFiles(end) });
     first ??= start;
     last = end;
   }
@@ -105,7 +102,7 @@ function rangeManifests(layout: SnapshotLayout, runId: string, from: number, to:
 function collectTouched(range: Range): Map<string, { path: string; before?: SnapshotEntry; after?: SnapshotEntry }> {
   const touched = new Map<string, { path: string; before?: SnapshotEntry; after?: SnapshotEntry }>();
   for (const item of range.items) {
-    for (const change of diffIndexes(manifestFiles(item.start), manifestFiles(item.end))) {
+    for (const change of diffIndexes(item.startFiles, item.endFiles)) {
       const key = pathKey(change.path);
       const prior = touched.get(key);
       touched.set(key, {
@@ -274,9 +271,9 @@ function buildChangeSlots(
 function collectDrift(range: Range, touched: Set<string>): RewindConflict[] {
   const conflicts: RewindConflict[] = [];
   for (const [index, item] of range.items.entries()) {
-    const drift = index === 0 ? undefined : range.items[index - 1]?.end;
+    const drift = index === 0 ? undefined : range.items[index - 1];
     if (!drift) continue;
-    for (const change of diffIndexes(manifestFiles(drift), manifestFiles(item.start))) {
+    for (const change of diffIndexes(drift.endFiles, item.startFiles)) {
       if (touched.has(pathKey(change.path))) conflicts.push({ path: change.path, reason: 'manual-drift' });
     }
   }
@@ -304,6 +301,17 @@ function prepareRange(layout: SnapshotLayout, runId: string, turn: number): Prep
   const range = rangeManifests(layout, runId, turn, rangeEnd);
   if (range.conflict) return failure(runId, turn, rangeEnd, range.conflict);
   return { range, rangeEnd, baseline };
+}
+
+function startLookup(range: Range): Map<string, { turn: number; path: string }> {
+  const lookup = new Map<string, { turn: number; path: string }>();
+  for (const item of range.items) {
+    for (const entry of item.startFiles.values()) {
+      const key = `${pathKey(entry.path)}\0${entry.hash}`;
+      if (!lookup.has(key)) lookup.set(key, { turn: item.start.turn, path: entry.path });
+    }
+  }
+  return lookup;
 }
 
 /** 生成只读回滚计划；调用方负责在 apply 前再次 plan。 */
@@ -338,8 +346,8 @@ export async function buildRewindPlan(
     touched,
     {
       runId,
-      range,
       baseline: baselineManifest,
+      startFiles: startLookup(range),
     },
     mergeSink,
   );

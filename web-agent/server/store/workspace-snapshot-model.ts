@@ -32,6 +32,8 @@ export interface SnapshotManifest {
   workspace: string;
   complete: boolean;
   files: SnapshotEntry[];
+  /** end 清单缓存 start→end 的路径变更数；旧快照没有该字段。 */
+  changedFiles?: number;
   skipped: SnapshotSkip[];
 }
 

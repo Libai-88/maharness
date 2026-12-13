@@ -8,7 +8,14 @@ import { join, resolve, sep } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { isDeniedReadPath, isProtectedWritePath, resolveInSandbox } from '../../kernel/sandbox';
 import type { SnapshotEntry, SnapshotIndexOptions } from './snapshot-index';
-import type { RunMeta, SnapshotConfig, SnapshotManifest, WorkspaceSnapshotOptions } from './workspace-snapshot-model';
+import type {
+  RewindChange,
+  RewindResult,
+  RunMeta,
+  SnapshotConfig,
+  SnapshotManifest,
+  WorkspaceSnapshotOptions,
+} from './workspace-snapshot-model';
 
 export type {
   RewindChange,
@@ -37,6 +44,19 @@ function clampMergeConcurrency(value: number | undefined): number {
   const requested = value ?? DEFAULT_MAX_MERGE_CONCURRENCY;
   const normalized = Number.isFinite(requested) ? Math.floor(requested) : DEFAULT_MAX_MERGE_CONCURRENCY;
   return Math.max(1, Math.min(MAX_MERGE_CONCURRENCY, normalized));
+}
+
+/** 一次遍历统计回滚结果，避免 apply 对 changes 重复 filter。 */
+export function rewindSummary(changes: readonly RewindChange[]): Pick<RewindResult, 'restored' | 'deleted' | 'merged'> {
+  let restored = 0;
+  let deleted = 0;
+  let merged = 0;
+  for (const change of changes) {
+    if (change.action === 'restore') restored++;
+    else deleted++;
+    if (change.mode === 'merge') merged++;
+  }
+  return { restored, deleted, merged };
 }
 
 function safeRunId(runId: string): string {
@@ -197,6 +217,21 @@ export class SnapshotLayout {
         removed++;
       } catch {
         /* 单个清理失败不阻断新快照 */
+      }
+    }
+    return removed;
+  }
+
+  /** 只清理 blob 临时文件，避免每轮都解析全部 manifest。 */
+  cleanBlobTemps(runId: string): number {
+    let removed = 0;
+    for (const name of this.blobNames(runId)) {
+      if (/^[a-f0-9]{64}$/.test(name)) continue;
+      try {
+        rmSync(join(this.runDir(runId), 'blobs', name), { force: true });
+        removed++;
+      } catch {
+        /* 单个临时文件清理失败不阻断新快照 */
       }
     }
     return removed;
