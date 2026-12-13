@@ -376,26 +376,40 @@
 - `npm run typecheck`、`npm run ui:typecheck`、`npm run check:complexity` 通过；`check:complexity` 519 个文件、166 个基线超标文件，无新增超标。
 - `npm run check:quality` 通过（lint/typecheck/boundaries/complexity/framework/contracts/coverage）；lint 仍报告仓库既有警告，无新增超基线。
 
-## P3-2 受控并发合并预研（仅基准，未落生产代码）
+## P3-2 受控并发合并（已实装）
 
-- 环境：Windows 本机，Node v22.23.2，16 个逻辑 CPU，Git 子进程。
-- 样本：每个文件 1000 行 × 20 文件、500 行 × 50 文件；每个文件均有一个非重叠用户改动，全部应成功合并；每档跑 2 次取平均。
-- 基准结果（总耗时 / 单文件摊薄）：
+### 实现
 
-| 并发度 | 20×1000 行 | 50×500 行 |
-| --- | --- | --- |
-| 串行 `spawnSync`（现状） | 2161ms / 108ms | 5293ms / 106ms |
-| 异步池 1 | 2133ms / 107ms | 5353ms / 107ms |
-| 异步池 2 | 1119ms / 56ms | 2760ms / 55ms |
-| 异步池 4 | 622ms / 31ms | 1551ms / 31ms |
-| 异步池 8 | 465ms / 23ms | 972ms / 19ms |
-| 异步池 16 | 440ms / 22ms | 950ms / 19ms |
+- 新增 `files.undo.mergeConcurrency`，默认 **4**，`SnapshotLayout` 钳制在 `1..8`；服务端路由从 `kernel.config` 读取并传入快照管理器。
+- `workspace-snapshot-merge.ts` 新增进程内 `MergeLimiter`（排队、活动数、成功/失败均释放槽位），`mergeSnapshotText` 改为异步 `spawn`，保留 4MB 文本上限、5s 超时、`windowsHide`、stderr drain、超时/超量 kill 和临时目录清理。
+- `buildRewindPlan`、`tryMerge`、`collectChanges` 异步化；`collectChanges` 拆出 `buildChangeSlots`，合并候选通过 limiter 并发探测，结果按原索引组装，保证计划顺序确定。
+- `applySync` 先异步预检，再并发 staging（`Promise.allSettled`），最后串行 commit；任一 staging 失败会清理已暂存临时文件并整次拒绝，不进入 commit。commit 前哈希复验和失败回滚语义不变。
+- `pruneOlderThan` 的实现移入 `workspace-snapshot-prune.ts`，主类只保留委托，避免文件行数超限。
+- `MergeLimiter` 由每个 `WorkspaceSnapshots` 实例持有；当前 server 只有一个实例，等价于进程内共享。若未来一个进程创建多个 manager，需要再改成模块级单例。
 
-- 结论：
-  - 并发收益主要来自隐藏 Git 进程启动等待；1→2 约 1.9×，1→4 约 3.4×，1→8 约 5.4×，8→16 基本饱和。
-  - 所有档位 `merged` 计数与预期一致，说明并发调用本身不会改变 `git merge-file` 的冲突判定。
-  - 生产可用并发度建议默认 **4**，配置上限 8；需要全局信号量而不是仅按 run 限流，避免多个 run 同时回滚时进程数叠加。
-  - 只并行“合并候选文件的探测/暂存”，**不并行 commit**；失败仍按整次拒绝处理，保留现有 5s 单文件超时和 4MB 文本上限。
-  - 该改动会把 `buildRewindPlan` / `stageMerge` 改为异步路径，涉及计划和测试链；本轮只完成基准，不直接改生产代码。
+### 实际基准（真实 manager 路径，非模拟）
+
+环境：Windows 本机，Node v22.23.2，16 逻辑 CPU；`plan` 和 `apply` 均走真实快照代码。`apply` 内部会再次 plan，因此 total 含两次计划。
+
+| 样本 | 并发 | plan | apply | total |
+| --- | --- | --- | --- | --- |
+| 20 文件 × 1000 行 | 1 | 2422ms | 4699ms | 7121ms |
+| 20 文件 × 1000 行 | 4 | 650ms | 1401ms | 2052ms |
+| 20 文件 × 1000 行 | 8 | 515ms | 1149ms | 1663ms |
+| 50 文件 × 500 行 | 1 | 5358ms | 13050ms | 18408ms |
+| 50 文件 × 500 行 | 4 | 1531ms | 3044ms | 4575ms |
+| 50 文件 × 500 行 | 8 | 1027ms | 2127ms | 3154ms |
+
+- 20×1000：并发 4 相对串行约 **3.5×**，并发 8 约 **4.3×**。
+- 50×500：并发 4 相对串行约 **4.0×**，并发 8 约 **5.8×**。
+- 所有样本 `merged` 与预期一致，冲突判定不受并发影响；8 档仍优于 4 档，但收益递减，默认 4 更稳妥。
+
+### 验证
+
+- scoped：`workspace-snapshot-merge.spec.ts` + `workspace-snapshots.spec.ts` + `run-files.spec.ts` 共 **32 项通过**。
+- 新增覆盖：limiter 并发上限/队列排空、rejection 后释放槽位、异步合并非重叠改动、多文件并发合并、配置钳制、stage 中途失败清理临时文件。
+- 全量 `npm test`：**1,725 项，1,723 通过 / 2 跳过 / 0 失败**。
+- `npm run check:quality` 通过；`check:complexity` 519 个文件、166 个基线超标文件，无新增超标。
+- `npm run ui:typecheck` 通过。
 
 
