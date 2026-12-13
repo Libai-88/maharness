@@ -6,7 +6,7 @@
  *  - https remote：只接受 https URL（本机调试可显式 allowPrivate）。
  * 条目里的 env/headers/命令模板不直接落地，避免 registry 注入本地命令。
  */
-import type { ServerCfg } from './index';
+import type { ServerCfg } from './protocol';
 
 export interface RegistryPackage {
   registryType?: string;
