@@ -449,4 +449,50 @@
 - staging 快速失败只保证不再调度新文件；已经进入 `git merge-file` 的在途任务会自然结束或在下一次检查时跳过，不强制 kill Git 子进程。
 - dry-run 后快照目录被 prune/删除、但工作区指纹仍匹配的边界场景，当前依赖 staging 读取快照失败后整次拒绝；尚未单独补该场景测试。
 
+## 下一轮 P1-P4（2026-12-13，已实装）
+
+### P1 多轮 manifest 索引复用
+
+- `RangeItem` 现在在 `rangeManifests()` 中一次性保存 `startFiles` / `endFiles`，`collectTouched()`、`collectDrift()` 不再反复 `manifestFiles()`。
+- 新增 `startLookup(range)`，按 `pathKey + hash` 建一次表；`baseContent()` 在 blob 缺失时从该表取最早匹配的 start 镜像，不再对每个 merge 候选遍历所有轮次和文件。
+- 保持原语义：仍优先读 blob；fallback 仍取 range 内最早出现的 start 文件；Windows 大小写路径仍按同一键匹配。
+- 新增测试：两个轮次、删除 blob 后用户追加一行的合回滚，验证 fallback 仍能生成 `mode: 'merge'` 并得到预期内容。
+
+### P2 快照 GC 扫描降温
+
+- `pruneSnapshotTurns()` 现在返回实际删除的轮次数；`beginTurnSync()` 只在确实删轮、或每 20 轮时执行完整 `gcBlobs()`，其余轮次只执行 `cleanBlobTemps()` 的轻量临时文件清理。
+- 新增 `SnapshotLayout.cleanBlobTemps()`，只 `readdir` blob 目录并删除非 64 位 hash 的临时文件，不解析 manifest。
+- 保留完整 GC 的兜底：轮次删除、周期清理仍会回收孤儿 blob；`endTurn` 的 blob 预算统计不变。
+- 新增测试：没有删除轮次时 `gcBlobs` 不被调用，但临时 blob 文件会被清理，已引用 blob 保留。
+
+### P3 file-turns 复用变更数量
+
+- `SnapshotManifest` 增加可选 `changedFiles`；`endTurn` 在 `storeChangedBlobs()` 已计算 diff 的基础上写入变更数。
+- 新增 `workspace-snapshot-list.ts`，`listSnapshotTurns()` 优先读取 `end.changedFiles`，旧快照没有该字段时回退到原 `diffIndexes(...).length`。
+- 主类 `WorkspaceSnapshots` 的 `listSync` 移出，主文件从 400 行降到 385 行，为后续维护留出复杂度余量。
+- 新增测试：新 manifest 写入 `changedFiles: 1`；删除该字段模拟旧快照后，列表仍能回退得到 1。
+
+### P4 快照失败快路径与汇总精简
+
+- 新增 `readyIndex()`：禁用 run 或缺少 `start.json` 时直接返回 `undefined`，`plan()` / `applySync()` 不再先全量索引工作区；随后走 `planSync()` 的失败分支。
+- 新增 `rewindSummary()`：一次遍历 `plan.changes` 统计 restore/delete/merge，替换 apply 内三次 filter。
+- 抽出 `linkOrCopyStartFile()`，保持硬链接优先、失败回退复制的语义，同时把 `beginTurnSync` 压回函数行数阈值内。
+- 新增测试：缺失 run 的 `plan()` 返回 `missing-snapshot`，`apply()` 抛 `SnapshotConflictError`；禁用 run 也走失败路径。
+- 未实施进程级 `MergeLimiter` 单例：当前生产只有一个 `WorkspaceSnapshots` 实例，暂不增加全局状态。
+
+### 验证
+
+- 全量 `npm test`：**1,737 项，1,735 通过 / 2 跳过 / 0 失败**。
+- `npm run check:quality` 通过（lint/typecheck/boundaries/complexity/framework/contracts/coverage）；lint 仍只有仓库既有警告。
+- `npm run ui:typecheck` 通过。
+- `check:complexity`：522 个文件、166 个基线超标文件，无新增超标。
+- `git diff --check` 通过。
+
+### 已知边界
+
+- 完整 GC 的周期为 20 轮；没有删轮且未到周期时，孤儿 hash blob 最晚会保留到下一次周期/轮次删除，临时文件仍每轮清理。
+- `changedFiles` 是 end 清单的可选缓存字段，旧快照继续走回退 diff；不改变 schemaVersion。
+- `readyIndex` 的预检只覆盖禁用和缺少 `start.json`；`start.json` 存在但内容损坏时仍会先索引再在计划阶段失败。
+- P4 的进程级 limiter 仍未做；多 manager 场景需要单独设计共享队列。
+
 
