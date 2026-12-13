@@ -15,6 +15,7 @@ import {
   planRunMaintenance,
   verifyDatabaseFile,
 } from '../db-maintenance';
+import { deleteRunDetailRows, RUN_DETAIL_TABLES } from '../store/sqlite/schema-maintenance';
 
 const roots: string[] = [];
 const DAY = 86_400_000;
@@ -286,6 +287,26 @@ describe('数据库维护与运行记录保留', () => {
       actionable: { approvalRequests: 1, recoveryJobs: 1 },
       informational: { automationRunRefs: 1, organizationContractRunRefs: 1 },
     });
+    db.close();
+  });
+
+  test('运行明细清删 helper 覆盖统一表清单', () => {
+    const db = new Database(':memory:');
+    const runId = 'run-shared-cleanup';
+    for (const table of RUN_DETAIL_TABLES) {
+      const reservation = table === 'run_budget_reservations_v2' || table === 'run_token_reservations_v2';
+      db.exec(`CREATE TABLE "${table}" (run_id TEXT${reservation ? ', parent_id TEXT' : ''})`);
+      db.prepare(`INSERT INTO "${table}" (run_id${reservation ? ', parent_id' : ''}) VALUES (${reservation ? '?,?' : '?'})`).run(
+        ...(reservation ? [runId, runId] : [runId]),
+      );
+    }
+
+    const result = deleteRunDetailRows(db, [runId]);
+    assert.equal(result.runs, 1);
+    assert.deepEqual(Object.keys(result.rows).sort(), [...RUN_DETAIL_TABLES].sort());
+    for (const table of RUN_DETAIL_TABLES) {
+      assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).get() as { n: number }).n, 0, `${table} 应被统一清空`);
+    }
     db.close();
   });
 });

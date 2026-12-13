@@ -4,41 +4,25 @@ import DocumentSettings from './DocumentSettings';
 import ProvidersSection from './SettingsProviders';
 import { Notice, SettingsHeading } from './settings-common';
 import ExperienceSettings from './ExperienceSettings';
+import SettingsRulesSection from './SettingsRulesSection';
+import SettingsSecuritySection from './SettingsSecuritySection';
 // ui/src/components/SettingsView.tsx —— 设置面板（Screen 7/8/6）：导航 + Provider 配置 + 上下文管理 + 技能系统
-import { useCallback, useEffect, useState } from 'react';
-import {
-  configApi,
-  getMutationToken,
-  getTenantId,
-  metaApi,
-  rulesApi,
-  securityApi,
-  setMutationToken,
-  setTenantId,
-  statsApi,
-  type SecurityPosture,
-} from '../api';
-import type { PolicyDryRunView, RulesView, RuntimeConfig } from '../api';
+import { useEffect, useState } from 'react';
+import { configApi, metaApi, statsApi, type RuntimeConfig } from '../api';
 import type { PluginNavItem, ProviderInfo, StatsInfo } from '../types';
 import type { Brand, Theme } from '../app-shell';
 import { toast } from 'sonner';
-import { Plus, ShieldAlert, Trash2 } from 'lucide-react';
 import SettingsSkillsSection from './SettingsSkillsSection';
 import PersonaPanel from './PersonaPanel';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldTitle } from '@/components/ui/field';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Spinner } from '@/components/ui/spinner';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useIsMobile } from '@/hooks/use-mobile';
 
@@ -289,340 +273,6 @@ function RoutingSection({ providers }: { providers: ProviderInfo[] }) {
   );
 }
 
-function RulesSection() {
-  const [view, setView] = useState<RulesView | null>(null);
-  const [scope, setScope] = useState<'global' | 'project'>('project');
-  const [file, setFile] = useState('AGENTS.md');
-  const [draft, setDraft] = useState('');
-  const [tip, setTip] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [policyDraft, setPolicyDraft] = useState<RulesView['policy'] | null>(null);
-  const [policyPreview, setPolicyPreview] = useState<PolicyDryRunView | null>(null);
-  const [policyBusy, setPolicyBusy] = useState(false);
-
-  const load = async () => {
-    try {
-      setView(await rulesApi.get());
-    } catch (e) {
-      toast.error(`规则没读到：${e instanceof Error ? e.message : String(e)}`);
-    }
-  };
-  useEffect(() => {
-    let alive = true;
-    void rulesApi
-      .get()
-      .then((next) => {
-        if (alive) {
-          setView(next);
-          setDraft(next.projectFiles.find((item) => item.name === 'AGENTS.md' || item.name.endsWith('/AGENTS.md'))?.content ?? '');
-        }
-      })
-      .catch((error) => toast.error(String(error)));
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  const options =
-    scope === 'global'
-      ? (view?.globalFiles ?? []).map((f) => f.name)
-      : ['AGENTS.md', 'CLAUDE.md', '.claude/CLAUDE.md', '.maharness/rules/'];
-  const pickFile = (name: string, nextScope = scope) => {
-    setFile(name);
-    if (nextScope === 'global') setDraft(view?.globalFiles.find((f) => f.name === name)?.content ?? '');
-    else setDraft(view?.projectFiles.find((f) => f.name.endsWith(name) || f.name === name)?.content ?? '');
-  };
-
-  const save = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      if (scope === 'global') {
-        const name = file.endsWith('.md') ? file : `${file}.md`;
-        const revision = view?.ruleFileRevisions.global[name] ?? view?.globalFiles.find((f) => f.name === name)?.revision;
-        if (!revision) throw new Error('缺少规则文件版本，请刷新后重试');
-        await rulesApi.putGlobal(name, draft, revision);
-      } else {
-        const revision = view?.ruleFileRevisions.project[file];
-        if (!revision) throw new Error('缺少规则文件版本，请刷新后重试');
-        await rulesApi.putProject(file, draft, revision);
-      }
-      await load();
-      setTip('规则已写入并在下一轮对话生效');
-      setTimeout(() => setTip(null), 3000);
-    } catch (e) {
-      toast.error(`规则没保存上：${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const togglePolicy = async (idx: number, patch: Record<string, unknown>) => {
-    if (!view) return;
-    const next = (policyDraft ?? view.policy).map((r, i) => (i === idx ? { ...r, ...patch } : r));
-    setPolicyDraft(next as RulesView['policy']);
-    setPolicyPreview(null);
-  };
-
-  const addPolicy = async () => {
-    if (!view) return;
-    const next = [
-      ...(policyDraft ?? view.policy),
-      {
-        id: `rule-${Date.now().toString(36)}`,
-        effect: 'allow',
-        tool: 'powershell_execute',
-        argPattern: 'npm run test',
-        reason: '测试命令免审批',
-        enabled: true,
-      },
-    ];
-    setPolicyDraft(next as RulesView['policy']);
-    setPolicyPreview(null);
-  };
-
-  const removePolicy = async (idx: number) => {
-    if (!view) return;
-    const next = (policyDraft ?? view.policy).filter((_, i) => i !== idx);
-    setPolicyDraft(next as RulesView['policy']);
-    setPolicyPreview(null);
-  };
-
-  const previewPolicy = async () => {
-    if (!view || policyBusy) return;
-    setPolicyBusy(true);
-    try {
-      const next = await rulesApi.dryRun(scope, policyDraft ?? view.policy);
-      setPolicyPreview(next);
-    } catch (e) {
-      toast.error(`策略演练失败：${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      setPolicyBusy(false);
-    }
-  };
-
-  const savePolicy = async () => {
-    if (!view || !policyDraft || policyBusy) return;
-    setPolicyBusy(true);
-    try {
-      const r = await rulesApi.putPolicy(scope, policyDraft, view.policyRevisions[scope]);
-      if (!r.ok) {
-        toast.error(r.error ?? '策略没保存上');
-        return;
-      }
-      await load();
-      setPolicyDraft(null);
-      setPolicyPreview(null);
-      toast.success('策略已保存');
-    } catch (e) {
-      toast.error(`策略没保存上：${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      setPolicyBusy(false);
-    }
-  };
-
-  if (!view)
-    return (
-      <div className="flex flex-col gap-4" role="status" aria-label="读取规则中" aria-busy="true">
-        <Skeleton className="h-8 w-40" />
-        <Skeleton className="h-64" />
-      </div>
-    );
-  const policy = policyDraft ?? view.policy;
-
-  return (
-    <>
-      <SettingsHeading title="用户规则" description="规则文件随工作区自动重读，可使用 Git 管理版本。" />
-      {tip && <Notice>{tip}</Notice>}
-      {view.errors.length > 0 && <Notice ok={false}>策略文件问题：{view.errors.join('；')}</Notice>}
-
-      <Card>
-        <CardHeader>
-          <CardTitle>提示规则</CardTitle>
-          <CardDescription>当前注入 {view.promptChars} 字符 · 全局 data/rules/ 与项目规则文件共同生效。</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <FieldGroup>
-            <Field orientation="responsive">
-              <FieldContent>
-                <FieldTitle id="rules-scope-label">作用域</FieldTitle>
-                <FieldDescription>选择要编辑的规则来源。</FieldDescription>
-              </FieldContent>
-              <ToggleGroup
-                type="single"
-                variant="outline"
-                value={scope}
-                aria-labelledby="rules-scope-label"
-                disabled={busy}
-                onValueChange={(next) => {
-                  if (next !== 'project' && next !== 'global') return;
-                  setScope(next);
-                  setPolicyDraft(null);
-                  setPolicyPreview(null);
-                  pickFile(next === 'global' ? (view.globalFiles[0]?.name ?? 'maharness.md') : 'AGENTS.md', next);
-                }}
-              >
-                <ToggleGroupItem value="project">项目</ToggleGroupItem>
-                <ToggleGroupItem value="global">全局</ToggleGroupItem>
-              </ToggleGroup>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="rule-file">规则文件</FieldLabel>
-              <div className="flex flex-wrap items-center gap-2">
-                <Select
-                  value={file || '__none__'}
-                  disabled={busy}
-                  onValueChange={(value) => {
-                    if (value !== '__none__') pickFile(value);
-                  }}
-                >
-                  <SelectTrigger id="rule-file" className="min-w-0 flex-1" aria-label="规则文件">
-                    <SelectValue placeholder="（暂无文件）" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      {options.length === 0 && <SelectItem value="__none__">（暂无文件）</SelectItem>}
-                      {options.map((option) => (
-                        <SelectItem key={option} value={option}>
-                          {option}
-                        </SelectItem>
-                      ))}
-                      {!options.includes(file) && file && <SelectItem value={file}>{file}</SelectItem>}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-                {scope === 'global' && (
-                  <Button
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => {
-                      setFile('new-rule.md');
-                      setDraft('');
-                    }}
-                  >
-                    <Plus data-icon="inline-start" />
-                    新建 .md
-                  </Button>
-                )}
-              </div>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="rule-body">规则正文</FieldLabel>
-              <Textarea
-                id="rule-body"
-                className="min-h-64 font-mono"
-                rows={12}
-                value={draft}
-                disabled={busy}
-                onChange={(e) => setDraft(e.target.value)}
-                placeholder={
-                  '写自然语言即可，例如：\n- 提交信息用中文，遵循 feat/fix/chore 前缀\n- 改完代码必须跑 npm run typecheck\n- 不要动 src/legacy/ 下的文件'
-                }
-                aria-label="规则正文"
-              />
-            </Field>
-          </FieldGroup>
-        </CardContent>
-        <CardFooter>
-          <Button onClick={() => void save()} disabled={busy}>
-            {busy && <Spinner data-icon="inline-start" />}保存规则
-          </Button>
-        </CardFooter>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>策略规则</CardTitle>
-          <CardDescription>
-            allow 免审批，deny 拒绝。写入{scope === 'project' ? '项目 .maharness/rules.json' : '全局 data/rules.json'}。
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <FieldGroup>
-            {policy.length === 0 && (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyTitle>暂无策略规则</EmptyTitle>
-                  <EmptyDescription>按内置白名单判定，只读命令免审批。</EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            )}
-            {policy.map((r, i) => (
-              <Field orientation="responsive" key={r.id ?? i}>
-                <FieldContent className="min-w-0 break-all">
-                  <FieldTitle>{r.tool}</FieldTitle>
-                  <FieldDescription>
-                    {r.argPattern ? `/${r.argPattern}/ · ` : ''}
-                    {r.reason || '无说明'}
-                  </FieldDescription>
-                </FieldContent>
-                <div className="flex items-center gap-3">
-                  <Select value={r.effect} onValueChange={(value) => void togglePolicy(i, { effect: value })}>
-                    <SelectTrigger className="w-32" aria-label={`${r.tool} 策略效果`}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectGroup>
-                        <SelectItem value="allow">allow</SelectItem>
-                        <SelectItem value="deny">deny</SelectItem>
-                        <SelectItem value="require-approval">需审批</SelectItem>
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
-                  <Switch
-                    checked={r.enabled !== false}
-                    aria-label="启用策略"
-                    onCheckedChange={() => void togglePolicy(i, { enabled: r.enabled === false })}
-                  />
-                  <Button variant="ghost" size="icon-sm" aria-label={`删除策略 ${r.tool}`} onClick={() => void removePolicy(i)}>
-                    <Trash2 />
-                  </Button>
-                </div>
-              </Field>
-            ))}
-            {policyDraft ? <Notice>策略有未保存的修改。保存前可先预览变化，确认后再写入。</Notice> : null}
-            {policyPreview ? (
-              <div className="flex flex-col gap-2 rounded-md border p-4 text-sm">
-                <div className="font-medium">
-                  {policyPreview.changed ? '策略判定将发生变化' : '判定结果不变'}
-                  {' · '}新增 {policyPreview.diff.filter((item) => item.change === 'added').length}
-                  {' · '}修改 {policyPreview.diff.filter((item) => item.change === 'changed').length}
-                  {' · '}删除 {policyPreview.diff.filter((item) => item.change === 'removed').length}
-                </div>
-                {policyPreview.probes.map((probe) => (
-                  <div key={probe.tool} className="text-muted-foreground">
-                    {probe.tool}：{probe.current.decision} → {probe.candidate.decision}
-                  </div>
-                ))}
-                {policyPreview.issues.map((issue) => (
-                  <div
-                    key={`${issue.code}|${issue.message}`}
-                    className={issue.level === 'error' ? 'text-destructive' : 'text-amber-600 dark:text-amber-400'}
-                  >
-                    {issue.level === 'error' ? '错误' : '提示'}：{issue.message}
-                  </div>
-                ))}
-              </div>
-            ) : null}
-          </FieldGroup>
-        </CardContent>
-        <CardFooter className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => void addPolicy()} disabled={policyBusy}>
-            <Plus data-icon="inline-start" />
-            添加策略（npm run test 免审批）
-          </Button>
-          <Button variant="outline" onClick={() => void previewPolicy()} disabled={policyBusy}>
-            {policyBusy && <Spinner data-icon="inline-start" />}预览影响
-          </Button>
-          <Button onClick={() => void savePolicy()} disabled={policyBusy || !policyDraft}>
-            {policyBusy && <Spinner data-icon="inline-start" />}保存策略
-          </Button>
-        </CardFooter>
-      </Card>
-    </>
-  );
-}
-
 function readAutoScroll(): boolean {
   try {
     return localStorage.getItem('maharness-auto-scroll') !== 'off';
@@ -735,190 +385,6 @@ function GeneralSection({
   );
 }
 
-/**
- * 安全姿态（A6/A7 的前端侧）：把「哪些门开着、主密钥是否可用、审批门是否被策略整体放行」
- * 如实摆在界面上——这些状态此前只存在于服务端日志与 401 的报错里，用户看不见。
- *
- * 变更凭据为什么由人录入、不让服务端下发：本服务只监听 127.0.0.1，浏览器相对其它本机
- * 进程没有任何额外特权，页面能读到的通道本机进程都读得到。所以 token 只能由**人**从
- * 服务端的 env 抄进来（存在本浏览器 localStorage）；服务端下发等于对攻击者公开。
- */
-function SecuritySection() {
-  const [posture, setPosture] = useState<SecurityPosture | null>(null);
-  const [tokenDraft, setTokenDraft] = useState(() => getMutationToken());
-  const [tenantDraft, setTenantDraft] = useState(() => getTenantId());
-  const [err, setErr] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      setPosture(await securityApi.get());
-      setErr(null);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-    }
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const saveToken = () => {
-    setMutationToken(tokenDraft);
-    toast.success(tokenDraft.trim() ? '变更凭据已存入本浏览器，之后所有修改类操作都会带上它' : '已清除本机变更凭据');
-    setTokenDraft(getMutationToken());
-    void load();
-  };
-
-  const saveTenant = () => {
-    const next = tenantDraft.trim();
-    if (next && !/^[A-Za-z0-9_-]{1,64}$/.test(next)) {
-      toast.error('租户 id 仅支持字母/数字/下划线/连字符，长度 1-64');
-      return;
-    }
-    setTenantId(tenantDraft);
-    toast.success(next ? `已切换到租户 ${next}` : '已恢复默认租户');
-    window.location.reload();
-  };
-
-  const blanket = posture?.policy.blanketAllow ?? [];
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>安全</CardTitle>
-        <CardDescription>凭据、审批与密钥状态。</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <FieldGroup>
-          {err && <Notice ok={false}>安全状态读取失败：{err}</Notice>}
-          {!posture && !err && <Skeleton className="h-32" />}
-
-          {posture && (
-            <>
-              <Field orientation="responsive">
-                <FieldContent>
-                  <FieldTitle>监听地址</FieldTitle>
-                  <FieldDescription>服务地址及 Host/Origin 访问校验。</FieldDescription>
-                </FieldContent>
-                <Badge variant="outline">{posture.bind}</Badge>
-              </Field>
-
-              <Field>
-                <FieldContent>
-                  <FieldTitle>当前租户</FieldTitle>
-                  <FieldDescription>
-                    每次 API 请求携带 <code>x-maharness-tenant</code>；留空使用服务端默认租户。切换后页面会重载。
-                  </FieldDescription>
-                </FieldContent>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">当前 {getTenantId() || 'default'}</Badge>
-                  <Input
-                    className="min-w-40 flex-1"
-                    aria-label="当前租户"
-                    placeholder="default"
-                    value={tenantDraft}
-                    onChange={(event) => setTenantDraft(event.target.value)}
-                  />
-                  <Button variant="outline" onClick={saveTenant}>
-                    切换
-                  </Button>
-                </div>
-              </Field>
-
-              <Field orientation="responsive">
-                <FieldContent>
-                  <FieldTitle>变更类操作显式授权</FieldTitle>
-                  <FieldDescription>
-                    服务端 {posture.mutationAuthRequired ? '已要求' : '未要求'} <code>{posture.mutationTokenHeader}</code> 头
-                    （挡无意图的本机进程一次调用就批准危险命令 / 切沙箱根 / 注入 allow 策略； 不是进程隔离边界——同用户身份的代码本就能改
-                    data/ 下的文件）
-                  </FieldDescription>
-                </FieldContent>
-                <Badge variant={posture.mutationAuthRequired ? 'secondary' : 'outline'}>
-                  {posture.mutationAuthRequired ? '已启用' : '未启用'}
-                </Badge>
-              </Field>
-
-              {posture.mutationAuthRequired && (
-                <Field>
-                  <FieldContent>
-                    <FieldLabel htmlFor="mutation-token">录入变更凭据</FieldLabel>
-                    <FieldDescription>
-                      填服务端 <code>MAHARNESS_API_TOKEN</code> 的值（只存这台浏览器，不从服务端取——
-                      服务端下发等于对本机所有进程公开）。留空并保存 = 本机不再自动带凭据。
-                    </FieldDescription>
-                  </FieldContent>
-                  <div className="flex gap-2">
-                    <Input
-                      id="mutation-token"
-                      className="min-w-0 flex-1"
-                      type="password"
-                      autoComplete="off"
-                      aria-label="变更凭据"
-                      placeholder="与服务端 env 一致"
-                      value={tokenDraft}
-                      onChange={(e) => setTokenDraft(e.target.value)}
-                    />
-                    <Button variant="outline" onClick={saveToken}>
-                      保存
-                    </Button>
-                  </div>
-                </Field>
-              )}
-
-              <Field orientation="responsive">
-                <FieldContent>
-                  <FieldTitle>审批一次性凭据</FieldTitle>
-                  <FieldDescription>凭据随审批卡下发并自动回带，单次有效。</FieldDescription>
-                </FieldContent>
-                <Badge variant={posture.approvalTokenRequired ? 'secondary' : 'outline'}>
-                  {posture.approvalTokenRequired ? '强制' : '已下发但未强制'}
-                </Badge>
-              </Field>
-
-              <Field orientation="responsive">
-                <FieldContent>
-                  <FieldTitle>主密钥</FieldTitle>
-                  <FieldDescription className="break-all">
-                    {posture.masterKey.message || posture.masterKey.state}
-                    {posture.masterKey.backupPath ? `（原文件已备份为 ${posture.masterKey.backupPath}）` : ''}
-                  </FieldDescription>
-                </FieldContent>
-                <Badge variant={posture.masterKey.available ? 'secondary' : 'destructive'}>
-                  {posture.masterKey.available ? '可用' : '异常'}
-                </Badge>
-              </Field>
-
-              {posture.credentials.broken.length > 0 && (
-                <Alert variant="destructive">
-                  <ShieldAlert />
-                  <AlertTitle>密钥不可解的供应商 · {posture.credentials.broken.length} 个</AlertTitle>
-                  <AlertDescription>
-                    {posture.credentials.broken
-                      .map((b) => `${b.label || b.id}（${b.reason === 'no-master-key' ? '没有主密钥' : '密文损坏或密钥已换'}）`)
-                      .join('、')}
-                    —— 请在「模型与 Provider」里重新录入 Key；这不是你按错了什么
-                  </AlertDescription>
-                </Alert>
-              )}
-
-              {blanket.length > 0 && (
-                <Alert variant="destructive">
-                  <ShieldAlert />
-                  <AlertTitle>审批门已被整体放行</AlertTitle>
-                  <AlertDescription>
-                    策略里有对全部工具放行的 allow 规则（{blanket.map((b) => `${b.tool} ← ${b.file}`).join('、')}）。
-                    这意味着高危调用不再逐个询问你——如果不是你本意，请到「用户规则」删掉它。
-                  </AlertDescription>
-                </Alert>
-              )}
-            </>
-          )}
-        </FieldGroup>
-      </CardContent>
-    </Card>
-  );
-}
-
 export default function SettingsView({
   skillsWorkspace,
   providers,
@@ -989,73 +455,71 @@ export default function SettingsView({
             <PersonaPanel />
           </TabsContent>
           <TabsContent value="rules" className="flex flex-col gap-5">
-            <RulesSection />
+            <SettingsRulesSection />
           </TabsContent>
           <SettingsSkillsSection workspace={skillsWorkspace} />
           <TabsContent value="advanced" className="flex flex-col gap-5">
-            <>
-              <SettingsHeading title="高级" description="审计日志、本地存储与安全。" />
-              <ExperienceSettings onOpenRuns={onOpenRuns} />
-              <Card>
-                <CardHeader>
-                  <CardTitle>扩展与诊断</CardTitle>
-                  <CardDescription>插件页面、运行记录和成本统计保留在高级入口。</CardDescription>
-                </CardHeader>
-                <CardContent className="flex flex-wrap gap-2">
-                  <Button variant="outline" onClick={onOpenPlugins}>
-                    插件管理
-                  </Button>
-                  {pluginNav
-                    .filter((item) => item.pluginId !== 'workbench')
-                    .map((item) => (
-                      <Button key={item.key} variant="outline" onClick={() => onOpenPluginNav?.(item.key)}>
-                        {item.pluginName} · {item.label}
+            <SettingsHeading title="高级" description="审计日志、本地存储与安全。" />
+            <ExperienceSettings onOpenRuns={onOpenRuns} />
+            <Card>
+              <CardHeader>
+                <CardTitle>扩展与诊断</CardTitle>
+                <CardDescription>插件页面、运行记录和成本统计保留在高级入口。</CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={onOpenPlugins}>
+                  插件管理
+                </Button>
+                {pluginNav
+                  .filter((item) => item.pluginId !== 'workbench')
+                  .map((item) => (
+                    <Button key={item.key} variant="outline" onClick={() => onOpenPluginNav?.(item.key)}>
+                      {item.pluginName} · {item.label}
+                    </Button>
+                  ))}
+                <Button variant="outline" onClick={onOpenRuns}>
+                  运行记录
+                </Button>
+                <Button variant="outline" onClick={onOpenStats}>
+                  缓存与成本
+                </Button>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle>审计与存储</CardTitle>
+                <CardDescription>打开本地数据、配置及工作区。</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <FieldGroup>
+                  {[
+                    ['traces', 'JSONL 审计日志', 'data/traces'],
+                    ['db', '数据存储', 'data/agent.db'],
+                    ['sandbox', '沙箱根目录', '文件工具与文件 API 的可访问范围'],
+                    ['config', '用户配置', 'config.json'],
+                  ].map(([kind, label, description]) => (
+                    <Field key={kind} orientation="horizontal">
+                      <FieldContent>
+                        <FieldTitle>{label}</FieldTitle>
+                        <FieldDescription>{description}</FieldDescription>
+                      </FieldContent>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        aria-label={`打开${label}`}
+                        onClick={() => {
+                          void metaApi.open(kind).catch((error) => toast.error(String(error)));
+                        }}
+                      >
+                        打开
                       </Button>
-                    ))}
-                  <Button variant="outline" onClick={onOpenRuns}>
-                    运行记录
-                  </Button>
-                  <Button variant="outline" onClick={onOpenStats}>
-                    缓存与成本
-                  </Button>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader>
-                  <CardTitle>审计与存储</CardTitle>
-                  <CardDescription>打开本地数据、配置及工作区。</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <FieldGroup>
-                    {[
-                      ['traces', 'JSONL 审计日志', 'data/traces'],
-                      ['db', '数据存储', 'data/agent.db'],
-                      ['sandbox', '沙箱根目录', '文件工具与文件 API 的可访问范围'],
-                      ['config', '用户配置', 'config.json'],
-                    ].map(([kind, label, description]) => (
-                      <Field key={kind} orientation="horizontal">
-                        <FieldContent>
-                          <FieldTitle>{label}</FieldTitle>
-                          <FieldDescription>{description}</FieldDescription>
-                        </FieldContent>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          aria-label={`打开${label}`}
-                          onClick={() => {
-                            void metaApi.open(kind).catch((error) => toast.error(String(error)));
-                          }}
-                        >
-                          打开
-                        </Button>
-                      </Field>
-                    ))}
-                  </FieldGroup>
-                </CardContent>
-              </Card>
-              <WorkspacePermissions />
-              <SecuritySection />
-            </>
+                    </Field>
+                  ))}
+                </FieldGroup>
+              </CardContent>
+            </Card>
+            <WorkspacePermissions />
+            <SettingsSecuritySection />
           </TabsContent>
         </div>
       </ScrollArea>

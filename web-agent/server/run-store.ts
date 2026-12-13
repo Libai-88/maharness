@@ -1,4 +1,5 @@
 import { latestRunTool, listSessionViews, readRunHistory, readRunTool } from './run/tool-results';
+import { type HistorySearchRow, toHistorySearchHit } from './run/history-search';
 import type { ModelCallRecord } from '../kernel/model-call';
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
@@ -500,13 +501,8 @@ export class RunRepository {
       .prepare(
         'SELECT message_id,message FROM run_history_v2 WHERE run_id=? AND INSTR(LOWER(message),LOWER(?))>0 ORDER BY rowid LIMIT ? OFFSET ?',
       )
-      .all(runId, query, Math.min(20, Math.max(1, limit)), Math.max(0, offset)) as { message_id: string; message: string }[];
-    return rows.map((row) => ({
-      id: row.message_id,
-      ...JSON.parse(row.message),
-      content: String(JSON.parse(row.message).content ?? '').slice(0, 4000),
-      truncated: String(JSON.parse(row.message).content ?? '').length > 4000,
-    }));
+      .all(runId, query, Math.min(20, Math.max(1, limit)), Math.max(0, offset)) as HistorySearchRow[];
+    return rows.map(toHistorySearchHit);
   }
   readHistory(runId: string, messageId: string, offset = 0, limit = 8000) {
     return readRunHistory(this.db, runId, messageId, offset, limit);

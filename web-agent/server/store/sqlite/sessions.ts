@@ -8,6 +8,7 @@ import type { MessageCursor } from '../../message-cursor';
 import type { SessionPort } from '../ports';
 import { mapMessageRow, queryMessagePage, type SessionMessagePage } from './message-page';
 import { sessionByIdQuery, sessionCountQuery, sessionLastMessageQuery, sessionListQuery } from './session-query';
+import { deleteRunDetailRows } from './schema-maintenance';
 import {
   ensureSessionSearchIndex,
   indexMessage,
@@ -224,24 +225,10 @@ export class SqliteSessionRepo implements SessionPort {
       for (const id of list) this.deps.assertIdle(id);
       for (const id of list) {
         const runs = this.db.prepare('SELECT id FROM runs_v2 WHERE session_id=?').all(id) as { id: string }[];
-        for (const run of runs) {
-          for (const table of [
-            'run_history_v2',
-            'run_model_inputs_v2',
-            'run_model_calls_v2',
-            'run_tool_calls_v2',
-            'run_events_v2',
-            'run_checkpoints_v2',
-            'run_messages_v2',
-            'run_materials_v1',
-            'run_artifacts_v2',
-            'run_plugins_v2',
-          ])
-            this.db.prepare(`DELETE FROM ${table} WHERE run_id=?`).run(run.id);
-          this.db.prepare('DELETE FROM run_budget_reservations_v2 WHERE run_id=? OR parent_id=?').run(run.id, run.id);
-          this.db.prepare('DELETE FROM run_token_reservations_v2 WHERE run_id=? OR parent_id=?').run(run.id, run.id);
-          this.db.prepare('DELETE FROM agent_tool_effects WHERE run_id=?').run(run.id);
-        }
+        deleteRunDetailRows(
+          this.db,
+          runs.map((run) => run.id),
+        );
         // automation_occurrences_v3 是独立审计：保留原 run_id，让历史用 runMissing 表示运行已删。
         this.db.prepare('DELETE FROM runs_v2 WHERE session_id=?').run(id);
         removeSessionSearchDocs(this.db, id);

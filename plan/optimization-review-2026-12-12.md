@@ -291,3 +291,14 @@
 - 验证：`npm test` 1,670 项（1,668 通过 / 2 跳过 / 0 失败）；维护测试 5/5、自动化测试 36/36；UI 单测 50/50；`npm run check:quality`（lint/typecheck/boundaries/complexity/framework/contracts/coverage）全部通过；UI build 通过；`bench:messages` 通过；计划任务脚本语法检查通过。
 - 边界：本轮无 UI 代码改动，未重跑 Playwright；删除会话的数据库路径由服务端单测与自动化历史用例覆盖。框架审计把 `server/db-maintenance.ts` 加入 schema 兼容读者集合，因为它只读 `organization_contracts_v1` 做孤儿巡检，不属于领域读写代码。
 - 提交：`19c415f feat(db): close session cleanup and schedule maintenance` 已更新到 `origin/maharness`。本机 `git push` 的 GitHub HTTPS 直连被重置，改用 Git Data API 创建同一 tree/commit 并快进 ref；远端 `maharness` HEAD 与本地提交 SHA 一致。
+
+### 8.12 后续批次：代码精简（P1-P4，2026-12-13）
+
+- P1 运行明细清删统一：新增 `server/store/sqlite/schema-maintenance.ts`，集中导出 13 张 `RUN_DETAIL_TABLES`、`tableExists` 与 `deleteRunDetailRows`。`db-maintenance.ts` 的 `applyRunMaintenance` 与会话删除 `sessions.ts` 都改走同一 helper，按 400 一批删除，reservation 表同时按 `run_id`/`parent_id` 清理；`automation_occurrences_v3` 仍保留原 `run_id`，让自动化历史用 `runMissing` 表示运行已删。新增“统一表清单覆盖 13 张表”的内存库测试。
+- P2 SettingsView 拆分：原 1,024 行文件拆为 `SettingsView.tsx`（515 行）+ `SettingsRulesSection.tsx` + `SettingsSecuritySection.tsx`。首次拆分后复杂度门禁指出两个新 Section 仍是单函数 333/175 行；继续把规则区拆为 `settings-rules/` 下的文件编辑 hook、策略草稿/动作 hook、`RuleFileCard`、`RulePolicyCard`（各自再拆字段/行/预览/底部按钮），安全区拆为绑定、租户、变更授权、凭据、辅助状态与告警子组件。最终 `SettingsRulesSection` 主函数 60 行、安全区各函数均低于 60 行，未修改复杂度基线。
+- P3 App 会话动作 hook：新增 `ui/src/hooks/use-session-actions.ts`，把新建、删除、归档、置顶、批量删除、批量归档、重命名、切模式从 `App.tsx` 移出，并按生命周期/排序/批量/模式拆成小 hook；`refreshSessionPage` 进入依赖数组，修掉归档、置顶、批量归档、重命名原先空依赖的旧闭包风险。
+- P3 纠错：第一次抽取时漏掉新建会话后的 `writeViewLocation('chat', s.id)`，审查 diff 时发现并补回；最终行为与原实现一致。该条保留在案，避免以后机械抽 hook 时再次漏掉 URL/导航副作用。
+- P4 run-store 解析收口：`searchHistory` 不再对同一 `row.message` 连续 `JSON.parse` 三次；解析逻辑移到 `server/run/history-search.ts` 的 `toHistorySearchHit`，一次解析后复用 `content`/`truncated`。新增 `run-history-search.spec.ts` 覆盖 4,001 字符截断与短内容不截断。
+- 复杂度门禁过程：首轮 `check:complexity` 报 4 个文件（run-store 行数恶化、Rules 333 行、Security 175 行、session-actions 148 行）；通过上述二次拆分后，最终 `check:complexity` 通过，run-store 文件回落到 592 行。
+- 验证：`npm test` 1,673 项（1,671 通过 / 2 跳过 / 0 失败）；UI 单测 50/50；UI build 通过；`npm run check:quality`（lint/typecheck/boundaries/complexity/framework/contracts/coverage）全部通过；`settings-layout.spec.ts` 30/30 通过（含规则正文切换与 390/900/1440 可访问性）。
+- 边界：本轮只针对 Windows 本机开发与验证，未引入 Linux 路径/CI；P5（MCP/db 架构级拆分）仍未启动。

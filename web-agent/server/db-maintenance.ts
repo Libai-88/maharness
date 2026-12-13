@@ -7,23 +7,7 @@
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type Database from 'better-sqlite3';
-
-/** 这些表的行只服务于运行过程回放/恢复，保留窗口外可以清理。 */
-const RUN_DETAIL_TABLES = [
-  'run_events_v2',
-  'run_model_inputs_v2',
-  'run_model_calls_v2',
-  'run_tool_calls_v2',
-  'run_messages_v2',
-  'run_history_v2',
-  'run_materials_v1',
-  'run_artifacts_v2',
-  'run_checkpoints_v2',
-  'run_plugins_v2',
-  'run_budget_reservations_v2',
-  'run_token_reservations_v2',
-  'agent_tool_effects',
-] as const;
+import { deleteRunDetailRows, RUN_DETAIL_TABLES, tableExists } from './store/sqlite/schema-maintenance';
 
 const ACTIVE_STATUSES = ['queued', 'running', 'waiting_approval', 'stopping'] as const;
 const TERMINAL_PRUNABLE_STATUS = 'completed';
@@ -130,18 +114,8 @@ export function auditOrphans(db: Database.Database): OrphanAudit {
   };
 }
 
-function tableExists(db: Database.Database, name: string): boolean {
-  return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
-}
-
 function placeholders(count: number): string {
   return Array.from({ length: count }, () => '?').join(',');
-}
-
-function chunk<T>(items: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let index = 0; index < items.length; index += size) out.push(items.slice(index, index + size));
-  return out;
 }
 
 /** 读取可重复的体积/行数快照；dbstat 不可用时降级为 page_count/freelist。 */
@@ -298,19 +272,8 @@ export function applyRunMaintenance(db: Database.Database, plan: RunMaintenanceP
   if (ids.length === 0) return result;
 
   const apply = db.transaction(() => {
-    for (const table of RUN_DETAIL_TABLES) {
-      if (!tableExists(db, table)) continue;
-      let deleted = 0;
-      const reservation = table === 'run_budget_reservations_v2' || table === 'run_token_reservations_v2';
-      for (const part of chunk(ids, 400)) {
-        const statement = reservation
-          ? `DELETE FROM "${table}" WHERE run_id IN (${placeholders(part.length)}) OR parent_id IN (${placeholders(part.length)})`
-          : `DELETE FROM "${table}" WHERE run_id IN (${placeholders(part.length)})`;
-        const params = reservation ? [...part, ...part] : part;
-        deleted += db.prepare(statement).run(...params).changes;
-      }
-      result.rows[table] = deleted;
-    }
+    const deleted = deleteRunDetailRows(db, ids);
+    result.rows = deleted.rows;
     const prunedAt = Date.now();
     const mark = db.prepare("UPDATE runs_v2 SET record = json_set(record, '$.prunedAt', ?) WHERE id = ? AND json_valid(record)");
     for (const id of ids) mark.run(prunedAt, id);

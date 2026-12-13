@@ -561,7 +561,7 @@ test('raw history survives compaction and temporary context cannot remove identi
     await terminal(service, run.id);
     const history = store.runs.searchHistory(run.id, 'raw answer');
     assert.equal(history.length, 1);
-    assert.equal(history[0].context.trust, 'reference');
+    assert.equal(history[0]?.context?.trust, 'reference');
     const checkpoint = store.runs.checkpoint(run.id)!;
     assert.equal(checkpoint.history.filter((message) => message.content === 'same text').length, 1);
     assert.equal(store.runs.searchHistory(run.id, 'rules').length, 0);

@@ -22,9 +22,10 @@ import { useProjectList } from './hooks/use-project-list';
 import { useProjectSelection } from './hooks/use-project-selection';
 import { useSessionPagination } from './hooks/use-session-pagination';
 import { useSessionSelection } from './hooks/use-session-selection';
+import { useSessionActions } from './hooks/use-session-actions';
 import { useMessagePage } from './hooks/use-message-page';
 import { prepareInitialSession } from './session-bootstrap';
-import { roleResetOf, sendTarget, sessionModePatch } from './session-helpers';
+import { roleResetOf, sendTarget } from './session-helpers';
 import { sessionChrome } from './app-chrome';
 import type { ErrorKind } from './api';
 import type {
@@ -150,6 +151,21 @@ export default function App() {
     setActiveTab,
     setSettingsOpen,
   });
+  const { createSession, deleteSession, archiveSession, pinSession, batchDelete, batchArchive, renameSession, setSessionMode } =
+    useSessionActions({
+      activeId,
+      sel,
+      projectId,
+      sessionsRef,
+      setSessions,
+      refreshSessionPage,
+      selectSession,
+      resetSessionView,
+      setFocusMessageId,
+      setActiveId,
+      setActiveTab,
+      setSettingsOpen,
+    });
   // 审批状态机（挂起集合的三个来源 + 超时撤卡 + 回答）：见 hooks/useApprovals.ts
   const pushSystemMessage = useCallback(
     (id: string, text: string) => {
@@ -389,127 +405,6 @@ export default function App() {
       toast.error(`初始加载失败：${err instanceof Error ? err.message : String(err)}`);
     }
   }
-  const createSession = useCallback(async () => {
-    try {
-      const s = await sessionApi.create(sel?.model ?? '', sel?.provider ?? '', projectId === 'all' ? undefined : projectId);
-      setSessions((prev) => [s, ...prev]);
-      setFocusMessageId(null);
-      resetSessionView();
-      setActiveId(s.id);
-      setActiveTab('chat');
-      setSettingsOpen(false);
-      writeViewLocation('chat', s.id);
-      toast.success('已创建新会话');
-    } catch (err) {
-      toast.error(`新建会话失败：${err instanceof Error ? err.message : String(err)}`);
-    }
-  }, [sel, resetSessionView, projectId]);
-
-  const deleteSession = useCallback(
-    async (id: string) => {
-      try {
-        await sessionApi.remove(id);
-      } catch (err) {
-        toast.error(`删除会话失败：${err instanceof Error ? err.message : String(err)}`);
-        return;
-      }
-      toast.success('会话已删除');
-      const next = sessionsRef.current.filter((s) => s.id !== id);
-      setSessions(next);
-      if (activeId === id) {
-        if (next.length) void selectSession(next[0].id);
-        else {
-          setActiveId(null);
-          resetSessionView();
-        }
-      }
-    },
-    [activeId, selectSession, resetSessionView],
-  );
-
-  const archiveSession = useCallback(async (id: string, archived: boolean) => {
-    try {
-      await sessionApi.update(id, { archived });
-      await refreshSessionPage();
-      toast.success(archived ? '会话已归档' : '会话已取消归档');
-    } catch (err) {
-      toast.error(`归档操作失败：${err instanceof Error ? err.message : String(err)}`);
-    }
-  }, []);
-
-  const pinSession = useCallback(async (id: string, pinned: boolean) => {
-    try {
-      await sessionApi.update(id, { pinned });
-      await refreshSessionPage();
-      toast.success(pinned ? '会话已置顶' : '会话已取消置顶');
-    } catch (err) {
-      toast.error(`置顶操作失败：${err instanceof Error ? err.message : String(err)}`);
-    }
-  }, []);
-
-  /** 批量删除（后端事务原子批量接口） */
-  const batchDelete = useCallback(
-    async (ids: string[]) => {
-      if (!ids.length) return;
-      try {
-        const r = await sessionApi.batchRemove(ids);
-        const remaining = sessionsRef.current.filter((s) => !ids.includes(s.id));
-        await refreshSessionPage(false);
-        if (activeId && ids.includes(activeId)) {
-          const next = remaining;
-          if (next.length) void selectSession(next[0].id);
-          else {
-            setActiveId(null);
-            resetSessionView();
-          }
-        }
-        toast.success(`已删除 ${r.removed ?? ids.length} 个会话`);
-      } catch (err) {
-        toast.error(`批量删除失败：${err instanceof Error ? err.message : String(err)}`);
-      }
-    },
-    [activeId, selectSession, resetSessionView],
-  );
-
-  /** 批量归档（未归档的标记归档） */
-  const batchArchive = useCallback(async (ids: string[]) => {
-    if (!ids.length) return;
-    try {
-      for (const id of ids) await sessionApi.update(id, { archived: true });
-      await refreshSessionPage();
-      toast.success(`已归档 ${ids.length} 个会话`);
-    } catch (err) {
-      toast.error(`批量归档失败：${err instanceof Error ? err.message : String(err)}`);
-    }
-  }, []);
-
-  const renameSession = useCallback(async (id: string, title: string) => {
-    const t = title.trim();
-    if (!t) return;
-    try {
-      await sessionApi.rename(id, t);
-      await refreshSessionPage();
-      toast.success('会话已重命名');
-    } catch (err) {
-      toast.error(`重命名失败：${err instanceof Error ? err.message : String(err)}`);
-    }
-  }, []);
-
-  const setSessionMode = useCallback(
-    async (mode: string) => {
-      if (!activeId) return;
-      try {
-        await sessionApi.update(activeId, sessionModePatch(mode));
-        setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, ...sessionModePatch(mode) } : s)));
-        const label = mode === 'plan' ? '计划模式' : mode === 'goal' ? '目标模式' : '普通模式';
-        toast.success(`已切换到${label}`);
-      } catch (err) {
-        toast.error(`切换模式失败：${err instanceof Error ? err.message : String(err)}`);
-      }
-    },
-    [activeId],
-  );
-
   const selectModel = useCallback(
     async (id: string) => {
       // 兼容两种 key：新格式 `provider@model`；旧格式纯 provider id（浏览器缓存旧 UI 时）
