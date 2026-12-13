@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 
 import type { LLMMessage, Session } from '../../kernel/types';
-import { RUN_TERMINAL, type RunRecord } from '../../kernel/run';
+import { RUN_TERMINAL, type RunCheckpoint, type RunRecord } from '../../kernel/run';
 import { RunError } from '../run-types';
 import type { RunService } from '../run-service';
 
@@ -180,12 +180,39 @@ function optionalRecordFields(args: RecordArgs): Partial<RunRecord> {
   };
 }
 
+/** Freehand 的 transcript 上限：只作为下一轮种子，不能把任意大的 checkpoint 塞进首轮。 */
+const FREEHAND_SEED_MAX_MESSAGES = 200;
+
+/**
+ * 从上一轮 Freehand 的 run checkpoint 生成下一轮 transcript 种子。
+ * 只接受「最近一个主 run 也是 freehand 且已结束」的 checkpoint；guided 不参与。
+ * 工具调用/结果原样保留，交给 agent 的 sanitizeToolHistory 做协议兜底。
+ */
+export function freehandTranscriptSeed(previous: RunRecord | undefined, checkpoint: RunCheckpoint | undefined): LLMMessage[] | undefined {
+  if (!previous || previous.parentId || previous.harnessProfile !== 'freehand') return undefined;
+  if (!RUN_TERMINAL.has(previous.status) || !checkpoint || checkpoint.turn < 0) return undefined;
+  const history = checkpoint.history.filter((message) => message.role !== 'system').slice(-FREEHAND_SEED_MAX_MESSAGES);
+  // 截断后可能以孤立的 tool 结果开头；从第一条非 tool 消息重新开始，避免 provider 拒绝。
+  while (history[0]?.role === 'tool') history.shift();
+  return history.length ? history : undefined;
+}
+
+/** 查找最近一个主 run 的 freehand checkpoint；没有则返回 undefined。 */
+function previousFreehandCheckpoint(host: Host, session: Session, record: RunRecord): LLMMessage[] | undefined {
+  const previous = host.env.store.runs.list(record.tenantId, session.id).find((run) => !run.parentId);
+  if (!previous || previous.id === record.id || previous.harnessProfile !== 'freehand') return undefined;
+  return freehandTranscriptSeed(previous, host.env.store.runs.checkpoint(previous.id));
+}
+
 /** 初始历史是任务快照：只带可复用的对话与资料引用，不重建临时上下文。 */
 function buildHistory(host: Host, session: Session, input: CreateRunInput, record: RunRecord, materials: Materials): LLMMessage[] {
-  const history: LLMMessage[] = host.env.store
-    .listMessages(session.id)
-    .filter((message) => message.role === 'user' || (message.role === 'assistant' && !message.toolCalls?.length))
-    .map((message) => ({ role: message.role, content: message.content }));
+  const seed = record.harnessProfile === 'freehand' ? previousFreehandCheckpoint(host, session, record) : undefined;
+  const history: LLMMessage[] = seed
+    ? [...seed]
+    : host.env.store
+        .listMessages(session.id)
+        .filter((message) => message.role === 'user' || (message.role === 'assistant' && !message.toolCalls?.length))
+        .map((message) => ({ role: message.role, content: message.content }));
   history.push({
     role: 'user',
     content: input.message,

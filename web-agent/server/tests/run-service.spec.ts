@@ -49,6 +49,53 @@ function deferred() {
   return { promise, resolve };
 }
 
+test('freehand 下一轮复用上一轮 run checkpoint 的完整 transcript', async () => {
+  const gates = [deferred(), deferred()];
+  let turn = 0;
+  const { service, store, session } = setup({
+    approveApproval: () => false,
+    async *run() {
+      await gates[turn++].promise;
+      yield done;
+    },
+  });
+  try {
+    const first = service.create(session, { message: '先看目录', harnessProfile: 'freehand' });
+    gates[0].resolve();
+    await terminal(service, first.id);
+
+    // 模拟真实执行中的 tool_call/tool 结果（fake runner 不产生工具）。
+    const current = store.runs.checkpoint(first.id)!;
+    store.runs.saveCheckpoint(first.id, {
+      ...current,
+      turn: 1,
+      history: [
+        { role: 'user', content: '先看目录' },
+        {
+          role: 'assistant',
+          content: null,
+          tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'powershell_execute', arguments: '{"command":"dir"}' } }],
+        },
+        { role: 'tool', tool_call_id: 'call-1', content: 'a.txt' },
+        { role: 'assistant', content: '目录里只有 a.txt' },
+      ],
+    });
+
+    const second = service.create(session, { message: '继续', harnessProfile: 'freehand' });
+    assert.deepEqual(
+      store.runs.checkpoint(second.id)?.history.map((message) => message.role),
+      ['user', 'assistant', 'tool', 'assistant', 'user'],
+    );
+    assert.equal(store.runs.checkpoint(second.id)?.history[1]?.tool_calls?.[0]?.id, 'call-1');
+
+    gates[1].resolve();
+    await terminal(service, second.id);
+  } finally {
+    await service.shutdown();
+    store.close();
+  }
+});
+
 test('forced final answer is marked interrupted instead of completed', async () => {
   const { service, store, session } = setup({
     approveApproval: () => false,
