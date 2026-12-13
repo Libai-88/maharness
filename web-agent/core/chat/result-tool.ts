@@ -50,7 +50,7 @@ export function createResultTool(): ToolDef {
         ? { ok: true, data: page, truncated: page.truncated, resultRef: args.id }
         : {
             ok: false,
-            error: '当前任务中不存在结果: ' + args.id,
+            error: `当前任务中不存在结果: ${args.id}`,
             failure: { code: 'RESULT_NOT_FOUND', retryable: false, outcome: 'not_started' },
           };
     },
