@@ -1,8 +1,8 @@
 # P5 方案：MCP 客户端与 Store 启动层架构拆分（2026-12-13）
 
-> 状态：执行中。P5.1-P5.3 已提交；P5.4 未开工。  
+> 状态：P5.1-P5.4 已完成并本地验证；待统一推送。  
 > 范围：仅 Windows 本机开发与验证，不引入 Linux 路径/CI。  
-> 证据基线：`maharness` 分支 HEAD `970fd44`（P5.3 后），工作区仅余本文档变更。  
+> 证据基线：`maharness` 分支 HEAD `4482c2c`（P5.4 后），工作区仅余本文档变更。  
 > 关联复盘：`plan/optimization-review-2026-12-12.md` 8.12；P1-P4 已完成。
 
 ## 1. 结论先行
@@ -16,13 +16,13 @@ P5 值得做，但只做两块真正降低复杂度的拆分：
 
 预期结果：
 
-| 指标 | 当前 | P5 后目标 |
-| --- | --- | --- |
-| `core/mcp/index.ts` | 2,105 行 | ≤ 120 行（入口 + 兼容 re-export） |
-| `core/mcp/index.ts` 最差函数 | 933 行 / 复杂度 27 | 单函数 ≤ 60 行、复杂度 ≤ 15 |
-| `server/db.ts` | 1,420 行 | ≤ 1,050 行（保留门面） |
-| `server/db.ts` 最差函数 | 115 行 / 复杂度 25 | 单函数 ≤ 60 行、复杂度 ≤ 15 |
-| 新增模块 | — | 每个文件 ≤ 400 行，无新增复杂度基线 |
+| 指标 | 当前（P5 前） | P5 后目标 | P5 后实测 |
+| --- | --- | --- | --- |
+| `core/mcp/index.ts` | 2,105 行 | ≤ 120 行（入口 + 兼容 re-export） | 59 行 |
+| `core/mcp/index.ts` 最差函数 | 933 行 / 复杂度 27 | 单函数 ≤ 60 行、复杂度 ≤ 15 | `onLoad` 3 行 |
+| `server/db.ts` | 1,420 行 | ≤ 1,050 行（保留门面） | 1,047 行 |
+| `server/db.ts` 最差函数 | 115 行 / 复杂度 25 | 单函数 ≤ 60 行、复杂度 ≤ 15 | 旧 115 行函数已迁出；新文件最差函数经拆分后过门禁 |
+| 新增模块 | — | 每个文件 ≤ 400 行，无新增复杂度基线 | `bootstrap.ts` 282 行、`backup.ts` 130 行、`baseline-schema.ts` 75 行，全部达标 |
 
 ## 2. 证据
 
@@ -388,7 +388,19 @@ git diff --check
 - 验证：MCP 53 项通过；全量 `npm test` 1,674 项（1,672 通过 / 2 跳过 / 0 失败）；`npm run check:quality` 全通过。
 - 提交：`970fd44 refactor(mcp): extract runtime and admin tools`（11 文件，1,243 insertions / 997 deletions）。
 
+### P5.4 SQLite 启动、迁移与备份拆分（已完成）
+
+- `server/db.ts` 从 1,420 行降到 1,047 行；构造函数改为 `openStoreDatabase` → `migrateDatabase` → `applyColumnMigrations`，失败仍关闭连接并原样抛出。
+- 新建 `server/store/sqlite/bootstrap.ts`（282 行）：`DB_SCHEMA_VERSION`、`openStoreDatabase`、`migrateDatabase`、`applyColumnMigrations`。
+- 新建 `server/store/sqlite/baseline-schema.ts`（75 行）：基线建表 SQL 从原方法原样提取为 `BASELINE_SCHEMA`。
+- 新建 `server/store/sqlite/backup.ts`（130 行）：`autoMaintain`、`listBackups`、`BACKUP_KEEP`；`Store.autoMaintain`/`Store.listBackups`/`Store.DB_SCHEMA_VERSION`/`Store.BACKUP_KEEP` 保留兼容静态入口。
+- 纠错一：首次落盘 `applyColumnMigrations` 为 115 行 / 复杂度 25，`autoMaintain` 为 83 行 / 复杂度 21；分别拆成 `applyColumnAdditions`（再拆 providers/messages、run/model、sessions 三组）、`ensureTenantInfrastructure`、`migrateProviderSecrets`，以及 `backupDatabase`/`rotateBackups`/`restoreFromBackups`/`integrityErrors`。
+- 纠错二：拆分后 `migrateDatabase` 仍有 74 行，超过单函数 60 行门禁；拆成 `backupBeforeMigration`、`initializeBaseline`、`applyPendingMigrations` 后通过。
+- 纠错三：`framework-audit.mjs` 的 `legacySchemaCompat` 原先只豁免 `server/db.ts` 与 `server/db-maintenance.ts`；`organization_society_tasks_v1` 的 replay 兼容建表随 P5.4 搬到 `bootstrap.ts` 后，staleDomain 从 0 变 2。已把 `server/store/sqlite/bootstrap.ts` 加入同一豁免集，并在注释中说明它只是已发布迁移的兼容建表，不是领域读写者；`organization_*` 表数仍为 17。
+- 验证：`server/tests/db.spec.ts` 39 项通过；全量 `npm test` 1,674 项（1,672 通过 / 2 跳过 / 0 失败）；`npm run check:quality` 全通过（coverage、framework audit、staleDomain=0）。
+- 提交：`4482c2c refactor(store): extract sqlite bootstrap and backup`（5 文件，520 insertions / 406 deletions）。
+
 ### 下一步
 
-- P5.4：拆 `server/db.ts` 启动/迁移/备份到 `server/store/sqlite/bootstrap.ts`、`baseline-schema.ts`、`backup.ts`；schema 仍为 v24，不改迁移文件。
-- P5.4 完成后跑 `server/tests/db.spec.ts`、全量 `npm test` 与 `npm run check:quality`，再统一推送 P5.1-P5.4。
+- P5.1-P5.4 已全部完成并本地验证，下一步按方案统一推送 `maharness` 到 `origin/maharness`；若 Git HTTPS 推送失败，继续用 Git Data API 兜底。
+- P5.5 默认不做；P5.6 不拆 `Store` 薄门面。若后续还要压 `db.ts` 行数，另开任务并以公共 API 稳定为前提。
