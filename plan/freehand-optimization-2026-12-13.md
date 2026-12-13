@@ -2,7 +2,7 @@
 
 > 性质：只读审计 + 按优先级实施。对照 Microsoft FreeHand 官方 v0.1.5 与当前 `maharness` 分支。
 > 约束：只面向 Windows 本机，PowerShell 路线，不引入 bash/WSL/Linux CI。
-> 状态（2026-12-13）：P1-1、P1-2、P2、P3、P4 已落代码并通过测试与质量门禁；详细记录见文末「5. 执行记录」。
+> 状态（2026-12-13）：P1-1、P1-2、P2、P3、P4 已落代码并通过测试与质量门禁；本轮 P1 大小写修复、P2-A/B/C、P3-A/B 已完成，详见「6. 本轮补强」。
 
 ## 0. 官方进展（截至 2026-12-13）
 
@@ -277,3 +277,49 @@
 - 全量 `npm test`：**1,706 项，1,704 通过 / 2 跳过 / 0 失败**。
 - `npm run check:quality` 通过（lint/typecheck/boundaries/complexity/framework/contracts/coverage）。
 - 已知边界：首版是文件级安全回滚，不做行级三方合并；超过 1MB、excluded、protected 路径不在快照内；回滚不重置对话/checkpoint；子 run 不独立回滚。
+
+## 6. 本轮补强（2026-12-13 第二轮）
+
+### P1 Windows 大小写重命名回滚（已完成）
+
+- 问题：`Foo.txt → foo.txt` 后回滚，旧计划同时生成 `restore Foo.txt` 和 `delete foo.txt`；Windows 大小写不敏感磁盘上 delete 会删掉刚恢复的文件，真实复现为两个路径都不存在。
+- 修复：`workspace-snapshot-plan.ts` 在 `win32` 下用大小写不敏感路径键合并变化；restore 使用 start 快照的原始大小写，delete 吃掉同键 restore；`workspace-snapshots.ts` 的 restore 目标不再使用 `resolveInSandbox` 返回的磁盘小写 casing。
+- 测试：`workspace-snapshots.spec.ts` 新增 Windows 专属 `Foo.txt` 回归，回滚后只留 `Foo.txt`、内容不变。
+- 提交：`9d2cb9d fix(files): preserve case-only renames during workspace rewind`。
+
+### P2-A 行级三方回滚（已完成）
+
+- 原方案希望按行只回退 agent 改动；实现时确认 `end.json` 只有哈希，必须先保存 end 内容。`endTurn` 现在把本轮变化文件写入 `data/workspace-snapshots/<runId>/blobs/<sha256>`，按内容哈希去重；未变化文件从最近 start 镜像回退读取。
+- **实现路线纠错**：没有引入 `diff` 依赖，也没有手写 Myers diff；直接复用本机 Git 的 `git merge-file`（`ours=current, base=end, theirs=start`）。Git 已是快照索引的可选依赖，缺失/超时/二进制/重叠冲突时统一返回安全冲突，不会静默覆盖。
+- 计划阶段先做一次合并探测：非重叠改动标记 `mode: 'merge'`，`apply` 重新计划并再次合并；重叠冲突返回 `merge-conflict`，缺 end 内容返回 `merge-unavailable`，整次拒绝。
+- 测试：新增“用户改一行、agent 改另一行”合并成功用例；原“用户改同一行”用例改为断言 `merge-conflict`。
+
+### P2-B 临时快照失败不再永久禁用（已完成）
+
+- `RunMeta` 增加 `lastError` / `lastErrorAt`；`disabled` 只保留给预算类永久失败。
+- `beginTurn` / `endTurn` 的异常改为记录 `lastError`，清理未完成的 turn 目录，下一轮继续重试；成功快照后清除错误。
+- 测试：用“run 目录被同名文件占住”模拟临时失败，`beginTurn` 不 reject、不写 disabled；移除障碍后同一 run 可正常建快照。
+
+### P2-C Git 索引超时与降级（已完成）
+
+- `snapshot-index.ts` 的 `git ls-files` 增加 10s 超时、`GIT_OPTIONAL_LOCKS=0`；非 Git 工作区（无 `.git`）直接走目录遍历，不启动 Git 子进程。
+- 超时/异常继续回退目录遍历，行为与之前一致，但不会让 `index.lock` 卡住整轮快照。
+
+### P3-A 快照轮次保留（已完成）
+
+- 增加 `files.undo.maxTurns`（默认 200）；新轮次开始时清理最旧且完整的 turn，保留当前 `rewind.json` 基线；UI 显示“最多保留最近 N 轮，更早轮次不可回滚”。
+- 测试：`maxTurns: 3` 连续四轮后只保留 turn 1/2/3，turn 0 目录已删除。
+
+### P3-B API/UI 收口（已完成）
+
+- `GET /api/v2/runs/:id/file-turns` 的 `enabled` 现在按 `files.undo.enabled` + run profile 真实配置返回；guided 未启用时不再误报 true。
+- `RunFileChanges` 增加加载中、读取失败、重试状态；回滚后刷新；保留冲突提示与行合并说明。
+- 抽出 `StagedChange` 到模型层，执行期类型不再和 UI/计划层重复。
+- UI 未新增独立组件测试（仓库当前没有 UI 组件测试基建）；路由与快照行为由 server 测试覆盖。
+
+### 本轮验证
+
+- `server/tests/workspace-snapshots.spec.ts` + `server/tests/run-files.spec.ts`：18 项通过。
+- 全量 `npm test`：**1,711 项，1,709 通过 / 2 跳过 / 0 失败**。
+- `npm run ui:typecheck` 通过；`npm run check:quality` 通过（lint/typecheck/boundaries/complexity/framework/contracts/coverage）。
+- 已知边界：行级合并依赖本机 Git；无 Git、二进制、超大（>4MB 合并缓冲）或同区域冲突时退回整次冲突；不做跨平台 inode 去重。
