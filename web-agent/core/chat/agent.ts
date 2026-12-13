@@ -264,6 +264,8 @@ export class AgentRunner {
 
   /** 发送序列快照同步：DB 只追加本 run 新增的 user/assistant/tool 消息，保持前缀可复用。 */
   private syncHistory(history: LLMMessage[], cursor: { count: number }, onSync: RunOptions['onHistorySync']): void {
+    // history_edit.drop 会让数组变短；游标不能停在旧长度，否则后续新增消息永远同步不出去。
+    if (history.length < cursor.count) cursor.count = history.length;
     if (!onSync || history.length <= cursor.count) return;
     const inc = history.slice(cursor.count);
     cursor.count = history.length;

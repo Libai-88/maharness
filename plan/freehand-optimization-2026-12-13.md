@@ -1,7 +1,8 @@
 # Freehand 功能优化审查（2026-12-13）
 
-> 性质：只读审计，未改代码。对照 Microsoft FreeHand 官方 v0.1.5 与当前 `maharness` 分支。
+> 性质：只读审计 + 按优先级实施。对照 Microsoft FreeHand 官方 v0.1.5 与当前 `maharness` 分支。
 > 约束：只面向 Windows 本机，PowerShell 路线，不引入 bash/WSL/Linux CI。
+> 状态（2026-12-13）：P1-1、P1-2 已落代码并通过 scoped 测试；详细记录见文末「5. 执行记录」。
 
 ## 0. 官方进展（截至 2026-12-13）
 
@@ -43,12 +44,12 @@
 
 **方案**
 
-- 复用 `agent_checkpoints` 作为 Freehand transcript 存储，不新增表、不改 schema：
-  - 创建新 run 时，先 `loadCheckpoint(sessionId)`；仅当上一 checkpoint 的 `run_id` 对应 run 是 `freehand` 且状态允许时，用其 `history` 作为种子。
-  - 过滤 system/runtime 消息，保留 `user`、`assistant`（含 tool_calls）、`tool`；补齐/丢弃不成对的 tool 消息，避免 provider 校验失败。
+- 复用 **`run_checkpoints_v2`** 作为 Freehand transcript 存储，不新增表、不改 schema：
+  - 生产 run 的 checkpoint 实际由 `RunRepository.saveCheckpoint(runId, ...)` 写入，`Store.loadCheckpoint(sessionId)` 对应的 `agent_checkpoints` 在生产路径几乎只用于旧接口/测试，不能作为主来源。
+  - 创建新 run 时，先取该 session **最近一个主 run**（`!parentId`）；仅当它是 `freehand` 且已 terminal 时，用 `store.runs.checkpoint(prevRunId).history` 作为种子。
+  - 过滤 system/runtime 消息，保留 `user`、`assistant`（含 tool_calls）、`tool`；最多 200 条，首条若是孤立 tool 则丢掉；随后交给 `sanitizeToolHistory` 做协议兜底，避免 provider 校验失败。
   - 再追加当前用户消息与资料引用；`persistCreate` 会覆盖成新 run 的 checkpoint。
-- 若 checkpoint 已截断（`truncated`）或不存在，回落到现有 `buildHistory`，不阻塞创建。
-- 明确 `guided` 完全不受影响。
+- 若 checkpoint 不存在、`turn < 0` 或上一条主 run 不是 freehand，回落到现有 `buildHistory`，不阻塞创建；guided 完全不受影响。
 
 **验收**
 
@@ -59,9 +60,9 @@
 
 **测试**
 
-- `server/tests/run-freehand-transcript.spec.ts`：两次 run 的模型输入快照；
-- `core/chat/tests/history-edit.spec.ts` 增加“编辑后 checkpoint 种子仍生效”；
-- 断点恢复/截断回退各一条。
+- `server/tests/run-service.spec.ts`：同一 session 连续两次 freehand run，第二次创建时的 checkpoint 必须带上上一轮 user/assistant(tool_calls)/tool/assistant；
+- `server/tests/run-profile.spec.ts`：种子过滤 system、拒绝 guided/未结束/子任务、200 条截断；
+- `core/chat/tests/history-edit.spec.ts`：replace/drop/restore 不破坏 tool 协议。
 
 ### P1-2 `history_edit` v2：从“清空”升级为“可编辑”
 
@@ -178,3 +179,26 @@
 5. security 段是否新增 token、cookie、终端控制字符、文件 undo 相关修复。
 
 当前结论：官方 v0.1.5 的 5 项变化里，Maharness 需要跟的是 **compaction fallback、终端清洗、MCP 自动拉起**；token/cookie 已用 localStorage + Authorization，不需要跟；原生 Windows 仍无，继续走自己的 PowerShell 路线。
+
+## 5. 执行记录（2026-12-13）
+
+### P1-1 跨 run transcript 连续性（已完成）
+
+- 新增 `freehandTranscriptSeed(previousRun, checkpoint)`：只接受「最近一个主 run、freehand、terminal、turn>=0」的 checkpoint；过滤 system，保留 user/assistant/tool，最多 200 条，首条孤立 tool 丢弃。
+- `buildHistory` 在 `record.harnessProfile === 'freehand'` 时优先用该种子；否则维持原来的 user + 最终 assistant 文本。
+- **路径纠错**：最初方案写 `Store.loadCheckpoint(sessionId)` / `agent_checkpoints`，追踪生产路径后确认真正每轮写入的是 `RunRepository.saveCheckpoint` → `run_checkpoints_v2`；已改为 `store.runs.list(...).find(!parentId)` + `store.runs.checkpoint(prevRunId)`。该纠错已回填 P1-1 方案段。
+- 测试：`server/tests/run-service.spec.ts` 新增连续两轮 freehand 集成用例；`server/tests/run-profile.spec.ts` 新增种子过滤/截断用例。
+
+### P1-2 `history_edit` v2（已完成）
+
+- 新增 `replace`（保留 role/tool_calls/tool_call_id）、`drop`（assistant tool_calls 与同组 tool 结果整组删除）、`restore`（恢复 replace/forget/summarize 前的正文）。
+- `assistant` 带 tool_calls 时只允许 `replace` 正文，不允许 `forget/summarize`；system、最后一条 user、required 仍受保护。
+- 工具描述升级到 2.0.0；freehand 的 `historyEditAt` 从默认 6 条提前到 2 条（首轮仍不挂，避免首轮多一个工具），`freehandSystemPrompt` 补一句上下文可编辑。
+- 顺手修正 `syncHistory`：`drop` 让数组变短时同步下移游标，避免后续新增消息永远同步不出去。
+- 测试：`core/chat/tests/history-edit.spec.ts` 覆盖 replace/restore、drop 整组、保护消息、缺少 content；`core/chat/tests/profile.spec.ts` 更新挂载阈值。
+
+### 验证
+
+- `npm run typecheck` 通过。
+- `npx tsx --test core/chat/tests/history-edit.spec.ts core/chat/tests/profile.spec.ts server/tests/run-profile.spec.ts server/tests/run-service.spec.ts`：47 项通过。
+- `npm run check:quality` 通过（lint/typecheck/boundaries/complexity/framework/contracts/coverage）。

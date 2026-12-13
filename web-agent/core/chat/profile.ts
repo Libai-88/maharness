@@ -22,13 +22,15 @@ export type HarnessProfile = {
   toolCatalog: 'auto' | 'none';
   /** off / on / lazy：lazy 只在会话已有一定历史时挂载 history_edit。 */
   historyEdit: HistoryEditMode;
+  /** lazy 的挂载阈值（消息条数）；缺省用 LAZY_HISTORY_EDIT_AT。 */
+  historyEditAt?: number;
   /** 是否默认在每轮尾部回填 meter（运行时事实）。 */
   meter: boolean;
 };
 
 export const HARNESS_PROFILES: Record<HarnessProfileId, HarnessProfile> = {
   guided: { id: 'guided', maxTurns: 30, toolCatalog: 'auto', historyEdit: 'off', meter: false },
-  freehand: { id: 'freehand', maxTurns: 200, toolCatalog: 'none', historyEdit: 'lazy', meter: true },
+  freehand: { id: 'freehand', maxTurns: 200, toolCatalog: 'none', historyEdit: 'lazy', historyEditAt: 2, meter: true },
 };
 
 /** Freehand 的最小运行时说明：只讲循环、shell 和交付边界，不注入 persona/规则。 */
@@ -37,6 +39,7 @@ export function freehandSystemPrompt(shell = 'powershell_execute'): string {
     '你是一个编码 agent。运行在一个最小框架里：一个循环把对话发给你，执行你调用的工具，并把结果追加回来。其他决策由你负责。',
     `可用工具：${shell}。工作目录是沙箱根；命令可设置 timeoutSec（默认 120 秒，最大 3600 秒）。`,
     '工具调用必须走原生 tool_call 协议；不要把 tool_calls 写进正文 JSON。',
+    '上下文较长时可用 history_edit 管理：replace 改正文、forget/summarize 压缩、drop 删除、restore 恢复；优先保留验证证据。',
     '任务完成后不要调用工具，直接回复产物位置和验证结果；不要声称没有实际发生的执行或检查。',
   ].join('\n');
 }
@@ -54,9 +57,10 @@ export function profileSettings(
   const profile = resolveHarnessProfile(opts.harnessProfile);
   const configuredEdit = config.get<boolean>('agent.historyEdit');
   const editMode = configuredEdit === true ? 'on' : configuredEdit === false ? 'off' : profile.historyEdit;
+  const historyEditAt = profile.historyEditAt ?? LAZY_HISTORY_EDIT_AT;
   return {
     maxTurns: opts.maxTurns ?? config.get<number>('agent.maxTurns') ?? profile.maxTurns,
-    historyEdit: editMode === 'on' || (editMode === 'lazy' && (opts.messages?.length ?? 0) >= LAZY_HISTORY_EDIT_AT),
+    historyEdit: editMode === 'on' || (editMode === 'lazy' && (opts.messages?.length ?? 0) >= historyEditAt),
     useCatalog: Boolean(opts.runId) && profile.toolCatalog !== 'none',
     meterForce: profile.meter ? true : undefined,
   };

@@ -29,6 +29,7 @@ describe('harness profile', () => {
       maxTurns: 200,
       toolCatalog: 'none',
       historyEdit: 'lazy',
+      historyEditAt: 2,
       meter: true,
     });
   });
@@ -39,18 +40,19 @@ describe('harness profile', () => {
     assert.equal(profileSettings({ harnessProfile: 'freehand' }, config({ 'agent.maxTurns': 12 })).maxTurns, 12);
   });
 
-  test('freehand 在 runId 存在时也不建工具目录，短会话不挂 history_edit', () => {
-    const settings = profileSettings({ harnessProfile: 'freehand', runId: 'r1', messages: { length: 2 } }, config({}));
+  test('freehand 在 runId 存在时也不建工具目录；首轮不挂 history_edit，第二条起挂', () => {
+    const settings = profileSettings({ harnessProfile: 'freehand', runId: 'r1', messages: { length: 1 } }, config({}));
     assert.equal(settings.useCatalog, false);
     assert.equal(settings.meterForce, true);
     assert.equal(settings.historyEdit, false);
+    assert.equal(profileSettings({ harnessProfile: 'freehand', messages: { length: 2 } }, config({})).historyEdit, true);
     assert.equal(profileSettings({ harnessProfile: 'freehand' }, config({ 'agent.historyEdit': false })).historyEdit, false);
   });
 
-  test('freehand 长会话才挂 history_edit；显式 on 可强制提前挂载', () => {
+  test('freehand 第二条起挂 history_edit；显式 on 可强制提前挂载', () => {
     const long = profileSettings({ harnessProfile: 'freehand', messages: { length: 6 } }, config({}));
     assert.equal(long.historyEdit, true);
-    const forced = profileSettings({ harnessProfile: 'freehand', messages: { length: 2 } }, config({ 'agent.historyEdit': true }));
+    const forced = profileSettings({ harnessProfile: 'freehand', messages: { length: 1 } }, config({ 'agent.historyEdit': true }));
     assert.equal(forced.historyEdit, true);
   });
 });
