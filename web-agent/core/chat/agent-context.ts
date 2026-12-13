@@ -18,6 +18,7 @@ import type {
 import { ContextCapacityError, countMessageTokens, estimateTokens, isUserMessage, modelOutputBudget } from './agent-runtime';
 import type { RunMeter } from './agent-support';
 import { injectToolContext } from './history-edit';
+import { resolveHarnessProfile } from './profile';
 
 const CONTEXT_PROVIDER_BUDGET = 1500;
 
@@ -91,6 +92,9 @@ async function applyBeforeLlm(kernel: KernelLike, ctx: ContextStage): Promise<vo
   opts.historyArchive?.save?.(llmCtx.history);
   // 压缩 = 序列重写：就地替换（history 与 llmCtx.history 同引用不断链），并重置同步游标。
   if (!opts.compactFn) return;
+  // freehand 的模型面默认不主动摘要；上下文由模型自己用 history_edit 管理。
+  // 真正的 last-resort 在模型调用前（硬窗口）或 provider overflow 时触发。
+  if (resolveHarnessProfile(opts.harnessProfile).contextPolicy === 'model') return;
   const ctxMaxTokens = opts.contextWindow ?? kernel.config.get<number>('context.maxTokens', 60_000);
   const contextBudget = Math.max(0, ctxMaxTokens - modelOutputBudget(provider, model, ctxMaxTokens).limit);
   if (countMessageTokens(llmCtx.history, provider.tokenizer) <= contextBudget) return;

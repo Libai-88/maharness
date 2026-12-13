@@ -19,6 +19,8 @@ describe('harness profile', () => {
       maxTurns: 30,
       toolCatalog: 'auto',
       historyEdit: 'off',
+      contextPolicy: 'threshold',
+      resultTool: 'always',
       meter: false,
     });
   });
@@ -30,6 +32,8 @@ describe('harness profile', () => {
       toolCatalog: 'none',
       historyEdit: 'lazy',
       historyEditAt: 2,
+      contextPolicy: 'model',
+      resultTool: 'lazy',
       meter: true,
     });
   });

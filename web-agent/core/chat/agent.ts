@@ -13,6 +13,7 @@ import {
   createToolCatalog,
   describeModelInput,
   estimateTokens,
+  isContextOverflowError,
   modelOutputBudget,
   redactTraceValue,
   refreshToolCatalog,
@@ -26,6 +27,7 @@ import {
 } from './agent-runtime';
 import { finishAnswer } from './agent-finish';
 import { prepareTurnContext } from './agent-context';
+import { resolveHarnessProfile } from './profile';
 import { runToolTurn } from './agent-tool-turn';
 import type {
   AgentEvent,
@@ -137,6 +139,7 @@ interface ModelTurnInput {
   trace: TraceLike;
   emitHook: (event: string, ctx: AgentHookCtx) => Promise<void>;
   syncHistory: () => void;
+  sync: { count: number };
   reportUsageStatus: (status: 'reported' | 'estimated' | 'unknown') => void;
   costBudget?: number;
   restoredCost: number;
@@ -238,7 +241,7 @@ export class AgentRunner {
     history: LLMMessage[],
     historyEdit: boolean,
     useCatalog: boolean,
-  ): { availableTools: ToolDef[]; toolDefs: ToolDef[] } {
+  ): { availableTools: ToolDef[]; toolDefs: ToolDef[]; pendingResultTool?: ToolDef } {
     const tools =
       typeof this.kernel.plugins.tools === 'function'
         ? this.kernel.plugins.tools()
@@ -246,9 +249,14 @@ export class AgentRunner {
     const availableTools = withHistoryEdit([...(opts.tools ?? tools)], history, historyEdit);
     const existingReader = availableTools.find((tool) => tool.name === 'recall_tool_result');
     if (existingReader && !isResultTool(existingReader)) throw new Error('TOOL_DEFINITION_CONFLICT: recall_tool_result');
-    if (!existingReader) availableTools.push(createResultTool());
+    let pendingResultTool: ToolDef | undefined;
+    if (!existingReader) {
+      // freehand 首轮只给 shell；长结果被截断后才挂 recall，避免首轮多一份 schema。
+      if (resolveHarnessProfile(opts.harnessProfile).resultTool === 'lazy') pendingResultTool = createResultTool();
+      else availableTools.push(createResultTool());
+    }
     for (const tool of opts.historyArchive ? historyTools(opts.historyArchive) : []) {
-      if (availableTools.some((existing) => existing.name === tool.name)) throw new Error('TOOL_DEFINITION_CONFLICT: ' + tool.name);
+      if (availableTools.some((existing) => existing.name === tool.name)) throw new Error(`TOOL_DEFINITION_CONFLICT: ${tool.name}`);
       availableTools.push(tool);
     }
     const toolDefs = useCatalog
@@ -259,7 +267,7 @@ export class AgentRunner {
           opts.restoredReleasedTools,
         )
       : availableTools.map(annotateToolDef);
-    return { availableTools, toolDefs };
+    return { availableTools, toolDefs, ...(pendingResultTool ? { pendingResultTool } : {}) };
   }
 
   /** 发送序列快照同步：DB 只追加本 run 新增的 user/assistant/tool 消息，保持前缀可复用。 */
@@ -309,6 +317,7 @@ export class AgentRunner {
       trace,
       emitHook,
       syncHistory,
+      sync,
       reportUsageStatus,
       costBudget,
       restoredCost,
@@ -328,7 +337,11 @@ export class AgentRunner {
       const window = opts.contextWindow ?? this.kernel.config.get<number>('context.maxTokens', 60_000);
       const toolTokens = estimateTokens(JSON.stringify(schemas));
       const inputBudget = Math.max(0, window - modelOutputBudget(provider, model, window).limit);
-      if (countMessageTokens(llmCtx.history, provider.tokenizer) + toolTokens > inputBudget && opts.compactFn) {
+      // freehand 只在硬窗口（含工具面）放不下时做一次 last-resort；预算内交给模型，
+      // provider 报 overflow 再由下面的 catch 压缩重试。
+      const modelPolicy = resolveHarnessProfile(opts.harnessProfile).contextPolicy === 'model';
+      const compactAt = modelPolicy ? window : inputBudget;
+      if (countMessageTokens(llmCtx.history, provider.tokenizer) + toolTokens > compactAt && opts.compactFn) {
         const compacted = await opts.compactFn(llmCtx.history, Math.max(0, window - Math.ceil(toolTokens / 0.85)), signal, (usage) => {
           meter.input += usage.input;
           meter.output += usage.output;
@@ -338,7 +351,7 @@ export class AgentRunner {
         llmCtx.history.splice(0, llmCtx.history.length, ...compacted);
       }
       const actual = countMessageTokens(llmCtx.history, provider.tokenizer) + toolTokens;
-      if (actual > inputBudget) throw new ContextCapacityError(actual, inputBudget);
+      if (actual > (modelPolicy ? window : inputBudget)) throw new ContextCapacityError(actual, modelPolicy ? window : inputBudget);
     }
     if ((costBudget !== undefined && meter.cost >= costBudget) || opts.availableBudget?.() === 0) {
       yield { type: 'budget_hit', cost: meter.cost, budget: costBudget ?? meter.cost };
@@ -367,6 +380,7 @@ export class AgentRunner {
       | { input: number; output: number; cachedInput?: number; missInput?: number; estimated?: boolean; incomplete?: boolean }
       | undefined;
     let collected: ToolCall[] = [];
+    let overflowCompacted = false;
     let ending: Extract<LLMChunk, { type: 'done' }> | undefined;
     let pendingStream: { type: 'delta' | 'reasoning'; text: string }[] = [];
     // 流式思考标签分流：`think 类标签（think/thinking/thought/reasoning）` 等块内文本实时走 reasoning 通道（UI 思考卡即时可见，
@@ -416,23 +430,25 @@ export class AgentRunner {
     try {
       // 发送序列保留 OpenAI 工具协议：assistant.tool_calls 与 tool.tool_call_id 原样传递，
       // 让模型能看见真实工具结果；跨 run 组装侧同样不做二次转换。
-      const sendHistory = withMeter(
-        llmCtx.history,
-        {
-          turn: turn + 1,
-          turnOffset: opts.turnOffset,
-          maxTurns,
-          history: llmCtx.history,
-          schemas: schemasForCall,
-          provider,
-          costUsd: restoredCost + meter.cost,
-          budgetUsd: costBudget,
-          toolCalls: runStats.toolResults.length,
-          startedAt: opts.startedAt,
-        },
-        this.kernel,
-        meterForce,
-      );
+      const buildSendHistory = () =>
+        withMeter(
+          llmCtx.history,
+          {
+            turn: turn + 1,
+            turnOffset: opts.turnOffset,
+            maxTurns,
+            history: llmCtx.history,
+            schemas: schemasForCall,
+            provider,
+            costUsd: restoredCost + meter.cost,
+            budgetUsd: costBudget,
+            toolCalls: runStats.toolResults.length,
+            startedAt: opts.startedAt,
+          },
+          this.kernel,
+          meterForce,
+        );
+      let sendHistory = buildSendHistory();
       // L3 前缀复用统计：与上一轮调用共享的公共前缀 token（provider KV cache 直接命中）
       if (progress.lastHistory) {
         const shared = sharedPrefixTokens(progress.lastHistory, sendHistory);
@@ -535,6 +551,44 @@ export class AgentRunner {
             //   2) 备用 provider 被真实调用一次，用户已取消的任务继续烧 token 计费；
             //   3) 白等 1.2s 重试间隔，锁不释放，紧接着发消息撞 409。
             if (signal?.aborted || isAbortError(err)) throw err instanceof TaskStoppedError ? err : new TaskStoppedError('已停止');
+            // freehand：provider 报上下文溢出时只做一次 last-resort 摘要，然后重试同一线路；
+            // 压缩失败时保留原始错误为 cause，对外报“上下文已满”，不静默丢消息。
+            if (!overflowCompacted && isContextOverflowError(err) && opts.compactFn) {
+              overflowCompacted = true;
+              try {
+                const window = opts.contextWindow ?? this.kernel.config.get<number>('context.maxTokens', 60_000);
+                const compacted = await opts.compactFn(llmCtx.history, window, signal, (billed) => {
+                  meter.input += billed.input;
+                  meter.output += billed.output;
+                  meter.cost += billed.cost;
+                  opts.onUsage?.({ input: meter.input, output: meter.output, cost: meter.cost });
+                });
+                if (!compacted.length) throw new Error('压缩结果为空');
+                llmCtx.history.splice(0, llmCtx.history.length, ...compacted);
+                sync.count = llmCtx.history.length;
+                sendHistory = buildSendHistory();
+                progress.lastHistory = sendHistory.map((message) => ({ role: message.role, content: message.content }));
+                text = '';
+                reasoning = '';
+                usage = undefined;
+                collected = [];
+                ending = undefined;
+                resetStreamState();
+                trace
+                  .startStep({ traceId, turn, parentId: opts.parentStepId, type: 'system', name: 'context-fallback' })
+                  .finish({ outputSummary: `provider overflow；压缩后重试（${llmCtx.history.length} 条）` });
+                yield { type: 'retry', reason: 'attempt', detail: '上下文已满，压缩后重试' };
+                continue;
+              } catch (compactError) {
+                if (signal?.aborted || isAbortError(compactError)) throw new TaskStoppedError('已停止');
+                const capacity = new ContextCapacityError(
+                  countMessageTokens(llmCtx.history, provider.tokenizer),
+                  opts.contextWindow ?? this.kernel.config.get<number>('context.maxTokens', 60_000),
+                );
+                (capacity as Error & { cause?: unknown }).cause = err;
+                throw capacity;
+              }
+            }
             const classified = classifyError(err);
             const retry =
               shouldRetry(err, attempts) && !(costBudget !== undefined && meter.cost >= costBudget) && opts.availableBudget?.() !== 0;
@@ -750,7 +804,8 @@ export class AgentRunner {
     const systemPrompt = opts.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
     const emitHook = this.createEmitHook(opts);
     const history: LLMMessage[] = buildInitialHistory(systemPrompt, messages, opts.contextMessages);
-    const { availableTools, toolDefs } = this.assembleTools(opts, history, historyEdit, useCatalog);
+    const { availableTools, toolDefs, pendingResultTool } = this.assembleTools(opts, history, historyEdit, useCatalog);
+    let lazyResultTool = pendingResultTool;
     const sandboxRoot = opts.sandboxRoot ?? this.kernel.config.get<string>('sandboxRoot', this.kernel.rootDir);
     const hookMeta = {
       sandboxRoot,
@@ -840,7 +895,7 @@ export class AgentRunner {
     }
     for (let turn = 0; turn < maxTurns; turn++) {
       await opts.capabilityBoundary?.();
-      if (opts.resolveTools && turn > 0) {
+      if (useCatalog && opts.resolveTools && turn > 0) {
         const fresh = opts.resolveTools();
         const staticTools = availableTools.filter((tool) => ['recall_tool_result', 'search_history', 'read_history'].includes(tool.name));
         refreshToolCatalog(
@@ -937,6 +992,7 @@ export class AgentRunner {
         trace: scopedTrace,
         emitHook,
         syncHistory,
+        sync,
         reportUsageStatus,
         costBudget,
         restoredCost,
@@ -1089,6 +1145,12 @@ export class AgentRunner {
         toolLoopBreaker,
       });
       if (toolTurn.kind === 'terminated') return;
+      if (toolTurn.stored && lazyResultTool) {
+        // 长结果已被截断并写入 resultRef：下一轮才把 recall 工具挂到模型面。
+        availableTools.push(lazyResultTool);
+        toolDefs.push(annotateToolDef(lazyResultTool));
+        lazyResultTool = undefined;
+      }
       pendingHandoff = toolTurn.handoff ?? null;
       // ---- H7 移交收尾：本轮工具全部执行回填后移交并终止（控制权交给目标角色） ----
       if (pendingHandoff) {

@@ -20,6 +20,19 @@ export {
   setModelCallTurn,
   sharedPrefixTokens,
 } from '../../kernel/core-sdk/model';
+
+/** provider 的上下文溢出信号：不同厂商的状态码/文案不一致，统一按稳定片段识别。 */
+export function isContextOverflowError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  const code = (error as { code?: string } | null)?.code;
+  return (
+    code === 'context_length_exceeded' ||
+    code === 'CONTEXT_OVERFLOW' ||
+    /context[_ -]?(?:length|window)|maximum context|prompt is too long|too many tokens|输入.{0,8}(?:过长|超限)|上下文.{0,8}(?:超|满|过长)/i.test(
+      message,
+    )
+  );
+}
 export {
   redactTraceValue,
   scanValueForWarnings,

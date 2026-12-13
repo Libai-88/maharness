@@ -1,6 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AgentRunner } from '../agent';
+import { RESULT_STORE_THRESHOLD } from '../agent-tool-turn';
 import { ExecutionPool } from '../../../kernel/execution-pool';
 import { acquireWriteLock } from '../../../kernel/write-lock';
 import {
@@ -93,6 +94,104 @@ test('timed-out handlers retain their execution slot and workspace lock until ph
   } finally {
     finish();
   }
+});
+
+test('freehand provider context overflow compacts once and retries the same provider', async () => {
+  let calls = 0;
+  let compactions = 0;
+  const provider: ProviderDef = {
+    id: 'context-overflow',
+    label: 'test',
+    defaultModel: 'm',
+    async *chat() {
+      calls++;
+      if (calls === 1) throw new LLMHttpError(400, 'context_length_exceeded: maximum context length is 128000 tokens');
+      yield { type: 'delta', text: '压缩后继续' };
+      yield { type: 'done', content: '压缩后继续', reasoning: '', usage: { input: 1, output: 1 }, cost: 0 };
+    },
+  };
+  const events: AgentEvent[] = [];
+  for await (const event of new AgentRunner(kernel(), bus).run({
+    runId: 'context-overflow-run',
+    provider,
+    model: 'm',
+    traceId: 'context-overflow',
+    harnessProfile: 'freehand',
+    contextWindow: 128_000,
+    messages: [{ role: 'user', content: '开始一个长任务' }],
+    compactFn: async () => {
+      compactions++;
+      return [
+        { role: 'user', content: '之前的对话已压缩' },
+        { role: 'user', content: '开始一个长任务' },
+      ];
+    },
+  }))
+    events.push(event);
+
+  assert.equal(calls, 2, '同一条 provider 线路应重试，而不是直接失败');
+  assert.equal(compactions, 1, '同一次模型调用最多做一次 last-resort 压缩');
+  assert.equal(
+    events.some((event) => event.type === 'retry' && /上下文已满/.test(event.detail ?? '')),
+    true,
+  );
+  assert.equal(
+    events.some((event) => event.type === 'assistant_done' && event.content === '压缩后继续'),
+    true,
+  );
+});
+
+test('freehand mounts recall_tool_result only after a truncated observation', async () => {
+  const surfaces: string[][] = [];
+  const toolMessages: string[] = [];
+  let calls = 0;
+  const provider: ProviderDef = {
+    id: 'lazy-result-tool',
+    label: 'test',
+    defaultModel: 'm',
+    async *chat(messages, opts) {
+      surfaces.push((opts.tools ?? []).map((tool) => tool.name));
+      if (++calls === 1) {
+        yield { type: 'tool_call', toolCall: { id: 'big', type: 'function', function: { name: 'powershell_execute', arguments: '{}' } } };
+        return;
+      }
+      toolMessages.push(...messages.filter((message) => message.role === 'tool').map((message) => String(message.content ?? '')));
+      yield { type: 'delta', text: 'done' };
+      yield { type: 'done', content: 'done', reasoning: '', usage: { input: 1, output: 1 }, cost: 0 };
+    },
+  };
+  const events: AgentEvent[] = [];
+  for await (const event of new AgentRunner(kernel(), bus).run({
+    runId: 'lazy-result-run',
+    provider,
+    model: 'm',
+    traceId: 'lazy-result',
+    harnessProfile: 'freehand',
+    maxTurns: 3,
+    messages: [{ role: 'user', content: 'run a big command' }],
+    tools: [
+      {
+        version: '2.0.0',
+        permissions: [],
+        outputSchema: {},
+        name: 'powershell_execute',
+        description: 'shell',
+        parameters: { type: 'object' },
+        sideEffect: 'read',
+        async handler() {
+          return { ok: true, data: { text: 'x'.repeat(RESULT_STORE_THRESHOLD + 500) } };
+        },
+      },
+    ],
+  }))
+    events.push(event);
+
+  assert.deepEqual(surfaces[0], ['powershell_execute'], 'freehand 首轮不挂 recall');
+  assert.deepEqual(surfaces[1], ['powershell_execute', 'recall_tool_result'], '截断后的下一轮才挂 recall');
+  assert.equal(
+    toolMessages.some((content) => content.includes('"resultRef"')),
+    true,
+  );
 });
 
 test('readonly principal cannot obtain write authority through approval', async () => {

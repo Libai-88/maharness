@@ -134,6 +134,8 @@
 - 方案 B：保留 recall，但把 schema 描述压到 1 行，首轮只多约 60–80 tokens。
 - 不在没有替代的情况下硬删 recall；否则长结果无法回读。
 
+**实装（2026-12-13）**：采用方案 A。`HarnessProfile` 增加 `resultTool: 'always' | 'lazy'`，guided 为 `always`，freehand 为 `lazy`；`assembleTools` 对 lazy 档只创建不注入，`runToolTurn` 回传 `stored`，工具结果被截断后下一轮才把 recall 推进 `availableTools`/`toolDefs`。同时给 `useCatalog` 加了刷新守卫：freehand 不走目录，避免下一轮被目录刷新覆盖工具面。`probe:surface --profile freehand` 从 2 个工具 / 424 tokens 降到 **1 个工具 / 295 tokens**。
+
 **验收**
 
 - 首轮只看到 shell（方案 A）或 schema 显著下降（方案 B）；
@@ -202,3 +204,31 @@
 - `npm run typecheck` 通过。
 - `npx tsx --test core/chat/tests/history-edit.spec.ts core/chat/tests/profile.spec.ts server/tests/run-profile.spec.ts server/tests/run-service.spec.ts`：47 项通过。
 - `npm run check:quality` 通过（lint/typecheck/boundaries/complexity/framework/contracts/coverage）。
+
+### P2-1 压缩 fallback 语义（已完成）
+
+- `HarnessProfile` 增加 `contextPolicy: 'threshold' | 'model'`：guided 保持按预算阈值摘要，freehand 只在上下文接近硬窗口或 provider 报 overflow 时做一次 last-resort fallback。
+- `agent-context.ts` 对 model 策略跳过 `applyBeforeLlm` 的提前摘要；`agent.ts` 的 preflight 只按 `history + tools > window` 判断，provider catch 识别 `context_length_exceeded` 等 overflow 后压缩一次、重建 `sendHistory` 并重试同一 provider；`overflowCompacted` 防止循环。
+- `agent-runtime.ts` 新增并导出 `isContextOverflowError`，覆盖 OpenAI/Anthropic/中文网关的稳定错误片段。
+- 测试：`core/chat/tests/retry-policy.spec.ts` 新增 overflow 集成用例，断言压缩只调用 1 次、provider 调用 2 次、出现“上下文已满”事件并最终成功。
+
+### P2-2 终端控制序列清洗（已完成）
+
+- 新增 `core/terminal-controls.ts` 的 `stripTerminalControls()`：移除 OSC（含 OSC 52）、DCS、CSI（含 C1）、charset、双字符 ESC、C0（保留 `\n\t`）、DEL、C1；`\r\n?` 归一化为 `\n`。
+- 接入三处：PowerShell 输出拼接后、SSE 写帧前、RunInspector 渲染 `run.error`/验收 JSON/工具结果/模型输入前；浏览器侧另有 `ui/src/lib/terminal-controls.ts` 兜底旧 trace。server 侧经 `server/host/adapters/terminal.ts` 使用 core，保持宿主边界。
+- 测试：`core/tests/terminal-controls.spec.ts` 6 项覆盖 CSI clear-screen、OSC 52、DCS、charset、`\r`、中文/emoji/tab/换行。
+
+### P2-3 首轮模型面 1 工具（已完成）
+
+- 采用方案 A：`resultTool: 'lazy'` 只在结果被截断后挂载 `recall_tool_result`；`runToolTurn` 回传 `stored`，`agent.ts` 在下一轮把它推进 `availableTools`/`toolDefs`。
+- 修正 freehand 的目录刷新：只有 `useCatalog` 时才调用 `refreshToolCatalog`，否则自由工具面会被目录工具覆盖。
+- `probe:surface --profile freehand`：1 个工具（`powershell_execute`）/ 295 tokens / persona 0；guided 不变（10 个 / 2,157 tokens）。
+- 测试：`core/chat/tests/retry-policy.spec.ts` 新增 lazy recall 集成用例，断言首轮只有 shell、截断后的下一轮出现 `recall_tool_result`，且 tool 消息带 `resultRef`。
+
+### P2 验证（2026-12-13）
+
+- `npm run typecheck` 通过。
+- P2 scoped 测试 48 项通过（profile / retry-policy / history-edit / terminal-controls）；SSE 边界与 SDK 边界测试通过。
+- 全量 `npm test`：**1,690 项，1,688 通过 / 2 跳过 / 0 失败**。
+- `npm run check:quality` 通过（lint/typecheck/boundaries/complexity/framework/contracts/coverage）。
+- `probe:surface --profile freehand`：首轮 1 个工具 / 295 tokens；guided 10 个 / 2,157 tokens。

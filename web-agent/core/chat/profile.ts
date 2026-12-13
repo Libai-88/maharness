@@ -24,13 +24,34 @@ export type HarnessProfile = {
   historyEdit: HistoryEditMode;
   /** lazy 的挂载阈值（消息条数）；缺省用 LAZY_HISTORY_EDIT_AT。 */
   historyEditAt?: number;
+  /** threshold = 到预算就摘要；model = 只在窗口边缘/ provider overflow 时做 last-resort fallback。 */
+  contextPolicy: 'threshold' | 'model';
+  /** always = 首轮就给 recall_tool_result；lazy = 仅在结果被截断后按需挂载。 */
+  resultTool: 'always' | 'lazy';
   /** 是否默认在每轮尾部回填 meter（运行时事实）。 */
   meter: boolean;
 };
 
 export const HARNESS_PROFILES: Record<HarnessProfileId, HarnessProfile> = {
-  guided: { id: 'guided', maxTurns: 30, toolCatalog: 'auto', historyEdit: 'off', meter: false },
-  freehand: { id: 'freehand', maxTurns: 200, toolCatalog: 'none', historyEdit: 'lazy', historyEditAt: 2, meter: true },
+  guided: {
+    id: 'guided',
+    maxTurns: 30,
+    toolCatalog: 'auto',
+    historyEdit: 'off',
+    contextPolicy: 'threshold',
+    resultTool: 'always',
+    meter: false,
+  },
+  freehand: {
+    id: 'freehand',
+    maxTurns: 200,
+    toolCatalog: 'none',
+    historyEdit: 'lazy',
+    historyEditAt: 2,
+    contextPolicy: 'model',
+    resultTool: 'lazy',
+    meter: true,
+  },
 };
 
 /** Freehand 的最小运行时说明：只讲循环、shell 和交付边界，不注入 persona/规则。 */

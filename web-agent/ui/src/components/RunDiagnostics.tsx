@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/badge';
 import DOMPurify from 'dompurify';
 import { api } from '../api';
 import { summarizeRun } from '../run-inspector';
+import { stripTerminalControls } from '../lib/terminal-controls';
 import ExperienceReviewPanel from './ExperienceReviewPanel';
 import RunInspectorSummary from './RunInspectorSummary';
 
@@ -308,13 +309,13 @@ export default function RunDiagnostics({ run, onInspect }: { run: RunInfo; onIns
       <ExperienceReviewPanel runIds={[run.id]} />
       {run.error && (
         <p role="alert" className="break-words">
-          {run.error}
+          {stripTerminalControls(run.error)}
         </p>
       )}
       <details>
         <summary className="cursor-pointer font-medium">机器验收 · {verificationLabel(run.verification)}</summary>
         <pre className="mt-2 overflow-auto whitespace-pre-wrap break-all text-xs">
-          {JSON.stringify(run.verification ?? '尚未验证', null, 2)}
+          {stripTerminalControls(JSON.stringify(run.verification ?? '尚未验证', null, 2))}
         </pre>
       </details>
       {detail && (
@@ -378,7 +379,7 @@ export default function RunDiagnostics({ run, onInspect }: { run: RunInfo; onIns
             <section aria-label="完整工具结果" className="flex flex-col gap-2">
               {/* biome-ignore lint/a11y/noNoninteractiveTabindex: 可滚动结果区需要键盘聚焦才能滚动 */}
               <pre tabIndex={0} className="max-h-96 overflow-auto whitespace-pre-wrap break-all text-xs">
-                {result.content}
+                {stripTerminalControls(result.content)}
               </pre>
               {result.nextOffset !== undefined && (
                 <Button size="sm" variant="outline" disabled={reading} onClick={() => void readResult(result.id, result.nextOffset)}>
@@ -436,7 +437,7 @@ export default function RunDiagnostics({ run, onInspect }: { run: RunInfo; onIns
                       </summary>
                       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: 可滚动消息区需要键盘聚焦才能滚动 */}
                       <pre tabIndex={0} className="max-h-72 overflow-auto whitespace-pre-wrap break-all text-xs">
-                        {message.content}
+                        {stripTerminalControls(message.content ?? '')}
                       </pre>
                     </details>
                   ))}

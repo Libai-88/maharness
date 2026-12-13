@@ -24,7 +24,9 @@ export interface ToolTurnInput extends ToolCallInput {
   toolLoopBreaker: ToolLoopBreaker;
 }
 
-export type ToolTurnOutcome = { kind: 'continue'; handoff?: { role: string; objective: string } } | { kind: 'terminated' };
+export type ToolTurnOutcome =
+  | { kind: 'continue'; stored: boolean; handoff?: { role: string; objective: string } }
+  | { kind: 'terminated'; stored: boolean };
 
 type Executed = Extract<ToolCallOutcome, { kind: 'executed' }>;
 
@@ -148,7 +150,7 @@ async function* emitToolResult(
   call: Executed,
   finalResult: ToolResult,
   notes: string,
-): AsyncGenerator<AgentEvent, { handoff?: { role: string; objective: string }; halted: boolean }> {
+): AsyncGenerator<AgentEvent, { handoff?: { role: string; objective: string }; halted: boolean; stored: boolean }> {
   const modelResult = withoutView(finalResult);
   const stored = storeObservation(input, tc, call, modelResult, notes);
   yield {
@@ -169,13 +171,14 @@ async function* emitToolResult(
       kind: input.toolLoopBreaker.stopKind,
       code: input.toolLoopBreaker.stopCode,
     };
-    return { halted: true };
+    return { halted: true, stored };
   }
-  return { halted: false, ...(finalResult.handoff?.role ? { handoff: finalResult.handoff } : {}) };
+  return { halted: false, stored, ...(finalResult.handoff?.role ? { handoff: finalResult.handoff } : {}) };
 }
 
 export async function* runToolTurn(kernel: KernelLike, input: ToolTurnInput): AsyncGenerator<AgentEvent, ToolTurnOutcome> {
   let pendingHandoff: { role: string; objective: string } | null = null;
+  let stored = false;
   for (const [toolIndex, tc] of input.collected.entries()) {
     if (input.signal?.aborted) throw new TaskStoppedError('已停止');
     if (input.deadlineExpired()) {
@@ -188,14 +191,14 @@ export async function* runToolTurn(kernel: KernelLike, input: ToolTurnInput): As
       };
       input.emitFinish('failed', input.q, '', input.turn + 1);
       yield { type: 'error', error, kind: 'deadline' };
-      return { kind: 'terminated' };
+      return { kind: 'terminated', stored };
     }
     const slot: ToolCallSlot = { ...input, tc, toolIndex };
     const call = yield* runToolCallFor(kernel, slot);
     if (call.kind === 'effect-unknown') {
       input.emitFinish('failed', input.q, '', input.turn + 1);
       yield { type: 'error', error: call.error, kind: 'policy' };
-      return { kind: 'terminated' };
+      return { kind: 'terminated', stored };
     }
     if (call.kind !== 'executed') continue;
 
@@ -204,8 +207,9 @@ export async function* runToolTurn(kernel: KernelLike, input: ToolTurnInput): As
     const output = validateOutput(call.tool, safety.result, call.effectiveSideEffect);
     finishStep(input, call, withoutView(output.result));
     const emitted = yield* emitToolResult(input, tc, call, output.result, output.note + safety.note);
-    if (emitted.halted) return { kind: 'terminated' };
+    stored ||= emitted.stored;
+    if (emitted.halted) return { kind: 'terminated', stored };
     if (emitted.handoff) pendingHandoff = emitted.handoff;
   }
-  return { kind: 'continue', ...(pendingHandoff ? { handoff: pendingHandoff } : {}) };
+  return { kind: 'continue', stored, ...(pendingHandoff ? { handoff: pendingHandoff } : {}) };
 }

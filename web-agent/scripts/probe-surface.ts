@@ -13,7 +13,6 @@ import { fileURLToPath } from 'node:url';
 import { createToolCatalog, DEFAULT_SURFACE, toolCatalogBudget } from '../kernel/tool-discovery';
 import { isPersonaActive } from '../core/chat/persona-activation';
 import { estimateTokens } from '../kernel/tokens';
-import { createResultTool } from '../core/chat/result-tool';
 
 const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = mkdtempSync(join(tmpdir(), 'mh-surface-'));
@@ -33,7 +32,7 @@ const schemaTokens = (tool: (typeof tools)[number]) =>
   estimateTokens(JSON.stringify({ name: tool.name, description: tool.description, parameters: tool.parameters }));
 const contextWindow = 60_000;
 const budget = toolCatalogBudget(contextWindow);
-const active = freehand ? [...tools, createResultTool()] : createToolCatalog(tools, [], budget);
+const active = freehand ? [...tools] : createToolCatalog(tools, [], budget);
 
 const personae = freehand ? [] : kernel.plugins.capabilities('persona').map((cap) => cap.persona);
 const personaChars = personae.reduce((sum, persona) => sum + (persona.content ?? '').length, 0);
@@ -46,7 +45,7 @@ const personaBudget = 4200;
 const activePersonaBudget = 600;
 
 const surfaceNames = active.map((tool) => tool.name).sort();
-const maxTools = freehand ? 2 : 12;
+const maxTools = freehand ? 1 : 12;
 const report = {
   profile: freehand ? 'freehand' : 'guided',
   defaultSurface: [...DEFAULT_SURFACE],

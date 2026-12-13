@@ -1,6 +1,5 @@
 /**
- * core/powershell/index.ts —— PowerShell 执行器插件（Windows 原生能力）
- * 安全机制（白名单 + 审批，默认拒绝模型）：
+ * core/powershell/index.ts —— PowerShell 执行器插件（Windows 原生能力）—— 安全机制（白名单 + 审批，默认拒绝模型）：
  *  1. 只读白名单：整条命令按 | 和 ; 分段，每段首 token 都在白名单（只读 cmdlet/别名）
  *     才免审批直接执行；任一段非白名单 → 弹审批卡片等待用户批准（C2/H1）
  *  2. 黑名单兜底：白名单命中但整条命令含危险模式（如 Invoke-Expression）→ 仍需审批
@@ -11,6 +10,7 @@ import { spawn } from 'node:child_process';
 import { CommandProcesses, isolatedProcessEnvironment } from './processes';
 import type { Plugin, ToolContext, ToolSideEffect } from '../../kernel/plugin-api';
 import { adminToolDenied } from '../../kernel/core-sdk/tools';
+import { stripTerminalControls } from '../terminal-controls';
 import { commandFailureOutcome, normalizeTimeoutSec } from './timeout';
 /** 只读可执行程序 / cmdlet 别名（首 token 命中且**参数不含可执行构造**才免审批）。
  *
@@ -661,7 +661,7 @@ export default {
               tctx.signal,
               !!tctx.authorization?.frameworkChangeId,
             );
-            const fullOutput = r.stdout + (r.stderr.trim() ? `\n[stderr] ${r.stderr.trim()}` : '');
+            const fullOutput = stripTerminalControls(r.stdout + (r.stderr.trim() ? `\n[stderr] ${r.stderr.trim()}` : ''));
             const combined = fullOutput.slice(0, MAX_OUTPUT);
             const truncated = !!r.truncated || fullOutput.length > MAX_OUTPUT;
             if (r.code === 0) {

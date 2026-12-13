@@ -21,6 +21,7 @@ const ALLOWED_ADAPTERS = [
   'host/adapters/goal-plan.ts',
   'host/adapters/items.ts',
   'host/adapters/skills.ts',
+  'host/adapters/terminal.ts',
 ];
 
 test('server reaches core only through explicit host adapters', () => {
