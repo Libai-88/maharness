@@ -323,3 +323,56 @@
 - 全量 `npm test`：**1,711 项，1,709 通过 / 2 跳过 / 0 失败**。
 - `npm run ui:typecheck` 通过；`npm run check:quality` 通过（lint/typecheck/boundaries/complexity/framework/contracts/coverage）。
 - 已知边界：行级合并依赖本机 Git；无 Git、二进制、超大（>4MB 合并缓冲）或同区域冲突时退回整次冲突；不做跨平台 inode 去重。
+
+## 本轮硬化（P1-1 到 P3-1，2026-12-13）
+
+### P1-1 回滚执行期防覆盖（已完成）
+
+- `RewindChange` 的普通 replace/delete 也记录 `currentHash`；`collectChanges` 不再只给 merge 记录当前哈希。
+- 新增 `changeStillCurrent(change, current)`：计划时路径不存在则要求当前仍不存在；否则要求当前 SHA-256 与计划一致。
+- `stageChange` 在暂存前统一复验；merge 分支复用同一份 `current` Buffer，避免二次读取和检查分叉。
+- `commitChange` 在真正 restore/delete 前再次读取并复验，缩小“校验后、写入前”的用户改动窗口；失败按 `manual-drift` 整次拒绝并回滚已提交项。
+- 测试：新增纯函数漂移拒绝用例；原有 restore/delete、merge、冲突与大小写回归全部通过。
+
+### P1-2 禁用开关闭环到写接口（已完成）
+
+- 抽出 `fileUndoConfigured`，`GET /file-turns` 与 `POST /file-rewind` 使用同一判定。
+- `POST /file-rewind` 在解析轮次和调用 plan/apply 前检查开关；关闭时返回 `409 FILE_UNDO_DISABLED`，不会读取旧快照或写事件。
+- 测试：关闭开关时 GET 返回 `enabled: false`；POST 被拒绝且 `plan/apply` 均未调用。
+
+### P1-3 blob 生命周期与预算（已完成）
+
+- 新增 `files.undo.maxBlobBytes`（默认 64MB）；预算只限制新增 merge blob，超限后文件级回滚仍可用，不删除已有快照。
+- `storeChangedBlobs` 按剩余预算逐文件写入；`writeBlob` 返回实际新增字节数，重复哈希不计费。
+- `gcBlobs` 在新轮次开始、旧轮删除后运行：扫描所有保留的 start/end 清单，删除未被引用的 blob 和崩溃遗留临时文件。
+- `blobBytes` 统计当前 run 的 blob 占用，供预算和后续维护复用。
+- 测试：保留清理会删除旧轮孤儿 blob；预算耗尽后新 blob 不再写入，快照仍 `enabled`。
+
+### P2-1 保留清理定期化（已完成）
+
+- 服务启动时清理一次后，增加 6 小时 `setInterval(...).unref()` 周期清理，不阻止进程退出。
+- 新轮次开始时清理“比当前轮早至少两轮”的 incomplete turn，避免崩溃残留永久占位。
+- **测试纠错**：轮次保留的 `excess` 改为只统计完整轮，避免旧实现把待清理的 incomplete turn 计入配额而多删一个完整轮；新增“只统计完整轮”回归。
+- 轮次保留逻辑抽到 `workspace-snapshot-prune.ts`，主类回到复杂度基线下。
+
+### P2-2 快照错误与合并结果可观测（已完成）
+
+- `SnapshotTurnList` 透出 `lastError` / `lastErrorAt`；UI 在文件改动区显示“上次快照失败，下一轮自动重试”，不误报为永久禁用。
+- `RewindResult` 增加 `merged` 计数，`files_rewound` 事件与 POST 响应同步返回；UI toast 显示合并恢复数量。
+- 回滚对话框区分“恢复 / 合并恢复 / 删除”，并显示其中多少个文件会按行保留用户改动；冲突原因映射为中文说明。
+- 测试：合并用例断言 `merged: 1`；路由断言响应和事件都带 `merged`；列表可读取临时错误。
+
+### P3-1 blob 完整性与合并性能（已完成）
+
+- `readBlob` 读取后校验 SHA-256；哈希不匹配按缺失处理，避免损坏内容进入三方合并。
+- `writeBlob` 发现损坏的已有 blob 时删除并重写，具备自修复能力。
+- **合并性能实测**（Windows 本机 Git，非 CI）：1000 行文件连续 5 次三方合并共 576ms（约 115ms/次）；5000 行文件 5 次共 549ms（约 110ms/次），均成功。耗时主要来自每次 `git merge-file` 进程启动，不是行数；当前仍按文件串行调用，不引入进程内 diff 或跨轮缓存，避免 dry-run/apply 复用过期结果。
+- 测试：写入 blob、篡改后 `readBlob` 返回 undefined、再次 `writeBlob` 自修复并通过校验。
+
+### 本轮验证
+
+- scoped：`server/tests/workspace-snapshots.spec.ts` + `server/tests/run-files.spec.ts` 共 26 项通过。
+- 全量 `npm test`：**1,719 项，1,717 通过 / 2 跳过 / 0 失败**。
+- `npm run typecheck`、`npm run ui:typecheck`、`npm run check:complexity` 通过；`check:complexity` 519 个文件、166 个基线超标文件，无新增超标。
+- `npm run check:quality` 通过（lint/typecheck/boundaries/complexity/framework/contracts/coverage）；lint 仍报告仓库既有警告，无新增超基线。
+
