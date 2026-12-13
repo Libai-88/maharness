@@ -33,6 +33,12 @@ const DEFAULT_MAX_MERGE_CONCURRENCY = 4;
 const MAX_MERGE_CONCURRENCY = 8;
 const DEFAULT_MAX_TURNS = 200;
 
+function clampMergeConcurrency(value: number | undefined): number {
+  const requested = value ?? DEFAULT_MAX_MERGE_CONCURRENCY;
+  const normalized = Number.isFinite(requested) ? Math.floor(requested) : DEFAULT_MAX_MERGE_CONCURRENCY;
+  return Math.max(1, Math.min(MAX_MERGE_CONCURRENCY, normalized));
+}
+
 function safeRunId(runId: string): string {
   if (!/^[A-Za-z0-9_-]{1,120}$/.test(runId)) throw new Error('运行标识不合法');
   return runId;
@@ -103,10 +109,7 @@ export class SnapshotLayout {
       maxFiles: Math.max(1, options.maxFiles ?? DEFAULT_MAX_FILES),
       maxRunBytes: Math.max(1024, options.maxRunBytes ?? DEFAULT_MAX_RUN_BYTES),
       maxBlobBytes: Math.max(1024, options.maxBlobBytes ?? DEFAULT_MAX_BLOB_BYTES),
-      maxMergeConcurrency: Math.max(
-        1,
-        Math.min(MAX_MERGE_CONCURRENCY, Math.floor(options.maxMergeConcurrency ?? DEFAULT_MAX_MERGE_CONCURRENCY)),
-      ),
+      maxMergeConcurrency: clampMergeConcurrency(options.maxMergeConcurrency),
       maxTurns: Math.max(2, options.maxTurns ?? DEFAULT_MAX_TURNS),
     };
   }

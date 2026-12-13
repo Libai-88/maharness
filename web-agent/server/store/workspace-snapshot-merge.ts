@@ -26,7 +26,12 @@ export class MergeLimiter {
   private readonly limit: number;
 
   constructor(limit: number) {
-    this.limit = Math.max(1, Math.min(MAX_CONCURRENCY, Math.floor(limit)));
+    const requested = Number.isFinite(limit) ? Math.floor(limit) : 1;
+    this.limit = Math.max(1, Math.min(MAX_CONCURRENCY, requested));
+  }
+
+  get concurrency(): number {
+    return this.limit;
   }
 
   get running(): number {

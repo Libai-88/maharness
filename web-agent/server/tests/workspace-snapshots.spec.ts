@@ -18,6 +18,9 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { SnapshotConflictError, WorkspaceSnapshots, changeStillCurrent } from '../store/workspace-snapshots';
 import { SnapshotLayout } from '../store/workspace-snapshot-types';
+import type { MergeBufferCache } from '../store/workspace-snapshot-cache';
+import type { SnapshotIndex } from '../store/snapshot-index';
+import type { RewindChange, RewindPlan } from '../store/workspace-snapshot-types';
 
 const GIT_AVAILABLE = spawnSync('git', ['--version'], { windowsHide: true }).status === 0;
 
@@ -128,6 +131,7 @@ test('snapshot config clamps merge concurrency', () => {
   try {
     assert.equal(new SnapshotLayout({ dataDir: join(root, 'data'), maxMergeConcurrency: 0 }).config.maxMergeConcurrency, 1);
     assert.equal(new SnapshotLayout({ dataDir: join(root, 'data'), maxMergeConcurrency: 99 }).config.maxMergeConcurrency, 8);
+    assert.equal(new SnapshotLayout({ dataDir: join(root, 'data'), maxMergeConcurrency: Number.NaN }).config.maxMergeConcurrency, 4);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -185,6 +189,131 @@ test('snapshot rewind cleans staged temps when staging fails midway', async () =
       readdirSync(f.workspace).filter((name) => name.endsWith('.rewind.tmp')),
       [],
     );
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('snapshot apply reuses plan merge bytes while staging', { skip: !GIT_AVAILABLE }, async () => {
+  const f = fixture();
+  try {
+    writeFileSync(join(f.workspace, 'a.txt'), 'one\ntwo\nthree\n');
+    await f.manager.beginTurn('run-stage-cache', 0, f.workspace);
+    writeFileSync(join(f.workspace, 'a.txt'), 'agent-one\ntwo\nthree\n');
+    await f.manager.endTurn('run-stage-cache', 0, f.workspace);
+    writeFileSync(join(f.workspace, 'a.txt'), 'agent-one\ntwo\nuser-three\n');
+
+    type StageMerge = (
+      runId: string,
+      turn: number,
+      change: RewindChange,
+      plan: RewindPlan,
+      current: Buffer,
+      temp: string,
+      cache: MergeBufferCache,
+    ) => Promise<void>;
+    const internals = f.manager as unknown as { stageMerge: StageMerge };
+    const original = internals.stageMerge.bind(f.manager);
+    let hits = 0;
+    internals.stageMerge = async (...args) => {
+      if (args[6].get(args[2])) hits++;
+      return original(...args);
+    };
+    const result = await f.manager.apply('run-stage-cache', 0, f.workspace);
+    assert.equal(result.merged, 1);
+    assert.equal(hits, 1);
+    assert.equal(readFileSync(join(f.workspace, 'a.txt'), 'utf8'), 'one\ntwo\nuser-three\n');
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('snapshot staging stops scheduling after the first failure', async () => {
+  const f = fixture();
+  try {
+    for (let index = 0; index < 20; index++) writeFileSync(join(f.workspace, `f${index}.txt`), 'base');
+    await f.manager.beginTurn('run-stage-fast-fail', 0, f.workspace);
+    for (let index = 0; index < 20; index++) writeFileSync(join(f.workspace, `f${index}.txt`), 'agent');
+    await f.manager.endTurn('run-stage-fast-fail', 0, f.workspace);
+
+    const internals = f.manager as unknown as { stageChange: (...args: unknown[]) => Promise<unknown> };
+    let calls = 0;
+    internals.stageChange = async () => {
+      calls++;
+      throw new Error('stage boom');
+    };
+    await assert.rejects(() => f.manager.apply('run-stage-fast-fail', 0, f.workspace), /stage boom/);
+    assert.ok(calls > 0 && calls <= 4, `staging calls=${calls}`);
+    assert.ok(calls < 20, `staging calls=${calls}`);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('snapshot apply consumes a matching dry-run plan cache', async () => {
+  const f = fixture();
+  try {
+    writeFileSync(join(f.workspace, 'a.txt'), 'base');
+    await f.manager.beginTurn('run-plan-cache', 0, f.workspace);
+    writeFileSync(join(f.workspace, 'a.txt'), 'agent');
+    await f.manager.endTurn('run-plan-cache', 0, f.workspace);
+
+    type PlanSync = (
+      runId: string,
+      turn: number,
+      workspace: string,
+      current?: SnapshotIndex,
+      sink?: (change: RewindChange, data: Buffer) => void,
+    ) => Promise<RewindPlan>;
+    const internals = f.manager as unknown as { planSync: PlanSync };
+    const original = internals.planSync.bind(f.manager);
+    let calls = 0;
+    internals.planSync = async (...args) => {
+      calls++;
+      return original(...args);
+    };
+
+    await f.manager.plan('run-plan-cache', 0, f.workspace);
+    assert.equal(calls, 1);
+    const result = await f.manager.apply('run-plan-cache', 0, f.workspace);
+    assert.equal(calls, 1);
+    assert.equal(result.restored, 1);
+    assert.equal(readFileSync(join(f.workspace, 'a.txt'), 'utf8'), 'base');
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('snapshot apply replans when the dry-run workspace fingerprint changes', async () => {
+  const f = fixture();
+  try {
+    writeFileSync(join(f.workspace, 'a.txt'), 'base');
+    await f.manager.beginTurn('run-plan-stale', 0, f.workspace);
+    writeFileSync(join(f.workspace, 'a.txt'), 'agent');
+    await f.manager.endTurn('run-plan-stale', 0, f.workspace);
+
+    type PlanSync = (
+      runId: string,
+      turn: number,
+      workspace: string,
+      current?: SnapshotIndex,
+      sink?: (change: RewindChange, data: Buffer) => void,
+    ) => Promise<RewindPlan>;
+    const internals = f.manager as unknown as { planSync: PlanSync };
+    const original = internals.planSync.bind(f.manager);
+    let calls = 0;
+    internals.planSync = async (...args) => {
+      calls++;
+      return original(...args);
+    };
+
+    await f.manager.plan('run-plan-stale', 0, f.workspace);
+    writeFileSync(join(f.workspace, 'extra.txt'), 'user-file');
+    const result = await f.manager.apply('run-plan-stale', 0, f.workspace);
+    assert.equal(calls, 2);
+    assert.equal(result.restored, 1);
+    assert.equal(readFileSync(join(f.workspace, 'a.txt'), 'utf8'), 'base');
+    assert.equal(readFileSync(join(f.workspace, 'extra.txt'), 'utf8'), 'user-file');
   } finally {
     f.cleanup();
   }

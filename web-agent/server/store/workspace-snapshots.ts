@@ -26,10 +26,12 @@ import {
 import { dirname, join, resolve } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { resolveInSandbox } from '../../kernel/sandbox';
-import { diffIndexes, indexWorkspace, type SnapshotEntry } from './snapshot-index';
-import { buildRewindPlan } from './workspace-snapshot-plan';
+import { diffIndexes, indexWorkspace, type SnapshotEntry, type SnapshotIndex } from './snapshot-index';
+import { buildRewindPlan, type MergeSink } from './workspace-snapshot-plan';
 import { MergeLimiter, mergeSnapshotText } from './workspace-snapshot-merge';
+import { MergeBufferCache, RewindPlanCache, rewindPlanKey, snapshotFingerprint } from './workspace-snapshot-cache';
 import { pruneOldRuns, pruneSnapshotTurns } from './workspace-snapshot-prune';
+import { stageChanges } from './workspace-snapshot-stage';
 import type { StagedChange } from './workspace-snapshot-model';
 import {
   manifestFiles,
@@ -64,6 +66,7 @@ export function changeStillCurrent(change: RewindChange, current: Buffer | undef
 export class WorkspaceSnapshots {
   private readonly layout: SnapshotLayout;
   private readonly mergeLimiter: MergeLimiter;
+  private readonly planCache = new RewindPlanCache();
   private readonly locks = new Map<string, Promise<void>>();
 
   constructor(options: WorkspaceSnapshotOptions) {
@@ -88,6 +91,7 @@ export class WorkspaceSnapshots {
   /** 轮次第一次写工具前调用；重复调用幂等。临时失败只记 lastError，下一轮重试。 */
   beginTurn(runId: string, turn: number, workspace: string): Promise<void> {
     return this.lock(runId, () => {
+      this.planCache.clearRun(runId);
       try {
         this.beginTurnSync(runId, turn, workspace);
       } catch (error) {
@@ -212,11 +216,17 @@ export class WorkspaceSnapshots {
 
   /** 读取回滚预览；不写任何文件。 */
   plan(runId: string, turn: number, workspace: string): Promise<RewindPlan> {
-    return this.lock(runId, () => this.planSync(runId, turn, workspace));
+    return this.lock(runId, async () => {
+      const current = indexWorkspace(workspace, this.layout.indexOptions);
+      const merged = new MergeBufferCache();
+      const plan = await this.planSync(runId, turn, workspace, current, (change, data) => merged.remember(change, data));
+      this.planCache.set(rewindPlanKey(runId, turn, workspace), plan, snapshotFingerprint(current), merged);
+      return plan;
+    });
   }
 
-  private planSync(runId: string, turn: number, workspace: string): Promise<RewindPlan> {
-    return buildRewindPlan(this.layout, this.mergeLimiter, runId, turn, workspace);
+  private planSync(runId: string, turn: number, workspace: string, current?: SnapshotIndex, sink?: MergeSink): Promise<RewindPlan> {
+    return buildRewindPlan(this.layout, this.mergeLimiter, runId, turn, workspace, current, sink);
   }
 
   /** 执行回滚；先预检全部路径，再并发 staging，最后串行原子替换。 */
@@ -225,9 +235,18 @@ export class WorkspaceSnapshots {
   }
 
   private async applySync(runId: string, turn: number, workspace: string): Promise<RewindResult> {
-    const plan = await this.planSync(runId, turn, workspace);
+    const current = indexWorkspace(workspace, this.layout.indexOptions);
+    const cached = this.layout.meta(runId)?.disabled
+      ? undefined
+      : this.planCache.take(rewindPlanKey(runId, turn, workspace), snapshotFingerprint(current));
+    const merged = cached?.merged ?? new MergeBufferCache();
+    const plan = cached
+      ? cached.plan
+      : await this.planSync(runId, turn, workspace, current, (change, data) => merged.remember(change, data));
     if (plan.conflicts.length || !plan.complete) throw new SnapshotConflictError(plan);
-    const staged = await this.stageAll(runId, turn, workspace, plan);
+    const staged = await stageChanges(plan.changes, this.mergeLimiter, (change) =>
+      this.stageChange(runId, turn, workspace, change, plan, merged),
+    );
     const applied: StagedChange[] = [];
     try {
       for (const item of staged) this.commitChange(item, applied, plan);
@@ -237,30 +256,19 @@ export class WorkspaceSnapshots {
     }
     const restored = plan.changes.filter((item) => item.action === 'restore').length;
     const deleted = plan.changes.filter((item) => item.action === 'delete').length;
-    const merged = plan.changes.filter((item) => item.mode === 'merge').length;
-    writeJson(join(this.layout.runDir(runId), 'rewind.json'), { turn, at: Date.now(), restored, deleted, merged });
-    return { ...plan, restored, deleted, merged };
+    const mergedCount = plan.changes.filter((item) => item.mode === 'merge').length;
+    writeJson(join(this.layout.runDir(runId), 'rewind.json'), { turn, at: Date.now(), restored, deleted, merged: mergedCount });
+    return { ...plan, restored, deleted, merged: mergedCount };
   }
 
-  /** 所有文件先暂存完成；任一失败就清理全部临时文件，绝不进入提交。 */
-  private async stageAll(runId: string, turn: number, workspace: string, plan: RewindPlan): Promise<StagedChange[]> {
-    const results = await Promise.allSettled(
-      plan.changes.map((change) => this.mergeLimiter.run(() => this.stageChange(runId, turn, workspace, change, plan))),
-    );
-    const staged: StagedChange[] = [];
-    let failure: unknown;
-    for (const result of results) {
-      if (result.status === 'fulfilled') staged.push(result.value);
-      else if (failure === undefined) failure = result.reason;
-    }
-    if (failure !== undefined) {
-      for (const item of staged) rmSync(item.temp, { force: true });
-      throw failure;
-    }
-    return staged;
-  }
-
-  private async stageChange(runId: string, turn: number, workspace: string, change: RewindChange, plan: RewindPlan): Promise<StagedChange> {
+  private async stageChange(
+    runId: string,
+    turn: number,
+    workspace: string,
+    change: RewindChange,
+    plan: RewindPlan,
+    merged: MergeBufferCache,
+  ): Promise<StagedChange> {
     const checked = resolveInSandbox(workspace, change.path);
     // resolveInSandbox 会返回磁盘上的真实大小写；restore 必须保留 start 计划里的原始大小写。
     const target = change.action === 'restore' ? resolve(workspace, ...change.path.split('/')) : checked;
@@ -276,7 +284,7 @@ export class WorkspaceSnapshots {
         mkdirSync(dirname(target), { recursive: true });
         if (change.mode === 'merge') {
           if (!current) throw new SnapshotConflictError({ ...plan, conflicts: [{ path: change.path, reason: 'manual-drift' }] });
-          await this.stageMerge(runId, turn, change, plan, current, temp);
+          await this.stageMerge(runId, turn, change, plan, current, temp, merged);
         } else writeFileSync(temp, readFileSync(snapshotFile(this.layout.turnDir(runId, turn), change.path)));
       }
     } catch (error) {
@@ -293,9 +301,15 @@ export class WorkspaceSnapshots {
     plan: RewindPlan,
     current: Buffer,
     temp: string,
+    mergeCache: MergeBufferCache,
   ): Promise<void> {
     if (!change.baseHash) {
       throw new SnapshotConflictError({ ...plan, conflicts: [{ path: change.path, reason: 'merge-unavailable' }] });
+    }
+    const cached = mergeCache.get(change);
+    if (cached) {
+      writeFileSync(temp, cached);
+      return;
     }
     let base: Buffer | undefined;
     if (change.baseTurn !== undefined && change.basePath) {
@@ -370,14 +384,17 @@ export class WorkspaceSnapshots {
       turns,
     };
   }
-
   /** 删除一个 run 的全部快照；会话/运行清理调用。 */
   disposeRun(runId: string): Promise<void> {
-    return this.lock(runId, () => rmSync(this.layout.runDir(runId), { recursive: true, force: true }));
+    return this.lock(runId, () => {
+      this.planCache.clearRun(runId);
+      rmSync(this.layout.runDir(runId), { recursive: true, force: true });
+    });
   }
 
   /** 清理超过保留期的快照目录。 */
   pruneOlderThan(maxAgeMs: number): number {
+    this.planCache.clear();
     return pruneOldRuns(this.layout, maxAgeMs);
   }
 }

@@ -6,7 +6,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { diffIndexes, indexWorkspace, type SnapshotEntry } from './snapshot-index';
+import { diffIndexes, indexWorkspace, type SnapshotEntry, type SnapshotIndex } from './snapshot-index';
 import { mergeSnapshotText, type MergeLimiter } from './workspace-snapshot-merge';
 import { resolveInSandbox } from '../../kernel/sandbox';
 import {
@@ -51,6 +51,8 @@ interface MergeContext {
   range: Range;
   baseline: SnapshotManifest;
 }
+
+export type MergeSink = (change: RewindChange, data: Buffer) => void;
 
 /** end 侧内容优先取 blob；文件在最后一轮未变化时回退到最近的 start 镜像。 */
 function baseContent(
@@ -116,7 +118,25 @@ function collectTouched(range: Range): Map<string, { path: string; before?: Snap
   return touched;
 }
 
-function tryMerge(
+function mergedChange(
+  desired: SnapshotEntry,
+  expected: SnapshotEntry,
+  actual: SnapshotEntry,
+  base: { data: Buffer; turn?: number; path: string },
+): RewindChange {
+  return {
+    path: desired.path,
+    action: 'restore',
+    before: desired,
+    mode: 'merge',
+    currentHash: actual.hash,
+    baseHash: expected.hash,
+    ...(base.turn === undefined ? {} : { baseTurn: base.turn }),
+    basePath: base.path,
+  };
+}
+
+async function tryMerge(
   layout: SnapshotLayout,
   workspace: string,
   turn: number,
@@ -124,33 +144,24 @@ function tryMerge(
   expected: SnapshotEntry,
   actual: SnapshotEntry,
   context: MergeContext,
+  sink?: MergeSink,
 ): Promise<RewindChange | RewindConflict> {
-  return (async () => {
-    if (!desired || context.baseline.phase !== 'end') {
-      return { path: desired?.path ?? actual.path, reason: desired ? 'merge-unavailable' : 'manual-change' };
-    }
-    const base = baseContent(layout, context, expected);
-    if (!base) return { path: desired.path, reason: 'merge-unavailable' };
-    try {
-      const desiredData = readFileSync(snapshotFile(layout.turnDir(context.runId, turn), desired.path));
-      const currentData = readFileSync(resolveInSandbox(workspace, actual.path));
-      if (!(await mergeSnapshotText(desiredData, base.data, currentData))) {
-        return { path: desired.path, reason: 'merge-conflict' };
-      }
-    } catch {
-      return { path: desired.path, reason: 'merge-unavailable' };
-    }
-    return {
-      path: desired.path,
-      action: 'restore',
-      before: desired,
-      mode: 'merge',
-      currentHash: actual.hash,
-      baseHash: expected.hash,
-      ...(base.turn === undefined ? {} : { baseTurn: base.turn }),
-      basePath: base.path,
-    };
-  })();
+  if (!desired) return { path: actual.path, reason: 'manual-change' };
+  if (context.baseline.phase !== 'end') return { path: desired.path, reason: 'merge-unavailable' };
+  const base = baseContent(layout, context, expected);
+  if (!base) return { path: desired.path, reason: 'merge-unavailable' };
+  let merged: Buffer | undefined;
+  try {
+    const desiredData = readFileSync(snapshotFile(layout.turnDir(context.runId, turn), desired.path));
+    const currentData = readFileSync(resolveInSandbox(workspace, actual.path));
+    merged = await mergeSnapshotText(desiredData, base.data, currentData);
+  } catch {
+    return { path: desired.path, reason: 'merge-unavailable' };
+  }
+  if (!merged) return { path: desired.path, reason: 'merge-conflict' };
+  const change = mergedChange(desired, expected, actual, base);
+  sink?.(change, merged);
+  return change;
 }
 
 function candidatePath(
@@ -192,13 +203,14 @@ async function collectChanges(
   current: Map<string, SnapshotEntry>,
   touched: Map<string, { path: string; before?: SnapshotEntry; after?: SnapshotEntry }>,
   mergeContext: MergeContext,
+  sink?: MergeSink,
 ): Promise<{ changes: RewindChange[]; conflicts: RewindConflict[] }> {
   const slots = buildChangeSlots(layout, workspace, start, baselineFiles, current, touched);
   const resolved = await Promise.all(
     slots.map(async (slot): Promise<ChangeSlot> => {
       if (slot.kind !== 'merge') return slot;
       const merged = await limiter.run(() =>
-        tryMerge(layout, workspace, turn, slot.candidate.desired, slot.candidate.expected, slot.candidate.actual, mergeContext),
+        tryMerge(layout, workspace, turn, slot.candidate.desired, slot.candidate.expected, slot.candidate.actual, mergeContext, sink),
       );
       return 'reason' in merged ? { kind: 'conflict', conflict: merged } : { kind: 'change', change: merged };
     }),
@@ -271,17 +283,13 @@ function collectDrift(range: Range, touched: Set<string>): RewindConflict[] {
   return conflicts;
 }
 
-/** 生成只读回滚计划；调用方负责在 apply 前再次 plan。 */
-export async function buildRewindPlan(
-  layout: SnapshotLayout,
-  limiter: MergeLimiter,
-  runId: string,
-  turn: number,
-  workspace: string,
-): Promise<RewindPlan> {
-  const meta = layout.meta(runId);
-  const start = layout.readManifest(join(layout.turnDir(runId, turn), 'start.json'), 'start');
-  if (meta?.disabled || !start) return failure(runId, turn, turn, 'missing-snapshot');
+interface PreparedRange {
+  range: Range;
+  rangeEnd: number;
+  baseline: { turn: number } | undefined;
+}
+
+function prepareRange(layout: SnapshotLayout, runId: string, turn: number): PreparedRange | RewindPlan {
   const baseline = layout.rewindBaseline(runId, turn);
   const turns = layout.turnNumbers(runId).sort((a, b) => a - b);
   const latestTurn = turns.at(-1);
@@ -295,7 +303,26 @@ export async function buildRewindPlan(
     return { ...failure(runId, turn, baseline?.turn ?? turn, 'missing-snapshot'), complete: true, conflicts: [] };
   const range = rangeManifests(layout, runId, turn, rangeEnd);
   if (range.conflict) return failure(runId, turn, rangeEnd, range.conflict);
-  const current = indexWorkspace(workspace, layout.indexOptions);
+  return { range, rangeEnd, baseline };
+}
+
+/** 生成只读回滚计划；调用方负责在 apply 前再次 plan。 */
+export async function buildRewindPlan(
+  layout: SnapshotLayout,
+  limiter: MergeLimiter,
+  runId: string,
+  turn: number,
+  workspace: string,
+  currentInput?: SnapshotIndex,
+  mergeSink?: MergeSink,
+): Promise<RewindPlan> {
+  const meta = layout.meta(runId);
+  const start = layout.readManifest(join(layout.turnDir(runId, turn), 'start.json'), 'start');
+  if (meta?.disabled || !start) return failure(runId, turn, turn, 'missing-snapshot');
+  const prepared = prepareRange(layout, runId, turn);
+  if (!('range' in prepared)) return prepared;
+  const { range, rangeEnd, baseline } = prepared;
+  const current = currentInput ?? indexWorkspace(workspace, layout.indexOptions);
   if (current.truncated) return failure(runId, turn, rangeEnd, 'missing-snapshot');
   const touched = collectTouched(range);
   const baselineManifest = baseline ? layout.readManifest(join(layout.turnDir(runId, baseline.turn), 'start.json'), 'start') : range.end;
@@ -314,6 +341,7 @@ export async function buildRewindPlan(
       range,
       baseline: baselineManifest,
     },
+    mergeSink,
   );
   const skipped = [...start.skipped, ...range.items.flatMap((item) => [...item.start.skipped, ...item.end.skipped])];
   return {
