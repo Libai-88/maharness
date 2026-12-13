@@ -302,3 +302,4 @@
 - 复杂度门禁过程：首轮 `check:complexity` 报 4 个文件（run-store 行数恶化、Rules 333 行、Security 175 行、session-actions 148 行）；通过上述二次拆分后，最终 `check:complexity` 通过，run-store 文件回落到 592 行。
 - 验证：`npm test` 1,673 项（1,671 通过 / 2 跳过 / 0 失败）；UI 单测 50/50；UI build 通过；`npm run check:quality`（lint/typecheck/boundaries/complexity/framework/contracts/coverage）全部通过；`settings-layout.spec.ts` 30/30 通过（含规则正文切换与 390/900/1440 可访问性）。
 - 边界：本轮只针对 Windows 本机开发与验证，未引入 Linux 路径/CI；P5（MCP/db 架构级拆分）仍未启动。
+- P5 方案已单独成文：`plan/p5-mcp-db-split-2026-12-13.md`（待评审，未开工）。
