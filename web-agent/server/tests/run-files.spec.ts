@@ -7,7 +7,7 @@ import type { RouteDeps } from '../routes/shared';
 
 type Handler = (req: unknown, res: unknown, next: (error?: unknown) => void) => unknown;
 
-function harness(options: { run?: Record<string, unknown>; snapshots?: Record<string, unknown> } = {}) {
+function harness(options: { run?: Record<string, unknown>; snapshots?: Record<string, unknown>; undoEnabled?: boolean } = {}) {
   const handlers = new Map<string, Handler>();
   const events: unknown[] = [];
   const app = {
@@ -15,10 +15,11 @@ function harness(options: { run?: Record<string, unknown>; snapshots?: Record<st
     post: (path: string, handler: Handler) => handlers.set(`POST ${path}`, handler),
   } as unknown as Express;
   const service = {
-    get: () => ({ id: 'r1', status: 'completed', authorization: { workspace: 'C:/w' }, ...options.run }),
+    get: () => ({ id: 'r1', status: 'completed', harnessProfile: 'freehand', authorization: { workspace: 'C:/w' }, ...options.run }),
     publish: (event: unknown) => events.push(event),
   } as unknown as RunService;
   const deps = {
+    kernel: { config: { get: (_key: string, fallback: unknown) => options.undoEnabled ?? fallback } },
     workspaceSnapshots: options.snapshots,
     store: { runs: { append: (...args: unknown[]) => ({ type: 'files_rewound', args }) } },
   } as unknown as RouteDeps;
@@ -75,6 +76,16 @@ describe('run file routes', () => {
       ((await invalid.call('POST', '/api/v2/runs/:id/file-rewind', { body: { turn: -1 } })).failure as { code?: string }).code,
       'INVALID_TURN',
     );
+  });
+
+  it('文件回滚未启用时 enabled 为 false', async () => {
+    const snapshots = { list: async () => ({ enabled: true, turns: [] }) };
+    const { call } = harness({ snapshots, undoEnabled: false });
+    assert.deepEqual((await call('GET', '/api/v2/runs/:id/file-turns')).payload, {
+      enabled: false,
+      turns: [],
+      reason: '文件回滚未启用',
+    });
   });
 
   it('默认 dry-run 返回计划，确认执行才发布 files_rewound', async () => {

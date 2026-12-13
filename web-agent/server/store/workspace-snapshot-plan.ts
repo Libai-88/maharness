@@ -4,12 +4,15 @@
  * 语义：回滚到第 N 轮之前 = 恢复第 N 轮 start；若已经回滚过，则把基线轮也纳入范围，
  * 撤销 N 轮及之后的全部 agent 文件改动。任何用户漂移都整次拒绝。
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { diffIndexes, indexWorkspace, type SnapshotEntry } from './snapshot-index';
+import { mergeSnapshotText } from './workspace-snapshot-merge';
+import { resolveInSandbox } from '../../kernel/sandbox';
 import {
   emptyManifest,
   manifestFiles,
+  snapshotFile,
   type RewindChange,
   type RewindConflict,
   type RewindPlan,
@@ -41,6 +44,38 @@ function entriesByKey(entries: ReadonlyMap<string, SnapshotEntry>): Map<string, 
   const map = new Map<string, SnapshotEntry>();
   for (const entry of entries.values()) map.set(pathKey(entry.path), entry);
   return map;
+}
+
+interface MergeContext {
+  runId: string;
+  range: Range;
+  baseline: SnapshotManifest;
+}
+
+/** end 侧内容优先取 blob；文件在最后一轮未变化时回退到最近的 start 镜像。 */
+function baseContent(
+  layout: SnapshotLayout,
+  context: MergeContext,
+  entry: SnapshotEntry,
+): { data: Buffer; turn?: number; path: string } | undefined {
+  const blob = layout.readBlob(context.runId, entry.hash);
+  if (blob) return { data: blob, path: entry.path };
+  for (const item of context.range.items) {
+    const candidate = [...manifestFiles(item.start).values()].find(
+      (value) => pathKey(value.path) === pathKey(entry.path) && value.hash === entry.hash,
+    );
+    if (!candidate) continue;
+    try {
+      return {
+        data: readFileSync(snapshotFile(layout.turnDir(context.runId, item.start.turn), candidate.path)),
+        turn: item.start.turn,
+        path: candidate.path,
+      };
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 function failure(runId: string, turn: number, baselineTurn: number, reason: RewindConflict['reason']): RewindPlan {
@@ -81,13 +116,68 @@ function collectTouched(range: Range): Map<string, { path: string; before?: Snap
   return touched;
 }
 
+function tryMerge(
+  layout: SnapshotLayout,
+  workspace: string,
+  turn: number,
+  desired: SnapshotEntry | undefined,
+  expected: SnapshotEntry,
+  actual: SnapshotEntry,
+  context: MergeContext,
+): RewindChange | RewindConflict {
+  if (!desired || context.baseline.phase !== 'end') {
+    return { path: desired?.path ?? actual.path, reason: desired ? 'merge-unavailable' : 'manual-change' };
+  }
+  const base = baseContent(layout, context, expected);
+  if (!base) return { path: desired.path, reason: 'merge-unavailable' };
+  try {
+    const desiredData = readFileSync(snapshotFile(layout.turnDir(context.runId, turn), desired.path));
+    const currentData = readFileSync(resolveInSandbox(workspace, actual.path));
+    if (!mergeSnapshotText(desiredData, base.data, currentData)) {
+      return { path: desired.path, reason: 'merge-conflict' };
+    }
+  } catch {
+    return { path: desired.path, reason: 'merge-unavailable' };
+  }
+  return {
+    path: desired.path,
+    action: 'restore',
+    before: desired,
+    mode: 'merge',
+    currentHash: actual.hash,
+    baseHash: expected.hash,
+    ...(base.turn === undefined ? {} : { baseTurn: base.turn }),
+    basePath: base.path,
+  };
+}
+
+function candidatePath(
+  desired: SnapshotEntry | undefined,
+  actual: SnapshotEntry | undefined,
+  touchedPath: string | undefined,
+  key: string,
+): string {
+  return desired?.path ?? actual?.path ?? touchedPath ?? key;
+}
+
+function editedPair(expected: SnapshotEntry | undefined, actual: SnapshotEntry | undefined): [SnapshotEntry, SnapshotEntry] | undefined {
+  if (!expected || !actual || expected.hash === actual.hash) return undefined;
+  return [expected, actual];
+}
+
+function unchangedAtSamePath(desired: SnapshotEntry | undefined, actual: SnapshotEntry | undefined): boolean {
+  return !!desired && !!actual && actual.hash === desired.hash && actual.path === desired.path;
+}
+
 function collectChanges(
   layout: SnapshotLayout,
   workspace: string,
+  turn: number,
   start: SnapshotManifest,
   baselineFiles: Map<string, SnapshotEntry>,
   current: Map<string, SnapshotEntry>,
   touched: Map<string, { path: string; before?: SnapshotEntry; after?: SnapshotEntry }>,
+  mergeContext: MergeContext,
 ): { changes: RewindChange[]; conflicts: RewindConflict[] } {
   const startFiles = entriesByKey(manifestFiles(start));
   const baseline = entriesByKey(baselineFiles);
@@ -98,19 +188,26 @@ function collectChanges(
     const desired = startFiles.get(key);
     const expected = baseline.get(key);
     const actual = actualFiles.get(key);
-    const path = desired?.path ?? actual?.path ?? touched.get(key)?.path ?? key;
+    const path = candidatePath(desired, actual, touched.get(key)?.path, key);
     if (layout.hasUnsafePath(workspace, path)) {
       conflicts.push({ path, reason: 'path-unsafe' });
       continue;
     }
-    if (expected?.hash !== actual?.hash || !!expected !== !!actual) {
+    if (!!expected !== !!actual) {
       conflicts.push({ path, reason: 'manual-change' });
+      continue;
+    }
+    const edited = editedPair(expected, actual);
+    if (edited) {
+      const merged = tryMerge(layout, workspace, turn, desired, edited[0], edited[1], mergeContext);
+      if ('reason' in merged) conflicts.push(merged);
+      else changes.push(merged);
       continue;
     }
     if (!desired && !actual) continue;
     // 大小写重命名在 Windows 上是同一个文件；哈希相同也要把原始大小写恢复回来。
-    if (desired && actual?.hash === desired.hash && desired.path === actual.path) continue;
-    changes.push({ path, action: desired ? 'restore' : 'delete', before: desired });
+    if (unchangedAtSamePath(desired, actual)) continue;
+    changes.push({ path: desired?.path ?? actual?.path ?? path, action: desired ? 'restore' : 'delete', before: desired, mode: 'replace' });
   }
   return { changes, conflicts };
 }
@@ -149,14 +246,23 @@ export function buildRewindPlan(layout: SnapshotLayout, runId: string, turn: num
   if (current.truncated) return failure(runId, turn, rangeEnd, 'missing-snapshot');
   const touched = collectTouched(range);
   const baselineManifest = baseline ? layout.readManifest(join(layout.turnDir(runId, baseline.turn), 'start.json'), 'start') : range.end;
-  const { changes, conflicts } = collectChanges(layout, workspace, start, manifestFiles(baselineManifest), current.files, touched);
+  if (!baselineManifest) return failure(runId, turn, rangeEnd, 'missing-snapshot');
+  const { changes, conflicts } = collectChanges(layout, workspace, turn, start, manifestFiles(baselineManifest), current.files, touched, {
+    runId,
+    range,
+    baseline: baselineManifest,
+  });
   const skipped = [...start.skipped, ...range.items.flatMap((item) => [...item.start.skipped, ...item.end.skipped])];
   return {
     runId,
     turn,
     baselineTurn: rangeEnd,
     changes,
-    conflicts: [...new Map([...conflicts, ...collectDrift(range, new Set(touched.keys()))].map((item) => [`${item.path}:${item.reason}`, item])).values()],
+    conflicts: [
+      ...new Map(
+        [...conflicts, ...collectDrift(range, new Set(touched.keys()))].map((item) => [`${item.path}:${item.reason}`, item]),
+      ).values(),
+    ],
     skipped: [...new Map(skipped.map((item) => [item.path, item])).values()],
     complete: range.complete,
   };

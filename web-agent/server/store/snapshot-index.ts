@@ -5,7 +5,7 @@
  * 并用 Git 的 ignore 规则优先筛选；不负责快照存储或回滚。
  */
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isDeniedReadPath, isProtectedWritePath } from '../../kernel/sandbox';
@@ -70,10 +70,14 @@ function posixRelative(root: string, file: string): string {
 }
 
 function gitFiles(root: string): string[] | undefined {
+  // 非 Git 工作区不启动子进程；.git 也可能是 worktree 的文件。
+  if (!existsSync(join(root, '.git'))) return undefined;
   const result = spawnSync('git', ['-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
     encoding: 'buffer',
     maxBuffer: 64 * 1024 * 1024,
+    timeout: 10_000,
     windowsHide: true,
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
   });
   if (result.status !== 0 || !Buffer.isBuffer(result.stdout)) return undefined;
   return result.stdout.toString('utf8').split('\0').filter(Boolean);

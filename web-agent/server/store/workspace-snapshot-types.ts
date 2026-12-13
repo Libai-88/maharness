@@ -28,6 +28,7 @@ export const SCHEMA_VERSION = 1;
 const DEFAULT_MAX_FILE_BYTES = 1_048_576;
 const DEFAULT_MAX_FILES = 20_000;
 const DEFAULT_MAX_RUN_BYTES = 268_435_456;
+const DEFAULT_MAX_TURNS = 200;
 
 function safeRunId(runId: string): string {
   if (!/^[A-Za-z0-9_-]{1,120}$/.test(runId)) throw new Error('运行标识不合法');
@@ -98,6 +99,7 @@ export class SnapshotLayout {
       maxFileBytes: Math.max(1024, options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES),
       maxFiles: Math.max(1, options.maxFiles ?? DEFAULT_MAX_FILES),
       maxRunBytes: Math.max(1024, options.maxRunBytes ?? DEFAULT_MAX_RUN_BYTES),
+      maxTurns: Math.max(2, options.maxTurns ?? DEFAULT_MAX_TURNS),
     };
   }
 
@@ -107,6 +109,33 @@ export class SnapshotLayout {
 
   turnDir(runId: string, turn: number): string {
     return join(this.runDir(runId), safeTurn(turn));
+  }
+
+  blobPath(runId: string, hash: string): string {
+    if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error('快照哈希不合法');
+    return join(this.runDir(runId), 'blobs', hash);
+  }
+
+  readBlob(runId: string, hash: string): Buffer | undefined {
+    try {
+      return readFileSync(this.blobPath(runId, hash));
+    } catch {
+      return undefined;
+    }
+  }
+
+  writeBlob(runId: string, hash: string, data: Buffer): void {
+    if (existsSync(this.blobPath(runId, hash))) return;
+    const dir = join(this.runDir(runId), 'blobs');
+    mkdirSync(dir, { recursive: true });
+    const temp = join(dir, `${hash}.${randomUUID()}.tmp`);
+    writeFileSync(temp, data);
+    try {
+      renameSync(temp, this.blobPath(runId, hash));
+    } catch (error) {
+      rmSync(temp, { force: true });
+      if (!existsSync(this.blobPath(runId, hash))) throw error;
+    }
   }
 
   meta(runId: string): RunMeta | undefined {
@@ -120,6 +149,35 @@ export class SnapshotLayout {
 
   disable(runId: string, workspace: string, reason: string): void {
     this.saveMeta(runId, { schemaVersion: SCHEMA_VERSION, workspace, disabled: reason, files: 0, bytes: 0 });
+  }
+
+  recordError(runId: string, workspace: string, error: unknown): void {
+    const meta = this.meta(runId);
+    if (meta?.disabled) return;
+    const message = error instanceof Error ? error.message : String(error);
+    try {
+      this.saveMeta(runId, {
+        schemaVersion: SCHEMA_VERSION,
+        workspace,
+        files: meta?.files ?? 0,
+        bytes: meta?.bytes ?? 0,
+        lastError: message,
+        lastErrorAt: Date.now(),
+      });
+    } catch {
+      /* 连 run.json 都写不了时只能放弃记录，不能影响任务本身 */
+    }
+  }
+
+  clearError(runId: string, workspace: string): void {
+    const meta = this.meta(runId);
+    if (!meta?.lastError || meta.disabled) return;
+    this.saveMeta(runId, {
+      schemaVersion: SCHEMA_VERSION,
+      workspace,
+      files: meta.files,
+      bytes: meta.bytes,
+    });
   }
 
   get indexOptions(): SnapshotIndexOptions {

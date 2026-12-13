@@ -25,10 +25,12 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { resolveInSandbox } from '../../kernel/sandbox';
 import { diffIndexes, indexWorkspace, type SnapshotEntry } from './snapshot-index';
 import { buildRewindPlan } from './workspace-snapshot-plan';
+import { mergeSnapshotText } from './workspace-snapshot-merge';
+import type { StagedChange } from './workspace-snapshot-model';
 import {
   manifestFiles,
   readJson,
@@ -48,12 +50,8 @@ import {
 
 export { SnapshotConflictError, type RewindPlan } from './workspace-snapshot-types';
 
-interface StagedChange {
-  change: RewindChange;
-  /** 实际写入目标；restore 保留计划中的大小写，delete 使用当前存在的路径。 */
-  target: string;
-  temp: string;
-  backup?: Buffer;
+function hashBytes(data: Buffer): string {
+  return createHash('sha256').update(data).digest('hex');
 }
 
 /** 工作区快照管理器：同步文件操作，按 run 串行，避免并发快照互相穿插。 */
@@ -79,13 +77,19 @@ export class WorkspaceSnapshots {
     return next;
   }
 
-  /** 轮次第一次写工具前调用；重复调用幂等。失败只禁用该 run，不影响任务执行。 */
+  /** 轮次第一次写工具前调用；重复调用幂等。临时失败只记 lastError，下一轮重试。 */
   beginTurn(runId: string, turn: number, workspace: string): Promise<void> {
     return this.lock(runId, () => {
       try {
         this.beginTurnSync(runId, turn, workspace);
       } catch (error) {
-        this.layout.disable(runId, workspace, error instanceof Error ? error.message : String(error));
+        try {
+          const dir = this.layout.turnDir(runId, turn);
+          if (!existsSync(join(dir, 'start.json'))) rmSync(dir, { recursive: true, force: true });
+        } catch {
+          /* 清理失败不覆盖原始错误 */
+        }
+        this.layout.recordError(runId, workspace, error);
       }
     });
   }
@@ -147,6 +151,35 @@ export class WorkspaceSnapshots {
     };
     writeJson(join(dir, 'start.json'), manifest);
     this.layout.saveMeta(runId, { schemaVersion: SCHEMA_VERSION, workspace, files: index.files.size, bytes });
+    this.pruneTurns(runId, turn);
+  }
+
+  /** 限制单 run 保留的轮次；只删完整旧轮，保留当前回滚基线。 */
+  private pruneTurns(runId: string, currentTurn: number): void {
+    const keep = Math.max(1, this.layout.config.maxTurns - 1);
+    const turns = this.layout
+      .turnNumbers(runId)
+      .filter((turn) => turn < currentTurn)
+      .sort((a, b) => a - b);
+    let excess = turns.length - keep;
+    if (excess <= 0) return;
+    const rewindFile = join(this.layout.runDir(runId), 'rewind.json');
+    const baseline = readJson<{ turn?: number }>(rewindFile)?.turn;
+    for (const turn of turns) {
+      if (excess <= 0) break;
+      if (turn === baseline) continue;
+      const dir = this.layout.turnDir(runId, turn);
+      if (!existsSync(join(dir, 'end.json'))) continue;
+      try {
+        rmSync(dir, { recursive: true, force: true });
+        excess--;
+      } catch {
+        /* 单个旧轮清理失败不阻断新快照 */
+      }
+    }
+    if (typeof baseline === 'number' && !existsSync(join(this.layout.turnDir(runId, baseline), 'start.json'))) {
+      rmSync(rewindFile, { force: true });
+    }
   }
 
   /** checkpoint 落盘前调用；没有 start 或已经写过 end 时幂等。 */
@@ -154,8 +187,9 @@ export class WorkspaceSnapshots {
     return this.lock(runId, () => {
       try {
         this.endTurnSync(runId, turn, workspace);
+        this.layout.clearError(runId, workspace);
       } catch (error) {
-        this.layout.disable(runId, workspace, error instanceof Error ? error.message : String(error));
+        this.layout.recordError(runId, workspace, error);
       }
     });
   }
@@ -164,6 +198,8 @@ export class WorkspaceSnapshots {
     const dir = this.layout.turnDir(runId, turn);
     if (!existsSync(join(dir, 'start.json')) || existsSync(join(dir, 'end.json'))) return;
     const index = indexWorkspace(workspace, this.layout.indexOptions);
+    const start = this.layout.readManifest(join(dir, 'start.json'), 'start');
+    if (start) this.storeChangedBlobs(runId, start, index.files, workspace);
     const manifest: SnapshotManifest = {
       schemaVersion: SCHEMA_VERSION,
       runId,
@@ -176,6 +212,20 @@ export class WorkspaceSnapshots {
       skipped: index.skipped,
     };
     writeJson(join(dir, 'end.json'), manifest);
+  }
+
+  /** 只保存本轮变化的文件内容；行级合并需要 end 侧基线，未变化文件可由相邻 start 提供。 */
+  private storeChangedBlobs(runId: string, start: SnapshotManifest, current: Map<string, SnapshotEntry>, workspace: string): void {
+    for (const change of diffIndexes(manifestFiles(start), current)) {
+      if (!change.after) continue;
+      try {
+        const data = readFileSync(resolveInSandbox(workspace, change.after.path));
+        if (hashBytes(data) !== change.after.hash) continue;
+        this.layout.writeBlob(runId, change.after.hash, data);
+      } catch {
+        /* 单个文件读失败只降低可合并性，不阻断 checkpoint */
+      }
+    }
   }
 
   /** 读取回滚预览；不写任何文件。 */
@@ -232,9 +282,31 @@ export class WorkspaceSnapshots {
     const temp = `${target}.${randomUUID()}.rewind.tmp`;
     if (change.action === 'restore') {
       mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(temp, readFileSync(snapshotFile(this.layout.turnDir(runId, turn), change.path)));
+      if (change.mode === 'merge') this.stageMerge(runId, turn, change, plan, current, temp);
+      else writeFileSync(temp, readFileSync(snapshotFile(this.layout.turnDir(runId, turn), change.path)));
     }
     staged.push({ change, target, temp, backup: current });
+  }
+
+  private stageMerge(runId: string, turn: number, change: RewindChange, plan: RewindPlan, current: Buffer | undefined, temp: string): void {
+    if (!current || !change.currentHash || !change.baseHash || hashBytes(current) !== change.currentHash) {
+      throw new SnapshotConflictError({ ...plan, conflicts: [{ path: change.path, reason: 'manual-drift' }] });
+    }
+    let base: Buffer | undefined;
+    if (change.baseTurn !== undefined && change.basePath) {
+      try {
+        base = readFileSync(snapshotFile(this.layout.turnDir(runId, change.baseTurn), change.basePath));
+      } catch {
+        base = undefined;
+      }
+    } else {
+      base = this.layout.readBlob(runId, change.baseHash);
+    }
+    if (!base) throw new SnapshotConflictError({ ...plan, conflicts: [{ path: change.path, reason: 'merge-unavailable' }] });
+    const desired = readFileSync(snapshotFile(this.layout.turnDir(runId, turn), change.path));
+    const merged = mergeSnapshotText(desired, base, current);
+    if (!merged) throw new SnapshotConflictError({ ...plan, conflicts: [{ path: change.path, reason: 'merge-conflict' }] });
+    writeFileSync(temp, merged);
   }
 
   private commitChange(item: StagedChange, applied: StagedChange[]): void {
@@ -281,7 +353,12 @@ export class WorkspaceSnapshots {
         ...(meta?.disabled ? { reason: meta.disabled } : !end ? { reason: '本轮尚未结束，不能回滚' } : {}),
       });
     }
-    return { enabled: !meta?.disabled, ...(meta?.disabled ? { reason: meta.disabled } : {}), turns };
+    return {
+      enabled: !meta?.disabled,
+      retentionTurns: this.layout.config.maxTurns,
+      ...(meta?.disabled ? { reason: meta.disabled } : {}),
+      turns,
+    };
   }
 
   /** 删除一个 run 的全部快照；会话/运行清理调用。 */

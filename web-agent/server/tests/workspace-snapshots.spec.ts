@@ -1,9 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { SnapshotConflictError, WorkspaceSnapshots } from '../store/workspace-snapshots';
+
+const GIT_AVAILABLE = spawnSync('git', ['--version'], { windowsHide: true }).status === 0;
 
 function fixture(): { root: string; workspace: string; manager: WorkspaceSnapshots; cleanup: () => void } {
   const root = mkdtempSync(join(tmpdir(), 'maharness-snap-'));
@@ -82,7 +96,7 @@ test('snapshot rewind restores modified, created and deleted files', async () =>
   }
 });
 
-test('snapshot rewind refuses a user edit after the agent turn', async () => {
+test('snapshot rewind refuses overlapping user edits after the agent turn', async () => {
   const f = fixture();
   try {
     await f.manager.beginTurn('run-2', 0, f.workspace);
@@ -92,11 +106,30 @@ test('snapshot rewind refuses a user edit after the agent turn', async () => {
 
     const plan = await f.manager.plan('run-2', 0, f.workspace);
     assert.equal(
-      plan.conflicts.some((conflict) => conflict.path === 'a.txt' && conflict.reason === 'manual-change'),
+      plan.conflicts.some((conflict) => conflict.path === 'a.txt' && conflict.reason === 'merge-conflict'),
       true,
     );
     await assert.rejects(() => f.manager.apply('run-2', 0, f.workspace), SnapshotConflictError);
     assert.equal(readFileSync(join(f.workspace, 'a.txt'), 'utf8'), 'user-edit');
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('snapshot rewind merges non-overlapping user edits line by line', { skip: !GIT_AVAILABLE }, async () => {
+  const f = fixture();
+  try {
+    writeFileSync(join(f.workspace, 'a.txt'), 'one\ntwo\nthree\n');
+    await f.manager.beginTurn('run-merge', 0, f.workspace);
+    writeFileSync(join(f.workspace, 'a.txt'), 'agent-one\ntwo\nthree\n');
+    await f.manager.endTurn('run-merge', 0, f.workspace);
+    writeFileSync(join(f.workspace, 'a.txt'), 'agent-one\ntwo\nuser-three\n');
+
+    const plan = await f.manager.plan('run-merge', 0, f.workspace);
+    assert.equal(plan.conflicts.length, 0);
+    assert.equal(plan.changes[0]?.mode, 'merge');
+    await f.manager.apply('run-merge', 0, f.workspace);
+    assert.equal(readFileSync(join(f.workspace, 'a.txt'), 'utf8'), 'one\ntwo\nuser-three\n');
   } finally {
     f.cleanup();
   }
@@ -172,6 +205,47 @@ test('snapshot prune removes expired run directories', async () => {
     assert.equal(existsSync(snapshotDir), false);
   } finally {
     f.cleanup();
+  }
+});
+
+test('snapshot transient failures do not permanently disable a run', async () => {
+  const f = fixture();
+  try {
+    const runDir = join(f.root, 'data', 'workspace-snapshots', 'run-transient');
+    mkdirSync(join(f.root, 'data', 'workspace-snapshots'), { recursive: true });
+    writeFileSync(runDir, 'blocked');
+    await assert.doesNotReject(() => f.manager.beginTurn('run-transient', 0, f.workspace));
+    rmSync(runDir, { force: true });
+    await f.manager.beginTurn('run-transient', 0, f.workspace);
+    const list = await f.manager.list('run-transient');
+    assert.equal(list.enabled, true);
+    assert.equal(list.turns.length, 1);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('snapshot retention prunes the oldest complete turns', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'maharness-snap-'));
+  const workspace = join(root, 'workspace');
+  const data = join(root, 'data');
+  mkdirSync(workspace, { recursive: true });
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(workspace, 'a.txt'), 'a');
+  const manager = new WorkspaceSnapshots({ dataDir: data, projectRoot: workspace, maxTurns: 3 });
+  try {
+    for (let turn = 0; turn < 4; turn++) {
+      await manager.beginTurn('run-retain', turn, workspace);
+      await manager.endTurn('run-retain', turn, workspace);
+    }
+    const list = await manager.list('run-retain');
+    assert.deepEqual(
+      list.turns.map((turn) => turn.turn),
+      [1, 2, 3],
+    );
+    assert.equal(existsSync(join(data, 'workspace-snapshots', 'run-retain', 'turn-0000')), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

@@ -14,6 +14,7 @@ export interface RunFileTurn {
 export interface RunFileTurns {
   enabled: boolean;
   reason?: string;
+  retentionTurns?: number;
   turns: RunFileTurn[];
 }
 

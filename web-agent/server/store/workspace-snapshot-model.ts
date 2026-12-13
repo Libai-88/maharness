@@ -7,12 +7,14 @@ export interface WorkspaceSnapshotOptions {
   maxFileBytes?: number;
   maxFiles?: number;
   maxRunBytes?: number;
+  maxTurns?: number;
 }
 
 export interface SnapshotConfig {
   maxFileBytes: number;
   maxFiles: number;
   maxRunBytes: number;
+  maxTurns: number;
 }
 
 export interface SnapshotManifest {
@@ -30,7 +32,10 @@ export interface SnapshotManifest {
 export interface RunMeta {
   schemaVersion: number;
   workspace: string;
+  /** 只有预算类永久失败才写 disabled；临时锁/IO 失败写 lastError，下一轮重试。 */
   disabled?: string;
+  lastError?: string;
+  lastErrorAt?: number;
   files: number;
   bytes: number;
 }
@@ -49,6 +54,8 @@ export interface SnapshotTurn {
 export interface SnapshotTurnList {
   enabled: boolean;
   reason?: string;
+  /** 该 run 最多保留的轮次数；更早的轮次已清理，不可回滚。 */
+  retentionTurns?: number;
   turns: SnapshotTurn[];
 }
 
@@ -56,11 +63,26 @@ export interface RewindChange {
   path: string;
   action: 'restore' | 'delete';
   before?: SnapshotEntry;
+  /** merge 表示保留用户改动的行级合并；replace 表示整文件替换。 */
+  mode?: 'replace' | 'merge';
+  currentHash?: string;
+  baseHash?: string;
+  baseTurn?: number;
+  basePath?: string;
+}
+
+/** 回滚执行期的暂存项；不进入 API。 */
+export interface StagedChange {
+  change: RewindChange;
+  /** 实际写入目标；restore 保留计划中的大小写，delete 使用当前存在的路径。 */
+  target: string;
+  temp: string;
+  backup?: Buffer;
 }
 
 export interface RewindConflict {
   path: string;
-  reason: 'manual-change' | 'manual-drift' | 'missing-snapshot' | 'path-unsafe' | 'not-a-file';
+  reason: 'manual-change' | 'manual-drift' | 'missing-snapshot' | 'path-unsafe' | 'not-a-file' | 'merge-conflict' | 'merge-unavailable';
 }
 
 export interface RewindPlan {
