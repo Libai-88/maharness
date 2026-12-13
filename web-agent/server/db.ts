@@ -7,7 +7,6 @@
  */
 import {
   type AuthorizationAuditRow,
-  ensureTenants,
   type ModelRow,
   type PersonaRow,
   providerPurpose,
@@ -15,20 +14,17 @@ import {
   type StoreKeyStatus,
 } from './db-schema';
 export * from './db-schema';
-import Database from 'better-sqlite3';
+import type Database from 'better-sqlite3';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { Message, Session } from '../kernel/types';
 import { decryptSecret, encryptSecret, isEncrypted } from './secrets';
 import { decryptPurposeSecret, encryptPurposeSecret, isPurposeEncrypted } from '../kernel/secret-box';
 import type { SecretKeyInfo } from './secrets';
-import { RUN_SCHEMA, RunRepository } from './run-store';
-import { MATERIAL_SCHEMA, MaterialRepository } from './materials';
-import { AUTOMATION_SCHEMA, AutomationRepository } from './automations';
-import { RECOVERY_SCHEDULE_SCHEMA, ScheduleRepository } from './schedule-store';
-import { EXPERIENCE_SCHEMA, ExperienceRepository } from './experience-store';
-import { applyMigrations } from './migrations/runner';
+import { RunRepository } from './run-store';
+import { MaterialRepository } from './materials';
+import { AutomationRepository } from './automations';
+import { ScheduleRepository } from './schedule-store';
+import { ExperienceRepository } from './experience-store';
 import { SqliteModelRepo } from './store/sqlite/models';
 import { SqliteProviderRepo } from './store/sqlite/providers';
 import { SqliteSessionRepo, type SessionCursorPage, type SessionMessagePage } from './store/sqlite/sessions';
@@ -36,6 +32,13 @@ import type { SessionCursor } from './session-cursor';
 import type { MessageCursor } from './message-cursor';
 import { SqliteTenantRepo } from './store/sqlite/tenants';
 import { workspacePathKey } from './workspace-path';
+import {
+  applyColumnMigrations,
+  DB_SCHEMA_VERSION as STORE_SCHEMA_VERSION,
+  migrateDatabase,
+  openStoreDatabase,
+} from './store/sqlite/bootstrap';
+import { autoMaintain as runAutoMaintain, BACKUP_KEEP as STORE_BACKUP_KEEP, listBackups as readBackups } from './store/sqlite/backup';
 export { hasEncryptedProviderKeys } from './provider-key-probe';
 
 export class Store {
@@ -79,11 +82,19 @@ export class Store {
     this.checkpointRetentionMs = Number.isFinite(opts.checkpointRetentionMs)
       ? Math.max(60_000, Math.floor(opts.checkpointRetentionMs!))
       : Store.CHECKPOINT_RETENTION_MS;
-    this.db = new Database(dbFile);
-    this.db.pragma('journal_mode = WAL');
+    this.db = openStoreDatabase(dbFile);
     try {
-      this.migrate(dbFile, opts.migrationSources);
-      this.applyColumnMigrations();
+      migrateDatabase(this.db, dbFile, {
+        schemaVersion: Store.DB_SCHEMA_VERSION,
+        migrationSources: opts.migrationSources,
+      });
+      applyColumnMigrations(this.db, {
+        secretKey: this.secretKey,
+        markCiphertext: () => {
+          this.seenCiphertext = true;
+        },
+        encryptKey: (plain, providerId) => this.encryptKey(plain, providerId),
+      });
     } catch (err) {
       // 启动自检失败时释放连接：否则损坏/版本不匹配的库会一直占着文件句柄，
       // Windows 下既无法换入恢复备份，进程退出前也无法删除。
@@ -139,403 +150,19 @@ export class Store {
     return this.db.backup(targetFile) as unknown as Promise<void>;
   }
 
-  /**
-   * schema 版本化迁移（v15 起为不可变 SQL 迁移）。
-   * - 新库：`user_version` 为 0 且无任何用户表 → 顺序应用 manifest 中全部迁移。
-   * - 历史库：`user_version` 为 0 但已有用户表 → 先补基线 schema，再应用 manifest 中缺失的迁移。
-   * - v15 库：按顺序应用 v16、v17 等后续迁移；已应用文件的 checksum 每次都校验。
-   * - 低于最低支持版本：fail-closed 并提示导出/恢复备份。
-   * - 更高版本：fail-closed，不猜测降级行为。
-   */
-  private migrate(dbFile: string, sources?: { configFile: string; pluginDirs: string[] }): void {
-    let current = Number(this.db.pragma('user_version', { simple: true }));
-    if (current > Store.DB_SCHEMA_VERSION) {
-      throw new Error(
-        `数据库 schema 版本 ${current} 高于本程序支持的 ${Store.DB_SCHEMA_VERSION}（库来自更新的版本），已拒绝打开以避免破坏数据——请升级程序或恢复备份`,
-      );
-    }
-    const hasData = !!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1").get();
-    if (current === Store.DB_SCHEMA_VERSION) {
-      // 已是最新版本也要校验已应用迁移的 checksum，防止迁移文件被静默改动。
-      applyMigrations(this.db, current, { empty: !hasData });
-      return;
-    }
-    if (dbFile !== ':memory:' && existsSync(dbFile) && hasData) {
-      const backup = `${dbFile}.pre-v2-${Date.now()}-${randomUUID()}.sqlite`;
-      this.db.exec(`VACUUM INTO '${backup.replace(/'/g, "''")}'`);
-      if (sources) {
-        if (existsSync(sources.configFile)) copyFileSync(sources.configFile, `${backup}.config.json`);
-        const plugins = sources.pluginDirs.flatMap((directory) =>
-          !existsSync(directory)
-            ? []
-            : readdirSync(directory, { withFileTypes: true })
-                .filter((entry) => entry.isDirectory() && !/@[0-9a-f]{10}$/.test(entry.name))
-                .flatMap((entry) => {
-                  const path = join(directory, entry.name, 'plugin.json');
-                  return existsSync(path) ? [{ path, manifest: readFileSync(path, 'utf8') }] : [];
-                }),
-        );
-        writeFileSync(`${backup}.plugins.json`, JSON.stringify({ schemaVersion: current, plugins }, null, 2), 'utf8');
-      }
-    }
-    if (current === 0) {
-      // 新库（无表）与历史库（版本号机制引入前建立、已有表）先补齐基线 schema，
-      // 基线迁移本身是幂等的 CREATE IF NOT EXISTS，对两者都安全。
-      this.db.transaction(() => {
-        this.createBaselineSchema();
-        this.db.exec(RUN_SCHEMA);
-        this.db.exec(MATERIAL_SCHEMA);
-        this.db.exec(AUTOMATION_SCHEMA);
-        this.db.exec(RECOVERY_SCHEDULE_SCHEMA);
-        this.db.exec(EXPERIENCE_SCHEMA);
-        // 已发布的 002_v16 迁移会 ALTER organization_society_tasks_v1，新建库必须先有这张表，
-        // 否则 v15→v16 会在 replay 时失败。领域代码已无读写者，表删除留待后续迁移。
-        this.db.exec(`CREATE TABLE IF NOT EXISTS organization_society_tasks_v1 (
-          id TEXT PRIMARY KEY,
-          tenant_id TEXT NOT NULL,
-          project_id TEXT NOT NULL DEFAULT '',
-          department_id TEXT,
-          status TEXT NOT NULL,
-          record TEXT NOT NULL,
-          created_at INTEGER NOT NULL,
-          updated_at INTEGER NOT NULL
-        )`);
-      })();
-      this.db.pragma('user_version = 15');
-      current = 15;
-    }
-    // v24 的排序索引需要 sessions.pinned；历史无版本库可能还没有该列，
-    // 在迁移前补一次，不能等迁移后的列级兼容阶段。
-    this.ensureSessionOrderingColumns();
-    const originalVersion = current;
-    try {
-      const result = applyMigrations(this.db, current, { empty: !hasData });
-      if (result.to !== Store.DB_SCHEMA_VERSION) {
-        throw new Error(`缺少到 schema ${Store.DB_SCHEMA_VERSION} 的迁移`);
-      }
-    } catch (err) {
-      throw new Error(
-        `数据库迁移 ${originalVersion} → ${Store.DB_SCHEMA_VERSION} 失败，事务已回滚，可从备份恢复: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }
-
-  /** 基线建表（新库与历史库统一走这条路径；列级增量由幂等 ALTER 兜底） */
-  private createBaselineSchema(): void {
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS sessions (
-        id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '新会话',
-        model TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT '',
-        tenant_id TEXT NOT NULL DEFAULT 'default',
-        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_sessions_tenant ON sessions(tenant_id, updated_at DESC);
-      CREATE TABLE IF NOT EXISTS api_tokens (
-        id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, role TEXT NOT NULL,
-        token_hash TEXT NOT NULL UNIQUE, label TEXT,
-        created_at INTEGER NOT NULL, expires_at INTEGER, revoked_at INTEGER, last_used_at INTEGER
-      );
-      CREATE INDEX IF NOT EXISTS idx_api_tokens_tenant ON api_tokens(tenant_id, created_at);
-      CREATE TABLE IF NOT EXISTS approval_requests (
-        id TEXT PRIMARY KEY, session_id TEXT, tenant_id TEXT NOT NULL, name TEXT NOT NULL,
-        summary TEXT, args TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
-        decided_at INTEGER, decision TEXT, reason TEXT
-      );
-      CREATE INDEX IF NOT EXISTS idx_approval_requests_tenant ON approval_requests(tenant_id, created_at);
-      CREATE TABLE IF NOT EXISTS messages (
-        id TEXT PRIMARY KEY, session_id TEXT NOT NULL,
-        role TEXT NOT NULL, content TEXT, tool_calls TEXT, tool_call_id TEXT,
-        tokens_in INTEGER DEFAULT 0, tokens_out INTEGER DEFAULT 0, cost REAL DEFAULT 0,
-        trace_id TEXT, task_verification TEXT, created_at INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, created_at);      CREATE TABLE IF NOT EXISTS plugin_state (
-        plugin_id TEXT PRIMARY KEY, enabled INTEGER DEFAULT 1, version TEXT, loaded_at INTEGER
-      );
-      CREATE TABLE IF NOT EXISTS providers (
-        id TEXT PRIMARY KEY, label TEXT NOT NULL, base_url TEXT NOT NULL,
-        api_key TEXT NOT NULL, model TEXT NOT NULL,
-        price_in REAL, price_out REAL, enabled INTEGER DEFAULT 1,
-        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS personas (
-        id TEXT PRIMARY KEY, name TEXT NOT NULL, content TEXT NOT NULL,
-        enabled INTEGER DEFAULT 1, sort_order INTEGER DEFAULT 0,
-        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS workspaces (
-        id TEXT PRIMARY KEY, path TEXT NOT NULL, created_at INTEGER NOT NULL
-      );
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_workspaces_path_key
-        ON workspaces (lower(rtrim(replace(path, char(92), '/'), '/')));
-      CREATE TABLE IF NOT EXISTS agent_checkpoints (
-        session_id TEXT PRIMARY KEY, turn INTEGER NOT NULL, run_id TEXT,
-        history TEXT NOT NULL, created_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS agent_tool_effects (
-        run_id TEXT NOT NULL, effect_key TEXT NOT NULL, status TEXT NOT NULL,
-        result TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-        PRIMARY KEY (run_id, effect_key)
-      );
-      CREATE TABLE IF NOT EXISTS models (
-        provider_id TEXT NOT NULL, model_id TEXT NOT NULL,
-        context_window INTEGER, max_output INTEGER,
-        vision INTEGER NOT NULL DEFAULT 0, tools INTEGER NOT NULL DEFAULT 0,
-        reasoning INTEGER NOT NULL DEFAULT 0,
-        price_in REAL, price_out REAL, enabled INTEGER NOT NULL DEFAULT 1,
-        source TEXT NOT NULL DEFAULT 'manual', latency_ms INTEGER, privacy_tier TEXT, risk_level TEXT, updated_at INTEGER NOT NULL,
-        PRIMARY KEY (provider_id, model_id)
-      );
-      CREATE TABLE IF NOT EXISTS authorization_audit (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        occurred_at INTEGER NOT NULL,
-        outcome TEXT NOT NULL CHECK (outcome IN ('granted', 'denied', 'connected', 'disconnected')),
-        subject TEXT NOT NULL,
-        capability TEXT NOT NULL,
-        object TEXT NOT NULL,
-        reason TEXT
-      );
-      CREATE INDEX IF NOT EXISTS idx_authorization_audit_time ON authorization_audit(occurred_at DESC);
-    `);
-  }
+  /** 数据库 schema 当前版本；结构变更必须追加不可变迁移文件并同步 manifest。 */
+  static readonly DB_SCHEMA_VERSION = STORE_SCHEMA_VERSION;
+  /** 启动备份保留份数（data/backups/ 下最多保留多少份） */
+  static readonly BACKUP_KEEP = STORE_BACKUP_KEEP;
 
   /** 数据库自动维护：启动备份（保留最近 N 份）+ 完整性校验 + 损坏自动恢复。 */
   static autoMaintain(dbFile: string): void {
-    const dataDir = dbFile.slice(0, dbFile.lastIndexOf(process.platform === 'win32' ? '\\' : '/') || undefined) || '.';
-    if (!existsSync(dbFile)) return;
-    const backupDir = join(dataDir, 'backups');
-    const backupPath = join(backupDir, `agent-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.db`);
-    try {
-      mkdirSync(backupDir, { recursive: true });
-    } catch {
-      /* 已存在 */
-    }
-    try {
-      copyFileSync(dbFile, backupPath);
-      // WAL 内容一并复制（journal_mode=WAL 下主文件可能落后于最新提交）
-      for (const suffix of ['-wal', '-shm']) {
-        if (existsSync(dbFile + suffix)) copyFileSync(dbFile + suffix, backupPath + suffix);
-        else {
-          try {
-            rmSync(backupPath + suffix, { force: true });
-          } catch {
-            /* 无伴生文件 */
-          }
-        }
-      }
-    } catch (err) {
-      console.warn('[store] 启动备份失败（继续启动，不影响数据）:', err instanceof Error ? err.message : String(err));
-    }
-    // 轮转：只保留最近 N 份（按文件名排序，时间戳即字典序）
-    try {
-      const files = readdirSync(backupDir)
-        .filter((f) => /^agent-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.db$/.test(f))
-        .sort();
-      while (files.length > Store.BACKUP_KEEP) rmSync(join(backupDir, files.shift()!), { force: true });
-    } catch {
-      /* 轮转失败不阻断启动 */
-    }
-    // 完整性校验：损坏则从最近备份恢复
-    try {
-      const probe = new Database(dbFile, { readonly: true });
-      try {
-        const rows = probe.pragma('integrity_check') as { integrity_check: string }[];
-        const bad = rows.map((r) => r.integrity_check).filter((r) => r !== 'ok');
-        if (bad.length === 0) return;
-        console.error(`[store] 数据库完整性校验失败: ${bad.slice(0, 5).join('; ')}——尝试从最近备份恢复`);
-      } finally {
-        probe.close();
-      }
-    } catch (err) {
-      console.warn(`[store] 数据库无法只读打开（视为损坏）: ${err instanceof Error ? err.message : String(err)}——尝试从最近备份恢复`);
-    }
-    const backups = (() => {
-      try {
-        return readdirSync(backupDir)
-          .filter((f) => /^agent-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.db$/.test(f))
-          .sort()
-          .reverse();
-      } catch {
-        return [];
-      }
-    })();
-    for (const candidate of backups) {
-      const src = join(backupDir, candidate);
-      try {
-        const probe = new Database(src, { readonly: true });
-        try {
-          const rows = probe.pragma('integrity_check') as { integrity_check: string }[];
-          if (rows.some((r) => r.integrity_check !== 'ok')) continue;
-        } finally {
-          probe.close();
-        }
-        // 校验通过 → 原子换入（先留损坏现场）
-        try {
-          copyFileSync(dbFile, `${dbFile}.corrupt-${Date.now()}`);
-        } catch {
-          /* 损坏文件可能已不可读 */
-        }
-        copyFileSync(src, dbFile);
-        for (const suffix of ['-wal', '-shm']) {
-          try {
-            rmSync(dbFile + suffix, { force: true });
-          } catch {
-            /* 无伴生文件 */
-          }
-          if (existsSync(src + suffix)) copyFileSync(src + suffix, dbFile + suffix);
-        }
-        console.log(`[store] 已从备份 ${candidate} 恢复数据库`);
-        return;
-      } catch {}
-    }
-    console.error('[store] 没有可用备份能通过完整性校验——保留损坏现场并继续启动（新写入可能失败）');
+    runAutoMaintain(dbFile, Store.BACKUP_KEEP);
   }
-
-  /** 数据库 schema 当前版本；结构变更必须追加不可变迁移文件并同步 manifest。 */
-  static readonly DB_SCHEMA_VERSION = 24;
-  /** 启动备份保留份数（data/backups/ 下最多保留多少份） */
-  static readonly BACKUP_KEEP = 7;
 
   /** 列出 data/backups/ 下现有备份文件（供管理端点展示） */
   static listBackups(dbFile: string): { name: string; sizeBytes: number; modifiedAt: number }[] {
-    const dataDir = dbFile.slice(0, dbFile.lastIndexOf(process.platform === 'win32' ? '\\' : '/') || undefined) || '.';
-    const backupDir = join(dataDir, 'backups');
-    try {
-      return readdirSync(backupDir)
-        .filter((f) => /^agent-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.db$/.test(f))
-        .sort()
-        .reverse()
-        .map((name) => {
-          const st = statSync(join(backupDir, name));
-          return { name, sizeBytes: st.size, modifiedAt: st.mtimeMs };
-        });
-    } catch {
-      return [];
-    }
-  }
-
-  /** 列级幂等迁移与凭据加密迁移（migrate 版本推进之后执行，兼容旧库增列） */
-  private ensureSessionOrderingColumns(): void {
-    if (!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'").get()) return;
-    const columns = this.db.prepare('PRAGMA table_info(sessions)').all() as { name: string }[];
-    if (!columns.some((column) => column.name === 'pinned')) {
-      this.db.exec('ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0');
-    }
-  }
-
-  private applyColumnMigrations(): void {
-    // 迁移：providers.protocol 列（协议族，旧库默认 openai 兼容）
-    const pCols = this.db.prepare(`PRAGMA table_info(providers)`).all() as { name: string }[];
-    if (!pCols.some((c) => c.name === 'protocol')) {
-      this.db.exec("ALTER TABLE providers ADD COLUMN protocol TEXT NOT NULL DEFAULT 'openai'");
-    }
-    // 迁移：reasoning 列（旧库无此列）
-    const cols = this.db.prepare(`PRAGMA table_info(messages)`).all() as { name: string }[];
-    if (!cols.some((c) => c.name === 'reasoning')) {
-      this.db.exec('ALTER TABLE messages ADD COLUMN reasoning TEXT');
-    }
-    if (!cols.some((c) => c.name === 'task_verification')) {
-      this.db.exec('ALTER TABLE messages ADD COLUMN task_verification TEXT');
-    }
-    // 迁移：sessions.mode 列（普通/计划/目标模式）
-    const sCols = this.db.prepare(`PRAGMA table_info(sessions)`).all() as { name: string }[];
-    const cpCols = this.db.prepare('PRAGMA table_info(agent_checkpoints)').all() as { name: string }[];
-    if (!cpCols.some((c) => c.name === 'run_id')) this.db.exec('ALTER TABLE agent_checkpoints ADD COLUMN run_id TEXT');
-    const toolCols = this.db.prepare('PRAGMA table_info(run_tool_calls_v2)').all() as { name: string }[];
-    if (!toolCols.some((c) => c.name === 'tool_version')) this.db.exec('ALTER TABLE run_tool_calls_v2 ADD COLUMN tool_version TEXT');
-    if (!toolCols.some((c) => c.name === 'side_effect')) this.db.exec('ALTER TABLE run_tool_calls_v2 ADD COLUMN side_effect TEXT');
-    if (!toolCols.some((c) => c.name === 'side_effect_outcome'))
-      this.db.exec('ALTER TABLE run_tool_calls_v2 ADD COLUMN side_effect_outcome TEXT');
-    const modelCols = this.db.prepare('PRAGMA table_info(models)').all() as { name: string }[];
-    if (!modelCols.some((c) => c.name === 'latency_ms')) this.db.exec('ALTER TABLE models ADD COLUMN latency_ms INTEGER');
-    if (!modelCols.some((c) => c.name === 'privacy_tier')) this.db.exec('ALTER TABLE models ADD COLUMN privacy_tier TEXT');
-    if (!modelCols.some((c) => c.name === 'risk_level')) this.db.exec('ALTER TABLE models ADD COLUMN risk_level TEXT');
-    if (!sCols.some((c) => c.name === 'mode')) {
-      this.db.exec("ALTER TABLE sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'normal'");
-    }
-    // 迁移：sessions.plan_pending 列（计划模式进度：0 未提出 / 1 待确认 / 2 已确认）
-    if (!sCols.some((c) => c.name === 'plan_pending')) {
-      this.db.exec('ALTER TABLE sessions ADD COLUMN plan_pending INTEGER NOT NULL DEFAULT 0');
-    }
-    // 迁移：sessions.archived / pinned 列（会话管理：归档与置顶标记）
-    if (!sCols.some((c) => c.name === 'archived')) {
-      this.db.exec('ALTER TABLE sessions ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
-    }
-    if (!sCols.some((c) => c.name === 'pinned')) {
-      this.db.exec('ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0');
-    }
-    // 迁移：sessions.role 列（handoff 角色移交：当前接管角色，空 = 主代理）
-    if (!sCols.some((c) => c.name === 'role')) {
-      this.db.exec("ALTER TABLE sessions ADD COLUMN role TEXT NOT NULL DEFAULT ''");
-    }
-    // 迁移：sessions.provider 列（模型所属 provider id，切模型时持久化）
-    if (!sCols.some((c) => c.name === 'provider')) {
-      this.db.exec("ALTER TABLE sessions ADD COLUMN provider TEXT NOT NULL DEFAULT ''");
-    }
-    if (!sCols.some((c) => c.name === 'tenant_id')) {
-      this.db.exec("ALTER TABLE sessions ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'default'");
-    }
-    this.db.exec('CREATE INDEX IF NOT EXISTS idx_sessions_tenant ON sessions(tenant_id, updated_at DESC)');
-    ensureTenants(this.db);
-    this.db.exec(`CREATE TABLE IF NOT EXISTS api_tokens (
-      id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, role TEXT NOT NULL,
-      token_hash TEXT NOT NULL UNIQUE, label TEXT,
-      created_at INTEGER NOT NULL, expires_at INTEGER, revoked_at INTEGER, last_used_at INTEGER
-    )`);
-    this.db.exec('CREATE INDEX IF NOT EXISTS idx_api_tokens_tenant ON api_tokens(tenant_id, created_at)');
-    this.db.exec(`CREATE TABLE IF NOT EXISTS approval_requests (
-      id TEXT PRIMARY KEY, session_id TEXT, tenant_id TEXT NOT NULL, name TEXT NOT NULL,
-      summary TEXT, args TEXT, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
-      decided_at INTEGER, decision TEXT, reason TEXT
-    )`);
-    this.db.exec('CREATE INDEX IF NOT EXISTS idx_approval_requests_tenant ON approval_requests(tenant_id, created_at)');
-    // Additive schema-9 compatibility for databases created before recovery schedules moved to SQLite.
-    this.db.exec(RECOVERY_SCHEDULE_SCHEMA);
-    const tenantCols = this.db.prepare('PRAGMA table_info(tenants)').all() as { name: string }[];
-    if (!tenantCols.some((c) => c.name === 'max_sessions')) {
-      this.db.exec('ALTER TABLE tenants ADD COLUMN max_sessions INTEGER NOT NULL DEFAULT 0');
-    }
-    if (!tenantCols.some((c) => c.name === 'max_active_runs')) {
-      this.db.exec('ALTER TABLE tenants ADD COLUMN max_active_runs INTEGER NOT NULL DEFAULT 0');
-    }
-    if (!tenantCols.some((c) => c.name === 'max_cost_usd')) {
-      this.db.exec('ALTER TABLE tenants ADD COLUMN max_cost_usd REAL NOT NULL DEFAULT 0');
-    }
-    if (!tenantCols.some((c) => c.name === 'max_storage_bytes')) {
-      this.db.exec('ALTER TABLE tenants ADD COLUMN max_storage_bytes INTEGER NOT NULL DEFAULT 0');
-    }
-    if (!tenantCols.some((c) => c.name === 'max_tool_calls_per_minute')) {
-      this.db.exec('ALTER TABLE tenants ADD COLUMN max_tool_calls_per_minute INTEGER NOT NULL DEFAULT 0');
-    }
-    // 凭据迁移：带主密钥首次启动时，已存在的明文 api_key 自动加密落库（幂等）
-    if (this.secretKey) {
-      const plainRows = this.db.prepare('SELECT id, api_key AS apiKey FROM providers').all() as { id: string; apiKey: string }[];
-      const upd = this.db.prepare('UPDATE providers SET api_key = ? WHERE id = ?');
-      const migrate = this.db.transaction((rows: { id: string; apiKey: string }[]) => {
-        for (const row of rows) {
-          if (!row.apiKey) continue;
-          if (isPurposeEncrypted(row.apiKey)) {
-            this.seenCiphertext = true;
-            continue;
-          }
-          if (isEncrypted(row.apiKey)) {
-            this.seenCiphertext = true; // A7：库里确有密文
-            // v1 → v2：把历史全局密钥密文升级为 provider 用途隔离密文（解密失败则保留原值）
-            try {
-              const plain = decryptSecret(row.apiKey, this.secretKey!);
-              upd.run(encryptPurposeSecret(plain, this.secretKey!, providerPurpose(row.id)), row.id);
-            } catch {
-              /* 保留原密文，由 keyBroken 状态暴露 */
-            }
-            continue;
-          }
-          upd.run(this.encryptKey(row.apiKey, row.id), row.id);
-        }
-      });
-      migrate(plainRows);
-      if (plainRows.some((r) => r.apiKey && !isPurposeEncrypted(r.apiKey))) {
-        console.log('[store] 已迁移 provider 凭据为用途隔离加密存储');
-      }
-    }
+    return readBackups(dbFile);
   }
 
   /** 关闭数据库连接（嵌入场景清理临时数据目录前调用，释放 Windows 文件句柄） */

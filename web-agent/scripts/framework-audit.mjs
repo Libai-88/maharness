@@ -159,8 +159,8 @@ const automationWrite = pickMembers(typeAliasBody('server/host/ports.ts', 'Autom
 const automationRun = pickMembers(typeAliasBody('server/host/ports.ts', 'AutomationRunPort'));
 
 const stalePattern = /\b(?:workOrderId|assignmentContractId|organizationRoleId|teamCycleId)\b|organization_[a-z0-9_]+/g;
-// db.ts 为已发布迁移保留 replay 兼容表；db-maintenance 只做 schema 级孤儿巡检，两者都不是领域读写者。
-const legacySchemaCompat = new Set(['server/db.ts', 'server/db-maintenance.ts']);
+// db.ts / bootstrap.ts 为已发布迁移保留 replay 兼容表；db-maintenance 只做 schema 级孤儿巡检，两者都不是领域读写者。
+const legacySchemaCompat = new Set(['server/db.ts', 'server/db-maintenance.ts', 'server/store/sqlite/bootstrap.ts']);
 const staleDomain = {};
 for (const area of ['kernel', 'core', 'server', 'ui', 'plugins']) {
   const dir = area === 'ui' ? 'ui/src' : area;
