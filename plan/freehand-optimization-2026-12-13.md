@@ -2,7 +2,7 @@
 
 > 性质：只读审计 + 按优先级实施。对照 Microsoft FreeHand 官方 v0.1.5 与当前 `maharness` 分支。
 > 约束：只面向 Windows 本机，PowerShell 路线，不引入 bash/WSL/Linux CI。
-> 状态（2026-12-13）：P1-1、P1-2 已落代码并通过 scoped 测试；详细记录见文末「5. 执行记录」。
+> 状态（2026-12-13）：P1-1、P1-2、P2、P3、P4 已落代码并通过测试与质量门禁；详细记录见文末「5. 执行记录」。
 
 ## 0. 官方进展（截至 2026-12-13）
 
@@ -158,11 +158,13 @@
 
 **实装（2026-12-13）**：`wrapMcpTool` 增加可选 reconnect 回调；工具调用抛传输错误时，`McpRuntime.reconnectServer` 复位熔断、`refresh(reconnect=true)` 重建/重初始化连接并刷新工具列表，然后同一工具只重试一次。成功写 `mcp.restart` trace；重连失败保留重连错误并计入熔断。业务 `isError` 仍视为连接健康，不触发重连。
 
-### P4 可选，不先做
+### P4 Per-turn 文件 undo/rewind（已完成，Windows 本机方案）
 
-- **Per-turn 文件 undo/rewind**：官方强项；Maharness 只有 run checkpoint，没有文件快照与用户确认回滚。工程量大，先不做。
-- **ACP v1 编辑器接入**：官方 v0.1.4 已有；Maharness 是 Web 产品，优先级低于桌面稳定性。
-- **原生 Windows 官方版**：官方仍 `coming soon`，无 ETA；继续维护自己的 PowerShell 路径，不跟随。
+- 对齐官方 per-turn undo，但不做无脑覆盖：每轮首次写工具前拍 `start` 快照，checkpoint 落盘前拍 `end` 索引；回滚前校验当前文件哈希，检测到用户改动整次拒绝。
+- 排除 `>1MB`、`.git`、`node_modules`、`.venv`、`dist`、`.env`、`kernel/`、`core/chat/` 等敏感/受保护路径；符号链接与越界路径不进入快照。
+- 回滚只改工作区文件，不重置对话、checkpoint 或运行状态；子任务随父任务回滚，运行中的任务不允许回滚。
+- ACP v1 编辑器接入：官方 v0.1.4 已有；Maharness 是 Web 产品，优先级低于桌面稳定性。
+- 原生 Windows 官方版：官方仍 `coming soon`，无 ETA；继续维护自己的 PowerShell 路径，不跟随。
 
 ## 3. 推荐执行顺序
 
@@ -172,7 +174,7 @@
 4. **P2-2** 终端控制序列清洗（安全底线）
 5. **P2-3** 首轮 1 工具面（先量 eval，再决定 A/B）
 6. **P3-1 / P3-2** 长任务与 MCP 自动拉起
-7. P4 按产品节奏另开任务
+7. **P4** per-turn 文件 undo/rewind（已按 Windows 本机方案完成）
 
 ## 4. 官方监控清单
 
@@ -256,3 +258,22 @@
 - 全量 `npm test`：**1,692 项，1,690 通过 / 2 跳过 / 0 失败**。
 - `npm run check:quality` 通过（lint/typecheck/boundaries/complexity/framework/contracts/coverage）。
 - `probe:surface --profile freehand`：首轮 1 个工具 / 313 tokens（timeout 描述变长 18 tokens）；guided 10 个 / 2,175 tokens（+18）。
+
+### P4 Per-turn 文件 undo/rewind（已完成）
+
+- 快照索引 `server/store/snapshot-index.ts`：优先 `git ls-files --cached --others --exclude-standard`，非 Git 工作区递归遍历；跳过 `.git/node_modules/.venv/dist/build/target/.next/...`、denied read、protected write、符号链接、超 1MB 文件；读取时校验 size/mtime，避免读到半写文件。
+- 快照存储 `server/store/workspace-snapshots.ts`：目录 `data/workspace-snapshots/<runId>/turn-XXXX/{start,start.json,end.json}`；默认单文件 1MB、单 run 20,000 文件、256MB；start 优先硬链接上一轮同哈希文件，失败回退复制；预算超限只禁用该 run，不影响任务执行。
+- 回滚计划 `server/store/workspace-snapshot-plan.ts`：回滚到第 N 轮之前 = 恢复第 N 轮 start，撤销 N 轮及之后的 agent 文件改动；当前文件哈希必须等于最近 end，任何 `manual-change`、`manual-drift`、`missing-snapshot`、`path-unsafe` 都整次拒绝，不产生半套写入。
+- 执行钩子：`kernel/loop.ts` 增加 `onBeforeMutation` / `onSnapshotEnd`；`tool-executor` 只在写类工具 handler 前触发快照，快照失败被吞掉；`agent.ts` 的 4 处 checkpoint 改 `await`；`executor-flow.ts` 在 `tool_pending` 之外先结束轮次快照。
+- API/UI：`GET /api/v2/runs/:id/file-turns`、`POST /api/v2/runs/:id/file-rewind`（`dryRun` 默认 true）；`RunFileChanges` 展示每轮变化并在冲突时禁用确认；`RunFileRewindDialog` 二次确认恢复/删除数量。
+- **纠错回填**：初版回滚范围把 baseline 轮也包含进去，导致重复撤销；已改为 `baseline.turn - 1`。初版 `writeJson` 在 Windows 对已存在 `run.json/rewind.json` rename 会 EEXIST，已改为先 `rmSync` 再 rename。初版 `priorStart` 返回 `start` 子目录造成 `start/start`，已改为返回轮次目录。
+- **复杂度纠错**：首次 quality 失败不是功能错误，而是 `workspace-snapshots.ts` 599 行、plan/route/UI 函数超阈值；已拆为 `workspace-snapshot-model/types/plan`、`run-files` 路由、`run-file-api`、`useRunFileRewind`、`RunFileRewindDialog`，并修复 biome 格式错误。
+
+### P4 验证（2026-12-13）
+
+- `server/tests/workspace-snapshots.spec.ts`：8 项通过（修改/创建/删除回滚、用户改动拒绝、连续回滚、排除大文件与 node_modules、敏感/保护/符号链接排除、过期清理、跨轮 drift、未完成轮拒绝）。
+- `core/chat/tests/tool-broker.spec.ts`：5 项通过（含写工具前快照钩子、钩子异常不阻断工具）。
+- `server/tests/run-files.spec.ts`：5 项通过（子任务/只读/运行中/非法轮次/dry-run/冲突不写事件）。
+- 全量 `npm test`：**1,706 项，1,704 通过 / 2 跳过 / 0 失败**。
+- `npm run check:quality` 通过（lint/typecheck/boundaries/complexity/framework/contracts/coverage）。
+- 已知边界：首版是文件级安全回滚，不做行级三方合并；超过 1MB、excluded、protected 路径不在快照内；回滚不重置对话/checkpoint；子 run 不独立回滚。
