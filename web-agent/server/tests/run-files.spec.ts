@@ -88,6 +88,24 @@ describe('run file routes', () => {
     });
   });
 
+  it('文件回滚未启用时写接口也拒绝', async () => {
+    let planned = false;
+    const snapshots = {
+      plan: async () => {
+        planned = true;
+        return { runId: 'r1', turn: 0, baselineTurn: 0, changes: [], conflicts: [], skipped: [], complete: true };
+      },
+      apply: async () => {
+        planned = true;
+        return { runId: 'r1', turn: 0, baselineTurn: 0, changes: [], conflicts: [], skipped: [], complete: true };
+      },
+    };
+    const { call } = harness({ snapshots, undoEnabled: false });
+    const result = await call('POST', '/api/v2/runs/:id/file-rewind', { body: { turn: 0, dryRun: false } });
+    assert.equal((result.failure as { code?: string }).code, 'FILE_UNDO_DISABLED');
+    assert.equal(planned, false);
+  });
+
   it('默认 dry-run 返回计划，确认执行才发布 files_rewound', async () => {
     const plan = { runId: 'r1', turn: 0, baselineTurn: 0, changes: [], conflicts: [], skipped: [], complete: true };
     let applied = 0;
@@ -96,7 +114,7 @@ describe('run file routes', () => {
       plan: async () => plan,
       apply: async () => {
         applied++;
-        return { ...plan, restored: 1, deleted: 0 };
+        return { ...plan, restored: 1, deleted: 0, merged: 1 };
       },
     };
     const { call, events } = harness({ snapshots });
@@ -106,7 +124,9 @@ describe('run file routes', () => {
     assert.equal(applied, 0);
     const appliedResult = await call('POST', '/api/v2/runs/:id/file-rewind', { body: { turn: 0, dryRun: false } });
     assert.equal((appliedResult.payload as { restored: number }).restored, 1);
+    assert.equal((appliedResult.payload as { merged: number }).merged, 1);
     assert.equal(events.length, 1);
+    assert.equal((events[0] as { args: [string, string, { merged: number }] }).args[2].merged, 1);
   });
 
   it('冲突返回 409 与 plan，不写事件', async () => {

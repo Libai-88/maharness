@@ -207,7 +207,13 @@ function collectChanges(
     if (!desired && !actual) continue;
     // 大小写重命名在 Windows 上是同一个文件；哈希相同也要把原始大小写恢复回来。
     if (unchangedAtSamePath(desired, actual)) continue;
-    changes.push({ path: desired?.path ?? actual?.path ?? path, action: desired ? 'restore' : 'delete', before: desired, mode: 'replace' });
+    changes.push({
+      path: desired?.path ?? actual?.path ?? path,
+      action: desired ? 'restore' : 'delete',
+      before: desired,
+      mode: 'replace',
+      ...(actual ? { currentHash: actual.hash } : {}),
+    });
   }
   return { changes, conflicts };
 }

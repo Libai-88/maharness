@@ -30,7 +30,11 @@ export function useRunFileRewind(run: RunInfo, onApplied: () => void) {
     try {
       const result = await runFilesApi.rewind(run.id, preview.plan.turn, false);
       setPreview(null);
-      toast.success(`文件已回滚：恢复 ${result.restored ?? 0} 个，删除 ${result.deleted ?? 0} 个`);
+      toast.success(
+        `文件已回滚：恢复 ${result.restored ?? 0} 个，删除 ${result.deleted ?? 0} 个${
+          result.merged ? `，其中 ${result.merged} 个保留了你的改动` : ''
+        }`,
+      );
       onApplied();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));

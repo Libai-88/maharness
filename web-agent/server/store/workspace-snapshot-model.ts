@@ -7,6 +7,7 @@ export interface WorkspaceSnapshotOptions {
   maxFileBytes?: number;
   maxFiles?: number;
   maxRunBytes?: number;
+  maxBlobBytes?: number;
   maxTurns?: number;
 }
 
@@ -14,6 +15,8 @@ export interface SnapshotConfig {
   maxFileBytes: number;
   maxFiles: number;
   maxRunBytes: number;
+  /** merge blob 的总预算；超限只停止新增 blob，不影响文件级回滚。 */
+  maxBlobBytes: number;
   maxTurns: number;
 }
 
@@ -54,6 +57,9 @@ export interface SnapshotTurn {
 export interface SnapshotTurnList {
   enabled: boolean;
   reason?: string;
+  /** 最近一次快照失败；临时错误会在下一轮自动重试，不代表永久禁用。 */
+  lastError?: string;
+  lastErrorAt?: number;
   /** 该 run 最多保留的轮次数；更早的轮次已清理，不可回滚。 */
   retentionTurns?: number;
   turns: SnapshotTurn[];
@@ -98,6 +104,8 @@ export interface RewindPlan {
 export interface RewindResult extends RewindPlan {
   restored: number;
   deleted: number;
+  /** 按行保留用户改动后恢复的文件数。 */
+  merged: number;
 }
 
 export class SnapshotConflictError extends Error {

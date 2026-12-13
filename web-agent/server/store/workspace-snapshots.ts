@@ -30,6 +30,7 @@ import { resolveInSandbox } from '../../kernel/sandbox';
 import { diffIndexes, indexWorkspace, type SnapshotEntry } from './snapshot-index';
 import { buildRewindPlan } from './workspace-snapshot-plan';
 import { mergeSnapshotText } from './workspace-snapshot-merge';
+import { pruneSnapshotTurns } from './workspace-snapshot-prune';
 import type { StagedChange } from './workspace-snapshot-model';
 import {
   manifestFiles,
@@ -52,6 +53,12 @@ export { SnapshotConflictError, type RewindPlan } from './workspace-snapshot-typ
 
 function hashBytes(data: Buffer): string {
   return createHash('sha256').update(data).digest('hex');
+}
+
+/** 计划观察到的当前状态是否仍成立；undefined 表示计划时该路径不存在。 */
+export function changeStillCurrent(change: RewindChange, current: Buffer | undefined): boolean {
+  if (change.currentHash === undefined) return current === undefined;
+  return current !== undefined && hashBytes(current) === change.currentHash;
 }
 
 /** 工作区快照管理器：同步文件操作，按 run 串行，避免并发快照互相穿插。 */
@@ -151,35 +158,8 @@ export class WorkspaceSnapshots {
     };
     writeJson(join(dir, 'start.json'), manifest);
     this.layout.saveMeta(runId, { schemaVersion: SCHEMA_VERSION, workspace, files: index.files.size, bytes });
-    this.pruneTurns(runId, turn);
-  }
-
-  /** 限制单 run 保留的轮次；只删完整旧轮，保留当前回滚基线。 */
-  private pruneTurns(runId: string, currentTurn: number): void {
-    const keep = Math.max(1, this.layout.config.maxTurns - 1);
-    const turns = this.layout
-      .turnNumbers(runId)
-      .filter((turn) => turn < currentTurn)
-      .sort((a, b) => a - b);
-    let excess = turns.length - keep;
-    if (excess <= 0) return;
-    const rewindFile = join(this.layout.runDir(runId), 'rewind.json');
-    const baseline = readJson<{ turn?: number }>(rewindFile)?.turn;
-    for (const turn of turns) {
-      if (excess <= 0) break;
-      if (turn === baseline) continue;
-      const dir = this.layout.turnDir(runId, turn);
-      if (!existsSync(join(dir, 'end.json'))) continue;
-      try {
-        rmSync(dir, { recursive: true, force: true });
-        excess--;
-      } catch {
-        /* 单个旧轮清理失败不阻断新快照 */
-      }
-    }
-    if (typeof baseline === 'number' && !existsSync(join(this.layout.turnDir(runId, baseline), 'start.json'))) {
-      rmSync(rewindFile, { force: true });
-    }
+    pruneSnapshotTurns(this.layout, runId, turn);
+    this.layout.gcBlobs(runId);
   }
 
   /** checkpoint 落盘前调用；没有 start 或已经写过 end 时幂等。 */
@@ -216,12 +196,13 @@ export class WorkspaceSnapshots {
 
   /** 只保存本轮变化的文件内容；行级合并需要 end 侧基线，未变化文件可由相邻 start 提供。 */
   private storeChangedBlobs(runId: string, start: SnapshotManifest, current: Map<string, SnapshotEntry>, workspace: string): void {
+    let budget = this.layout.config.maxBlobBytes - this.layout.blobBytes(runId);
     for (const change of diffIndexes(manifestFiles(start), current)) {
-      if (!change.after) continue;
+      if (!change.after || budget <= 0) continue;
       try {
         const data = readFileSync(resolveInSandbox(workspace, change.after.path));
         if (hashBytes(data) !== change.after.hash) continue;
-        this.layout.writeBlob(runId, change.after.hash, data);
+        budget -= this.layout.writeBlob(runId, change.after.hash, data, budget);
       } catch {
         /* 单个文件读失败只降低可合并性，不阻断 checkpoint */
       }
@@ -254,15 +235,16 @@ export class WorkspaceSnapshots {
     }
     const applied: StagedChange[] = [];
     try {
-      for (const item of staged) this.commitChange(item, applied);
+      for (const item of staged) this.commitChange(item, applied, plan);
     } catch (error) {
       this.rollbackChanges(applied, staged);
       throw error;
     }
     const restored = plan.changes.filter((item) => item.action === 'restore').length;
     const deleted = plan.changes.filter((item) => item.action === 'delete').length;
-    writeJson(join(this.layout.runDir(runId), 'rewind.json'), { turn, at: Date.now(), restored, deleted });
-    return { ...plan, restored, deleted };
+    const merged = plan.changes.filter((item) => item.mode === 'merge').length;
+    writeJson(join(this.layout.runDir(runId), 'rewind.json'), { turn, at: Date.now(), restored, deleted, merged });
+    return { ...plan, restored, deleted, merged };
   }
 
   private stageChange(
@@ -279,18 +261,23 @@ export class WorkspaceSnapshots {
     if (existsSync(target) && !statSync(target).isFile())
       throw new SnapshotConflictError({ ...plan, conflicts: [{ path: change.path, reason: 'not-a-file' }] });
     const current = existsSync(target) ? readFileSync(target) : undefined;
+    if (!changeStillCurrent(change, current)) {
+      throw new SnapshotConflictError({ ...plan, conflicts: [{ path: change.path, reason: 'manual-drift' }] });
+    }
     const temp = `${target}.${randomUUID()}.rewind.tmp`;
     if (change.action === 'restore') {
       mkdirSync(dirname(target), { recursive: true });
-      if (change.mode === 'merge') this.stageMerge(runId, turn, change, plan, current, temp);
-      else writeFileSync(temp, readFileSync(snapshotFile(this.layout.turnDir(runId, turn), change.path)));
+      if (change.mode === 'merge') {
+        if (!current) throw new SnapshotConflictError({ ...plan, conflicts: [{ path: change.path, reason: 'manual-drift' }] });
+        this.stageMerge(runId, turn, change, plan, current, temp);
+      } else writeFileSync(temp, readFileSync(snapshotFile(this.layout.turnDir(runId, turn), change.path)));
     }
     staged.push({ change, target, temp, backup: current });
   }
 
-  private stageMerge(runId: string, turn: number, change: RewindChange, plan: RewindPlan, current: Buffer | undefined, temp: string): void {
-    if (!current || !change.currentHash || !change.baseHash || hashBytes(current) !== change.currentHash) {
-      throw new SnapshotConflictError({ ...plan, conflicts: [{ path: change.path, reason: 'manual-drift' }] });
+  private stageMerge(runId: string, turn: number, change: RewindChange, plan: RewindPlan, current: Buffer, temp: string): void {
+    if (!change.baseHash) {
+      throw new SnapshotConflictError({ ...plan, conflicts: [{ path: change.path, reason: 'merge-unavailable' }] });
     }
     let base: Buffer | undefined;
     if (change.baseTurn !== undefined && change.basePath) {
@@ -309,11 +296,15 @@ export class WorkspaceSnapshots {
     writeFileSync(temp, merged);
   }
 
-  private commitChange(item: StagedChange, applied: StagedChange[]): void {
+  private commitChange(item: StagedChange, applied: StagedChange[], plan: RewindPlan): void {
+    const current = existsSync(item.target) ? readFileSync(item.target) : undefined;
+    if (!changeStillCurrent(item.change, current)) {
+      throw new SnapshotConflictError({ ...plan, conflicts: [{ path: item.change.path, reason: 'manual-drift' }] });
+    }
     if (item.change.action === 'restore') {
       rmSync(item.target, { force: true });
       renameSync(item.temp, item.target);
-    } else if (existsSync(item.target)) {
+    } else if (current) {
       unlinkSync(item.target);
     }
     applied.push(item);
@@ -357,6 +348,7 @@ export class WorkspaceSnapshots {
       enabled: !meta?.disabled,
       retentionTurns: this.layout.config.maxTurns,
       ...(meta?.disabled ? { reason: meta.disabled } : {}),
+      ...(meta?.lastError ? { lastError: meta.lastError, lastErrorAt: meta.lastErrorAt } : {}),
       turns,
     };
   }

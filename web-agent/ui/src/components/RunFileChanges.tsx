@@ -82,6 +82,11 @@ export default function RunFileChanges({ run }: { run: RunInfo }) {
   return (
     <FileSection>
       <p className="text-xs text-muted-foreground">回滚只恢复工作区文件，不会重置对话或断点；用户改动会尽量按行合并，冲突时拒绝。</p>
+      {data.lastError && (
+        <p role="alert" className="text-xs text-destructive">
+          上次文件快照失败：{data.lastError}。下一轮写入前会自动重试。
+        </p>
+      )}
       {data.retentionTurns && (
         <p className="text-xs text-muted-foreground">最多保留最近 {data.retentionTurns} 轮快照，更早的轮次不可回滚。</p>
       )}

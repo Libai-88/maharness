@@ -88,9 +88,13 @@ function createWorkspaceSnapshots(kernel: Kernel): WorkspaceSnapshots {
     maxFileBytes: kernel.config.get<number>('files.undo.maxFileBytes', 1_048_576),
     maxFiles: kernel.config.get<number>('files.undo.maxFiles', 20_000),
     maxRunBytes: kernel.config.get<number>('files.undo.maxRunBytes', 268_435_456),
+    maxBlobBytes: kernel.config.get<number>('files.undo.maxBlobBytes', 67_108_864),
     maxTurns: kernel.config.get<number>('files.undo.maxTurns', 200),
   });
-  snapshots.pruneOlderThan(kernel.config.get<number>('files.undo.retentionDays', 7) * 24 * 60 * 60 * 1000);
+  const prune = () => snapshots.pruneOlderThan(kernel.config.get<number>('files.undo.retentionDays', 7) * 24 * 60 * 60 * 1000);
+  prune();
+  // 进程常驻时也要清理过期快照；unref 不阻止进程退出。
+  setInterval(prune, 6 * 60 * 60 * 1000).unref();
   return snapshots;
 }
 

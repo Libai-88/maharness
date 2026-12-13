@@ -15,7 +15,9 @@ import {
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { SnapshotConflictError, WorkspaceSnapshots } from '../store/workspace-snapshots';
+import { createHash } from 'node:crypto';
+import { SnapshotConflictError, WorkspaceSnapshots, changeStillCurrent } from '../store/workspace-snapshots';
+import { SnapshotLayout } from '../store/workspace-snapshot-types';
 
 const GIT_AVAILABLE = spawnSync('git', ['--version'], { windowsHide: true }).status === 0;
 
@@ -37,6 +39,31 @@ function fixture(): { root: string; workspace: string; manager: WorkspaceSnapsho
   });
   return { root, workspace, manager, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
+
+test('rewind change revalidation rejects file drift', () => {
+  const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+  assert.equal(changeStillCurrent({ path: 'a', action: 'restore', currentHash: hash('a') }, Buffer.from('a')), true);
+  assert.equal(changeStillCurrent({ path: 'a', action: 'restore', currentHash: hash('a') }, Buffer.from('b')), false);
+  assert.equal(changeStillCurrent({ path: 'a', action: 'restore' }, undefined), true);
+  assert.equal(changeStillCurrent({ path: 'a', action: 'restore' }, Buffer.from('new')), false);
+});
+
+test('snapshot blob read rejects corrupt bytes and write repairs them', () => {
+  const root = mkdtempSync(join(tmpdir(), 'maharness-snap-'));
+  try {
+    const layout = new SnapshotLayout({ dataDir: join(root, 'data') });
+    const data = Buffer.from('blob-payload');
+    const hash = createHash('sha256').update(data).digest('hex');
+    assert.equal(layout.writeBlob('run-blob', hash, data), data.length);
+    assert.deepEqual(layout.readBlob('run-blob', hash), data);
+    writeFileSync(layout.blobPath('run-blob', hash), 'tampered');
+    assert.equal(layout.readBlob('run-blob', hash), undefined);
+    assert.equal(layout.writeBlob('run-blob', hash, data), data.length);
+    assert.deepEqual(layout.readBlob('run-blob', hash), data);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test('snapshot rewind preserves a case-only Windows rename', { skip: process.platform !== 'win32' }, async () => {
   const f = fixture();
@@ -128,7 +155,8 @@ test('snapshot rewind merges non-overlapping user edits line by line', { skip: !
     const plan = await f.manager.plan('run-merge', 0, f.workspace);
     assert.equal(plan.conflicts.length, 0);
     assert.equal(plan.changes[0]?.mode, 'merge');
-    await f.manager.apply('run-merge', 0, f.workspace);
+    const result = await f.manager.apply('run-merge', 0, f.workspace);
+    assert.equal(result.merged, 1);
     assert.equal(readFileSync(join(f.workspace, 'a.txt'), 'utf8'), 'one\ntwo\nuser-three\n');
   } finally {
     f.cleanup();
@@ -225,6 +253,24 @@ test('snapshot transient failures do not permanently disable a run', async () =>
   }
 });
 
+test('snapshot list exposes the last transient error', async () => {
+  const f = fixture();
+  try {
+    const runDir = join(f.root, 'data', 'workspace-snapshots', 'run-last-error');
+    mkdirSync(runDir, { recursive: true });
+    writeFileSync(
+      join(runDir, 'run.json'),
+      JSON.stringify({ schemaVersion: 1, workspace: f.workspace, files: 0, bytes: 0, lastError: 'temporary IO', lastErrorAt: 42 }),
+    );
+    const list = await f.manager.list('run-last-error');
+    assert.equal(list.enabled, true);
+    assert.equal(list.lastError, 'temporary IO');
+    assert.equal(list.lastErrorAt, 42);
+  } finally {
+    f.cleanup();
+  }
+});
+
 test('snapshot retention prunes the oldest complete turns', async () => {
   const root = mkdtempSync(join(tmpdir(), 'maharness-snap-'));
   const workspace = join(root, 'workspace');
@@ -246,6 +292,97 @@ test('snapshot retention prunes the oldest complete turns', async () => {
     assert.equal(existsSync(join(data, 'workspace-snapshots', 'run-retain', 'turn-0000')), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('snapshot retention also garbage-collects unreferenced blobs', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'maharness-snap-'));
+  const workspace = join(root, 'workspace');
+  const data = join(root, 'data');
+  mkdirSync(workspace, { recursive: true });
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(workspace, 'a.txt'), 'a0');
+  const manager = new WorkspaceSnapshots({ dataDir: data, projectRoot: workspace, maxTurns: 2 });
+  try {
+    for (let turn = 0; turn < 4; turn++) {
+      await manager.beginTurn('run-gc', turn, workspace);
+      writeFileSync(join(workspace, 'a.txt'), `a${turn + 1}`);
+      await manager.endTurn('run-gc', turn, workspace);
+    }
+    const blobs = join(data, 'workspace-snapshots', 'run-gc', 'blobs');
+    assert.equal(existsSync(join(blobs, createHash('sha256').update('a1').digest('hex'))), false);
+    assert.equal(existsSync(join(blobs, createHash('sha256').update('a3').digest('hex'))), true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('snapshot blob budget stops new blobs without disabling rewind', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'maharness-snap-'));
+  const workspace = join(root, 'workspace');
+  const data = join(root, 'data');
+  mkdirSync(workspace, { recursive: true });
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(workspace, 'a.txt'), 'a0');
+  const manager = new WorkspaceSnapshots({
+    dataDir: data,
+    projectRoot: workspace,
+    maxFileBytes: 2048,
+    maxBlobBytes: 1024,
+  });
+  try {
+    await manager.beginTurn('run-budget', 0, workspace);
+    writeFileSync(join(workspace, 'a.txt'), 'x'.repeat(600));
+    await manager.endTurn('run-budget', 0, workspace);
+    await manager.beginTurn('run-budget', 1, workspace);
+    writeFileSync(join(workspace, 'a.txt'), 'y'.repeat(700));
+    await manager.endTurn('run-budget', 1, workspace);
+
+    const blobs = join(data, 'workspace-snapshots', 'run-budget', 'blobs');
+    assert.equal(readdirSync(blobs).length, 1);
+    assert.equal(existsSync(join(blobs, createHash('sha256').update('y'.repeat(700)).digest('hex'))), false);
+    const list = await manager.list('run-budget');
+    assert.equal(list.enabled, true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('snapshot retention removes stale incomplete turns', async () => {
+  const f = fixture();
+  try {
+    await f.manager.beginTurn('run-incomplete-retain', 0, f.workspace);
+    await f.manager.beginTurn('run-incomplete-retain', 1, f.workspace);
+    await f.manager.endTurn('run-incomplete-retain', 1, f.workspace);
+    const turnsDir = join(f.root, 'data', 'workspace-snapshots', 'run-incomplete-retain');
+    assert.equal(existsSync(join(turnsDir, 'turn-0000')), true);
+    await f.manager.beginTurn('run-incomplete-retain', 2, f.workspace);
+    assert.equal(existsSync(join(turnsDir, 'turn-0000')), false);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('snapshot retention counts only complete turns', async () => {
+  const f = fixture();
+  try {
+    const manager = new WorkspaceSnapshots({
+      dataDir: join(f.root, 'data'),
+      projectRoot: f.workspace,
+      maxTurns: 3,
+    });
+    await manager.beginTurn('run-complete-count', 0, f.workspace);
+    await manager.endTurn('run-complete-count', 0, f.workspace);
+    await manager.beginTurn('run-complete-count', 1, f.workspace);
+    await manager.beginTurn('run-complete-count', 2, f.workspace);
+    await manager.endTurn('run-complete-count', 2, f.workspace);
+    await manager.beginTurn('run-complete-count', 3, f.workspace);
+    const turnsDir = join(f.root, 'data', 'workspace-snapshots', 'run-complete-count');
+    assert.equal(existsSync(join(turnsDir, 'turn-0000')), true);
+    assert.equal(existsSync(join(turnsDir, 'turn-0001')), false);
+    assert.equal(existsSync(join(turnsDir, 'turn-0002')), true);
+  } finally {
+    f.cleanup();
   }
 });
 

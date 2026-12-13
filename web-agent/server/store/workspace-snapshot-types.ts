@@ -3,9 +3,9 @@
  *
  * 快照是运行明细，不建表；所有路径都限制在 run 目录内，回滚计划只读不写。
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { isDeniedReadPath, isProtectedWritePath, resolveInSandbox } from '../../kernel/sandbox';
 import type { SnapshotEntry, SnapshotIndexOptions } from './snapshot-index';
 import type { RunMeta, SnapshotConfig, SnapshotManifest, WorkspaceSnapshotOptions } from './workspace-snapshot-model';
@@ -28,6 +28,7 @@ export const SCHEMA_VERSION = 1;
 const DEFAULT_MAX_FILE_BYTES = 1_048_576;
 const DEFAULT_MAX_FILES = 20_000;
 const DEFAULT_MAX_RUN_BYTES = 268_435_456;
+const DEFAULT_MAX_BLOB_BYTES = 67_108_864;
 const DEFAULT_MAX_TURNS = 200;
 
 function safeRunId(runId: string): string {
@@ -99,6 +100,7 @@ export class SnapshotLayout {
       maxFileBytes: Math.max(1024, options.maxFileBytes ?? DEFAULT_MAX_FILE_BYTES),
       maxFiles: Math.max(1, options.maxFiles ?? DEFAULT_MAX_FILES),
       maxRunBytes: Math.max(1024, options.maxRunBytes ?? DEFAULT_MAX_RUN_BYTES),
+      maxBlobBytes: Math.max(1024, options.maxBlobBytes ?? DEFAULT_MAX_BLOB_BYTES),
       maxTurns: Math.max(2, options.maxTurns ?? DEFAULT_MAX_TURNS),
     };
   }
@@ -118,24 +120,77 @@ export class SnapshotLayout {
 
   readBlob(runId: string, hash: string): Buffer | undefined {
     try {
-      return readFileSync(this.blobPath(runId, hash));
+      const data = readFileSync(this.blobPath(runId, hash));
+      return createHash('sha256').update(data).digest('hex') === hash ? data : undefined;
     } catch {
       return undefined;
     }
   }
 
-  writeBlob(runId: string, hash: string, data: Buffer): void {
-    if (existsSync(this.blobPath(runId, hash))) return;
+  writeBlob(runId: string, hash: string, data: Buffer, budget?: number): number {
+    const file = this.blobPath(runId, hash);
+    if (existsSync(file)) {
+      if (this.readBlob(runId, hash)) return 0;
+      rmSync(file, { force: true });
+    }
+    if (budget !== undefined && data.length > budget) return 0;
     const dir = join(this.runDir(runId), 'blobs');
     mkdirSync(dir, { recursive: true });
     const temp = join(dir, `${hash}.${randomUUID()}.tmp`);
     writeFileSync(temp, data);
     try {
-      renameSync(temp, this.blobPath(runId, hash));
+      renameSync(temp, file);
+      return data.length;
     } catch (error) {
       rmSync(temp, { force: true });
-      if (!existsSync(this.blobPath(runId, hash))) throw error;
+      if (!existsSync(file)) throw error;
+      return 0;
     }
+  }
+
+  private blobNames(runId: string): string[] {
+    try {
+      return readdirSync(join(this.runDir(runId), 'blobs'));
+    } catch {
+      return [];
+    }
+  }
+
+  /** 当前 blob 目录占用；预算只限制新增，不因超限删除已有快照。 */
+  blobBytes(runId: string): number {
+    let total = 0;
+    for (const name of this.blobNames(runId)) {
+      try {
+        total += statSync(join(this.runDir(runId), 'blobs', name)).size;
+      } catch {
+        /* 单文件消失不影响预算估算 */
+      }
+    }
+    return total;
+  }
+
+  /** 删除没有被任何保留清单引用的 blob，以及崩溃遗留的临时文件。 */
+  gcBlobs(runId: string): number {
+    const dir = join(this.runDir(runId), 'blobs');
+    const keep = new Set<string>();
+    for (const turn of this.turnNumbers(runId)) {
+      const turnDir = this.turnDir(runId, turn);
+      for (const phase of ['start', 'end'] as const) {
+        const manifest = this.readManifest(join(turnDir, `${phase}.json`), phase);
+        for (const entry of manifest?.files ?? []) keep.add(entry.hash);
+      }
+    }
+    let removed = 0;
+    for (const name of this.blobNames(runId)) {
+      if (/^[a-f0-9]{64}$/.test(name) && keep.has(name)) continue;
+      try {
+        rmSync(join(dir, name), { force: true });
+        removed++;
+      } catch {
+        /* 单个清理失败不阻断新快照 */
+      }
+    }
+    return removed;
   }
 
   meta(runId: string): RunMeta | undefined {

@@ -14,6 +14,8 @@ export interface RunFileTurn {
 export interface RunFileTurns {
   enabled: boolean;
   reason?: string;
+  lastError?: string;
+  lastErrorAt?: number;
   retentionTurns?: number;
   turns: RunFileTurn[];
 }
@@ -23,11 +25,17 @@ export interface RunFileRewind {
   dryRun: boolean;
   restored?: number;
   deleted?: number;
+  merged?: number;
   plan: {
     runId: string;
     turn: number;
     baselineTurn: number;
-    changes: { path: string; action: 'restore' | 'delete'; before?: { path: string; size: number; hash: string } }[];
+    changes: {
+      path: string;
+      action: 'restore' | 'delete';
+      mode?: 'replace' | 'merge';
+      before?: { path: string; size: number; hash: string };
+    }[];
     conflicts: { path: string; reason: string }[];
     skipped: { path: string; reason: string }[];
     complete: boolean;
