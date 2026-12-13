@@ -48,6 +48,7 @@ export function buildRunnerInput(
     runId: record.id,
     executionId: record.id,
     sessionId: record.sessionId,
+    scope: record.sessionId,
     tenantId: record.tenantId,
     principalRole: record.principalRole,
     parentRunId: record.parentId,
@@ -127,6 +128,9 @@ export function consumeEvent(
     applyErrorEvent(record, event);
   } else if (event.type === 'task_verified' || event.type === 'task_partial' || event.type === 'task_failed') {
     record.verification = event;
+  } else if (event.type === 'handoff') {
+    // 角色接管闭环：本轮终止后把目标角色写入会话，下一轮 prepare 据此切换提示词与工具范围。
+    runtime.env.store.updateSession(record.sessionId, { role: event.role === 'main' ? '' : event.role });
   }
   if (event.type !== 'assistant_done') {
     const { type, ...data } = event;

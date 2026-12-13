@@ -7,10 +7,14 @@ import { getChatRuntime, refreshChatPersonas, type RouteDeps } from './shared';
 export function registerPersonaRoutes(app: Express, deps: RouteDeps): void {
   const { kernel, store } = deps;
 
-  /** 预览三层组装后的完整系统提示词（调试/审计） */
+  /** 预览基础运行时提示词与独立注入的人设/规则上下文（调试/审计）。 */
   app.get('/api/personas/preview', (_req, res) => {
     const chat = getChatRuntime(kernel);
-    res.json({ systemPrompt: chat?.getPrompt() ?? '(chat 服务未加载)' });
+    res.json({
+      systemPrompt: chat?.getPrompt() ?? '(chat 服务未加载)',
+      context: chat?.getUserContext?.() ?? [],
+      note: '人设与规则作为独立上下文消息注入，不拼接进 systemPrompt。',
+    });
   });
 
   app.get('/api/personas', (_req, res) => {

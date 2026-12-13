@@ -47,6 +47,35 @@ test('search engines and directory tools enforce the same private-data boundary 
   }
 });
 
+test('config.json and project rule writes require approval without a blocking read ban', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'mh-write-boundary-'));
+  const tools = new Map<string, ToolDef>();
+  const context = { sandboxRoot: root, turn: 0 } as unknown as ToolContext;
+  const ctx = {
+    paths: { root },
+    config: { get: (_key: string, fallback: unknown) => fallback },
+    register: (cap: Capability) => {
+      if (cap.kind === 'tool') tools.set(cap.tool.name, cap.tool);
+    },
+    logger: { info() {} },
+  } as unknown as PluginContext;
+  try {
+    await plugin.onLoad(ctx);
+    const write = tools.get('write_file')!;
+    for (const path of ['config.json', 'AGENTS.md', '.maharness/rules/team.md']) {
+      const verdict = write.assessApproval!({ path, content: 'x', expectedVersion: null }, context);
+      assert.equal(verdict.needsApproval, true, path);
+      assert.match(verdict.reason, /敏感|规则|config/, path);
+      const result = await write.handler({ path, content: 'x', expectedVersion: null }, context);
+      assert.equal(result.ok, false, path);
+      assert.equal(result.needsApproval, true, path);
+    }
+    assert.equal(write.assessApproval!({ path: 'notes.md', content: 'x', expectedVersion: null }, context).needsApproval, false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('read_file review mode returns a bounded file review view', async () => {
   const root = mkdtempSync(join(tmpdir(), 'mh-file-review-'));
   const tools = new Map<string, ToolDef>();

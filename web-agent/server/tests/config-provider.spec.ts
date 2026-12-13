@@ -103,6 +103,22 @@ describe('provider circuit breaker config', () => {
     assert.deepEqual(routes.writes, []);
   });
 
+  test('rejects dead config keys instead of persisting settings with no consumer', () => {
+    for (const body of [
+      { context: { truncateInject: true } },
+      { context: { compact: false } },
+      { cache: { l1Enabled: true } },
+      { cache: { l3Enabled: false } },
+      { agent: { reasoningBudget: 1200 } },
+      { agent: { maxTurnsPlan: 20 } },
+    ]) {
+      const routes = setup();
+      const response = invoke(routes.patch, body);
+      assert.equal(response.status, 400);
+      assert.deepEqual(routes.writes, []);
+    }
+  });
+
   test('checkpoint retention is bounded, persisted, and applied at runtime', () => {
     const routes = setup();
     assert.deepEqual(invoke(routes.patch, { checkpoint: { retentionDays: 90 } }), {
@@ -141,11 +157,9 @@ describe('provider circuit breaker config', () => {
       const response = invoke(patchHandler!, {
         revision: config.getPersistedRevision(),
         provider: { circuitBreakerThreshold: 12 },
-        agent: { reasoningBudget: 1200 },
       });
       assert.equal(response.status, 503);
       assert.equal(config.get('provider.circuitBreakerThreshold'), 3);
-      assert.equal(config.get('agent.reasoningBudget'), undefined);
       assert.equal(readFileSync(path, 'utf8'), original);
     } finally {
       rmSync(dir, { recursive: true, force: true });

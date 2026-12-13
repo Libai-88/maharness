@@ -4,7 +4,7 @@
  * 只负责 before_llm 钩子、压缩、Context Provider 注入与 L1 缓存命中；
  * 不发起模型调用，也不执行工具。
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type {
   AgentEvent,
   AgentHookCtx,
@@ -17,6 +17,7 @@ import type {
 } from '../../kernel/plugin-api';
 import { ContextCapacityError, countMessageTokens, estimateTokens, isUserMessage, modelOutputBudget } from './agent-runtime';
 import type { RunMeter } from './agent-support';
+import { answerCacheKey } from './answer-cache';
 import { injectToolContext } from './history-edit';
 import { resolveHarnessProfile } from './profile';
 
@@ -178,8 +179,16 @@ async function* answerFromCache(kernel: KernelLike, ctx: ContextStage): AsyncGen
   syncHistory();
   // 带任务契约的 run 必须经过真实执行与验收；缓存答案没有本次 run 的工具证据。
   if (!kernel.config.get<boolean>('cache.semanticAnswers', false) || turn !== 0 || q.length < 8 || opts.task) return { q, hit: false };
-  const promptKey = createHash('sha256').update(`${provider.id}\0${model}\0${systemPrompt}`).digest('hex').slice(0, 16);
-  const cached = await kernel.cache.l1Get(q, promptKey, cacheScope, opts.tenantId);
+  const { promptKey, scope } = answerCacheKey({
+    q,
+    provider,
+    model,
+    systemPrompt,
+    opts,
+    history: llmCtx.history,
+    cacheScope,
+  });
+  const cached = await kernel.cache.l1Get(q, promptKey, scope, opts.tenantId);
   if (!cached.hit || !cached.answer) return { q, hit: false };
   // 命中学习：把当前措辞也回填（沿用来源条目的作用域，同义改写可连续命中）。
   void kernel.cache.l1Set(q, cached.answer, promptKey, cached.hitScope, opts.tenantId);

@@ -401,12 +401,9 @@ export interface RoutingTarget {
 
 export interface RuntimeConfig {
   revision?: string;
-  context: { maxTokens: number; truncateInject: boolean };
-  cache: { l1Enabled?: boolean; l1Threshold: number; l2TtlMin: number; l3Enabled: boolean };
+  context: { maxTokens: number };
+  cache: { l1Threshold: number; l2TtlMin: number };
   agent: {
-    reasoningBudget: number;
-    reasoningTotalBudget: number;
-    thinkInEnglish: boolean;
     fallbackProviders?: string[];
     modelRouting: Record<string, string>;
   };

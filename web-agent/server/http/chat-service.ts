@@ -37,8 +37,8 @@ export interface PendingApproval {
 /**
  * 对话运行时端口：路由真正需要的读取/执行面。
  *
- * `getPrompt` 把 chat 内部的 system/runtime prompt 合并成一个宿主可见的语义；
- * 路由不再知道两个 prompt 的存在，也不再拿到对话插件的策略常量。
+ * `getPrompt` 只暴露对话插件当前使用的基础运行时提示词；人设与规则通过
+ * `getUserContext` 以独立上下文消息注入，路由不再知道两个 prompt 的存在。
  */
 export interface ChatRuntimePort {
   readonly providers: ProviderDef[];
@@ -57,8 +57,7 @@ export interface ChatAdminPort {
 
 interface ChatBackend extends ChatAdminPort {
   providers: ProviderDef[];
-  getSystemPrompt: () => string;
-  getRuntimePrompt?: () => string;
+  getRuntimePrompt: () => string;
   getUserContext?: (activation?: PersonaActivationContext) => LLMMessage[];
   listApprovals: (sessionId?: string) => PendingApproval[];
   compactHistory: (history: LLMMessage[], maxTokens: number, opts?: CompactOptions) => Promise<CompactResult>;
@@ -77,7 +76,7 @@ export function getChatRuntime(kernel: Kernel): ChatRuntimePort | undefined {
     get providers() {
       return chat.providers;
     },
-    getPrompt: () => chat.getRuntimePrompt?.() ?? chat.getSystemPrompt(),
+    getPrompt: () => chat.getRuntimePrompt(),
     getUserContext: readUserContext ? (activation) => readUserContext.call(chat, activation) : undefined,
     listApprovals: (sessionId) => chat.listApprovals(sessionId),
     compactHistory: (history, maxTokens, opts) => chat.compactHistory(history, maxTokens, opts),

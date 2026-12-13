@@ -3,7 +3,8 @@
  * 工具：list_dir / read_file / write_file / edit_file / delete_file / glob / grep。
  * Windows 原生：路径沙箱（大小写不敏感防穿越）、编码自动识别（UTF-8/UTF-16/GBK）、二进制防护。
  * 安全：内核硬保护（kernel/、core/chat/ 禁写，C-R4）；密钥黑名单（.env、data/ 禁读，C-S4/H10）；
- *      写类工具审批由执行器侧 assessApproval 动态判定（默认沙箱内免审批，tools.writeRequiresApproval=true 可恢复强制审批）。
+ *      写类工具审批由执行器侧 assessApproval 动态判定（默认沙箱内免审批，tools.writeRequiresApproval=true 可恢复强制审批）；
+ *      config.json 与项目规则文件（AGENTS/CLAUDE/.maharness/rules）写入始终需要审批。
  * 缓存：读类工具按「路径 + mtime + size + 参数」做 L2；写/编辑/删除成功后清空文件类读缓存并失效会话 L1。
  */
 import {
@@ -28,8 +29,8 @@ import {
   resolveInSandbox,
   isProtectedWritePath,
   isDeniedReadPath,
+  classifyPath,
   readTextSmart,
-  isApprovalRequiredWritePath,
   matchesGlob,
   type ReadResult,
 } from '../../kernel/core-sdk/content';
@@ -287,7 +288,7 @@ export default {
     // A2：判定基座 = 沙箱根 ∪ 项目根。二者可以不同（SANDBOX_ROOT 指到别处时，
     // 只按沙箱根算相对路径会让 .env / data/ 的保护整体失效，连 kernel/ 写保护也能绕过）。
     const bases = (sandboxRoot: string) => ({ sandboxRoot, projectRoot: ctx.paths.root });
-    /** 写/改类工具的审批判定：敏感目标（.env、data 目录）一律要用户批准，
+    /** 写/改类工具的审批判定：敏感目标（.env、data、config.json、项目规则）一律要用户批准，
      *  不受 `tools.writeRequiresApproval` 开关影响——那个开关管的是普通工作区文件。 */
     const writeGate = (args: unknown, tctx: ToolContext): { needsApproval: boolean; reason: string } => {
       let file: string;
@@ -296,20 +297,22 @@ export default {
       } catch {
         return { needsApproval: true, reason: '路径无法解析（越界或非法），按高危处理' };
       }
-      if (isApprovalRequiredWritePath(file, bases(tctx.sandboxRoot))) {
-        return { needsApproval: true, reason: '写入密钥/内部数据位置（.env 或 data/）' };
+      const policy = classifyPath(file, bases(tctx.sandboxRoot));
+      if (policy.write === 'approval') {
+        return { needsApproval: true, reason: `写入敏感位置：${policy.reason}` };
       }
       return { needsApproval: writeNeedsApproval(), reason: '写入工作区文件' };
     };
     /** handler 侧纵深防御（与 powershell/delete_file 同一口径）：执行器审批门是主防线，
      *  这里兜住「绕过门直接调 handler」的情形；policyApproved 是用户策略规则的合法授权。 */
     const sensitiveBypass = (file: string, tctx: ToolContext): { ok: false; needsApproval: boolean; approvalSummary: string } | null => {
-      if (!isApprovalRequiredWritePath(file, bases(tctx.sandboxRoot))) return null;
+      const policy = classifyPath(file, bases(tctx.sandboxRoot));
+      if (policy.write !== 'approval') return null;
       if (tctx.approved || tctx.policyApproved) return null;
       return {
         ok: false,
         needsApproval: true,
-        approvalSummary: `写入密钥/内部数据位置需用户批准\n路径：${relative(tctx.sandboxRoot, file)}`,
+        approvalSummary: `写入敏感位置需用户批准（${policy.reason}）\n路径：${relative(tctx.sandboxRoot, file)}`,
       };
     };
 
@@ -670,7 +673,7 @@ export default {
         costHint: 'low',
         approval: true,
         sideEffect: 'write',
-        limits: '整文件覆写；kernel/、core/chat/ 硬拒，.env 与 data/ 需用户批准',
+        limits: '整文件覆写；kernel/、core/chat/ 硬拒，.env、data/、config.json 与项目规则需用户批准',
         output: '{path, bytes}',
         outputSchema: {
           type: 'object',
@@ -678,7 +681,7 @@ export default {
           properties: { path: { type: 'string' }, bytes: { type: 'integer' } },
         },
         description:
-          '写入文本文件（UTF-8，自动创建父目录；已存在则整份覆盖）。局部改动优先用 edit_file。普通工作区文件写默认免审批（可经 tools.writeRequiresApproval 恢复审批）；但 .env 与 data/ 下的任何写入都必须用户批准，不受该开关影响。',
+          '写入文本文件（UTF-8，自动创建父目录；已存在则整份覆盖）。局部改动优先用 edit_file。普通工作区文件写默认免审批（可经 tools.writeRequiresApproval 恢复审批）；但 .env、data/、config.json 与项目规则文件（AGENTS/CLAUDE/.maharness/rules）的写入都必须用户批准，不受该开关影响。',
         parameters: {
           type: 'object',
           properties: {
@@ -752,7 +755,8 @@ export default {
         costHint: 'low',
         approval: true,
         sideEffect: 'write',
-        limits: '目标须为已存在的文本文件且 <2MB；oldText 必须与文件内容逐字符一致（含缩进），不唯一时报错',
+        limits:
+          '目标须为已存在的文本文件且 <2MB；oldText 必须与文件内容逐字符一致（含缩进），不唯一时报错；config.json 与项目规则文件需用户批准',
         output: '{path, edits: [{index, replaced}], bytesBefore, bytesAfter}',
         outputSchema: {
           type: 'object',
@@ -912,7 +916,7 @@ export default {
     });
 
     ctx.logger.info(
-      '工具就绪: list_dir / read_file / glob / grep / write_file / edit_file / delete_file（沙箱内；普通写默认免审批，.env 与 data/ 写入需批准，kernel/ 与 core/chat/ 硬拒）',
+      '工具就绪: list_dir / read_file / glob / grep / write_file / edit_file / delete_file（沙箱内；普通写默认免审批，.env/data/config/规则写入需批准，kernel/ 与 core/chat/ 硬拒）',
     );
   },
 } satisfies Plugin;

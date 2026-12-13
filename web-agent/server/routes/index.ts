@@ -9,6 +9,7 @@ import express from 'express';
 import { createHash } from 'node:crypto';
 import type { Express } from 'express';
 import type { Kernel } from '../../kernel';
+import { toolsForRoleScope } from '../../kernel/core-sdk/tools';
 import type { RunRecord } from '../../kernel/run';
 import type { ProviderDef, ToolDef } from '../../kernel/types';
 import type { Store } from '../db';
@@ -51,7 +52,7 @@ import { tenantSandboxRoot } from '../tenant-workspace';
 import { beginRun, endRun } from '../index';
 import { loadPromptRules, personaRuleDescriptor, resolveRuleDescriptors, runtimeRuleDescriptor } from '../../kernel/rules';
 import { runtimeClockContext } from '../runtime-context';
-import { createToolCatalog, toolCatalogBudget } from '../../kernel/tool-discovery';
+import { firstTurnToolNames, toolCatalogBudget } from '../../kernel/tool-discovery';
 
 export { refreshChatProviders, refreshChatPersonas } from './shared';
 
@@ -74,10 +75,30 @@ function resolveRunSurface(record: RunRecord, runTools: () => ToolDef[], context
   const all = runTools();
   const availableTools = allowed ? all.filter((tool) => allowed.has(tool.name)) : all;
   const initialTools =
-    record.harnessProfile === 'freehand'
-      ? ['powershell_execute']
-      : createToolCatalog(availableTools, [], toolCatalogBudget(contextWindow)).map((tool) => tool.name);
+    record.harnessProfile === 'freehand' ? ['powershell_execute'] : firstTurnToolNames(availableTools, toolCatalogBudget(contextWindow));
   return { availableTools, initialTools };
+}
+
+/** handoff 角色接管：会话持久化的 role 决定本轮提示词与工具范围；freehand 保持固定提示词。 */
+function resolveRoleSurface(
+  kernel: Kernel,
+  chat: NonNullable<ReturnType<typeof getChatRuntime>>,
+  store: Store,
+  record: RunRecord,
+  availableTools: ToolDef[],
+  freehand: boolean,
+): { systemPrompt: string; tools: ToolDef[] } {
+  const sessionRole = freehand ? '' : (store.getSession(record.sessionId)?.role ?? '');
+  const role = sessionRole
+    ? kernel.plugins
+        .capabilities('role')
+        .map((capability) => capability.role)
+        .find((candidate) => candidate.id === sessionRole)
+    : undefined;
+  return {
+    systemPrompt: role ? `${role.systemPrompt}\n\n${chat.getPrompt()}` : chat.getPrompt(),
+    tools: toolsForRoleScope(availableTools, role?.tools),
+  };
 }
 
 /** 文件回滚快照：配置读取、启动清理与执行钩子。 */
@@ -146,6 +167,7 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
       const freehand = record.harnessProfile === 'freehand';
       const contextWindow = resolveContextWindow(provider.models, record.model, kernel.config.get<number>('context.maxTokens', 60_000));
       const { availableTools, initialTools } = resolveRunSurface(record, runTools, contextWindow);
+      const roleSurface = resolveRoleSurface(kernel, chat, store, record, availableTools, freehand);
       const rules =
         kernel.config.get<boolean>('rules.enabled', true) && !freehand
           ? loadPromptRules({
@@ -165,11 +187,10 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
         contentHash: createHash('sha256').update(record.objective).digest('hex'),
         active: true,
       };
-      const personaDescriptors = userContext.map(personaRuleDescriptor);
       const resolvedRules = resolveRuleDescriptors([
         runtimeRuleDescriptor(),
         instructionDescriptor,
-        ...personaDescriptors,
+        ...userContext.map(personaRuleDescriptor),
         ...rules.resolution.applied,
       ]);
       const ruleResolution = {
@@ -188,9 +209,9 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
         traceId: record.id,
         ...(freehand ? {} : { ruleResolution }),
         harnessProfile: record.harnessProfile ?? 'guided',
-        tools: availableTools,
+        tools: roleSurface.tools,
         contextWindow,
-        systemPrompt: freehand ? freehandSystemPrompt() : chat.getPrompt(),
+        systemPrompt: freehand ? freehandSystemPrompt() : roleSurface.systemPrompt,
         contextMessages: freehand
           ? [authorizationContext]
           : [

@@ -11,7 +11,7 @@ import { AgentRunner, defaultRunnerFactory, annotateToolDef, redactTraceValue } 
 import { compactHistory } from './compact';
 import { routeForCapability, routeForTask, type CapabilityNeed } from './routing';
 import { getProviderHealth } from './provider-health';
-import { MODE_PROMPTS, ROLE_READONLY_TOOLS, validateCheckpointHistory } from './policy';
+import { makeBasePrompt } from './prompt';
 import { createProvider, discoverProviders, setupEmbedding, type ProviderConfig } from './provider';
 import { createResultTool } from './result-tool';
 import { createPresentViewTool } from '../present';
@@ -19,17 +19,7 @@ import { isPersonaActive, type PersonaActivationContext } from './persona-activa
 // 审批共享板：挂起清单要能经服务接口暴露（刷新页面后审批卡原位复原，不再"卡没了但服务端还在等"）
 import { globalApprovalBoard, type PendingApproval } from './approvals';
 
-export function makeBasePrompt(): string {
-  return [
-    '【Agent 运行时】',
-    '你是 maharness 框架中的主代理，具备工具、文件、网络、记忆、技能、MCP、子代理等能力。身份、语气与偏好由已注入的人设层定义；未定义时保持简洁专业。',
-    '优先使用原生 tool_call，直接推进任务；无需先复述计划或解释每个调用。判断依据以工具返回为准，不要编造结果；破坏性操作会由 harness 审批边界拦截。',
-    '多步任务可自主选择是否建立计划；计划是协作工具，不是固定流程。发现更优路径时调整并继续执行。',
-    '比较、进度、时间线、文件改动、来源或澄清表单等结构化结果优先用 present_view 呈现；需要时用 manage_tools 搜索 view。',
-    '工具中断后恢复：只读、无副作用的调用（读文件、查网页、检索等）不进恢复账本，恢复时必须重新观察，不能复用旧结果；有副作用的调用（写入、对外发送、变更状态等）会进恢复账本——已完成的结果会被回放而不重跑，结果未知时系统会阻止自动重放，此时先核对副作用再发起新任务，不要自行重试。',
-    '',
-  ].join('\n');
-}
+export { makeBasePrompt } from './prompt';
 
 export default {
   id: 'chat',
@@ -53,27 +43,20 @@ export default {
     const service: {
       providers: ReturnType<typeof createProvider>[];
       runner: AgentRunner;
-      systemPrompt: string;
       userPersonas: { name: string; content: string }[];
       setProviders: (cfgs: ProviderConfig[]) => void;
       setPersonas: (list: { name: string; content: string }[]) => void;
-      getSystemPrompt: () => string;
       getRuntimePrompt: () => string;
       getUserContext: (activation?: PersonaActivationContext) => import('../../kernel/plugin-api').LLMMessage[];
-      refreshPrompt: () => void;
       /** 挂起审批清单（可按会话过滤）：前端刷新后据此恢复审批卡 */
       listApprovals: (sessionId?: string) => PendingApproval[];
       // 供 server 层使用的服务方法（避免直接 import core/chat 子模块）
       compactHistory: typeof compactHistory;
       annotateToolDef: typeof annotateToolDef;
       routeForTask: typeof routeForTask;
-      MODE_PROMPTS: typeof MODE_PROMPTS;
-      ROLE_READONLY_TOOLS: typeof ROLE_READONLY_TOOLS;
-      validateCheckpointHistory: typeof validateCheckpointHistory;
     } = {
       providers,
       runner,
-      systemPrompt: makeBasePrompt(),
       userPersonas: [],
       setProviders(cfgs: ProviderConfig[]) {
         service.providers = cfgs.map(createProvider);
@@ -85,16 +68,8 @@ export default {
       },
       setPersonas(list) {
         service.userPersonas = list;
-        service.refreshPrompt();
         ctx.logger.info(`人设已热更新: ${list.map((p) => p.name).join(', ') || '无'}`);
       },
-      refreshPrompt() {
-        // 用户作用域的人设按 priority 降序排列。
-        const parts = [makeBasePrompt()];
-        for (const p of service.userPersonas) parts.push(`【${p.name}】\n${p.content}`);
-        service.systemPrompt = parts.join('\n\n');
-      },
-      getSystemPrompt: () => service.systemPrompt,
       getRuntimePrompt: makeBasePrompt,
       getUserContext: (activation?: PersonaActivationContext) => {
         const configured = service.userPersonas.map((persona, index) => ({
@@ -134,17 +109,7 @@ export default {
       compactHistory,
       annotateToolDef,
       routeForTask,
-      MODE_PROMPTS,
-      ROLE_READONLY_TOOLS,
-      validateCheckpointHistory,
     };
-
-    // 反应性共效应（时空可组合性 v2）：声明「依赖什么」，运行时在变化时通知——
-    // 取代手写监听 plugin.loaded/unloaded/reloaded + config.changed 的旧式做法：
-    //  - onCapabilities('persona')：persona 能力集变化（插件加载/卸载/重载带人设）→ 自动重装；
-    //  - watchConfig('agent.thinkInEnglish')：配置键变化（最小干预，只关注自己关心的键）→ 自动重装。
-    // 两者均自动退订（可逆效应）：chat 卸载时订阅随作用域回收，无监听器泄漏。
-    ctx.onCapabilities('persona', () => service.refreshPrompt());
 
     // ---- 角色注册表：内置主代理角色 + handoff_to 移交工具 ----
     // 角色=插件（万物皆插件）：任意插件可注册角色，角色注册表动态枚举进移交路径。

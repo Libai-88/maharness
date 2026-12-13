@@ -21,9 +21,9 @@ const provider = {
 };
 const initialConfig = {
   revision: 'config-1',
-  context: { maxTokens: 60000, truncateInject: true },
-  cache: { l1Enabled: false, l2TtlMin: 30, l3Enabled: true },
-  agent: { fallbackProviders: [], thinkInEnglish: false },
+  context: { maxTokens: 60000 },
+  cache: { l1Threshold: 0.58, l2TtlMin: 30 },
+  agent: { fallbackProviders: [] },
   provider: {},
   taskTypes: ['默认', '代码'],
   routingTargets: [{ value: 'design@design-model', label: '设计模型', vision: true, contextWindow: 64000 }],

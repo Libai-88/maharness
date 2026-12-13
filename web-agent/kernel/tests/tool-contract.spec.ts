@@ -1,7 +1,14 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { annotateToolDef } from '../../core/chat/agent';
-import { effectiveToolSideEffect, shouldJournalToolEffect, toolSideEffectLabel } from '../tool-contract';
+import {
+  DELEGATION_TOOL_NAMES,
+  READ_ONLY_TOOL_NAMES,
+  effectiveToolSideEffect,
+  shouldJournalToolEffect,
+  toolSideEffectLabel,
+  toolsForRoleScope,
+} from '../tool-contract';
 import type { ToolDef } from '../types';
 
 const tool = (sideEffect: ToolDef['sideEffect'] = 'external'): ToolDef => ({
@@ -15,6 +22,28 @@ const tool = (sideEffect: ToolDef['sideEffect'] = 'external'): ToolDef => ({
   async handler() {
     return { ok: true };
   },
+});
+
+describe('工具作用域共享契约', () => {
+  test('只读角色只保留侦查工具，委派工具不进入只读白名单', () => {
+    const names = ['read_file', 'write_file', 'run_subagent', 'web_search'];
+    assert.deepEqual(
+      toolsForRoleScope(
+        names.map((name) => ({ name })),
+        'readonly',
+      ).map((item) => item.name),
+      ['read_file', 'web_search'],
+    );
+    assert.equal(READ_ONLY_TOOL_NAMES.has('run_subagent'), false);
+    assert.equal(DELEGATION_TOOL_NAMES.has('run_subagent'), true);
+    assert.deepEqual(
+      toolsForRoleScope(
+        names.map((name) => ({ name })),
+        'all',
+      ).map((item) => item.name),
+      names,
+    );
+  });
 });
 
 describe('工具副作用契约', () => {

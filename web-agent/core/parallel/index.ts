@@ -8,27 +8,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { makeRunner, reserveBudget } from '../../kernel/core-sdk/runtime';
+import { DELEGATION_TOOL_NAMES, READ_ONLY_TOOL_NAMES } from '../../kernel/core-sdk/tools';
 import type { Plugin, ProviderDef, ToolContext, ToolDef } from '../../kernel/plugin-api';
-
-/** 只读白名单：并行子代理默认只能侦查世界，不能改变世界（与 subagent 一致） */
-const READ_ONLY_TOOLS = new Set([
-  'list_dir',
-  'read_file',
-  'glob',
-  'grep',
-  'web_search',
-  'web_fetch',
-  'list_skills',
-  'get_skill',
-  'get_skill_file',
-  'recall_facts',
-  'list_memory_blocks',
-  'plugin_status',
-  'mcp_status',
-  'todo_list',
-]);
-/** 委派类工具永远不交给并行子代理，避免 tools:"all" 打开递归委派。 */
-const DELEGATION_TOOLS = new Set(['run_subagent', 'run_parallel', 'run_review']);
 
 /** 单次并行任务的最大子任务数（认知资源配额：并行不等于无限） */
 const MAX_PARALLEL = 8;
@@ -367,9 +348,9 @@ export default {
           const allTools = ctx.kernel.plugins
             .capabilities('tool')
             .map((c) => c.tool)
-            .filter((tool) => !DELEGATION_TOOLS.has(tool.name));
+            .filter((tool) => !DELEGATION_TOOL_NAMES.has(tool.name));
           const toolsFor = (t: { tools?: string }): ToolDef[] =>
-            t.tools === 'all' ? allTools : allTools.filter((x) => READ_ONLY_TOOLS.has(x.name));
+            t.tools === 'all' ? allTools : allTools.filter((x) => READ_ONLY_TOOL_NAMES.has(x.name));
 
           let blackboard:
             | {

@@ -32,20 +32,13 @@ export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
       revision: (kernel.config as typeof kernel.config & { getPersistedRevision?: () => string }).getPersistedRevision?.() ?? 'unversioned',
       context: {
         maxTokens: kernel.config.get<number>('context.maxTokens', 60000),
-        truncateInject: kernel.config.get<boolean>('context.truncateInject', true),
-        compact: kernel.config.get<boolean>('context.compact', true),
       },
       cache: {
-        l1Enabled: kernel.config.get<boolean>('cache.l1Enabled', false),
         l1Threshold: kernel.config.get<number>('cache.l1Threshold', 0.58),
         l2TtlMin: kernel.config.get<number>('cache.l2TtlMin', 30),
-        l3Enabled: kernel.config.get<boolean>('cache.l3Enabled', true),
         warmup: kernel.config.get<'off' | 'light' | 'auto'>('cache.warmup', 'auto'),
       },
       agent: {
-        reasoningBudget: kernel.config.get<number>('agent.reasoningBudget', 800),
-        reasoningTotalBudget: kernel.config.get<number>('agent.reasoningTotalBudget', 3000),
-        thinkInEnglish: kernel.config.get<boolean>('agent.thinkInEnglish', false),
         modelRouting: kernel.config.get<Record<string, string>>('agent.modelRouting', {}),
         fallbackProviders: kernel.config.get<string[]>('agent.fallbackProviders', []),
       },
@@ -107,6 +100,20 @@ export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
         return res.status(409).json({ error: '配置已被其他写入者修改，请重新读取后再保存', revision: currentRevision });
       }
       const { context, cache, agent, provider, checkpoint } = req.body ?? {};
+      const deadKey = (
+        [
+          ['context.truncateInject', context?.truncateInject],
+          ['context.compact', context?.compact],
+          ['cache.l1Enabled', cache?.l1Enabled],
+          ['cache.l3Enabled', cache?.l3Enabled],
+          ['agent.reasoningBudget', agent?.reasoningBudget],
+          ['agent.reasoningTotalBudget', agent?.reasoningTotalBudget],
+          ['agent.thinkInEnglish', agent?.thinkInEnglish],
+          ['agent.maxTurnsPlan', agent?.maxTurnsPlan],
+          ['agent.maxTurnsGoal', agent?.maxTurnsGoal],
+        ] as [string, unknown][]
+      ).find(([, value]) => value !== undefined);
+      if (deadKey) throw new Error(`${deadKey[0]} 已无运行时消费者，不再接受写入`);
       const changes: [string, unknown][] = [];
       const persist = (key: string, value: unknown): void => {
         changes.push([key, value]);
@@ -116,8 +123,6 @@ export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
       if (context?.maxTokens !== undefined) {
         persist('context.maxTokens', Math.max(2000, Math.min(200_000, Number(context.maxTokens))));
       }
-      if (context?.truncateInject !== undefined) persist('context.truncateInject', Boolean(context.truncateInject));
-      if (context?.compact !== undefined) persist('context.compact', Boolean(context.compact));
       // M11 契约清理：cache 参数热更已由 kernel 侧 config.watch 统一接管
       //（config.set 广播 config.changed → kernel 订阅刷新 cache 实例），
       // server 不再手动补写 kernel.cache——避免「config 与 cache 状态双写漂移」。
@@ -127,7 +132,6 @@ export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
       if (cache?.l2TtlMin !== undefined) {
         persist('cache.l2TtlMin', Math.max(1, Math.min(1440, Number(cache.l2TtlMin))));
       }
-      if (cache?.l3Enabled !== undefined) persist('cache.l3Enabled', Boolean(cache.l3Enabled));
       if (cache?.warmup !== undefined && ['off', 'light', 'auto'].includes(String(cache.warmup))) {
         const warmup = String(cache.warmup);
         persist('cache.warmup', warmup);
@@ -143,15 +147,6 @@ export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
         )
           throw new Error('备用线路必须为已启用 Provider 的不重复标识');
         persist('agent.fallbackProviders', ids);
-      }
-      if (agent?.reasoningBudget !== undefined) {
-        persist('agent.reasoningBudget', Math.max(100, Math.min(16000, Number(agent.reasoningBudget))));
-      }
-      if (agent?.reasoningTotalBudget !== undefined) {
-        persist('agent.reasoningTotalBudget', Math.max(200, Math.min(64000, Number(agent.reasoningTotalBudget))));
-      }
-      if (agent?.thinkInEnglish !== undefined) {
-        persist('agent.thinkInEnglish', Boolean(agent.thinkInEnglish));
       }
       if (provider?.circuitBreakerThreshold !== undefined) {
         persist(
@@ -188,12 +183,6 @@ export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
       // 轮数上限（按模式可调）：超限后断点保留，可继续推进
       if (agent?.maxTurns !== undefined) {
         persist('agent.maxTurns', Math.max(1, Math.min(200, Number(agent.maxTurns))));
-      }
-      if (agent?.maxTurnsPlan !== undefined) {
-        persist('agent.maxTurnsPlan', Math.max(1, Math.min(400, Number(agent.maxTurnsPlan))));
-      }
-      if (agent?.maxTurnsGoal !== undefined) {
-        persist('agent.maxTurnsGoal', Math.max(1, Math.min(400, Number(agent.maxTurnsGoal))));
       }
       if (!setPersistentBatch(changes, revision)) {
         const code = (

@@ -95,7 +95,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 - `TaskVerifier` 与运行状态分离；没有验收记录时不会伪装成已验证。
 - 失败结果有结构化错误码、可重试标记和副作用结果；未知副作用禁止自动重放。
 - Trace、模型调用账本、工具执行记录、输入诊断都可观测。
-- `server/http/chat-service.ts` 只向路由暴露 `ChatRuntimePort`（6 个成员）与 `ChatAdminPort`（2 个成员）；`routeForTask`、`MODE_PROMPTS`、`ROLE_READONLY_TOOLS`、`validateCheckpointHistory` 等策略/校验细节不再出现在宿主端口里。
+- `server/http/chat-service.ts` 只向路由暴露 `ChatRuntimePort`（6 个成员）与 `ChatAdminPort`（2 个成员）；`routeForTask` 等执行细节不再出现在宿主端口里，`MODE_PROMPTS`、`ROLE_READONLY_TOOLS`、`validateCheckpointHistory` 已删除。
 - `server/host/ports.ts` 已把 Experience 拆成 review-read 3 / review-write 7 / findings 5，把 Automation 拆成 read 3 / write 6 / run 2；单个 host 端口最大 7，不再是 15 / 10 的宽 `Pick`。
 - `server/routes/index.ts` 已删除 `documentPath` / `simpleObservation` 两个意图正则与「先直接调用 read_document_content」的补丁提示；路径作为运行事实/材料进入上下文，由模型判断。
 - `core/chat/index.ts` 的 `makeBasePrompt()` 已删除 glob/grep、Office/PDF、角色委派的工具选择偏好；基础提示只保留身份、执行纪律、计划、恢复与验收语义。
@@ -283,7 +283,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 | 指标 | 当前基线 | 收口方向 |
 | --- | --- | --- |
 | kernel 文件数 | 66 | 只登记三类身份；不属于三类的迁出 |
-| kernel 行数 | 13,222 | 先停止增长，再按模块拆分/迁出 |
+| kernel 行数 | 13,337 | 先停止增长，再按模块拆分/迁出 |
 | plugin-api 公共模块 | 6 | 只保留契约 + 注册面；新增必须改 ADR |
 | core-sdk 机制域入口 | 6 | 保持 6 个域入口；不得重新摊成平铺导出 |
 | core-sdk 域内模块 | 39 | 只减不增；不得重新变成公共 API |
@@ -340,7 +340,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 - 已把 `ChatService` 拆成：
   - `ChatRuntimePort`：providers、getPrompt、getUserContext、approvals、compactHistory、annotateToolDef（6 个）；
   - `ChatAdminPort`：setProviders、setPersonas（2 个）。
-- 已删除 `routeForTask`、`MODE_PROMPTS`、`ROLE_READONLY_TOOLS`、`validateCheckpointHistory` 等宿主不需要的策略/校验面；它们留在对话插件内部。
+- 已删除 `MODE_PROMPTS`、`ROLE_READONLY_TOOLS`、`validateCheckpointHistory` 等无消费者策略/校验面；`routeForTask` 仍留在对话插件内部，不经宿主端口暴露。
 - 已把 `ExperiencePort` 拆成 review-read 3 / review-write 7 / findings 5；`AutomationPort` 拆成 read 3 / write 6 / run 2；路由按用例使用窄端口。
 - server 不再通过「类型相同的对象」拿到 core 的内部函数。
 

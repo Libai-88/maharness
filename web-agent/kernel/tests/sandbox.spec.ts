@@ -33,6 +33,10 @@ function makeRoots() {
   writeFileSync(join(projectRoot, 'data', 'secret.key'), 'k', 'utf-8');
   writeFileSync(join(projectRoot, 'kernel', 'index.ts'), 'x', 'utf-8');
   writeFileSync(join(projectRoot, 'core', 'chat', 'agent.ts'), 'x', 'utf-8');
+  writeFileSync(join(projectRoot, 'config.json'), '{}', 'utf-8');
+  writeFileSync(join(projectRoot, 'AGENTS.md'), '# rules', 'utf-8');
+  mkdirSync(join(projectRoot, '.maharness', 'rules'), { recursive: true });
+  writeFileSync(join(projectRoot, '.maharness', 'rules', 'team.md'), '# team', 'utf-8');
   writeFileSync(join(sandboxRoot, 'notes.md'), 'x', 'utf-8');
   return { base, sandboxRoot, projectRoot };
 }
@@ -96,6 +100,19 @@ describe('A2：写侧敏感门（此前完全没有写侧名单）', () => {
     const t = sensitiveTarget(abs('maharness/web-agent/data/agent.db'), { sandboxRoot: r.sandboxRoot, projectRoot: r.projectRoot });
     assert.equal(t.hit, true);
     assert.match(t.reason, /data/);
+  });
+
+  test('config.json 与项目规则文件写入需批准，仍可读', () => {
+    const bases = { sandboxRoot: r.sandboxRoot, projectRoot: r.projectRoot };
+    for (const path of ['config.json', 'AGENTS.md', '.maharness/rules/team.md']) {
+      const file = abs(`maharness/web-agent/${path}`);
+      assert.equal(isApprovalRequiredWritePath(file, bases), true, path);
+      assert.equal(isDeniedReadPath(file, r.sandboxRoot, r.projectRoot), false, `${path} 不应被读拒`);
+      assert.equal(isProtectedWritePath(file, r.sandboxRoot, r.projectRoot), false, `${path} 不是硬拒`);
+    }
+    const config = sensitiveTarget(abs('maharness/web-agent/config.json'), bases);
+    assert.equal(config.hit, true);
+    assert.match(config.reason, /config\.json/);
   });
 });
 

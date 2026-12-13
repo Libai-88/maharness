@@ -3,9 +3,9 @@
  *
  * 只负责最终答复入库、任务验收、答案缓存与完成事件；不参与模型调用与工具执行。
  */
-import { createHash } from 'node:crypto';
 import type { AgentEvent, KernelLike } from '../../kernel/plugin-api';
 import type { AnswerFinishInput } from './agent-support';
+import { answerCacheKey } from './answer-cache';
 import { classifyTask, verifyTaskContract } from './agent-runtime';
 
 /** 任务验收：有任务契约才执行，验收事件先于最终答复。 */
@@ -43,12 +43,16 @@ async function* verifyAnswer(input: AnswerFinishInput): AsyncGenerator<AgentEven
 /** 完成事件与答案缓存：只在用户显式启用缓存时写入。 */
 async function* emitAnswer(kernel: KernelLike, input: AnswerFinishInput): AsyncGenerator<AgentEvent> {
   const { opts, q, text, turn, finalTurn, runReasoning, llmHistory, provider, model, systemPrompt, cacheScope, meter, emitFinish } = input;
-  if (kernel.config.get<boolean>('cache.semanticAnswers', false) && q.length >= 8 && text.trim()) {
-    // Provider 可能使用相同的模型名但拥有不同的 system 约束、计价和输出行为。
-    // 将 provider 纳入隔离键，避免跨 Provider 复用 L1 答案。
-    const promptKey = createHash('sha256').update(`${provider.id}\0${model}\0${systemPrompt}`).digest('hex').slice(0, 16);
-    const hasInjectedSystem = llmHistory.some((m, i) => i > 0 && m.role === 'system');
-    const scope = llmHistory.some((m) => m.role === 'tool') || hasInjectedSystem || q.length > 2000 ? cacheScope : undefined;
+  if (kernel.config.get<boolean>('cache.semanticAnswers', false) && q.length >= 8 && text.trim() && !opts.task) {
+    const { promptKey, scope } = answerCacheKey({
+      q,
+      provider,
+      model,
+      systemPrompt,
+      opts,
+      history: llmHistory,
+      cacheScope,
+    });
     void kernel.cache.l1Set(q, text, promptKey, scope, opts.tenantId);
   }
   kernel.budget.recordTask({ type: classifyTask(q), turns: turn + 1, cost: meter.cost, failed: false, ts: Date.now() });

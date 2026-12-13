@@ -233,7 +233,7 @@ describe('AgentRunner 任务完成验收', () => {
       ],
       contextMessages: [],
       task,
-      compactFn: (history) => compactHistory(history, 100, { provider, model: 'm' }).then((result) => result.messages),
+      compactFn: (history) => compactHistory(history, 600, { provider, model: 'm' }).then((result) => result.messages),
     }))
       events.push(event);
     assert.ok(calls >= 2, '应包含一次摘要调用和一次真实任务调用');

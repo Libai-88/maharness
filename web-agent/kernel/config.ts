@@ -1,6 +1,7 @@
 /**
  * kernel/config.ts —— 分层配置
- * defaults → config.json（用户） → 显式 env → 运行时修改（最高）
+ * defaults → config.json（用户） → 运行时修改（最高）
+ * 环境变量由启动层（server/setup）读取，不经过本类合并，避免两套同名键互相漂移。
  * 变更发布 config.changed 事件，支持热更新。
  *
  * 两种写入，语义不同（刻意为之）：
@@ -18,13 +19,25 @@ import { atomicWriteFileSync, ConcurrentWriteError, fileRevisionSync } from './a
 /** 防抖落盘间隔（毫秒）：一次 PATCH 会写多个键，合并成一次磁盘写 */
 const PERSIST_DEBOUNCE_MS = 200;
 
+/** 禁止配置键路径里的原型链段名：防止 JSON 配置污染 Object.prototype。 */
+const UNSAFE_KEY_SEGMENTS = new Set(['__proto__', 'prototype', 'constructor']);
+
+function keyParts(key: string): string[] {
+  const parts = key.split('.');
+  if (parts.some((part) => !part || UNSAFE_KEY_SEGMENTS.has(part))) {
+    throw new Error(`非法配置键路径: ${key}`);
+  }
+  return parts;
+}
+
 /** 按键路径（a.b.c）写入嵌套对象；中间层不是对象时替换为对象 */
 function writeAtPath(root: Record<string, unknown>, key: string, value: unknown): void {
-  const parts = key.split('.');
+  const parts = keyParts(key);
   let node = root;
   for (let i = 0; i < parts.length - 1; i++) {
     const k = parts[i];
-    if (typeof node[k] !== 'object' || node[k] === null || Array.isArray(node[k])) node[k] = {};
+    const current = Object.prototype.hasOwnProperty.call(node, k) ? node[k] : undefined;
+    if (typeof current !== 'object' || current === null || Array.isArray(current)) node[k] = {};
     node = node[k] as Record<string, unknown>;
   }
   node[parts[parts.length - 1]] = value;
@@ -32,10 +45,24 @@ function writeAtPath(root: Record<string, unknown>, key: string, value: unknown)
 
 /** 按键路径读取（值为显式 null/undefined 时返回 undefined） */
 function readAtPath(root: unknown, key: string): unknown {
-  return key.split('.').reduce<unknown>((acc, k) => {
-    if (acc && typeof acc === 'object') return (acc as Record<string, unknown>)[k];
-    return undefined;
-  }, root);
+  let acc: unknown = root;
+  for (const k of key.split('.')) {
+    if (!k || UNSAFE_KEY_SEGMENTS.has(k) || !acc || typeof acc !== 'object') return undefined;
+    if (!Object.prototype.hasOwnProperty.call(acc, k)) return undefined;
+    acc = (acc as Record<string, unknown>)[k];
+  }
+  return acc;
+}
+
+/** 加载配置时逐键容错：单个非法键不应阻止其余合法配置生效。 */
+function applyConfigEntries(root: Record<string, unknown>, entries: [string, unknown][], source: string): void {
+  for (const [key, value] of entries) {
+    try {
+      writeAtPath(root, key, value);
+    } catch (err) {
+      console.warn(`[config] 忽略非法配置键 ${key}（${source}）:`, err instanceof Error ? err.message : err);
+    }
+  }
 }
 
 export class Config {
@@ -59,12 +86,12 @@ export class Config {
     // 旧实现用 Object.assign 直接灌进 store，平铺键读不到（get 走点路径下钻，
     // 而 store 里的键名字面就是 'agent.maxTurns'）。
     this.store = {};
-    for (const [k, v] of Object.entries(defaults)) writeAtPath(this.store, k, v);
+    applyConfigEntries(this.store, Object.entries(defaults), 'defaults');
     if (configPath && existsSync(configPath)) {
       try {
         const userCfg = JSON.parse(readFileSync(configPath, 'utf-8'));
         if (userCfg && typeof userCfg === 'object' && !Array.isArray(userCfg)) {
-          for (const [k, v] of Object.entries(userCfg as Record<string, unknown>)) writeAtPath(this.store, k, v);
+          applyConfigEntries(this.store, Object.entries(userCfg as Record<string, unknown>), configPath);
         }
       } catch (err) {
         console.warn(`[config] 读取 ${configPath} 失败，忽略用户配置:`, err);

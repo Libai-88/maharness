@@ -8,29 +8,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { makeRunner } from '../../kernel/core-sdk/runtime';
+import { DELEGATION_TOOL_NAMES, READ_ONLY_TOOL_NAMES } from '../../kernel/core-sdk/tools';
 import type { Plugin, ProviderDef, ToolContext, ToolDef } from '../../kernel/plugin-api';
-
-/** 只读白名单：子代理默认只能侦查世界，不能改变世界。
- *  M4 防递归：不含 run_subagent/run_parallel——子代理不得再开子代理
- *  （递归委派会造成不可控的成本与配额放大）。 */
-const READ_ONLY_TOOLS = new Set([
-  'list_dir',
-  'read_file',
-  'glob',
-  'grep',
-  'web_search',
-  'web_fetch',
-  'list_skills',
-  'get_skill',
-  'get_skill_file',
-  'recall_facts',
-  'list_memory_blocks',
-  'plugin_status',
-  'mcp_status',
-  'todo_list',
-]);
-/** 委派类工具永远不交给子代理，避免 tools:"all" 打开递归委派的成本放大器。 */
-const DELEGATION_TOOLS = new Set(['run_subagent', 'run_parallel', 'run_review']);
 
 const SUB_SYSTEM_PROMPT = [
   '你是 maharness 的子代理（subagent），由主代理委派完成一个明确目标。',
@@ -202,8 +181,8 @@ export default {
           const allTools = ctx.kernel.plugins
             .capabilities('tool')
             .map((c) => c.tool)
-            .filter((tool) => !DELEGATION_TOOLS.has(tool.name));
-          const tools: ToolDef[] = args.tools === 'all' ? allTools : allTools.filter((t) => READ_ONLY_TOOLS.has(t.name));
+            .filter((tool) => !DELEGATION_TOOL_NAMES.has(tool.name));
+          const tools: ToolDef[] = args.tools === 'all' ? allTools : allTools.filter((t) => READ_ONLY_TOOL_NAMES.has(t.name));
 
           // 循环经服务解析取得（service:runner）——子代理与顶层用同一份循环实现，
           // 插件替换循环后子代理同步改变（避免「顶层换了、子代理跑旧循环」的割裂）
@@ -383,7 +362,7 @@ export default {
             return { ok: false, error: 'chat 服务不可用（未配置 LLM Provider 或对话引擎未加载），无法委派审查' };
 
           const allTools = ctx.kernel.plugins.capabilities('tool').map((c) => c.tool);
-          const tools: ToolDef[] = allTools.filter((t) => READ_ONLY_TOOLS.has(t.name)); // 审查者只读世界
+          const tools: ToolDef[] = allTools.filter((t) => READ_ONLY_TOOL_NAMES.has(t.name)); // 审查者只读世界
           // 审查循环同样经服务解析取得：审查者与执行者跑同一个循环实现（可被插件统一替换）
           const runner = makeRunner(ctx.kernel, ctx.bus);
           if (!runner) return { ok: false, error: '执行循环服务（service:runner）不可用——对话引擎插件未加载，无法委派审查' };

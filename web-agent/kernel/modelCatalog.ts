@@ -24,7 +24,7 @@ interface CatalogRule extends Partial<ModelCapabilities> {
 /** 顺序敏感：先具体后宽泛，命中即止。
  *  D2 修复：mini/haiku 这类"小杯"模型此前与旗舰同价（`/^gpt-4o(-mini)?/` 一条规则覆盖两者，
  *  2.5/10 对 mini 实际约 0.15/0.6 → 虚高 ~16 倍；`/^claude-…-4/` 把 haiku 也按 3/15 计）。
- *  成本统计与 `budget.maxSessionCost` 熔断都吃这个价，虚高会让用户"没花那么多却以为花超了"。
+ *  成本统计吃这个价，虚高会让用户"没花那么多却以为花超了"。
  *  现在小杯单独成条，且必须排在大杯之前（顺序敏感）。 */
 const CATALOG: CatalogRule[] = [
   // ---- OpenAI ----

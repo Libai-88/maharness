@@ -94,8 +94,71 @@ function relUnder(absPath: string, base: string): string | null {
 }
 
 /** 敏感路径全清单（读写两侧共用同一份，消除"读有名单、写无名单"的结构性不对称）。
- *  返回命中的原因，调用方决定是硬拒（保护区）还是走审批（密钥/数据）。 */
-export function sensitiveTarget(absPath: string, bases: SandboxBases): { hit: boolean; reason: string } {
+ *  返回命中的原因，调用方决定是硬拒（保护区）还是走审批（密钥/数据/配置/规则）。 */
+export interface PathPolicy {
+  hit: boolean;
+  reason: string;
+  readDenied: boolean;
+  write: 'allow' | 'approval' | 'protect';
+}
+
+type PathRule = Omit<PathPolicy, 'hit' | 'write'> & {
+  match: (norm: string, leaf: string) => boolean;
+  write: Exclude<PathPolicy['write'], 'allow'>;
+};
+
+/** 单一来源的路径策略表；读拒绝、写审批、硬保护都从这里派生。 */
+const PATH_RULES: PathRule[] = [
+  {
+    match: (norm, leaf) => norm === '.env' || leaf === '.env',
+    reason: '环境配置与密钥文件 .env',
+    readDenied: true,
+    write: 'approval',
+  },
+  {
+    match: (norm) => norm === 'data' || norm.startsWith('data/'),
+    reason: '内部数据目录 data/（会话库、主密钥、记忆与规则）',
+    readDenied: true,
+    write: 'approval',
+  },
+  {
+    match: (norm) => norm === 'kernel' || norm.startsWith('kernel/'),
+    reason: 'agent 运行时核心 kernel/',
+    readDenied: false,
+    write: 'protect',
+  },
+  {
+    match: (norm) => norm === 'core/chat' || norm.startsWith('core/chat/'),
+    reason: '对话执行循环 core/chat/',
+    readDenied: false,
+    write: 'protect',
+  },
+  {
+    match: (norm) => norm === 'config.json',
+    reason: '运行时配置 config.json',
+    readDenied: false,
+    write: 'approval',
+  },
+  {
+    match: (norm) =>
+      norm === 'agents.md' ||
+      norm === 'claude.md' ||
+      norm === '.claude/claude.md' ||
+      norm === '.agents/agents.md' ||
+      norm === '.maharness/rules' ||
+      norm.startsWith('.maharness/rules/'),
+    reason: '项目规则文件（AGENTS/CLAUDE/.maharness/rules）',
+    readDenied: false,
+    write: 'approval',
+  },
+];
+
+function basesOf(sandboxRoot: string, projectRoot?: string): SandboxBases {
+  return { sandboxRoot, projectRoot };
+}
+
+/** 统一判定路径的读/写策略；同一条路径按基座先后顺序命中第一条规则。 */
+export function classifyPath(absPath: string, bases: SandboxBases): PathPolicy {
   const roots = [bases.sandboxRoot];
   if (bases.projectRoot && resolve(bases.projectRoot) !== resolve(bases.sandboxRoot)) roots.push(bases.projectRoot);
   for (const base of roots) {
@@ -103,12 +166,18 @@ export function sensitiveTarget(absPath: string, bases: SandboxBases): { hit: bo
     if (rel === null) continue;
     const norm = rel.toLowerCase();
     const leaf = norm.split('/').pop() ?? '';
-    if (norm === '.env' || leaf === '.env') return { hit: true, reason: '环境配置与密钥文件 .env' };
-    if (norm === 'data' || norm.startsWith('data/')) return { hit: true, reason: '内部数据目录 data/（会话库、主密钥、记忆与规则）' };
-    if (norm === 'kernel' || norm.startsWith('kernel/')) return { hit: true, reason: 'agent 运行时核心 kernel/' };
-    if (norm === 'core/chat' || norm.startsWith('core/chat/')) return { hit: true, reason: '对话执行循环 core/chat/' };
+    for (const rule of PATH_RULES) {
+      if (!rule.match(norm, leaf)) continue;
+      return { hit: true, reason: rule.reason, readDenied: rule.readDenied, write: rule.write };
+    }
   }
-  return { hit: false, reason: '' };
+  return { hit: false, reason: '', readDenied: false, write: 'allow' };
+}
+
+/** 兼容旧调用：只暴露是否命中与原因，具体动作由调用方决定。 */
+export function sensitiveTarget(absPath: string, bases: SandboxBases): { hit: boolean; reason: string } {
+  const policy = classifyPath(absPath, bases);
+  return { hit: policy.hit, reason: policy.reason };
 }
 
 let allowCoreEditCache: boolean | null = null;
@@ -118,26 +187,14 @@ let allowCoreEditCache: boolean | null = null;
 export function isProtectedWritePath(absPath: string, sandboxRoot: string, projectRoot?: string, allowEnvironmentOverride = true): boolean {
   if (allowCoreEditCache === null) allowCoreEditCache = process.env.AGENT_ALLOW_CORE_EDIT === '1';
   if (allowEnvironmentOverride && allowCoreEditCache) return false;
-  for (const base of projectRoot ? [sandboxRoot, projectRoot] : [sandboxRoot]) {
-    const norm = relUnder(absPath, base)?.toLowerCase();
-    if (!norm) continue;
-    if (norm === 'kernel' || norm.startsWith('kernel/') || norm === 'core/chat' || norm.startsWith('core/chat/')) return true;
-  }
-  return false;
+  return classifyPath(absPath, basesOf(sandboxRoot, projectRoot)).write === 'protect';
 }
 
-/** 高危写目标（可写但必须用户批准）：`.env` 与 `data/**`。
+/** 高危写目标（可写但必须用户批准）：`.env`、`data/**`、`config.json` 与项目规则文件。
  *  A2 修复：读侧早有黑名单、写侧什么都没有，于是 `write_file('…/.env')` 默认免审批
  *  就能改写密钥文件与策略规则文件（后者可注入 allow 规则旁路审批门）。 */
 export function isApprovalRequiredWritePath(absPath: string, bases: SandboxBases): boolean {
-  for (const base of bases.projectRoot ? [bases.sandboxRoot, bases.projectRoot] : [bases.sandboxRoot]) {
-    const norm = relUnder(absPath, base)?.toLowerCase();
-    if (!norm) continue;
-    const leaf = norm.split('/').pop() ?? '';
-    if (norm === '.env' || leaf === '.env') return true;
-    if (norm === 'data' || norm.startsWith('data/')) return true;
-  }
-  return false;
+  return classifyPath(absPath, bases).write === 'approval';
 }
 
 /** 重置 `AGENT_ALLOW_CORE_EDIT` 的一次性缓存（B10：该开关在进程首次判定后即固化，
@@ -150,14 +207,7 @@ export function resetCoreEditGuard(): void {
 
 /** .env 与 data/ 不可读（密钥不进上下文）。双基座判定见 `SandboxBases` 注释。 */
 export function isDeniedReadPath(absPath: string, sandboxRoot: string, projectRoot?: string): boolean {
-  for (const base of projectRoot ? [sandboxRoot, projectRoot] : [sandboxRoot]) {
-    const norm = relUnder(absPath, base)?.toLowerCase();
-    if (!norm) continue;
-    const leaf = norm.split('/').pop() ?? '';
-    if (norm === '.env' || leaf === '.env') return true;
-    if (norm === 'data' || norm.startsWith('data/')) return true;
-  }
-  return false;
+  return classifyPath(absPath, basesOf(sandboxRoot, projectRoot)).readDenied;
 }
 
 // ============ 智能读取（编码识别） ============

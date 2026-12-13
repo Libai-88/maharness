@@ -104,7 +104,6 @@ function ContextSection() {
   // E1：兜底优先用后端真实生效阈值（statsApi 已带出），其次 0.58（代码默认）——
   // 此前兜底 0.85 恰是缓存体系设计文档实测否决的值（中文同义改写 0.85 永不命中）。
   const l2TtlMin = cfg?.cache.l2TtlMin ?? stats?.cache.l2TtlMin ?? 30;
-  const l3Enabled = cfg?.cache.l3Enabled ?? true;
 
   return (
     <>
@@ -140,21 +139,6 @@ function ContextSection() {
             </Field>
             <Field orientation="horizontal">
               <FieldContent>
-                <FieldLabel htmlFor="truncate-inject">截断注入说明</FieldLabel>
-                <FieldDescription>截断时注入说明，可在轨迹面板查看。</FieldDescription>
-              </FieldContent>
-              <Switch
-                id="truncate-inject"
-                disabled={!cfg || saving}
-                checked={cfg?.context.truncateInject ?? true}
-                onCheckedChange={() =>
-                  void patch({ context: { truncateInject: !(cfg?.context.truncateInject ?? true) } }, '截断注入已切换')
-                }
-                aria-label="截断注入说明"
-              />
-            </Field>
-            <Field orientation="horizontal">
-              <FieldContent>
                 <FieldTitle>累计截断次数</FieldTitle>
                 <FieldDescription>所有会话因超限被截断的总次数。</FieldDescription>
               </FieldContent>
@@ -173,9 +157,9 @@ function ContextSection() {
             <Field orientation="horizontal">
               <FieldContent>
                 <FieldTitle>L1 · 相似答案缓存</FieldTitle>
-                <FieldDescription>默认关闭。每次任务均交由当前模型处理。</FieldDescription>
+                <FieldDescription>运行时始终可用；是否参与对话由 cache.semanticAnswers 控制（默认关闭）。</FieldDescription>
               </FieldContent>
-              <Badge variant="outline">{cfg?.cache.l1Enabled ? '已显式开启' : '关闭'}</Badge>
+              <Badge variant="outline">{stats?.cache.l1Enabled ? '可用' : '不可用'}</Badge>
             </Field>
             <Field orientation="responsive">
               <FieldContent>
@@ -198,16 +182,10 @@ function ContextSection() {
             </Field>
             <Field orientation="horizontal">
               <FieldContent>
-                <FieldLabel htmlFor="l3-enabled">L3 · prompt 前缀复用</FieldLabel>
-                <FieldDescription>复用稳定前缀，由 Provider 报告命中；临时上下文按当前任务重新组装。</FieldDescription>
+                <FieldTitle>L3 · prompt 前缀复用</FieldTitle>
+                <FieldDescription>由 Provider 自动处理，命中情况见统计面板。</FieldDescription>
               </FieldContent>
-              <Switch
-                id="l3-enabled"
-                disabled={!cfg || saving}
-                checked={l3Enabled}
-                onCheckedChange={() => void patch({ cache: { l3Enabled: !l3Enabled } }, 'L3 已切换')}
-                aria-label="L3 prompt 前缀复用"
-              />
+              <Badge variant="outline">自动</Badge>
             </Field>
           </FieldGroup>
         </CardContent>

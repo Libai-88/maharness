@@ -64,12 +64,11 @@ import { type ApprovalBoard, globalApprovalBoard } from './approvals';
 import { historyTools } from './history-tools';
 import { abortableDelay } from './tool-executor';
 import { createResultTool, isResultTool } from './result-tool';
+import { makeBasePrompt } from './prompt';
 
 // 契约类型对外再导出：既有 `from './agent'` 的引用保持可用（本轮不制造破坏性改动）
 export type { AgentEvent, AgentHookCtx, RunOptions } from '../../kernel/plugin-api';
 export { redactTraceValue };
-
-const DEFAULT_SYSTEM_PROMPT = ['你是具备工具能力的 maharness Agent。基于工具返回回答事实问题，不编造结果。'].join('\n');
 
 /** 工具执行默认超时（毫秒；config agent.toolTimeoutMs 可调） */
 const TOOL_TIMEOUT_DEFAULT = 30_000;
@@ -801,7 +800,7 @@ export class AgentRunner {
     // 缺省用 traceId（每次 run 唯一 → 天然隔离，子代理不串答案）
     const cacheScope = opts.scope ?? traceId;
     const { maxTurns, historyEdit, useCatalog, meterForce } = profileSettings(opts, this.kernel.config); // 模型面档位只补缺省值；显式 maxTurns / 配置优先。
-    const systemPrompt = opts.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
+    const systemPrompt = opts.systemPrompt ?? makeBasePrompt();
     const emitHook = this.createEmitHook(opts);
     const history: LLMMessage[] = buildInitialHistory(systemPrompt, messages, opts.contextMessages);
     const { availableTools, toolDefs, pendingResultTool } = this.assembleTools(opts, history, historyEdit, useCatalog);

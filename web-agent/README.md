@@ -265,7 +265,7 @@ export default {
   "mcp": { "servers": { "filesystem": { "type": "stdio", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "."] } } } }
 ```
 
-> 仓库已提供 `config.example.json`（含上述全部键的完整示例），复制为 `config.json`（与 package.json 同级）后按需修改；所有键都可省略——省略即用代码内默认值。网页端「设置」页的改动会自动写回 `config.json`。
+> 仓库已提供 `config.example.json`（核心键示例，不是全量键清单），复制为 `config.json`（与 package.json 同级）后按需修改；未列出的键同样可省略——省略即用代码内默认值。网页端「设置」页的改动会自动写回 `config.json`。
 
 ## 环境变量
 

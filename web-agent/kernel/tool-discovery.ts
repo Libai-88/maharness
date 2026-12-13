@@ -46,6 +46,18 @@ function initiallyActive(tool: ToolDef, small: boolean, restored: Set<string>, r
   return OBSERVATION_TOOLS.has(tool.name) || small || restored.has(tool.name);
 }
 
+/** 首轮工具名选择纯函数：只算名字与预算，不构造 manager/capability schema。
+ *  运行准备阶段用它给 persona 激活提供工具面，完整目录仍由执行循环按需构建一次。 */
+export function firstTurnToolNames(authorized: ToolDef[], tokenBudget = 4096): string[] {
+  const byName = new Map(authorized.map((tool) => [tool.name, tool]));
+  const tools = [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const small = tools.reduce((sum, tool) => sum + schemaTokens(tool), 0) <= tokenBudget;
+  const active = tools.filter((tool) => REQUIRED_TOOLS.has(tool.name) || initiallyActive(tool, small, new Set(), new Set()));
+  const names = active.map((tool) => tool.name);
+  if (!(small && active.length === tools.length)) names.push('manage_tools');
+  return names.sort((a, b) => a.localeCompare(b));
+}
+
 /** The catalog only contains capabilities already authorized for this run. */
 export function createToolCatalog(
   authorized: ToolDef[],

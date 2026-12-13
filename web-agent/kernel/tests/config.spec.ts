@@ -63,6 +63,27 @@ describe('Config 分层读取', () => {
     c.set('cache.l1Threshold', null);
     assert.equal(c.get<number>('cache.l1Threshold', 0.58), 0.58);
   });
+
+  test('配置键路径拒绝原型链段名，且不阻止其它合法键生效', () => {
+    const dir = tmp();
+    try {
+      const path = join(dir, 'config.json');
+      writeFileSync(
+        path,
+        '{"agent":{"maxTurns":22},"__proto__":{"mhConfigProtoPolluted":true},"constructor":{"prototype":{"mhConfigCtorPolluted":true}}}',
+        'utf-8',
+      );
+      const c = new Config(new EventBus(), { agent: { maxTurns: 12 } }, path);
+      assert.equal(({} as Record<string, unknown>).mhConfigProtoPolluted, undefined);
+      assert.equal(({} as Record<string, unknown>).mhConfigCtorPolluted, undefined);
+      assert.equal(c.get('agent.maxTurns'), 22, '非法键不应拖垮合法键');
+      assert.equal(c.get('__proto__.mhConfigProtoPolluted'), undefined);
+      assert.throws(() => c.set('__proto__.polluted', true), /非法配置键/);
+      assert.throws(() => c.set('a..b', true), /非法配置键/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('Config 持久化（B12：用户改动必须下次还在）', () => {

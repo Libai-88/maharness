@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveToolConflicts, type ToolCatalogEntry } from '../plugin-loader';
+import { createToolCatalog, firstTurnToolNames } from '../tool-discovery';
 import { toolDomain } from '../tool-domain';
 import type { ToolDef } from '../types';
 
@@ -27,6 +28,16 @@ describe('tool catalog conflict resolution', () => {
     assert.equal(toolDomain('todo_add'), 'Tasks');
     assert.equal(toolDomain('run_parallel'), 'Agents');
     assert.equal(toolDomain('unknown_tool'), 'General');
+  });
+
+  it('首轮工具名纯函数与完整目录选择一致', () => {
+    const tools = [tool('read_file'), tool('write_file'), tool('recall_tool_result')];
+    for (const budget of [0, 4096]) {
+      assert.deepEqual(
+        firstTurnToolNames(tools, budget),
+        createToolCatalog(tools, [], budget).map((item) => item.name),
+      );
+    }
   });
 
   it('同名工具保留内置、遮蔽 MCP', () => {
