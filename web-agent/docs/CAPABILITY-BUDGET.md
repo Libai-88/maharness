@@ -39,9 +39,9 @@
 | 插件 persona | 默认首轮 6 条（池 18） | 0 条，改用约 150 字运行时说明 |
 | meter / history_edit | 默认关 | meter 开；history_edit 懒加载 |
 
-单条 PowerShell 命令的超时同时从 15s 默认 / 60s 上限，放宽为 **120s 默认 / 3600s 上限**；它是单次工具调用边界，不是任务 deadline。审批、沙箱、插件、断点、恢复语义都不因 profile 改变。
+单条 PowerShell 命令的超时默认 **120s / 上限 3600s**；显式配置 `powershell.maxTimeoutSec` 后可放宽到 **86400s**，它是单次工具调用边界，不是任务 deadline。长任务推荐用 `Start-Process` 重定向日志后轮询。审批、沙箱、插件、断点、恢复语义都不因 profile 改变。
 
-`eval:loop` 用 `--profile freehand` 复现该模型面；`npm run probe:surface -- --profile freehand` 实测首轮 **1 个工具、schema 295 tokens、persona 0 条**。`recall_tool_result` 改为按需挂载：只有工具结果超过 8000 字符被截断、返回 `resultRef` 后，下一轮才注入，不占首轮 schema；guided 仍固定挂载，首轮 10 个工具 / 2,157 tokens。2026-12-06 8 题 A/B（2 个本地模型 × 1 轮，修复后复跑）中，guided 16/16、freehand 16/16；freehand 输入 tokens 少 7.4%，但耗时多 41.6%、输出 tokens 多 32.5%。初跑的两个失败已定位为“正文 JSON 工具调用”和“已批准命令失败被当成结果未知终止 run”，均已修复。首轮总 tokens 仍高于 800 的实验目标，说明剩余开销不只在工具 schema；详见 `plan/freehand-gap-2026-12.md`。
+`eval:loop` 用 `--profile freehand` 复现该模型面；`npm run probe:surface -- --profile freehand` 实测首轮 **1 个工具、schema 313 tokens、persona 0 条**。`recall_tool_result` 改为按需挂载：只有工具结果超过 8000 字符被截断、返回 `resultRef` 后，下一轮才注入，不占首轮 schema；guided 仍固定挂载，首轮 10 个工具 / 2,175 tokens。2026-12-06 8 题 A/B（2 个本地模型 × 1 轮，修复后复跑）中，guided 16/16、freehand 16/16；freehand 输入 tokens 少 7.4%，但耗时多 41.6%、输出 tokens 多 32.5%。初跑的两个失败已定位为“正文 JSON 工具调用”和“已批准命令失败被当成结果未知终止 run”，均已修复。首轮总 tokens 仍高于 800 的实验目标，说明剩余开销不只在工具 schema；详见 `plan/freehand-gap-2026-12.md`。
 
 生产面已接一个显式入口：`POST /api/v2/sessions/:id/runs` 的 `harnessProfile` 可为 `guided`（缺省）或 `freehand`。freehand 任务落库时带 `maxTurns=200`、工具白名单 `powershell_execute`；`prepare` 使用最小运行时提示，跳过 persona、工作区规则、任务插件与历史归档，但仍保留审批、沙箱、断点和多 Provider。设置 → 高级 →「实验模式」已提供本机开关：只影响之后新建的任务，返工任务沿用原 run 的档位；开关状态存在浏览器 localStorage，不写入服务端配置。
 

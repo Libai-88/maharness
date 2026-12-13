@@ -121,12 +121,62 @@ function formatMcpSuccess(serverName: string, mt: McpToolDef, res: McpCallResult
   };
 }
 
+function handleCallResult(
+  serverName: string,
+  mt: McpToolDef,
+  res: McpCallResult,
+  breaker: McpCircuitBreaker | undefined,
+  started: number,
+): McpToolHandlerResult {
+  if (res.isError) {
+    // 服务端已返回结构化错误 = 连接健康，业务错误不应触发熔断。
+    breaker?.success(Date.now() - started);
+    return { ok: false, error: contentToText(res.content) || `MCP 工具 ${mt.name} 执行失败` };
+  }
+  breaker?.success(Date.now() - started);
+  return formatMcpSuccess(serverName, mt, res);
+}
+
+/** 持久 server 崩溃后只重连并重试一次；返回 undefined 表示不适用，交给原错误路径。 */
+async function retryAfterReconnect(
+  serverName: string,
+  mt: McpToolDef,
+  args: unknown,
+  tctx: ToolContext,
+  breaker: McpCircuitBreaker | undefined,
+  reconnect: (() => Promise<McpConnection | undefined>) | undefined,
+  started: number,
+): Promise<McpToolHandlerResult | undefined> {
+  if (!reconnect || tctx.signal?.aborted) return undefined;
+  try {
+    const fresh = await reconnect();
+    if (!fresh) return undefined;
+    tctx.trace
+      .startStep({ traceId: tctx.traceId ?? '', turn: tctx.turn, type: 'system', name: 'mcp.restart' })
+      .finish({ outputSummary: `MCP server「${serverName}」重连后重试 ${mt.name}` });
+    return handleCallResult(
+      serverName,
+      mt,
+      await fresh.toolsCall(mt.name, (args ?? {}) as Record<string, unknown>, tctx.signal),
+      breaker,
+      started,
+    );
+  } catch (retryError) {
+    breaker?.failure(retryError, Date.now() - started);
+    return {
+      ok: false,
+      error: `MCP 调用失败 [${serverName}/${mt.name}]：${retryError instanceof Error ? retryError.message : String(retryError)}`,
+    };
+  }
+}
+
 function createMcpToolHandler(
   serverName: string,
   mt: McpToolDef,
   conn: McpConnection,
   limiter?: McpCallLimiter,
   breaker?: McpCircuitBreaker,
+  reconnect?: () => Promise<McpConnection | undefined>,
 ): ToolDef['handler'] {
   return async (args: unknown, tctx: ToolContext) => {
     const blocked = breaker?.allow();
@@ -139,15 +189,16 @@ function createMcpToolHandler(
     }
     const started = Date.now();
     try {
-      const res = await conn.toolsCall(mt.name, (args ?? {}) as Record<string, unknown>, tctx.signal);
-      if (res.isError) {
-        // 服务端已返回结构化错误 = 连接健康，业务错误不应触发熔断。
-        breaker?.success(Date.now() - started);
-        return { ok: false, error: contentToText(res.content) || `MCP 工具 ${mt.name} 执行失败` };
-      }
-      breaker?.success(Date.now() - started);
-      return formatMcpSuccess(serverName, mt, res);
+      return handleCallResult(
+        serverName,
+        mt,
+        await conn.toolsCall(mt.name, (args ?? {}) as Record<string, unknown>, tctx.signal),
+        breaker,
+        started,
+      );
     } catch (err) {
+      const retried = await retryAfterReconnect(serverName, mt, args, tctx, breaker, reconnect, started);
+      if (retried) return retried;
       breaker?.failure(err, Date.now() - started);
       return { ok: false, error: `MCP 调用失败 [${serverName}/${mt.name}]: ${err instanceof Error ? err.message : String(err)}` };
     } finally {
@@ -163,6 +214,7 @@ export function wrapMcpTool(
   cfg: ServerCfg,
   limiter?: McpCallLimiter,
   breaker?: McpCircuitBreaker,
+  reconnect?: () => Promise<McpConnection | undefined>,
 ): ToolDef {
   const toolName = `mcp_${sanitize(serverName)}_${sanitize(mt.name)}`;
   const gate = assessApprovalGate(cfg, `${serverName}/${mt.name}`);
@@ -183,7 +235,7 @@ export function wrapMcpTool(
     limits: gate.approval
       ? '外部 MCP 工具：每次调用都需用户审批'
       : '外部 MCP 工具：配置已显式关闭审批（approval:false），调用无需确认——仅对可信 server 使用',
-    handler: createMcpToolHandler(serverName, mt, conn, limiter, breaker),
+    handler: createMcpToolHandler(serverName, mt, conn, limiter, breaker, reconnect),
   };
   return base;
 }

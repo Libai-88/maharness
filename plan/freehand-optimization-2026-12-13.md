@@ -27,7 +27,7 @@
 | 跨 run 历史 | `server/run/create.ts` 的 `buildHistory` 只带 user 与**最终 assistant 文本**；上一轮的 tool_calls/tool 结果全部丢弃 |
 | `history_edit` | 只改运行时数组；没有 DB/transcript 写入，run 结束后编辑丢失 |
 | 压缩 | `server/routes/index.ts` 始终注入 `compactFn`，在 `contextBudget` 处自动摘要 |
-| 单命令超时 | 默认 120s，最大 3600s（官方 1–86400s） |
+| 单命令超时 | 默认 120s，默认上限 3600s；配置 `powershell.maxTimeoutSec` 可到 86400s（官方 1–86400s） |
 | 终端控制字符 | `core` 无 ANSI/CSI/OSC 清洗；仅 vendor 测试里有样例 |
 
 ## 2. 优先级清单
@@ -148,11 +148,15 @@
 - Windows 不建议直接放开 24h；先增加“后台任务”语义：`Start-Process` + 日志文件 + 任务 ID，模型用 shell 轮询日志。
 - 若只放宽超时，必须保留进程树回收、审批和 run deadline 约束，避免孤儿进程。
 
+**实装（2026-12-13）**：默认仍 120s、默认上限 3600s；新增 `powershell.maxTimeoutSec` 配置，显式设置后封顶 86400s（与官方一致）。进程树回收、审批、沙箱 cwd 不变。后台任务不新增工具，freehand 运行时提示改为 `Start-Process` + 日志重定向 + 进程 ID 轮询，避免首轮工具面从 1 个膨胀回 2 个。
+
 ### P3-2 MCP 崩溃自动拉起
 
 - 官方 v0.1.5 已修：持久 MCP server 崩溃后下一次调用自动重启。
 - Maharness 当前 `cleanupServer` 置 `error`，需要用户 `mcp_reconnect`；`tool-adapter` 不会自动重连。
 - 方案：熔断器 half-open 时先重建连接并 initialize；失败再返回原错误；记录 `mcp.restart` trace，避免无限重启。
+
+**实装（2026-12-13）**：`wrapMcpTool` 增加可选 reconnect 回调；工具调用抛传输错误时，`McpRuntime.reconnectServer` 复位熔断、`refresh(reconnect=true)` 重建/重初始化连接并刷新工具列表，然后同一工具只重试一次。成功写 `mcp.restart` trace；重连失败保留重连错误并计入熔断。业务 `isError` 仍视为连接健康，不触发重连。
 
 ### P4 可选，不先做
 
@@ -232,3 +236,23 @@
 - 全量 `npm test`：**1,690 项，1,688 通过 / 2 跳过 / 0 失败**。
 - `npm run check:quality` 通过（lint/typecheck/boundaries/complexity/framework/contracts/coverage）。
 - `probe:surface --profile freehand`：首轮 1 个工具 / 295 tokens；guided 10 个 / 2,157 tokens。
+
+### P3-1 长命令与后台任务（已完成，Windows 方案）
+
+- `timeout.ts` 保留默认 120s / 默认上限 3600s，新增 `HARD_TIMEOUT_SEC=86400` 与 `normalizeTimeoutFor()`；只有配置 `powershell.maxTimeoutSec` 时才按配置放宽，封顶 24h。
+- `powershell_execute` 的 `timeoutSec` 描述同步说明配置入口；未新增后台工具，freehand 运行时提示 `Start-Process` + 日志重定向 + 进程 ID 轮询，保持首轮 1 工具。
+- 单测：`core/powershell/tests/timeout.spec.ts` 覆盖默认 3600、配置 7200、配置超 86400 封顶。
+
+### P3-2 MCP 崩溃自动拉起（已完成）
+
+- `tool-adapter.ts`：工具 handler 捕获传输错误后调用可选 reconnect，只重试一次；业务 `isError` 不重连。
+- `runtime.ts`：`reconnectServer` 复位熔断、`refresh(reconnect=true)` 重建/initialize、刷新工具列表；失败走 `cleanupServer` 并保留错误。
+- 成功写 `mcp.restart` trace；测试 `core/mcp/tests/health.spec.ts` 覆盖旧连接崩溃 → reconnect → 新连接成功。
+
+### P3 验证（2026-12-13）
+
+- `npm run typecheck` 通过。
+- P3 scoped 测试 21 项通过（powershell timeout / MCP health / MCP server / profile）。
+- 全量 `npm test`：**1,692 项，1,690 通过 / 2 跳过 / 0 失败**。
+- `npm run check:quality` 通过（lint/typecheck/boundaries/complexity/framework/contracts/coverage）。
+- `probe:surface --profile freehand`：首轮 1 个工具 / 313 tokens（timeout 描述变长 18 tokens）；guided 10 个 / 2,175 tokens（+18）。

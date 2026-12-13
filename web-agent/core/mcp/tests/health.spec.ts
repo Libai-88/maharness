@@ -111,6 +111,42 @@ describe('MCP 工具调用接入熔断', () => {
     assert.equal(breaker.snapshot().state, 'closed');
   });
 
+  it('持久 server 崩溃后下一次调用自动重连并重试一次', async () => {
+    const breaker = new McpCircuitBreaker({ failureThreshold: 1, cooldownMs: 60_000 });
+    let oldCalls = 0;
+    let freshCalls = 0;
+    let reconnects = 0;
+    const oldConn = {
+      async toolsCall() {
+        oldCalls++;
+        throw new Error('server crashed');
+      },
+      close() {},
+    } as unknown as McpConnection;
+    const freshConn = {
+      async toolsCall() {
+        freshCalls++;
+        return { content: [{ type: 'text', text: 'recovered' }] };
+      },
+      close() {},
+    } as unknown as McpConnection;
+    const tool = wrapMcpTool('demo', mt, oldConn, { type: 'stdio', command: 'node' }, undefined, breaker, async () => {
+      reconnects++;
+      return freshConn;
+    });
+
+    const result = (await tool.handler({}, {
+      turn: 0,
+      trace: { startStep: () => ({ finish() {}, fail() {}, cancel() {} }) },
+    } as unknown as ToolContext)) as { ok: boolean; data?: { text?: string } };
+    assert.equal(result.ok, true);
+    assert.equal(result.data?.text, 'recovered');
+    assert.equal(oldCalls, 1);
+    assert.equal(freshCalls, 1);
+    assert.equal(reconnects, 1);
+    assert.equal(breaker.snapshot().state, 'closed');
+  });
+
   it('服务端返回结构化 isError 视为连接健康，不触发熔断', async () => {
     const breaker = new McpCircuitBreaker({ failureThreshold: 1, cooldownMs: 1_000 });
     let calls = 0;

@@ -59,6 +59,7 @@ export function freehandSystemPrompt(shell = 'powershell_execute'): string {
   return [
     '你是一个编码 agent。运行在一个最小框架里：一个循环把对话发给你，执行你调用的工具，并把结果追加回来。其他决策由你负责。',
     `可用工具：${shell}。工作目录是沙箱根；命令可设置 timeoutSec（默认 120 秒，最大 3600 秒）。`,
+    '长任务不要同步等待：用 Start-Process 把输出重定向到日志并拿到进程 ID，再用 shell 轮询日志；需要更长同步超时由用户配置 powershell.maxTimeoutSec。',
     '工具调用必须走原生 tool_call 协议；不要把 tool_calls 写进正文 JSON。',
     '上下文较长时可用 history_edit 管理：replace 改正文、forget/summarize 压缩、drop 删除、restore 恢复；优先保留验证证据。',
     '任务完成后不要调用工具，直接回复产物位置和验证结果；不要声称没有实际发生的执行或检查。',

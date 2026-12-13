@@ -139,6 +139,18 @@ export class McpRuntime implements McpRuntimeHost {
     }
   }
 
+  /** 持久 server 崩溃后的自动拉起：复位熔断、重建/重初始化并刷新工具列表。 */
+  private async reconnectServer(name: string, cfg: ServerCfg): Promise<McpConnection | undefined> {
+    this.breakerFor(name, cfg).reset();
+    try {
+      await this.refresh(name, cfg, true);
+      return this.connections.get(name);
+    } catch (err) {
+      this.cleanupServer(name, cfg, err);
+      return undefined;
+    }
+  }
+
   async refresh(name: string, cfg: ServerCfg, reconnect = false): Promise<number> {
     if (reconnect) this.breakerFor(name, cfg).reset();
     let conn = reconnect ? this.connections.get(name) : undefined;
@@ -175,7 +187,9 @@ export class McpRuntime implements McpRuntimeHost {
         toolName,
         this.ctx.register({
           kind: 'tool',
-          tool: wrapMcpTool(name, mt, conn, cfg, this.limiterFor(name, cfg), this.breakerFor(name, cfg)),
+          tool: wrapMcpTool(name, mt, conn, cfg, this.limiterFor(name, cfg), this.breakerFor(name, cfg), () =>
+            this.reconnectServer(name, cfg),
+          ),
         }),
       );
     }
