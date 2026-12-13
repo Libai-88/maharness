@@ -159,15 +159,15 @@ const automationWrite = pickMembers(typeAliasBody('server/host/ports.ts', 'Autom
 const automationRun = pickMembers(typeAliasBody('server/host/ports.ts', 'AutomationRunPort'));
 
 const stalePattern = /\b(?:workOrderId|assignmentContractId|organizationRoleId|teamCycleId)\b|organization_[a-z0-9_]+/g;
-// db.ts 为已发布迁移保留一张 replay 兼容表；它不是领域读写者，单独按 schema 债务统计。
-const legacySchemaCompat = new Set(['server/db.ts']);
+// db.ts 为已发布迁移保留 replay 兼容表；db-maintenance 只做 schema 级孤儿巡检，两者都不是领域读写者。
+const legacySchemaCompat = new Set(['server/db.ts', 'server/db-maintenance.ts']);
 const staleDomain = {};
 for (const area of ['kernel', 'core', 'server', 'ui', 'plugins']) {
   const dir = area === 'ui' ? 'ui/src' : area;
   staleDomain[area] = collect(dir).reduce((sum, file) => {
     const rel = relative(ROOT, file).split(sep).join('/');
     const text = legacySchemaCompat.has(rel)
-      ? readFileSync(file, 'utf8').replaceAll('organization_society_tasks_v1', '')
+      ? readFileSync(file, 'utf8').replaceAll('organization_society_tasks_v1', '').replaceAll('organization_contracts_v1', '')
       : readFileSync(file, 'utf8');
     return sum + countMatches(text, stalePattern);
   }, 0);

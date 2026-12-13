@@ -14,6 +14,7 @@ import { dirname, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import {
   applyRunMaintenance,
+  auditOrphans,
   backupDatabase,
   databaseStats,
   planRunMaintenance,
@@ -119,6 +120,7 @@ async function run(options: CliOptions): Promise<Record<string, unknown>> {
         candidates: plan.candidates,
         exclusions: plan.exclusions,
       },
+      orphans: auditOrphans(db),
       pruned: pruned ?? null,
       integrity: options.apply ? (integrity.length ? integrity : 'ok') : 'not-run',
     };

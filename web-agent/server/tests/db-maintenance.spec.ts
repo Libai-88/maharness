@@ -7,7 +7,14 @@ import { join, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import type { RunRecord, RunStatus } from '../../kernel/run';
 import { Store } from '../db';
-import { applyRunMaintenance, backupDatabase, databaseStats, planRunMaintenance, verifyDatabaseFile } from '../db-maintenance';
+import {
+  applyRunMaintenance,
+  auditOrphans,
+  backupDatabase,
+  databaseStats,
+  planRunMaintenance,
+  verifyDatabaseFile,
+} from '../db-maintenance';
 
 const roots: string[] = [];
 const DAY = 86_400_000;
@@ -184,6 +191,7 @@ describe('数据库维护与运行记录保留', () => {
       generatedAt: string;
       durationMs: number;
       plan: { completedRuns: number };
+      orphans: { actionable: { approvalRequests: number; recoveryJobs: number }; informational: Record<string, number> };
     };
     assert.equal(report.ok, true);
     assert.equal(report.mode, 'dry-run');
@@ -191,6 +199,8 @@ describe('数据库维护与运行记录保留', () => {
     assert.ok(report.generatedAt);
     assert.ok(report.durationMs >= 0);
     assert.equal(report.plan.completedRuns, 0);
+    assert.deepEqual(report.orphans.actionable, { approvalRequests: 0, recoveryJobs: 0 });
+    assert.deepEqual(report.orphans.informational, { automationRunRefs: 0, organizationContractRunRefs: 0 });
   });
 
   test('删除会话会清掉 run_model_calls/run_artifacts 等运行明细', () => {
@@ -203,6 +213,21 @@ describe('数据库维护与运行记录保留', () => {
 
     const seed = new Database(dbPath);
     insertDetails(seed, record.id);
+    seed
+      .prepare(
+        'INSERT INTO approval_requests(id,session_id,tenant_id,name,summary,args,created_at,expires_at,decided_at,decision,reason) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+      )
+      .run('approval-delete', session.id, 'default', 'write_file', null, '{}', 1, 2, null, null, null);
+    seed
+      .prepare(
+        'INSERT INTO scheduled_recovery_jobs_v3(id,session_id,run_id,principal_role,tenant_id,due_at,state,attempts,created_at,updated_at,last_error) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+      )
+      .run('recovery-delete', session.id, record.id, 'admin', 'default', 1, 'pending', 0, 1, 1, null);
+    seed
+      .prepare(
+        'INSERT INTO automation_occurrences_v3(id,automation_id,tenant_id,occurrence_key,due_at,state,reason,run_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+      )
+      .run('occurrence-delete', 'automation-delete', 'default', 'key-delete', 1, 'completed', null, record.id, 1, 1);
     seed.close();
 
     store = new Store(dbPath);
@@ -221,6 +246,46 @@ describe('数据库维护与运行记录保留', () => {
       assert.equal((check.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n, 0, `${table} 应无孤儿行`);
     }
     assert.equal((check.prepare('SELECT COUNT(*) AS n FROM runs_v2').get() as { n: number }).n, 0);
+    assert.equal((check.prepare('SELECT COUNT(*) AS n FROM approval_requests WHERE session_id=?').get(session.id) as { n: number }).n, 0);
+    assert.equal(
+      (check.prepare('SELECT COUNT(*) AS n FROM scheduled_recovery_jobs_v3 WHERE session_id=?').get(session.id) as { n: number }).n,
+      0,
+    );
+    assert.equal(
+      (check.prepare('SELECT run_id FROM automation_occurrences_v3 WHERE id=?').get('occurrence-delete') as { run_id: string | null })
+        .run_id,
+      record.id,
+      '自动化发生记录保留原 run_id，历史可据此显示 runMissing',
+    );
     check.close();
+  });
+
+  test('孤儿巡检区分可动作与仅提示', () => {
+    const dbPath = tempPath('mh-maintain-orphans-');
+    new Store(dbPath).close();
+    const db = new Database(dbPath);
+    db.exec(`CREATE TABLE IF NOT EXISTS organization_contracts_v1 (
+      id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, work_order_id TEXT NOT NULL,
+      team_cycle_id TEXT, role_id TEXT NOT NULL, run_id TEXT, status TEXT NOT NULL,
+      record TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+    )`);
+    db.prepare(
+      'INSERT INTO approval_requests(id,session_id,tenant_id,name,summary,args,created_at,expires_at,decided_at,decision,reason) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+    ).run('approval-orphan', 'ghost-session', 'default', 'write_file', null, '{}', 1, 2, null, null, null);
+    db.prepare(
+      'INSERT INTO scheduled_recovery_jobs_v3(id,session_id,run_id,principal_role,tenant_id,due_at,state,attempts,created_at,updated_at,last_error) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+    ).run('recovery-orphan', 'ghost-session', 'ghost-run', 'admin', 'default', 1, 'pending', 0, 1, 1, null);
+    db.prepare(
+      'INSERT INTO automation_occurrences_v3(id,automation_id,tenant_id,occurrence_key,due_at,state,reason,run_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+    ).run('occurrence-orphan', 'automation-orphan', 'default', 'key-orphan', 1, 'completed', null, 'ghost-run', 1, 1);
+    db.prepare(
+      'INSERT INTO organization_contracts_v1(id,tenant_id,work_order_id,team_cycle_id,role_id,run_id,status,record,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+    ).run('contract-orphan', 'default', 'work-orphan', 'cycle-orphan', 'role-orphan', 'ghost-run', 'delivered', '{}', 1, 1);
+
+    assert.deepEqual(auditOrphans(db), {
+      actionable: { approvalRequests: 1, recoveryJobs: 1 },
+      informational: { automationRunRefs: 1, organizationContractRunRefs: 1 },
+    });
+    db.close();
   });
 });

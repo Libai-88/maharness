@@ -217,6 +217,8 @@ export class SqliteSessionRepo implements SessionPort {
     if (allowed.length === 0) return 0;
     const delMsg = this.db.prepare('DELETE FROM messages WHERE session_id = ?');
     const delCp = this.db.prepare('DELETE FROM agent_checkpoints WHERE session_id = ?');
+    const delApprovals = this.db.prepare('DELETE FROM approval_requests WHERE session_id = ?');
+    const delRecovery = this.db.prepare('DELETE FROM scheduled_recovery_jobs_v3 WHERE session_id = ?');
     const delSess = this.db.prepare('DELETE FROM sessions WHERE id = ?');
     const tx = this.db.transaction((list: string[]) => {
       for (const id of list) this.deps.assertIdle(id);
@@ -240,10 +242,13 @@ export class SqliteSessionRepo implements SessionPort {
           this.db.prepare('DELETE FROM run_token_reservations_v2 WHERE run_id=? OR parent_id=?').run(run.id, run.id);
           this.db.prepare('DELETE FROM agent_tool_effects WHERE run_id=?').run(run.id);
         }
+        // automation_occurrences_v3 是独立审计：保留原 run_id，让历史用 runMissing 表示运行已删。
         this.db.prepare('DELETE FROM runs_v2 WHERE session_id=?').run(id);
         removeSessionSearchDocs(this.db, id);
         delMsg.run(id);
         delCp.run(id);
+        delApprovals.run(id);
+        delRecovery.run(id);
         delSess.run(id);
       }
     });

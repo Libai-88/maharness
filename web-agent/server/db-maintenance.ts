@@ -74,6 +74,62 @@ interface RunPruneResult {
   rows: Record<string, number>;
 }
 
+export interface OrphanAudit {
+  /** 明确应该随会话删除的引用；为 0 才健康。 */
+  actionable: {
+    approvalRequests: number;
+    recoveryJobs: number;
+  };
+  /** 审计记录允许保留，只提示引用悬空，不自动清理。 */
+  informational: {
+    automationRunRefs: number;
+    organizationContractRunRefs: number;
+  };
+}
+
+function countIfTable(db: Database.Database, table: string, sql: string): number {
+  if (!tableExists(db, table)) return 0;
+  return Number((db.prepare(sql).get() as { n: number }).n);
+}
+
+/** 只读巡检：区分应清理的会话引用与会保留的审计悬空引用。 */
+export function auditOrphans(db: Database.Database): OrphanAudit {
+  return {
+    actionable: {
+      approvalRequests: countIfTable(
+        db,
+        'approval_requests',
+        `SELECT COUNT(*) AS n FROM approval_requests a
+         LEFT JOIN sessions s ON s.id = a.session_id
+         WHERE a.session_id IS NOT NULL AND s.id IS NULL`,
+      ),
+      recoveryJobs: countIfTable(
+        db,
+        'scheduled_recovery_jobs_v3',
+        `SELECT COUNT(*) AS n FROM scheduled_recovery_jobs_v3 j
+         LEFT JOIN sessions s ON s.id = j.session_id
+         WHERE s.id IS NULL`,
+      ),
+    },
+    informational: {
+      automationRunRefs: countIfTable(
+        db,
+        'automation_occurrences_v3',
+        `SELECT COUNT(*) AS n FROM automation_occurrences_v3 o
+         LEFT JOIN runs_v2 r ON r.id = o.run_id
+         WHERE o.run_id IS NOT NULL AND r.id IS NULL`,
+      ),
+      organizationContractRunRefs: countIfTable(
+        db,
+        'organization_contracts_v1',
+        `SELECT COUNT(*) AS n FROM organization_contracts_v1 c
+         LEFT JOIN runs_v2 r ON r.id = c.run_id
+         WHERE c.run_id IS NOT NULL AND r.id IS NULL`,
+      ),
+    },
+  };
+}
+
 function tableExists(db: Database.Database, name: string): boolean {
   return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
 }

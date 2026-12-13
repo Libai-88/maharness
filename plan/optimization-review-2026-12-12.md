@@ -280,3 +280,13 @@
 - P2 Trace 导出：根因不是应用撤销 Blob URL，而是 Playwright 1.63 的 headless shell 在 Windows 上会取消所有 Blob 下载；最小复现中 `download.path()`、`createReadStream()`、`saveAs()` 均为 `canceled`。把 JSONL 语义抽到 `ui/src/trace-export.ts` 并用 `trace-export.spec.ts` 覆盖内容；E2E 只断言下载事件与文件名，不再依赖 `download.path()`。bubble-menu 目标用例由失败转为通过。
 - P3 维护报告：`db:maintain` 新增 `--report <path>` 与 `--quiet`，报告包含 `ok`、`generatedAt`、`durationMs` 与原有体积/计划/清理字段；目录不存在时自动创建，适合 Windows 计划任务落盘审计。新增 CLI 子进程测试，验证安静模式无 stdout 且报告可解析。真实库 dry-run 报告：`12,148,736` bytes、`completedRuns=6`、`candidateRuns=0`、`85ms`。
 - 当前验证：`npm test` 1,669 项（1,667 通过 / 2 跳过 / 0 失败）；UI 单测 50/50；`npm run check:quality`（lint/typecheck/boundaries/complexity/framework/contracts/coverage）全部通过；UI build 通过；全量 Playwright 161/161（新增 600 条分页用例，bubble-menu 下载用例已转绿）。
+
+### 8.11 后续批次：删除清理、孤儿巡检、基准固化与 Windows 定期任务（2026-12-13）
+
+- P1 会话删除补齐：`deleteSessions` 在原有运行明细清理之外，新增删除 `approval_requests` 与 `scheduled_recovery_jobs_v3`（两者均有 `session_id`）；`automation_occurrences_v3` 保留原 `run_id`，让自动化历史继续通过 `runMissing` 标记已删除的运行，同时由 P2 巡检作为“仅提示”项报告；`organization_contracts_v1` 历史合同不删除。回归用例同时断言审批/恢复任务清零、自动化记录保留且原 `run_id` 不变。
+- P2 孤儿巡检：`db-maintenance.ts` 新增只读 `auditOrphans`，报告字段 `orphans.actionable`（审批、恢复任务）与 `orphans.informational`（自动化 run 引用、组织合同 run 引用）。`db:maintain` 的 JSON 报告直接携带该字段；维护命令不自动删除“仅提示”的审计引用。
+- 真实库基线：`data/agent.db` 当前 `12,161,024` bytes、`completedRuns=6`、`candidateRuns=0`；`actionable=0/0`，`informational=0/3`（3 条均为 delivered 历史合同的悬空 run 引用，按审计保留）。本轮只做 dry-run，未对真实库执行 `--apply`。
+- P3 基准固化：新增 `scripts/bench-messages.ts` 与 `npm run bench:messages`，默认在系统临时目录建 5,000 条消息（1,250 轮、含 tool 行），测首屏 p50/p95、首屏 JSON 字节、25 页翻完耗时和 id 唯一性，结束后清理临时库。本机实测：seed `4,939.7ms`、首屏 p50 `2.051ms` / p95 `2.405ms`、首屏 JSON `60,155` bytes、25 页 `60.727ms`、`5,000/5,000` 唯一；内容长度与上一轮临时样本不同，绝对值只作同脚本回归对照。
+- P4 Windows 定期任务：新增 `scripts/register-db-maintenance.ps1`，默认只打印任务名、时间、工作目录、数据库、保留策略、报告路径与等价命令；显式 `-Apply` 才调用 `Register-ScheduledTask`。任务以当前用户交互登录身份运行，默认每日 03:30，执行 `db:maintain --apply --report data/backups/maintain-latest.json --quiet`；默认不注册任何系统任务。脚本解析稳定 `node.exe` 时跳过 `sandbox_runtime`，避免把会话级路径写进计划任务。本机执行了预览、PowerShell 语法检查与 `-Apply -WhatIf`（注册前后任务数均为 0），未创建系统任务。
+- 验证：`npm test` 1,670 项（1,668 通过 / 2 跳过 / 0 失败）；维护测试 5/5、自动化测试 36/36；UI 单测 50/50；`npm run check:quality`（lint/typecheck/boundaries/complexity/framework/contracts/coverage）全部通过；UI build 通过；`bench:messages` 通过；计划任务脚本语法检查通过。
+- 边界：本轮无 UI 代码改动，未重跑 Playwright；删除会话的数据库路径由服务端单测与自动化历史用例覆盖。框架审计把 `server/db-maintenance.ts` 加入 schema 兼容读者集合，因为它只读 `organization_contracts_v1` 做孤儿巡检，不属于领域读写代码。
