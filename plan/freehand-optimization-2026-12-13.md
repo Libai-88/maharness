@@ -376,3 +376,26 @@
 - `npm run typecheck`、`npm run ui:typecheck`、`npm run check:complexity` 通过；`check:complexity` 519 个文件、166 个基线超标文件，无新增超标。
 - `npm run check:quality` 通过（lint/typecheck/boundaries/complexity/framework/contracts/coverage）；lint 仍报告仓库既有警告，无新增超基线。
 
+## P3-2 受控并发合并预研（仅基准，未落生产代码）
+
+- 环境：Windows 本机，Node v22.23.2，16 个逻辑 CPU，Git 子进程。
+- 样本：每个文件 1000 行 × 20 文件、500 行 × 50 文件；每个文件均有一个非重叠用户改动，全部应成功合并；每档跑 2 次取平均。
+- 基准结果（总耗时 / 单文件摊薄）：
+
+| 并发度 | 20×1000 行 | 50×500 行 |
+| --- | --- | --- |
+| 串行 `spawnSync`（现状） | 2161ms / 108ms | 5293ms / 106ms |
+| 异步池 1 | 2133ms / 107ms | 5353ms / 107ms |
+| 异步池 2 | 1119ms / 56ms | 2760ms / 55ms |
+| 异步池 4 | 622ms / 31ms | 1551ms / 31ms |
+| 异步池 8 | 465ms / 23ms | 972ms / 19ms |
+| 异步池 16 | 440ms / 22ms | 950ms / 19ms |
+
+- 结论：
+  - 并发收益主要来自隐藏 Git 进程启动等待；1→2 约 1.9×，1→4 约 3.4×，1→8 约 5.4×，8→16 基本饱和。
+  - 所有档位 `merged` 计数与预期一致，说明并发调用本身不会改变 `git merge-file` 的冲突判定。
+  - 生产可用并发度建议默认 **4**，配置上限 8；需要全局信号量而不是仅按 run 限流，避免多个 run 同时回滚时进程数叠加。
+  - 只并行“合并候选文件的探测/暂存”，**不并行 commit**；失败仍按整次拒绝处理，保留现有 5s 单文件超时和 4MB 文本上限。
+  - 该改动会把 `buildRewindPlan` / `stageMerge` 改为异步路径，涉及计划和测试链；本轮只完成基准，不直接改生产代码。
+
+
