@@ -13,17 +13,41 @@ interface ToolExecutionOptions {
   parentRunId?: string;
   acquireExecution?: RunOptions['acquireExecution'];
   effectJournal?: RunOptions['effectJournal'];
+  onBeforeMutation?: RunOptions['onBeforeMutation'];
   effectKey?: string;
-  effectStarted: boolean;
+  effectStarted?: boolean;
   timeoutMs: number;
   policyApproved: boolean;
+}
+
+function quotaDenied(tctx: ToolContext): ToolResult | undefined {
+  try {
+    tctx.quota?.assertToolCall?.();
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+      failure: { code: 'TOOL_QUOTA', retryable: false, outcome: 'not_started' },
+    };
+  }
+  return;
 }
 
 /** Owns physical tool capacity, cancellation and safe retry boundaries. */
 export class ToolExecutor {
   effectStarted: boolean;
   constructor(private readonly options: ToolExecutionOptions) {
-    this.effectStarted = options.effectStarted;
+    this.effectStarted = options.effectStarted ?? false;
+  }
+
+  /** 写工具执行前触发旁路快照；快照失败不能阻断真实写入。 */
+  private async beforeMutation(turn: number, readOnly: boolean): Promise<void> {
+    if (readOnly || !this.options.onBeforeMutation) return;
+    try {
+      await this.options.onBeforeMutation(turn);
+    } catch {
+      /* 快照是旁路能力 */
+    }
   }
   async invoke(approved: boolean, approvalId?: string): Promise<ToolResult> {
     const options = this.options;
@@ -47,15 +71,8 @@ export class ToolExecutor {
     const issues = validateToolArguments(tool, options.args);
     if (issues.length)
       return { ok: false, error: issues.join('；'), failure: { code: 'TOOL_ARGS_SCHEMA', retryable: false, outcome: 'not_started' } };
-    try {
-      tctx.quota?.assertToolCall?.();
-    } catch (error) {
-      return {
-        ok: false,
-        error: error instanceof Error ? error.message : String(error),
-        failure: { code: 'TOOL_QUOTA', retryable: false, outcome: 'not_started' },
-      };
-    }
+    const quota = quotaDenied(tctx);
+    if (quota) return quota;
     const readOnlyEffect = sideEffect === 'none' || sideEffect === 'read';
     const replaySafeEffect = readOnlyEffect && !tool.invokesTools;
     const maxAttempts =
@@ -93,6 +110,7 @@ export class ToolExecutor {
             };
           this.effectStarted = true;
         }
+        await this.beforeMutation(tctx.turn, readOnlyEffect);
         const timeoutMs = tool.executionTimeoutMs?.(options.args) ?? tool.timeoutMs ?? (tool.invokesTools ? 0 : options.timeoutMs);
         if (!Number.isFinite(timeoutMs) || timeoutMs < 0) throw new Error('TOOL_TIMEOUT_INVALID');
         handlerStarted = true;

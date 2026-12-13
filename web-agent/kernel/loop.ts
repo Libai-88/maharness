@@ -219,6 +219,10 @@ export interface RunOptions {
     signal?: AbortSignal,
     onUsage?: (usage: { input: number; output: number; cost: number }) => void,
   ) => Promise<LLMMessage[]>;
+  /** 写类工具首次执行前调用（工作区快照等旁路能力）；失败由调用方吞掉，不阻断工具。 */
+  onBeforeMutation?: (turn: number) => void | Promise<void>;
+  /** 本轮 checkpoint 落盘前调用（工作区快照 end 清单）；失败不应阻断 checkpoint。 */
+  onSnapshotEnd?: (turn: number) => void | Promise<void>;
   /** 断点回调（checkpoint）：每轮工具执行完（下轮 LLM 调用前）触发，携带完整历史
    *  （含工具回填，字节级可恢复）。server 层持久化；resume 用该历史继续——中断不白跑。 */
   onCheckpoint?: (
@@ -236,7 +240,7 @@ export interface RunOptions {
       phase: 'turn_end' | 'tool_pending';
       pendingTool?: { name: string; toolCallId: string; sideEffect?: string; argsPreview?: string; effectKey?: string; resultId?: string };
     },
-  ) => void;
+  ) => void | Promise<void>;
   /** 发送序列快照同步（L3 前缀缓存逼近 100% 的关键）：每次 LLM 调用前，把
    *  实际发送的消息序列中【尚未入库的增量】回调给 server 持久化。
    *  覆盖全部消息类型（含钩子注入的教训/记忆/英文提醒）——DB 成为发送序列的

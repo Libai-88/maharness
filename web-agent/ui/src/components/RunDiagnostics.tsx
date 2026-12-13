@@ -18,6 +18,7 @@ import { api } from '../api';
 import { summarizeRun } from '../run-inspector';
 import { stripTerminalControls } from '../lib/terminal-controls';
 import ExperienceReviewPanel from './ExperienceReviewPanel';
+import RunFileChanges from './RunFileChanges';
 import RunInspectorSummary from './RunInspectorSummary';
 
 const purposeLabels: Record<string, string> = {
@@ -332,6 +333,7 @@ export default function RunDiagnostics({ run, onInspect }: { run: RunInfo; onIns
               </div>
             ))}
           </section>
+          <RunFileChanges run={run} />
           <section aria-label="子任务" className="flex flex-col gap-2">
             <h3 className="font-medium">子任务</h3>
             {!detail.children.length && <p className="text-sm text-muted-foreground">暂无子任务</p>}

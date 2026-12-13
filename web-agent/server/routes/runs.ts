@@ -5,6 +5,7 @@ import { MaterialError } from '../materials';
 import type { RouteDeps } from './shared';
 import { FrameworkChanges } from '../framework-changes';
 import { registerWorkspaceRoutes } from './run-workspace';
+import { registerRunFileRoutes } from './run-files';
 import { streamRunEvents } from './run-events';
 export { streamRunEvents };
 import { RUN_TERMINAL } from '../../kernel/run';
@@ -42,6 +43,7 @@ export function registerRunRoutes(app: Express, deps: RouteDeps, service: RunSer
   };
   const id = (req: Request) => String(req.params.id);
   registerWorkspaceRoutes(app, deps, service, { wrap, id, changes });
+  registerRunFileRoutes(app, deps, service, { wrap, id });
   app.get(
     '/api/v2/workspace/permissions',
     wrap((req, res) =>
@@ -156,10 +158,7 @@ export function registerRunRoutes(app: Express, deps: RouteDeps, service: RunSer
   );
   app.get(
     '/api/v2/runs/:id/tools',
-    wrap((req, res) => {
-      const run = service.get(id(req), tenantIdOf(req));
-      res.json(deps.store.runs.toolCalls(run.id));
-    }),
+    wrap((req, res) => res.json(deps.store.runs.toolCalls(service.get(id(req), tenantIdOf(req)).id))),
   );
   app.get(
     '/api/v2/runs/:id/inputs',

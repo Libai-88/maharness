@@ -83,7 +83,7 @@ export async function api<T>(url: string, opts?: RequestInit): Promise<T> {
     if (res.status === 401 && !/设置/.test(msg)) {
       throw new Error(`${msg}（若服务端已启用 MAHARNESS_API_TOKEN，请在 设置 → 高级 里录入同一个 token）`);
     }
-    throw Object.assign(new Error(msg), { code: body?.code });
+    throw Object.assign(new Error(msg), { code: body?.code, detail: body });
   }
   return res.json() as Promise<T>;
 }

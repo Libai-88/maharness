@@ -39,6 +39,7 @@ import { registerWorkbenchRoutes } from './workbench';
 import { registerExperienceRoutes } from './experience';
 import type { Scheduler } from '../scheduler';
 import { createHostServices } from '../host/container';
+import { WorkspaceSnapshots } from '../store/workspace-snapshots';
 import { getChatRuntime, SseConnectionLimiter } from './shared';
 import { freehandSystemPrompt, HARNESS_PROFILES } from '../host/adapters/chat';
 import { activeRunCount } from '../index';
@@ -79,11 +80,32 @@ function resolveRunSurface(record: RunRecord, runTools: () => ToolDef[], context
   return { availableTools, initialTools };
 }
 
+/** 文件回滚快照：配置读取、启动清理与执行钩子。 */
+function createWorkspaceSnapshots(kernel: Kernel): WorkspaceSnapshots {
+  const snapshots = new WorkspaceSnapshots({
+    dataDir: kernel.paths.data,
+    projectRoot: kernel.rootDir,
+    maxFileBytes: kernel.config.get<number>('files.undo.maxFileBytes', 1_048_576),
+    maxFiles: kernel.config.get<number>('files.undo.maxFiles', 20_000),
+    maxRunBytes: kernel.config.get<number>('files.undo.maxRunBytes', 268_435_456),
+  });
+  snapshots.pruneOlderThan(kernel.config.get<number>('files.undo.retentionDays', 7) * 24 * 60 * 60 * 1000);
+  return snapshots;
+}
+
+function fileUndoHooks(kernel: Kernel, snapshots: WorkspaceSnapshots, record: RunRecord) {
+  const freehand = record.harnessProfile === 'freehand';
+  if (!kernel.config.get<boolean>('files.undo.enabled', freehand)) return {};
+  return {
+    onBeforeMutation: (turn: number) => snapshots.beginTurn(record.id, turn, record.authorization.workspace),
+    onSnapshotEnd: (turn: number) => snapshots.endTurn(record.id, turn, record.authorization.workspace),
+  };
+}
+
 export function registerRoutes(app: Express, kernel: Kernel, store: Store, tracker?: ClientTracker, scheduler?: Scheduler): RunService {
   app.use(express.json({ limit: '5mb' }));
-
   const { automations, experience, runTools } = createHostServices(kernel, store);
-
+  const workspaceSnapshots = createWorkspaceSnapshots(kernel);
   const deps = {
     kernel,
     store,
@@ -91,6 +113,7 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
     ...(scheduler ? { scheduler } : {}),
     automations,
     experience,
+    workspaceSnapshots,
     sseLimiter: new SseConnectionLimiter(Math.max(1, kernel.config.get<number>('sse.maxConnections', 8))),
     activeRunCount: () => activeRunCount(),
   };
@@ -182,6 +205,7 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
             ],
         toolContext: freehand ? undefined : (tools) => chat.getUserContext?.({ objective: record.objective, activeTools: tools }) ?? [],
         maxTurns: record.maxTurns ?? (freehand ? HARNESS_PROFILES.freehand.maxTurns : kernel.config.get<number>('agent.maxTurns', 30)),
+        ...fileUndoHooks(kernel, workspaceSnapshots, record),
         fallbackProviders: kernel.config
           .get<string[]>('agent.fallbackProviders', [])
           .flatMap((id) => chat.providers.filter((p) => p.id === id && p.id !== provider.id)),

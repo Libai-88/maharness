@@ -689,7 +689,7 @@ export class AgentRunner {
             classified.category === 'transient'
           ? classified.category
           : 'upstream';
-      opts.onCheckpoint?.((opts.turnOffset ?? 0) + turn, history, {
+      await opts.onCheckpoint?.((opts.turnOffset ?? 0) + turn, history, {
         toolResults: runStats.toolResults,
         costUsd: restoredCost + meter.cost,
         enabledTools: toolDefs.map((tool) => tool.name),
@@ -760,7 +760,7 @@ export class AgentRunner {
         },
       });
       syncHistory();
-      opts.onCheckpoint?.((opts.turnOffset ?? 0) + turn, history, {
+      await opts.onCheckpoint?.((opts.turnOffset ?? 0) + turn, history, {
         ...runStats,
         costUsd: restoredCost + meter.cost,
         selectedCapabilities: selectedCapabilityNames(toolDefs),
@@ -1078,7 +1078,7 @@ export class AgentRunner {
           }
           history.push({ role: 'user', content: '上次没有返回正文或工具操作。请直接完成回答，或调用工具执行任务。' });
           syncHistory();
-          opts.onCheckpoint?.((opts.turnOffset ?? 0) + turn, history, {
+          await opts.onCheckpoint?.((opts.turnOffset ?? 0) + turn, history, {
             ...runStats,
             costUsd: restoredCost + meter.cost,
             selectedCapabilities: selectedCapabilityNames(toolDefs),
@@ -1171,7 +1171,7 @@ export class AgentRunner {
       // ---- 断点（checkpoint）：本轮含工具回填的完整历史已就绪 → 持久化，中断可从此恢复 ----
       // 时机：工具执行完、下轮 LLM 调用前（恢复 = 从这个字节级相同的历史继续，L3 前缀不丢）。
       // 无工具调用的最终轮不存（任务已完成，无需恢复）。
-      opts.onCheckpoint?.(
+      await opts.onCheckpoint?.(
         (opts.turnOffset ?? 0) + turn,
         history,
         {

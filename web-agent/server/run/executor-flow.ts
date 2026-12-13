@@ -9,6 +9,19 @@ import { takeMessagesHandler, checkpointHandler, applyErrorEvent, settleAssistan
 import { statusAfterAbort, statusOnEvent } from './state';
 import type { ExecutionContext, ExecutorRuntime, RunsRepo } from './executor-start';
 
+type Checkpoint = NonNullable<RunOptions['onCheckpoint']>;
+
+function costBudget(record: RunRecord): number | undefined {
+  return record.budgetPolicy !== 'enforce' || record.budgetUsd === undefined ? undefined : Math.max(0, record.budgetUsd - record.cost);
+}
+
+/** 先结束轮次文件快照，再落 checkpoint；tool_pending 表示同一轮还没结束。 */
+async function saveCheckpoint(options: RunOptions, save: Checkpoint, ...args: Parameters<Checkpoint>): Promise<void> {
+  const [turn, , , step] = args;
+  if (step?.phase !== 'tool_pending') await options.onSnapshotEnd?.(turn);
+  await save(...args);
+}
+
 export interface RunLoopState {
   reasoning: string;
   completed: boolean;
@@ -26,8 +39,6 @@ export function buildRunnerInput(
   ctx: ExecutionContext,
 ): RunOptions {
   const { options, account, modelHistory, cp } = ctx;
-  const budget =
-    record.budgetPolicy !== 'enforce' || record.budgetUsd === undefined ? undefined : Math.max(0, record.budgetUsd - record.cost);
   return {
     ...options,
     modelCallsManaged: true,
@@ -44,7 +55,7 @@ export function buildRunnerInput(
     authorization: record.authorization,
     sandboxRoot: record.authorization.workspace,
     signal: abort.signal,
-    costBudget: budget,
+    costBudget: costBudget(record),
     restoredCostUsd: record.cost,
     restoredToolResults: cp.toolResults,
     restoredEnabledTools: cp.enabledTools,
@@ -73,7 +84,8 @@ export function buildRunnerInput(
       complete: (key, result) => runtime.env.store.completeToolEffect(record.id, key, result),
     },
     takeMessages: takeMessagesHandler(runtime, repo, record, modelHistory, cp),
-    onCheckpoint: checkpointHandler(repo, record, modelHistory, account),
+    onCheckpoint: (turn, history, evidence, step) =>
+      saveCheckpoint(options, checkpointHandler(repo, record, modelHistory, account), turn, history, evidence, step),
     onUsage: (usage) => account.recordUsage(usage),
     onUsageStatus: (status) => account.recordUsageStatus(status),
   };

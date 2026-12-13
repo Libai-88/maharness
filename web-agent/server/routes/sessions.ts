@@ -169,15 +169,19 @@ export function registerSessionRoutes(app: Express, deps: RouteDeps): void {
   app.delete('/api/sessions/:id', (req, res) => {
     const tenantId = tenantIdOf(req);
     if (!store.getSession(req.params.id, tenantId)) return res.status(404).json({ error: '会话不存在' });
+    for (const run of store.runs.list(tenantId, req.params.id)) void deps.workspaceSnapshots?.disposeRun(run.id).catch(() => undefined);
     store.deleteSessions([req.params.id], tenantId);
     res.json({ ok: true });
   });
 
   // 批量删除会话（事务原子；前端批量管理用）
   app.post('/api/sessions/batch-delete', (req, res) => {
+    const tenantId = tenantIdOf(req);
     const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((x: unknown): x is string => typeof x === 'string').slice(0, 500) : [];
     if (ids.length === 0) return res.status(400).json({ error: '缺少 ids' });
-    const removed = store.deleteSessions(ids, tenantIdOf(req));
+    for (const id of ids)
+      for (const run of store.runs.list(tenantId, id)) void deps.workspaceSnapshots?.disposeRun(run.id).catch(() => undefined);
+    const removed = store.deleteSessions(ids, tenantId);
     res.json({ ok: true, removed });
   });
 }

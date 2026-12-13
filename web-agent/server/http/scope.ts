@@ -9,6 +9,7 @@ import type { ClientTracker } from '../client-tracker';
 import type { Scheduler } from '../scheduler';
 import type { HostPorts } from '../host/ports';
 import type { SseConnectionLimiter } from './sse';
+import type { WorkspaceSnapshots } from '../store/workspace-snapshots';
 
 /** 各资源路由文件的公共依赖（index.ts 装配时统一传入） */
 export interface RouteDeps extends HostPorts {
@@ -19,6 +20,8 @@ export interface RouteDeps extends HostPorts {
   /** 活跃 chat run 计数（M3 自动停止机制的事实源；句柄审计对外暴露用） */
   activeRunCount?: () => number;
   scheduler?: Scheduler;
+  /** 按轮工作区快照；仅在 server 装配层存在，路由用于预览/回滚。 */
+  workspaceSnapshots?: WorkspaceSnapshots;
 }
 
 export const DEFAULT_TENANT = 'default';

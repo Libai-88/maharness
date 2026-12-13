@@ -190,6 +190,7 @@ function buildExecutor(input: ToolCallSlot, ready: Ready, tctx: ToolContext, pol
     parentRunId: opts.parentRunId,
     acquireExecution: opts.acquireExecution,
     effectJournal: opts.effectJournal,
+    onBeforeMutation: opts.onBeforeMutation,
     effectKey: ready.effectKey,
     effectStarted: ready.effectStarted,
     timeoutMs: input.toolTimeout,

@@ -89,8 +89,8 @@ export function createToolBroker(input: BrokerOptions, depth = 0): NonNullable<T
         parentRunId: input.options.parentRunId,
         acquireExecution: input.options.acquireExecution,
         effectJournal: input.options.effectJournal,
+        onBeforeMutation: input.options.onBeforeMutation,
         effectKey,
-        effectStarted: false,
         timeoutMs: input.timeoutMs,
         policyApproved: hook.policyApproved === true,
       });

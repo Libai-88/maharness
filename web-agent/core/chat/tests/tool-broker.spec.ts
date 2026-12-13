@@ -116,6 +116,33 @@ test('composite calls stream nested approval and use a single physical execution
   f.board.dispose();
 });
 
+test('mutation hook runs before a write handler and failures never block the tool', async () => {
+  const f = fixture();
+  const order: string[] = [];
+  f.options.onBeforeMutation = async (turn) => {
+    order.push(`before:${turn}`);
+    throw new Error('snapshot unavailable');
+  };
+  f.leaf.handler = async () => {
+    order.push('handler');
+    return { ok: true, data: { value: 1 } };
+  };
+  const result = await new ToolExecutor({
+    tool: f.leaf,
+    args: {},
+    context: f.context,
+    runId: 'broker',
+    acquireExecution: f.options.acquireExecution,
+    onBeforeMutation: f.options.onBeforeMutation,
+    effectStarted: false,
+    timeoutMs: 1000,
+    policyApproved: true,
+  }).invoke(true);
+  assert.equal(result.ok, true);
+  assert.deepEqual(order, ['before:0', 'handler']);
+  f.board.dispose();
+});
+
 test('nested calls cannot inherit outer approval or expand permissions', async () => {
   const f = fixture();
   f.context.approved = true;
