@@ -1,9 +1,9 @@
 # P5 方案：MCP 客户端与 Store 启动层架构拆分（2026-12-13）
 
-> 状态：待评审，未开工。  
+> 状态：执行中。P5.1、P5.2 已提交；P5.3/P5.4 未开工。  
 > 范围：仅 Windows 本机开发与验证，不引入 Linux 路径/CI。  
-> 证据基线：`maharness` 分支 HEAD `26d4520`，工作区干净。  
-> 关联复盘：`plan/optimization-review-2026-12-12.md` 8.12；P1-P4 已完成，P5 仍未启动。
+> 证据基线：`maharness` 分支 HEAD `c61f9d8`（P5.2 后），工作区仅余本文档变更。  
+> 关联复盘：`plan/optimization-review-2026-12-12.md` 8.12；P1-P4 已完成。
 
 ## 1. 结论先行
 
@@ -353,3 +353,30 @@ git diff --check
 3. **DB 门面不拆**：不以 400 行文件门禁为目标去拆 `Store` 薄委托；以“单函数复杂度、启动/迁移隔离、API 稳定”为验收。
 
 如果这三项没有异议，下一步按 P5.1 开始，先在独立分支完成第一阶段的移动与测试，不直接动 P5.3/P5.4。
+
+## 9. 执行记录（滚动）
+
+### P5.1 MCP 协议、安全与 spawn 基础层（已完成）
+
+- 新建 `protocol.ts`、`limits.ts`、`security.ts`、`spawn.ts`，`index.ts` 保留兼容 re-export。
+- `registry.ts` 的 `ServerCfg` 改为从 `protocol.ts` 类型导入。
+- 纠错：`security.ts` 首次落盘 `isPrivateV4Octets` 复杂度 27，超过阈值；第一次拆分后仍为 22。最终拆成 `isPrivateFirstOctet` 与 `isPrivateV4Range`，复杂度门禁通过。
+- 验证：`security.spec.ts` 29 项通过；`typecheck`、`check:complexity` 通过。
+- 提交：`d9a6e06 refactor(mcp): extract protocol security and spawn`（6 文件，537 insertions / 469 deletions）。
+
+### P5.2 MCP 传输层与工具适配层（已完成）
+
+- 新建 `stdio-connection.ts`（297 行）、`http-connection.ts`（220 行）、`tool-adapter.ts`（189 行）。
+- `index.ts` 从新模块导入并保留全部兼容 re-export；当前 1,023 行，较拆分前 2,105 行减少 1,082 行。
+- 测试改为直接导入新模块，不再依赖 `../index` 桶文件：`health` → `tool-adapter`/`protocol`，`oauth` → `security`/`http-connection`，`resources` → `http-connection`，`sampling` → `stdio-connection`/`tool-adapter`，`security` 按模块拆分导入。
+- 纠错一：`tool-adapter.ts` 首次落盘 `wrapMcpTool` 为 70 行、复杂度 18，触发新增超标；抽出 `createMcpToolHandler` 与 `formatMcpSuccess` 后函数行数达标。
+- 纠错二：`normalizeSamplingParams` 仍有复杂度 18；抽出 `samplingText` 与 `pushSamplingMessage` 后通过。
+- 纠错三：`lint` 暴露两处既有问题——`tool-adapter.ts` 格式不符合 Biome、`core/chat/result-tool.ts` 字符串拼接触发 `useTemplate`。前者随 P5.2 格式化修复，后者单独提交 `eedcc50 fix(chat): use template literal in result tool error`，避免把无关改动混进架构提交。
+- 验证：`typecheck`、`lint`、`check:boundaries`、`check:complexity` 全部通过；MCP 全部 52 项测试通过。
+- 提交：`c61f9d8 refactor(mcp): extract stdio http transports and tool adapter`（9 文件，736 insertions / 687 deletions）。
+
+### 下一步
+
+- P5.3：把 `index.ts` 剩余 933 行 `onLoad` 拆到 `runtime-types.ts`、`runtime.ts`、`admin/read-tools.ts`、`admin/manage-tools.ts`、`server-endpoint.ts`；12 个 `mcp_*` 工具契约、`mcp-rules` persona、可选 RPC 端点保持不变。
+- P5.4：拆 `server/db.ts` 启动/迁移/备份到 `server/store/sqlite/bootstrap.ts`、`baseline-schema.ts`、`backup.ts`；schema 仍为 v24，不改迁移文件。
+- P5.3/P5.4 完成后再跑全量 `npm test` 与 `npm run check:quality`，统一推送 P5.1-P5.4。
