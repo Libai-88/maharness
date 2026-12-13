@@ -1,6 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { StdioConnection, normalizeSamplingParams } from '../index';
+import { StdioConnection } from '../stdio-connection';
+import { normalizeSamplingParams } from '../tool-adapter';
 
 const FIXTURE = [
   "const readline=require('node:readline');",

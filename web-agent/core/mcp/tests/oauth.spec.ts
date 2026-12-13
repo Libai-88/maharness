@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash } from 'node:crypto';
 import { McpOAuthClient, OAuthLoginRequiredError, type OAuthTokenData, type OAuthTokenStore } from '../oauth';
-import { buildHttpHeaders, HttpConnection } from '../index';
+import { buildHttpHeaders } from '../security';
+import { HttpConnection } from '../http-connection';
 
 function base64url(buf: Buffer): string {
   return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

@@ -2,7 +2,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { HttpConnection } from '../index';
+import { HttpConnection } from '../http-connection';
 
 describe('MCP resources / prompts', () => {
   test('列表分页跟随 nextCursor 直到末页', async () => {

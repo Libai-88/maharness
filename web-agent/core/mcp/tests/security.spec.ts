@@ -13,24 +13,20 @@ import { describe, it, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { buildSpawnPlan, taskkillArgs } from '../spawn';
 import {
   buildSpawnEnv,
-  buildSpawnPlan,
   buildHttpHeaders,
   assessApprovalGate,
-  taskkillArgs,
   assertSafeMcpUrl,
   resolveSafeMcpTarget,
   isPrivateHostAddress,
-  filterMcpToolsByAllowlist,
-  mcpToolMetadata,
-  wrapMcpTool,
-  MCP_PROTOCOL_VERSION,
-  StdioConnection,
-  HttpConnection,
-  McpCallLimiter,
-  type ServerCfg,
-} from '../index';
+} from '../security';
+import { filterMcpToolsByAllowlist, mcpToolMetadata, wrapMcpTool } from '../tool-adapter';
+import { MCP_PROTOCOL_VERSION, type ServerCfg } from '../protocol';
+import { StdioConnection } from '../stdio-connection';
+import { HttpConnection } from '../http-connection';
+import { McpCallLimiter } from '../limits';
 
 const MCP_FIXTURE = [
   'let cancelled=false;',

@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { McpCircuitBreaker } from '../health';
-import { wrapMcpTool } from '../index';
-import type { McpConnection, McpToolDef } from '../index';
+import { wrapMcpTool } from '../tool-adapter';
+import type { McpConnection, McpToolDef } from '../protocol';
 import type { ToolContext } from '../../../kernel/types';
 
 function clock(start = 1_000_000) {
