@@ -412,4 +412,41 @@
 - `npm run check:quality` 通过；`check:complexity` 519 个文件、166 个基线超标文件，无新增超标。
 - `npm run ui:typecheck` 通过。
 
+## P1-P3 计划复用与快速失败（已实装）
+
+### 实现
+
+- **P1 apply 内合并结果复用**：`buildRewindPlan` 增加可选 `MergeSink`；`tryMerge` 成功后把 merged bytes 交给 sink。`WorkspaceSnapshots.applySync` 在计划阶段写入 `MergeBufferCache`，staging 的 `stageMerge` 命中后直接写临时文件，不再重复读取 base/desired 或启动第二次 Git merge。缓存按 `RewindChange` 对象引用索引，只在本次 apply 生命周期内有效，默认总预算 32MB，超预算按最早插入项淘汰，不缓存超大单文件结果。
+- **P2 dry-run 计划跨请求复用**：新增 `RewindPlanCache`，键为 `runId\0turn\0workspace`，默认 TTL 60 秒、最多 4 条、merge 字节总预算 64MB；只缓存 `complete` 且无冲突的计划。`plan()` 复用同一份工作区索引生成计划与指纹；`applySync` 先重新索引并计算指纹，匹配时直接消费缓存计划与 merged bytes，不匹配则丢弃并重新计划。缓存一次性消费，`beginTurn`、`disposeRun`、`pruneOlderThan` 都会清理对应缓存。
+- **P3 staging 失败快速停止**：新增 `workspace-snapshot-stage.ts` 的有界 worker 调度，worker 数等于 `MergeLimiter.concurrency`；任一 staging 失败后不再启动新任务，已排队任务在拿到槽位后直接跳过，已完成的临时文件统一清理。成功路径仍按计划索引顺序返回 `StagedChange[]`，commit 仍串行。
+- **配置防护**：`SnapshotLayout` 的 `maxMergeConcurrency` 统一走 `clampMergeConcurrency`，`0` 变 `1`、`99` 变 `8`、`NaN` 回退 `4`；`MergeLimiter` 构造时也做非有限数兜底，避免 `NaN` 让队列永久不启动。P4 进程级 limiter 单例本轮未实施：当前 server 只有一个 `WorkspaceSnapshots` 实例，先保留实例级 limiter。
+
+### 实际基准（真实 manager 路径，非模拟）
+
+环境：Windows 本机，Node v22.23.2，16 逻辑 CPU；`plan` 和 `apply` 均走真实快照代码。`apply-only` 为直接 apply（内部仍会 plan），`dry-run + apply` 为先调一次 `plan()` 再 apply，后者现在能复用 dry-run 的计划与合并结果。
+
+| 样本 | 并发 | apply-only | dry-run + apply | P3-2 基线（dry-run + apply） | 相对基线 |
+| --- | --- | --- | --- | --- | --- |
+| 20 文件 × 1000 行 | 4 | 733ms | 714ms | 2052ms | 约 -65% |
+| 20 文件 × 1000 行 | 8 | 530ms | 548ms | 1663ms | 约 -67% |
+| 50 文件 × 500 行 | 4 | 1679ms | 1767ms | 4575ms | 约 -61% |
+| 50 文件 × 500 行 | 8 | 1200ms | 1224ms | 3154ms | 约 -61% |
+
+- 所有样本 `merged` 数量与预期一致，合并后内容校验通过；`apply-only` 与 `dry-run + apply` 已处于同一量级，差异属于测量噪声。
+- 收益主要来自消除 apply 内第二次计划/合并，以及 staging 不再重复跑 Git merge；并发仍由 `files.undo.mergeConcurrency` 控制。
+
+### 验证
+
+- 全量 `npm test`：**1,733 项，1,731 通过 / 2 跳过 / 0 失败**。
+- 新增覆盖：`MergeBufferCache` 字节上限与最早项淘汰；`RewindPlanCache` 一次性消费、指纹不匹配拒绝、TTL 过期、冲突计划不缓存、超大合并结果不缓存；`snapshotFingerprint` 对内容 hash、truncated、skipped 变化敏感；apply staging 命中 plan merge 缓存；dry-run 后 apply 直接消费匹配缓存、不重复调用 `planSync`；dry-run 后工作区新增文件导致指纹变化时 apply 重新计划；staging 失败后只调度有限 worker，不会启动全部 20 个文件；`maxMergeConcurrency=NaN` 回退到 4。
+- `npm run check:quality` 通过（lint/typecheck/boundaries/complexity/framework/contracts/coverage）；`check:complexity` 521 个文件、166 个基线超标文件，无新增超标。
+- `git diff --check` 通过。
+
+### 已知边界
+
+- 计划缓存是进程内缓存，不跨进程、不跨服务重启；TTL、条目数和字节上限目前是固定常量，尚未做成配置项。
+- 指纹基于工作区索引（路径、大小、内容哈希、truncated、skipped），不包含 mtime；内容未变但 mtime 变化不会导致缓存失效，这是预期行为。
+- staging 快速失败只保证不再调度新文件；已经进入 `git merge-file` 的在途任务会自然结束或在下一次检查时跳过，不强制 kill Git 子进程。
+- dry-run 后快照目录被 prune/删除、但工作区指纹仍匹配的边界场景，当前依赖 staging 读取快照失败后整次拒绝；尚未单独补该场景测试。
+
 
