@@ -1,5 +1,5 @@
 /** 快照轮次保留与崩溃残留清理；从 WorkspaceSnapshots 拆出以保持主类精简。 */
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { readJson, type SnapshotLayout } from './workspace-snapshot-types';
 
@@ -38,4 +38,28 @@ export function pruneSnapshotTurns(layout: SnapshotLayout, runId: string, curren
   if (typeof baseline === 'number' && !existsSync(join(layout.turnDir(runId, baseline), 'start.json'))) {
     rmSync(rewindFile, { force: true });
   }
+}
+
+/** 清理超过保留期的快照目录。 */
+export function pruneOldRuns(layout: SnapshotLayout, maxAgeMs: number): number {
+  let removed = 0;
+  let names: string[];
+  try {
+    names = readdirSync(layout.root);
+  } catch {
+    return 0;
+  }
+  const cutoff = Date.now() - Math.max(0, maxAgeMs);
+  for (const name of names) {
+    const dir = join(layout.root, name);
+    try {
+      if (statSync(dir).mtimeMs < cutoff) {
+        rmSync(dir, { recursive: true, force: true });
+        removed++;
+      }
+    } catch {
+      /* 单目录清理失败不阻断其他目录 */
+    }
+  }
+  return Math.max(removed, 0);
 }

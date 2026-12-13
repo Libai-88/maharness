@@ -8,6 +8,7 @@ export interface WorkspaceSnapshotOptions {
   maxFiles?: number;
   maxRunBytes?: number;
   maxBlobBytes?: number;
+  maxMergeConcurrency?: number;
   maxTurns?: number;
 }
 
@@ -17,6 +18,8 @@ export interface SnapshotConfig {
   maxRunBytes: number;
   /** merge blob 的总预算；超限只停止新增 blob，不影响文件级回滚。 */
   maxBlobBytes: number;
+  /** 行级合并的进程内并发上限。 */
+  maxMergeConcurrency: number;
   maxTurns: number;
 }
 

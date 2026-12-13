@@ -123,6 +123,73 @@ test('snapshot rewind restores modified, created and deleted files', async () =>
   }
 });
 
+test('snapshot config clamps merge concurrency', () => {
+  const root = mkdtempSync(join(tmpdir(), 'maharness-snap-'));
+  try {
+    assert.equal(new SnapshotLayout({ dataDir: join(root, 'data'), maxMergeConcurrency: 0 }).config.maxMergeConcurrency, 1);
+    assert.equal(new SnapshotLayout({ dataDir: join(root, 'data'), maxMergeConcurrency: 99 }).config.maxMergeConcurrency, 8);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('snapshot rewind merges multiple files concurrently', { skip: !GIT_AVAILABLE }, async () => {
+  const f = fixture();
+  try {
+    writeFileSync(join(f.workspace, 'a.txt'), 'one\ntwo\nthree\n');
+    writeFileSync(join(f.workspace, 'src', 'b.txt'), 'one\ntwo\nthree\n');
+    writeFileSync(join(f.workspace, 'c.txt'), 'one\ntwo\nthree\n');
+    await f.manager.beginTurn('run-multi-merge', 0, f.workspace);
+    for (const path of ['a.txt', 'src/b.txt', 'c.txt']) writeFileSync(join(f.workspace, ...path.split('/')), 'agent-one\ntwo\nthree\n');
+    await f.manager.endTurn('run-multi-merge', 0, f.workspace);
+    for (const path of ['a.txt', 'src/b.txt', 'c.txt'])
+      writeFileSync(join(f.workspace, ...path.split('/')), 'agent-one\ntwo\nuser-three\n');
+
+    const plan = await f.manager.plan('run-multi-merge', 0, f.workspace);
+    assert.equal(plan.conflicts.length, 0);
+    assert.deepEqual(
+      plan.changes.filter((change) => change.mode === 'merge').map((change) => change.path),
+      ['a.txt', 'c.txt', 'src/b.txt'],
+    );
+    const result = await f.manager.apply('run-multi-merge', 0, f.workspace);
+    assert.equal(result.merged, 3);
+    for (const path of ['a.txt', 'src/b.txt', 'c.txt'])
+      assert.equal(readFileSync(join(f.workspace, ...path.split('/')), 'utf8'), 'one\ntwo\nuser-three\n');
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('snapshot rewind cleans staged temps when staging fails midway', async () => {
+  const f = fixture();
+  try {
+    for (const name of ['a.txt', 'b.txt', 'c.txt']) writeFileSync(join(f.workspace, name), 'one\ntwo\nthree\n');
+    await f.manager.beginTurn('run-stage-fail', 0, f.workspace);
+    for (const name of ['a.txt', 'b.txt', 'c.txt']) writeFileSync(join(f.workspace, name), 'agent-one\ntwo\nthree\n');
+    await f.manager.endTurn('run-stage-fail', 0, f.workspace);
+    for (const name of ['a.txt', 'b.txt', 'c.txt']) writeFileSync(join(f.workspace, name), 'agent-one\ntwo\nuser-three\n');
+
+    const internals = f.manager as unknown as { stageChange: (...args: unknown[]) => Promise<unknown> };
+    const original = internals.stageChange.bind(f.manager);
+    let calls = 0;
+    internals.stageChange = async (...args: unknown[]) => {
+      calls++;
+      if (calls === 2) throw new Error('stage boom');
+      return original(...args);
+    };
+    await assert.rejects(() => f.manager.apply('run-stage-fail', 0, f.workspace), /stage boom/);
+    assert.equal(calls, 3);
+    for (const name of ['a.txt', 'b.txt', 'c.txt'])
+      assert.equal(readFileSync(join(f.workspace, name), 'utf8'), 'agent-one\ntwo\nuser-three\n');
+    assert.deepEqual(
+      readdirSync(f.workspace).filter((name) => name.endsWith('.rewind.tmp')),
+      [],
+    );
+  } finally {
+    f.cleanup();
+  }
+});
+
 test('snapshot rewind refuses overlapping user edits after the agent turn', async () => {
   const f = fixture();
   try {

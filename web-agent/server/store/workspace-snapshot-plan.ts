@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { diffIndexes, indexWorkspace, type SnapshotEntry } from './snapshot-index';
-import { mergeSnapshotText } from './workspace-snapshot-merge';
+import { mergeSnapshotText, type MergeLimiter } from './workspace-snapshot-merge';
 import { resolveInSandbox } from '../../kernel/sandbox';
 import {
   emptyManifest,
@@ -124,31 +124,33 @@ function tryMerge(
   expected: SnapshotEntry,
   actual: SnapshotEntry,
   context: MergeContext,
-): RewindChange | RewindConflict {
-  if (!desired || context.baseline.phase !== 'end') {
-    return { path: desired?.path ?? actual.path, reason: desired ? 'merge-unavailable' : 'manual-change' };
-  }
-  const base = baseContent(layout, context, expected);
-  if (!base) return { path: desired.path, reason: 'merge-unavailable' };
-  try {
-    const desiredData = readFileSync(snapshotFile(layout.turnDir(context.runId, turn), desired.path));
-    const currentData = readFileSync(resolveInSandbox(workspace, actual.path));
-    if (!mergeSnapshotText(desiredData, base.data, currentData)) {
-      return { path: desired.path, reason: 'merge-conflict' };
+): Promise<RewindChange | RewindConflict> {
+  return (async () => {
+    if (!desired || context.baseline.phase !== 'end') {
+      return { path: desired?.path ?? actual.path, reason: desired ? 'merge-unavailable' : 'manual-change' };
     }
-  } catch {
-    return { path: desired.path, reason: 'merge-unavailable' };
-  }
-  return {
-    path: desired.path,
-    action: 'restore',
-    before: desired,
-    mode: 'merge',
-    currentHash: actual.hash,
-    baseHash: expected.hash,
-    ...(base.turn === undefined ? {} : { baseTurn: base.turn }),
-    basePath: base.path,
-  };
+    const base = baseContent(layout, context, expected);
+    if (!base) return { path: desired.path, reason: 'merge-unavailable' };
+    try {
+      const desiredData = readFileSync(snapshotFile(layout.turnDir(context.runId, turn), desired.path));
+      const currentData = readFileSync(resolveInSandbox(workspace, actual.path));
+      if (!(await mergeSnapshotText(desiredData, base.data, currentData))) {
+        return { path: desired.path, reason: 'merge-conflict' };
+      }
+    } catch {
+      return { path: desired.path, reason: 'merge-unavailable' };
+    }
+    return {
+      path: desired.path,
+      action: 'restore',
+      before: desired,
+      mode: 'merge',
+      currentHash: actual.hash,
+      baseHash: expected.hash,
+      ...(base.turn === undefined ? {} : { baseTurn: base.turn }),
+      basePath: base.path,
+    };
+  })();
 }
 
 function candidatePath(
@@ -169,8 +171,20 @@ function unchangedAtSamePath(desired: SnapshotEntry | undefined, actual: Snapsho
   return !!desired && !!actual && actual.hash === desired.hash && actual.path === desired.path;
 }
 
-function collectChanges(
+interface MergeCandidate {
+  desired: SnapshotEntry | undefined;
+  expected: SnapshotEntry;
+  actual: SnapshotEntry;
+}
+
+type ChangeSlot =
+  | { kind: 'change'; change: RewindChange }
+  | { kind: 'conflict'; conflict: RewindConflict }
+  | { kind: 'merge'; candidate: MergeCandidate };
+
+async function collectChanges(
   layout: SnapshotLayout,
+  limiter: MergeLimiter,
   workspace: string,
   turn: number,
   start: SnapshotManifest,
@@ -178,44 +192,71 @@ function collectChanges(
   current: Map<string, SnapshotEntry>,
   touched: Map<string, { path: string; before?: SnapshotEntry; after?: SnapshotEntry }>,
   mergeContext: MergeContext,
-): { changes: RewindChange[]; conflicts: RewindConflict[] } {
+): Promise<{ changes: RewindChange[]; conflicts: RewindConflict[] }> {
+  const slots = buildChangeSlots(layout, workspace, start, baselineFiles, current, touched);
+  const resolved = await Promise.all(
+    slots.map(async (slot): Promise<ChangeSlot> => {
+      if (slot.kind !== 'merge') return slot;
+      const merged = await limiter.run(() =>
+        tryMerge(layout, workspace, turn, slot.candidate.desired, slot.candidate.expected, slot.candidate.actual, mergeContext),
+      );
+      return 'reason' in merged ? { kind: 'conflict', conflict: merged } : { kind: 'change', change: merged };
+    }),
+  );
+  const changes: RewindChange[] = [];
+  const conflicts: RewindConflict[] = [];
+  for (const slot of resolved) {
+    if (slot.kind === 'change') changes.push(slot.change);
+    else if (slot.kind === 'conflict') conflicts.push(slot.conflict);
+  }
+  return { changes, conflicts };
+}
+
+function buildChangeSlots(
+  layout: SnapshotLayout,
+  workspace: string,
+  start: SnapshotManifest,
+  baselineFiles: Map<string, SnapshotEntry>,
+  current: Map<string, SnapshotEntry>,
+  touched: Map<string, { path: string; before?: SnapshotEntry; after?: SnapshotEntry }>,
+): ChangeSlot[] {
   const startFiles = entriesByKey(manifestFiles(start));
   const baseline = entriesByKey(baselineFiles);
   const actualFiles = entriesByKey(current);
-  const changes: RewindChange[] = [];
-  const conflicts: RewindConflict[] = [];
+  const slots: ChangeSlot[] = [];
   for (const key of [...touched.keys()].sort()) {
     const desired = startFiles.get(key);
     const expected = baseline.get(key);
     const actual = actualFiles.get(key);
     const path = candidatePath(desired, actual, touched.get(key)?.path, key);
     if (layout.hasUnsafePath(workspace, path)) {
-      conflicts.push({ path, reason: 'path-unsafe' });
+      slots.push({ kind: 'conflict', conflict: { path, reason: 'path-unsafe' } });
       continue;
     }
     if (!!expected !== !!actual) {
-      conflicts.push({ path, reason: 'manual-change' });
+      slots.push({ kind: 'conflict', conflict: { path, reason: 'manual-change' } });
       continue;
     }
     const edited = editedPair(expected, actual);
     if (edited) {
-      const merged = tryMerge(layout, workspace, turn, desired, edited[0], edited[1], mergeContext);
-      if ('reason' in merged) conflicts.push(merged);
-      else changes.push(merged);
+      slots.push({ kind: 'merge', candidate: { desired, expected: edited[0], actual: edited[1] } });
       continue;
     }
     if (!desired && !actual) continue;
     // 大小写重命名在 Windows 上是同一个文件；哈希相同也要把原始大小写恢复回来。
     if (unchangedAtSamePath(desired, actual)) continue;
-    changes.push({
-      path: desired?.path ?? actual?.path ?? path,
-      action: desired ? 'restore' : 'delete',
-      before: desired,
-      mode: 'replace',
-      ...(actual ? { currentHash: actual.hash } : {}),
+    slots.push({
+      kind: 'change',
+      change: {
+        path: desired?.path ?? actual?.path ?? path,
+        action: desired ? 'restore' : 'delete',
+        before: desired,
+        mode: 'replace',
+        ...(actual ? { currentHash: actual.hash } : {}),
+      },
     });
   }
-  return { changes, conflicts };
+  return slots;
 }
 
 function collectDrift(range: Range, touched: Set<string>): RewindConflict[] {
@@ -231,7 +272,13 @@ function collectDrift(range: Range, touched: Set<string>): RewindConflict[] {
 }
 
 /** 生成只读回滚计划；调用方负责在 apply 前再次 plan。 */
-export function buildRewindPlan(layout: SnapshotLayout, runId: string, turn: number, workspace: string): RewindPlan {
+export async function buildRewindPlan(
+  layout: SnapshotLayout,
+  limiter: MergeLimiter,
+  runId: string,
+  turn: number,
+  workspace: string,
+): Promise<RewindPlan> {
   const meta = layout.meta(runId);
   const start = layout.readManifest(join(layout.turnDir(runId, turn), 'start.json'), 'start');
   if (meta?.disabled || !start) return failure(runId, turn, turn, 'missing-snapshot');
@@ -253,11 +300,21 @@ export function buildRewindPlan(layout: SnapshotLayout, runId: string, turn: num
   const touched = collectTouched(range);
   const baselineManifest = baseline ? layout.readManifest(join(layout.turnDir(runId, baseline.turn), 'start.json'), 'start') : range.end;
   if (!baselineManifest) return failure(runId, turn, rangeEnd, 'missing-snapshot');
-  const { changes, conflicts } = collectChanges(layout, workspace, turn, start, manifestFiles(baselineManifest), current.files, touched, {
-    runId,
-    range,
-    baseline: baselineManifest,
-  });
+  const { changes, conflicts } = await collectChanges(
+    layout,
+    limiter,
+    workspace,
+    turn,
+    start,
+    manifestFiles(baselineManifest),
+    current.files,
+    touched,
+    {
+      runId,
+      range,
+      baseline: baselineManifest,
+    },
+  );
   const skipped = [...start.skipped, ...range.items.flatMap((item) => [...item.start.skipped, ...item.end.skipped])];
   return {
     runId,
