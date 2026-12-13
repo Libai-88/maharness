@@ -4,7 +4,7 @@
  * 只依赖协议类型、安全/启动辅助与工具适配层；不依赖插件入口，便于独立测试。
  */
 import { spawn } from 'node:child_process';
-import { currentModelScope, withModelScope, type ModelCallScope } from '../../kernel/core-sdk/model';
+import { currentModelScope, withModelScope, type ModelCallScope } from './sdk';
 import type {
   McpCallResult,
   McpConnection,

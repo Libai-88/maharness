@@ -1,10 +1,25 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createResultTool } from '../../core/chat/result-tool';
 
 const root = join(process.cwd(), 'core');
+
+/** 插件源码可能已按职责拆分到子目录：递归收集，跳过测试与快照目录。 */
+function pluginSources(name: string): string[] {
+  const out: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'tests' || entry.name.includes('@')) continue;
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (entry.name.endsWith('.ts') && !entry.name.endsWith('.spec.ts')) out.push(path);
+    }
+  };
+  walk(join(root, name));
+  return out;
+}
 
 function toolBlocks(source: string): { name: string; block: string }[] {
   const out: { name: string; block: string }[] = [];
@@ -36,11 +51,11 @@ describe('内置工具副作用契约', () => {
     const missing: string[] = [];
     for (const entry of readdirSync(root, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.includes('@')) continue;
-      const file = join(root, entry.name, 'index.ts');
-      if (!existsSync(file)) continue;
-      for (const tool of toolBlocks(readFileSync(file, 'utf8'))) {
-        if (tool.name.includes('${')) continue;
-        if (!/\bsideEffect\s*:/.test(tool.block)) missing.push(`${entry.name}/${tool.name}`);
+      for (const file of pluginSources(entry.name)) {
+        for (const tool of toolBlocks(readFileSync(file, 'utf8'))) {
+          if (tool.name.includes('${')) continue;
+          if (!/\bsideEffect\s*:/.test(tool.block)) missing.push(`${entry.name}/${tool.name}`);
+        }
       }
     }
     assert.deepEqual(missing, []);
@@ -63,9 +78,9 @@ describe('内置工具副作用契约', () => {
     const blocks = new Map<string, string>();
     for (const entry of readdirSync(root, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.includes('@')) continue;
-      const file = join(root, entry.name, 'index.ts');
-      if (!existsSync(file)) continue;
-      for (const tool of toolBlocks(readFileSync(file, 'utf8'))) blocks.set(tool.name, tool.block);
+      for (const file of pluginSources(entry.name)) {
+        for (const tool of toolBlocks(readFileSync(file, 'utf8'))) blocks.set(tool.name, tool.block);
+      }
     }
     const missing = required.filter(
       (name) =>
@@ -106,9 +121,9 @@ describe('内置工具副作用契约', () => {
     const blocks = new Map<string, string>();
     for (const entry of readdirSync(root, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.includes('@')) continue;
-      const file = join(root, entry.name, 'index.ts');
-      if (!existsSync(file)) continue;
-      for (const tool of toolBlocks(readFileSync(file, 'utf8'))) blocks.set(tool.name, tool.block);
+      for (const file of pluginSources(entry.name)) {
+        for (const tool of toolBlocks(readFileSync(file, 'utf8'))) blocks.set(tool.name, tool.block);
+      }
     }
     const missing = required.filter((name) => !/timeoutMs\s*:/.test(blocks.get(name) ?? ''));
     assert.deepEqual(missing, []);
@@ -118,11 +133,11 @@ describe('内置工具副作用契约', () => {
     const missing: string[] = [];
     for (const entry of readdirSync(root, { withFileTypes: true })) {
       if (!entry.isDirectory() || entry.name.includes('@')) continue;
-      const file = join(root, entry.name, 'index.ts');
-      if (!existsSync(file)) continue;
-      for (const tool of toolBlocks(readFileSync(file, 'utf8'))) {
-        if (tool.name.includes('${')) continue;
-        if (!/\boutputSchema\s*:/.test(tool.block)) missing.push(`${entry.name}/${tool.name}`);
+      for (const file of pluginSources(entry.name)) {
+        for (const tool of toolBlocks(readFileSync(file, 'utf8'))) {
+          if (tool.name.includes('${')) continue;
+          if (!/\boutputSchema\s*:/.test(tool.block)) missing.push(`${entry.name}/${tool.name}`);
+        }
       }
     }
     assert.deepEqual(missing, []);
