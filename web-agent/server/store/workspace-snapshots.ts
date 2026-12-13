@@ -24,7 +24,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { resolveInSandbox } from '../../kernel/sandbox';
 import { diffIndexes, indexWorkspace, type SnapshotEntry } from './snapshot-index';
@@ -47,6 +47,14 @@ import {
 } from './workspace-snapshot-types';
 
 export { SnapshotConflictError, type RewindPlan } from './workspace-snapshot-types';
+
+interface StagedChange {
+  change: RewindChange;
+  /** 实际写入目标；restore 保留计划中的大小写，delete 使用当前存在的路径。 */
+  target: string;
+  temp: string;
+  backup?: Buffer;
+}
 
 /** 工作区快照管理器：同步文件操作，按 run 串行，避免并发快照互相穿插。 */
 export class WorkspaceSnapshots {
@@ -187,18 +195,18 @@ export class WorkspaceSnapshots {
   private applySync(runId: string, turn: number, workspace: string): RewindResult {
     const plan = this.planSync(runId, turn, workspace);
     if (plan.conflicts.length || !plan.complete) throw new SnapshotConflictError(plan);
-    const staged: { change: RewindChange; temp: string; backup?: Buffer }[] = [];
+    const staged: StagedChange[] = [];
     try {
       for (const change of plan.changes) this.stageChange(staged, runId, turn, workspace, change, plan);
     } catch (error) {
       for (const item of staged) rmSync(item.temp, { force: true });
       throw error;
     }
-    const applied: typeof staged = [];
+    const applied: StagedChange[] = [];
     try {
-      for (const item of staged) this.commitChange(item, workspace, applied);
+      for (const item of staged) this.commitChange(item, applied);
     } catch (error) {
-      this.rollbackChanges(applied, staged, workspace);
+      this.rollbackChanges(applied, staged);
       throw error;
     }
     const restored = plan.changes.filter((item) => item.action === 'restore').length;
@@ -208,49 +216,41 @@ export class WorkspaceSnapshots {
   }
 
   private stageChange(
-    staged: { change: RewindChange; temp: string; backup?: Buffer }[],
+    staged: StagedChange[],
     runId: string,
     turn: number,
     workspace: string,
     change: RewindChange,
     plan: RewindPlan,
   ): void {
-    const abs = resolveInSandbox(workspace, change.path);
-    if (existsSync(abs) && !statSync(abs).isFile())
+    const checked = resolveInSandbox(workspace, change.path);
+    // resolveInSandbox 会返回磁盘上的真实大小写；restore 必须保留 start 计划里的原始大小写。
+    const target = change.action === 'restore' ? resolve(workspace, ...change.path.split('/')) : checked;
+    if (existsSync(target) && !statSync(target).isFile())
       throw new SnapshotConflictError({ ...plan, conflicts: [{ path: change.path, reason: 'not-a-file' }] });
-    const current = existsSync(abs) ? readFileSync(abs) : undefined;
-    const temp = `${abs}.${randomUUID()}.rewind.tmp`;
+    const current = existsSync(target) ? readFileSync(target) : undefined;
+    const temp = `${target}.${randomUUID()}.rewind.tmp`;
     if (change.action === 'restore') {
-      mkdirSync(dirname(abs), { recursive: true });
+      mkdirSync(dirname(target), { recursive: true });
       writeFileSync(temp, readFileSync(snapshotFile(this.layout.turnDir(runId, turn), change.path)));
     }
-    staged.push({ change, temp, backup: current });
+    staged.push({ change, target, temp, backup: current });
   }
 
-  private commitChange(
-    item: { change: RewindChange; temp: string },
-    workspace: string,
-    applied: { change: RewindChange; temp: string; backup?: Buffer }[],
-  ): void {
-    const abs = resolveInSandbox(workspace, item.change.path);
+  private commitChange(item: StagedChange, applied: StagedChange[]): void {
     if (item.change.action === 'restore') {
-      rmSync(abs, { force: true });
-      renameSync(item.temp, abs);
-    } else if (existsSync(abs)) {
-      unlinkSync(abs);
+      rmSync(item.target, { force: true });
+      renameSync(item.temp, item.target);
+    } else if (existsSync(item.target)) {
+      unlinkSync(item.target);
     }
-    applied.push(item as { change: RewindChange; temp: string; backup?: Buffer });
+    applied.push(item);
   }
 
-  private rollbackChanges(
-    applied: { change: RewindChange; temp: string; backup?: Buffer }[],
-    staged: { change: RewindChange; temp: string; backup?: Buffer }[],
-    workspace: string,
-  ): void {
+  private rollbackChanges(applied: StagedChange[], staged: StagedChange[]): void {
     for (const item of applied.reverse()) {
-      const abs = resolveInSandbox(workspace, item.change.path);
-      if (item.backup) writeFileSync(abs, item.backup);
-      else rmSync(abs, { force: true });
+      if (item.backup) writeFileSync(item.target, item.backup);
+      else rmSync(item.target, { force: true });
     }
     for (const item of staged) rmSync(item.temp, { force: true });
   }

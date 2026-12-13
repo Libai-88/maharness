@@ -30,6 +30,19 @@ interface Range {
   conflict?: 'missing-snapshot';
 }
 
+/** Windows 文件系统不区分大小写；计划按同一键合并 Foo.txt/foo.txt。 */
+const CASE_INSENSITIVE = process.platform === 'win32';
+
+function pathKey(path: string): string {
+  return CASE_INSENSITIVE ? path.replace(/\\/g, '/').toLowerCase() : path;
+}
+
+function entriesByKey(entries: ReadonlyMap<string, SnapshotEntry>): Map<string, SnapshotEntry> {
+  const map = new Map<string, SnapshotEntry>();
+  for (const entry of entries.values()) map.set(pathKey(entry.path), entry);
+  return map;
+}
+
 function failure(runId: string, turn: number, baselineTurn: number, reason: RewindConflict['reason']): RewindPlan {
   return { runId, turn, baselineTurn, changes: [], conflicts: [{ path: '*', reason }], skipped: [], complete: false };
 }
@@ -52,11 +65,17 @@ function rangeManifests(layout: SnapshotLayout, runId: string, from: number, to:
   return { items, end: last ?? emptyManifest(runId, to), complete };
 }
 
-function collectTouched(range: Range): Map<string, { before?: SnapshotEntry; after?: SnapshotEntry }> {
-  const touched = new Map<string, { before?: SnapshotEntry; after?: SnapshotEntry }>();
+function collectTouched(range: Range): Map<string, { path: string; before?: SnapshotEntry; after?: SnapshotEntry }> {
+  const touched = new Map<string, { path: string; before?: SnapshotEntry; after?: SnapshotEntry }>();
   for (const item of range.items) {
     for (const change of diffIndexes(manifestFiles(item.start), manifestFiles(item.end))) {
-      touched.set(change.path, { before: change.before ?? touched.get(change.path)?.before, after: change.after });
+      const key = pathKey(change.path);
+      const prior = touched.get(key);
+      touched.set(key, {
+        path: change.after?.path ?? change.before?.path ?? change.path,
+        before: change.before ?? prior?.before,
+        after: change.after ?? prior?.after,
+      });
     }
   }
   return touched;
@@ -68,37 +87,41 @@ function collectChanges(
   start: SnapshotManifest,
   baselineFiles: Map<string, SnapshotEntry>,
   current: Map<string, SnapshotEntry>,
-  touched: Map<string, { before?: SnapshotEntry; after?: SnapshotEntry }>,
+  touched: Map<string, { path: string; before?: SnapshotEntry; after?: SnapshotEntry }>,
 ): { changes: RewindChange[]; conflicts: RewindConflict[] } {
-  const startFiles = manifestFiles(start);
+  const startFiles = entriesByKey(manifestFiles(start));
+  const baseline = entriesByKey(baselineFiles);
+  const actualFiles = entriesByKey(current);
   const changes: RewindChange[] = [];
   const conflicts: RewindConflict[] = [];
-  for (const path of [...touched.keys()].sort()) {
+  for (const key of [...touched.keys()].sort()) {
+    const desired = startFiles.get(key);
+    const expected = baseline.get(key);
+    const actual = actualFiles.get(key);
+    const path = desired?.path ?? actual?.path ?? touched.get(key)?.path ?? key;
     if (layout.hasUnsafePath(workspace, path)) {
       conflicts.push({ path, reason: 'path-unsafe' });
       continue;
     }
-    const expected = baselineFiles.get(path);
-    const actual = current.get(path);
     if (expected?.hash !== actual?.hash || !!expected !== !!actual) {
       conflicts.push({ path, reason: 'manual-change' });
       continue;
     }
-    const desired = startFiles.get(path);
     if (!desired && !actual) continue;
-    if (desired && actual?.hash === desired.hash) continue;
+    // 大小写重命名在 Windows 上是同一个文件；哈希相同也要把原始大小写恢复回来。
+    if (desired && actual?.hash === desired.hash && desired.path === actual.path) continue;
     changes.push({ path, action: desired ? 'restore' : 'delete', before: desired });
   }
   return { changes, conflicts };
 }
 
-function collectDrift(range: Range, touched: Map<string, unknown>): RewindConflict[] {
+function collectDrift(range: Range, touched: Set<string>): RewindConflict[] {
   const conflicts: RewindConflict[] = [];
   for (const [index, item] of range.items.entries()) {
     const drift = index === 0 ? undefined : range.items[index - 1]?.end;
     if (!drift) continue;
     for (const change of diffIndexes(manifestFiles(drift), manifestFiles(item.start))) {
-      if (touched.has(change.path)) conflicts.push({ path: change.path, reason: 'manual-drift' });
+      if (touched.has(pathKey(change.path))) conflicts.push({ path: change.path, reason: 'manual-drift' });
     }
   }
   return conflicts;
@@ -133,7 +156,7 @@ export function buildRewindPlan(layout: SnapshotLayout, runId: string, turn: num
     turn,
     baselineTurn: rangeEnd,
     changes,
-    conflicts: [...new Map([...conflicts, ...collectDrift(range, touched)].map((item) => [`${item.path}:${item.reason}`, item])).values()],
+    conflicts: [...new Map([...conflicts, ...collectDrift(range, new Set(touched.keys()))].map((item) => [`${item.path}:${item.reason}`, item])).values()],
     skipped: [...new Map(skipped.map((item) => [item.path, item])).values()],
     complete: range.complete,
   };

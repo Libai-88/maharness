@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SnapshotConflictError, WorkspaceSnapshots } from '../store/workspace-snapshots';
@@ -23,6 +23,29 @@ function fixture(): { root: string; workspace: string; manager: WorkspaceSnapsho
   });
   return { root, workspace, manager, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
+
+test('snapshot rewind preserves a case-only Windows rename', { skip: process.platform !== 'win32' }, async () => {
+  const f = fixture();
+  try {
+    writeFileSync(join(f.workspace, 'Foo.txt'), 'hello');
+    await f.manager.beginTurn('run-case', 0, f.workspace);
+    renameSync(join(f.workspace, 'Foo.txt'), join(f.workspace, 'foo.txt'));
+    await f.manager.endTurn('run-case', 0, f.workspace);
+
+    const plan = await f.manager.plan('run-case', 0, f.workspace);
+    assert.equal(plan.conflicts.length, 0);
+    assert.deepEqual(
+      plan.changes.map((change) => [change.path, change.action]),
+      [['Foo.txt', 'restore']],
+    );
+    await f.manager.apply('run-case', 0, f.workspace);
+    assert.equal(readFileSync(join(f.workspace, 'Foo.txt'), 'utf8'), 'hello');
+    assert.equal(readdirSync(f.workspace).includes('Foo.txt'), true);
+    assert.equal(readdirSync(f.workspace).includes('foo.txt'), false);
+  } finally {
+    f.cleanup();
+  }
+});
 
 test('snapshot rewind restores modified, created and deleted files', async () => {
   const f = fixture();
