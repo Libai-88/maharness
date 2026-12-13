@@ -4,6 +4,8 @@
 范围：`web-agent/core/chat`、`kernel/tool-discovery.ts`、`core/powershell`、`core/skills`、`evals/loop`、`ui`  
 对标：Microsoft Research Freehand（MIT，2026-12-01）
 
+> 2026-12-13 后续审查：官方已到 **v0.1.5**（2026-12-09），新增 last-resort compaction、终端控制序列清洗、MCP 崩溃自动拉起等；新的 P1/P2/P3 清单见 `plan/freehand-optimization-2026-12-13.md`。本文保留为 2026-12-06 的差距基线。
+>
 > 2026-12-12 实测口径：`guided` 首轮 **10 个工具 / 2,157 tokens**，授权 88，persona 18 条 / 4,034 字符（`npm run probe:surface`）。本文中的 **12 个 / 2,153 tokens** 是 2026-12-06 的历史基线，保留用于解释差距来源。
 
 > 2026-12-07 更新：guided 默认面 persona 已收口为 18 条 / 4,033 字符（−28.0%），`eval:ci` 28/28 不变。本文以下出现的 19 条 / 5,604 字符均为收口前基线，保留用于解释差距来源。
