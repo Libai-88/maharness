@@ -290,3 +290,4 @@
 - P4 Windows 定期任务：新增 `scripts/register-db-maintenance.ps1`，默认只打印任务名、时间、工作目录、数据库、保留策略、报告路径与等价命令；显式 `-Apply` 才调用 `Register-ScheduledTask`。任务以当前用户交互登录身份运行，默认每日 03:30，执行 `db:maintain --apply --report data/backups/maintain-latest.json --quiet`；默认不注册任何系统任务。脚本解析稳定 `node.exe` 时跳过 `sandbox_runtime`，避免把会话级路径写进计划任务。本机执行了预览、PowerShell 语法检查与 `-Apply -WhatIf`（注册前后任务数均为 0），未创建系统任务。
 - 验证：`npm test` 1,670 项（1,668 通过 / 2 跳过 / 0 失败）；维护测试 5/5、自动化测试 36/36；UI 单测 50/50；`npm run check:quality`（lint/typecheck/boundaries/complexity/framework/contracts/coverage）全部通过；UI build 通过；`bench:messages` 通过；计划任务脚本语法检查通过。
 - 边界：本轮无 UI 代码改动，未重跑 Playwright；删除会话的数据库路径由服务端单测与自动化历史用例覆盖。框架审计把 `server/db-maintenance.ts` 加入 schema 兼容读者集合，因为它只读 `organization_contracts_v1` 做孤儿巡检，不属于领域读写代码。
+- 提交：`19c415f feat(db): close session cleanup and schedule maintenance` 已更新到 `origin/maharness`。本机 `git push` 的 GitHub HTTPS 直连被重置，改用 Git Data API 创建同一 tree/commit 并快进 ref；远端 `maharness` HEAD 与本地提交 SHA 一致。
