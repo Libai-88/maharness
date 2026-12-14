@@ -11,13 +11,13 @@ import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
-import MaterialViewer from '../../components/MaterialViewer';
 import RunFiles from '../../components/RunFiles';
 import { Choice } from '../workbench/shared';
 import { EmptyHint } from '@/components/ui/empty';
 import ItemCard from './ItemCard';
 import AttemptCard from './AttemptCard';
 import { openSession, type Row } from './types';
+import { LegacyDialog, PreviewDialog } from './ItemDialogs';
 import { useItemsData, useItemsMutation } from './use-items';
 export default function PersonalItemsView({ overview = false }: { overview?: boolean }) {
   const { items, projects, error, loaded, load } = useItemsData();
@@ -463,48 +463,13 @@ export default function PersonalItemsView({ overview = false }: { overview?: boo
           )}
         </DialogContent>
       </Dialog>
-      <Dialog
-        open={legacy !== undefined}
-        onOpenChange={(open) => {
-          if (!open) setLegacy(undefined);
-        }}
-      >
-        <DialogContent className="max-h-[85dvh] overflow-auto">
-          <DialogHeader>
-            <DialogTitle>历史清单</DialogTitle>
-          </DialogHeader>
-          <Button variant="outline" onClick={() => (location.href = '/todo.html?history=1')}>
-            打开历史看板与执行清单
-          </Button>
-          {legacy?.map((card) => (
-            <div key={card.id} className="flex items-center justify-between gap-2">
-              <span>
-                {card.title} · {card.status}
-              </span>
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={() => void mutate(() => api(`/api/items/import-legacy/${encodeURIComponent(card.id)}`, { method: 'POST' }))}
-              >
-                转入个人事项
-              </Button>
-            </div>
-          ))}
-        </DialogContent>
-      </Dialog>
-      <Dialog
-        open={!!viewing}
-        onOpenChange={(open) => {
-          if (!open) setViewing(undefined);
-        }}
-      >
-        <DialogContent className="flex h-[90dvh] max-w-5xl flex-col sm:max-w-5xl">
-          <DialogHeader>
-            <DialogTitle>{viewing?.name ?? '文件预览'}</DialogTitle>
-          </DialogHeader>
-          {viewing && <MaterialViewer material={viewing} />}
-        </DialogContent>
-      </Dialog>
+      <LegacyDialog
+        legacy={legacy}
+        busy={busy}
+        onClose={() => setLegacy(undefined)}
+        onImport={(id) => void mutate(() => api(`/api/items/import-legacy/${encodeURIComponent(id)}`, { method: 'POST' }))}
+      />
+      <PreviewDialog viewing={viewing} onClose={() => setViewing(undefined)} />
     </main>
   );
 }
