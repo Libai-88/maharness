@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, subscribeEvents } from '../../api';
-import { runsApi, runLabels, type RunInfo } from '../../run-api';
+import { runsApi } from '../../run-api';
 import { materialApi, type Material, type MaterialRef } from '../../material-api';
-import type { PersonalItem } from '../../../../core/todo/items';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Field, FieldLabel, FieldDescription, FieldGroup } from '@/components/ui/field';
@@ -18,19 +15,9 @@ import MaterialViewer from '../../components/MaterialViewer';
 import RunFiles from '../../components/RunFiles';
 import { Choice } from '../workbench/shared';
 import { EmptyHint } from '@/components/ui/empty';
-interface Attempt {
-  runId: string;
-  itemRevision: number;
-  run?: RunInfo;
-}
-interface Row extends PersonalItem {
-  attempts: Attempt[];
-}
-const statuses = { todo: '待办', review: '结果待确认', done: '已完成', archived: '已归档' };
-export function openSession(id: string) {
-  if (window.parent !== window) window.parent.postMessage({ type: 'maharness:open-session', sessionId: id }, location.origin);
-  else location.href = `/?session=${encodeURIComponent(id)}`;
-}
+import ItemCard from './ItemCard';
+import AttemptCard from './AttemptCard';
+import { openSession, type Row } from './types';
 export default function PersonalItemsView({ overview = false }: { overview?: boolean }) {
   const [items, setItems] = useState<Row[]>([]),
     [projects, setProjects] = useState<{ id: string; name: string }[]>([]),
@@ -190,63 +177,22 @@ export default function PersonalItemsView({ overview = false }: { overview?: boo
             ? true
             : item.lifecycle === filter,
   );
-  function itemCard(item: Row) {
-    const attempt = item.attempts[0];
+  const renderCard = (item: Row) => {
+    const attempt = active(item);
     return (
-      <Card key={item.id} data-testid="personal-item">
-        <CardHeader>
-          <CardTitle>
-            <Button variant="link" className="h-auto whitespace-normal p-0 text-left" onClick={() => setDetail(item.id)}>
-              {item.title}
-            </Button>
-          </CardTitle>
-          <CardDescription>
-            {item.due || '未排期'}
-            {item.dueTime ? ` ${item.dueTime} ${item.timeZone}` : ''}
-            {item.pid ? ` · ${projects.find((p) => p.id === item.pid)?.name ?? item.pid}` : ''}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-wrap gap-2">
-          <Badge>{statuses[item.lifecycle]}</Badge>
-          <Badge variant="outline">优先级 {item.prio}</Badge>
-          {active(item)?.run && <Badge variant="secondary">{runLabels[active(item)!.run!.status]}</Badge>}
-          {attempt?.run && !active(item) && (
-            <span className="text-sm text-muted-foreground">最近执行：{runLabels[attempt.run.status]}</span>
-          )}
-        </CardContent>
-        <CardFooter className="flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={() => setEditing(structuredClone(item))}>
-            编辑
-          </Button>
-          {item.lifecycle === 'todo' && (
-            <Button size="sm" disabled={busy} onClick={() => void execute(item)}>
-              {active(item) ? '查看执行' : '现在执行'}
-            </Button>
-          )}
-          {item.lifecycle === 'review' && (
-            <Button size="sm" disabled={busy} onClick={() => void mutate(() => patch(item, { lifecycle: 'done' }))}>
-              确认完成
-            </Button>
-          )}
-          {item.lifecycle === 'todo' && (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void mutate(() => patch(item, { lifecycle: 'done' }))}>
-              标记完成
-            </Button>
-          )}
-          {['done', 'archived', 'review'].includes(item.lifecycle) && (
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void mutate(() => patch(item, { lifecycle: 'todo' }))}>
-              重新打开
-            </Button>
-          )}
-          {item.lifecycle !== 'archived' && (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void mutate(() => patch(item, { lifecycle: 'archived' }))}>
-              归档
-            </Button>
-          )}
-        </CardFooter>
-      </Card>
+      <ItemCard
+        key={item.id}
+        item={item}
+        projects={projects}
+        busy={busy}
+        activeRun={attempt?.run}
+        onOpen={() => setDetail(item.id)}
+        onEdit={() => setEditing(structuredClone(item))}
+        onExecute={() => void execute(item)}
+        onPatch={(change) => void mutate(() => patch(item, change))}
+      />
     );
-  }
+  };
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-4 p-4 sm:p-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -295,12 +241,12 @@ export default function PersonalItemsView({ overview = false }: { overview?: boo
         <>
           <section className="flex flex-col gap-3" aria-label="今日事项">
             <h2 className="text-sm font-medium text-muted-foreground">今日及逾期事项</h2>
-            {items.filter(today).map(itemCard)}
+            {items.filter(today).map(renderCard)}
             {!items.some(today) && <EmptyHint text="暂无今日事项" />}
           </section>
           <section className="flex flex-col gap-3" aria-label="正在执行">
             <h2 className="text-sm font-medium text-muted-foreground">正在执行</h2>
-            {items.filter((item) => active(item)).map(itemCard)}
+            {items.filter((item) => active(item)).map(renderCard)}
             {!items.some((item) => active(item)) && <EmptyHint text="暂无执行中的事项" />}
           </section>
           <section className="flex flex-col gap-3" aria-label="最近结果">
@@ -311,7 +257,7 @@ export default function PersonalItemsView({ overview = false }: { overview?: boo
               .slice(0, 8)
               .map((item) => (
                 <div key={item.id}>
-                  {itemCard(item)}
+                  {renderCard(item)}
                   {item.executionSessionId && (
                     <RunFiles sessionId={item.executionSessionId} revision={item.attempts[0]?.run?.updatedAt} onOpen={setViewing} />
                   )}
@@ -343,7 +289,7 @@ export default function PersonalItemsView({ overview = false }: { overview?: boo
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
-          {rows.map(itemCard)}
+          {rows.map(renderCard)}
           {loaded && !rows.length && <EmptyHint text="暂无事项，先记一件想做的事吧" />}
         </>
       )}
@@ -545,35 +491,15 @@ export default function PersonalItemsView({ overview = false }: { overview?: boo
                 </Button>
               ))}
               {selected.attempts.map((attempt) => (
-                <Card key={attempt.runId}>
-                  <CardHeader>
-                    <CardTitle>执行版本 {attempt.itemRevision}</CardTitle>
-                    <CardDescription>
-                      {attempt.run ? runLabels[attempt.run.status] : '运行记录不可用'}
-                      {attempt.itemRevision !== selected.revision ? ' · 事项已更新' : ''}
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="whitespace-pre-wrap text-sm">{attempt.run?.error ?? attempt.run?.answer}</p>
-                  </CardContent>
-                  <CardFooter className="flex-wrap gap-2">
-                    {attempt.run?.status === 'interrupted' && (
-                      <>
-                        <Button disabled={busy} onClick={() => void mutate(() => runsApi.resume(attempt.runId))}>
-                          继续任务
-                        </Button>
-                        <Button variant="outline" disabled={busy} onClick={() => void execute(selected, true)}>
-                          另起执行
-                        </Button>
-                      </>
-                    )}
-                    {attempt.run && ['queued', 'running', 'waiting_approval'].includes(attempt.run.status) && (
-                      <Button variant="outline" disabled={busy} onClick={() => void mutate(() => runsApi.cancel(attempt.runId))}>
-                        停止
-                      </Button>
-                    )}
-                  </CardFooter>
-                </Card>
+                <AttemptCard
+                  key={attempt.runId}
+                  attempt={attempt}
+                  revision={selected.revision}
+                  busy={busy}
+                  onResume={() => void mutate(() => runsApi.resume(attempt.runId))}
+                  onNewAttempt={() => void execute(selected, true)}
+                  onCancel={() => void mutate(() => runsApi.cancel(attempt.runId))}
+                />
               ))}
               {selected.executionSessionId && (
                 <RunFiles sessionId={selected.executionSessionId} revision={selected.attempts[0]?.run?.updatedAt} onOpen={setViewing} />
