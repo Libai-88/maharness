@@ -23,7 +23,7 @@ const initialConfig = {
   revision: 'config-1',
   context: { maxTokens: 60000 },
   cache: { l1Threshold: 0.58, l2TtlMin: 30 },
-  agent: { fallbackProviders: [] },
+  agent: { fallbackProviders: [], maxTurns: 30 },
   provider: {},
   taskTypes: ['默认', '代码'],
   routingTargets: [{ value: 'design@design-model', label: '设计模型', vision: true, contextWindow: 64000 }],
@@ -819,7 +819,22 @@ test('上下文容量提交设置且相似答案缓存默认关闭', async ({ pa
   await capacity.press('Tab');
   await expect.poll(() => mutations.filter((item) => item.path === '/api/config').length).toBe(1);
   await expect(capacity).toHaveValue('48000');
-  await expect(page.getByText('默认关闭。每次任务均交由当前模型处理。')).toBeVisible();
+  await expect(page.getByText(/cache\.semanticAnswers 控制是否参与对话（默认关闭，本页不提供开关）/)).toBeVisible();
+  await checkAccessibility(page);
+});
+
+test('最大轮数写回 agent.maxTurns 并拒绝越界输入', async ({ page }) => {
+  const mutations = await setup(page);
+  await openSettings(page, '上下文管理');
+  const turns = page.getByLabel('agent.maxTurns', { exact: true });
+  await turns.fill('42');
+  await turns.press('Tab');
+  await expect.poll(() => mutations.filter((item) => item.path === '/api/config').length).toBe(1);
+  expect(mutations.find((item) => item.path === '/api/config')?.body).toMatchObject({ agent: { maxTurns: 42 } });
+  await expect(turns).toHaveValue('42');
+  await turns.fill('0');
+  await turns.press('Tab');
+  await expect.poll(() => mutations.filter((item) => item.path === '/api/config').length).toBe(1);
   await checkAccessibility(page);
 });
 

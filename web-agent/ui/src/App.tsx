@@ -3,20 +3,16 @@ import { activeRun, runsApi, type RunInfo } from './run-api';
 import { subscribeRun, streamChat } from './run-api';
 // ui/src/App.tsx —— 应用状态协调器
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  commandsApi,
-  modelsApi,
-  navApi,
-  planApi,
-  pluginsApi,
-  providersApi,
-  sessionApi,
-  subscribeEvents,
-  traceApi,
-  workspacesApi,
-  type ChatHandlers,
-} from './api';
+import { commandsApi, planApi, sessionApi, workspacesApi, type ChatHandlers } from './api';
 import { useApprovals } from './hooks/useApprovals';
+import { useAppCatalog } from './hooks/useAppCatalog';
+import { useAppEvents, type SquadState } from './hooks/useAppEvents';
+import { useAppNavigation } from './hooks/useAppNavigation';
+import { useBackgroundNotice } from './hooks/useBackgroundNotice';
+import { useBrandTheme } from './hooks/useBrandTheme';
+import { usePluginNav } from './hooks/usePluginNav';
+import { useSessionViewReset } from './hooks/useSessionViewReset';
+import { useTraceStats } from './hooks/useTraceStats';
 import { useTraceSteps } from './hooks/useTraceSteps';
 import { useProjectList } from './hooks/use-project-list';
 import { useProjectSelection } from './hooks/use-project-selection';
@@ -28,42 +24,19 @@ import { prepareInitialSession } from './session-bootstrap';
 import { roleResetOf, sendTarget } from './session-helpers';
 import { sessionChrome } from './app-chrome';
 import type { ErrorKind } from './api';
-import type {
-  BusEvent,
-  ChatMessage,
-  ModelInfo,
-  PlanState,
-  PluginDiagnostic,
-  PluginInfo,
-  PluginNavItem,
-  ProviderInfo,
-  TaskVerificationInfo,
-  TodoCard,
-  TraceStep,
-} from './types';
+import type { ChatMessage, PlanState, TaskVerificationInfo, TodoCard } from './types';
 import { toolActivityLabel } from './types';
 // 演出重建：DB 行 → 界面消息（刷新前后同一形态）；文案中心：所有系统话术统一出口
 import { collectMembers, replayMessages } from './replay';
 import { resolveSessionModel } from './chat/modelSelection';
 import { applyToolResult } from './chat/tool-result';
 import { humanizeError, sys } from './voice';
-import {
-  type Brand,
-  type Theme,
-  dingOnce,
-  preloadSecondaryViews,
-  readBrand,
-  readTheme,
-  splitModelId,
-  viewFromLocation,
-  writeViewLocation,
-} from './app-shell';
+import { preloadSecondaryViews, splitModelId, viewFromLocation, writeViewLocation } from './app-shell';
 import type { MainTab } from './components/sidebar-tabs';
 
 export type { Brand, Theme } from './app-shell';
 
 import { toast } from 'sonner';
-import { applyFavicon } from './brand/favicon';
 import AppView from './components/AppView';
 
 export default function App() {
@@ -76,21 +49,15 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
-  const [models, setModels] = useState<ModelInfo[]>([]);
+  const { models, plugins, pluginDiagnostics, providers, load: loadCatalog, pluginAction, refreshProviders } = useAppCatalog();
   const [sel, setSel] = useState<{ provider: string; model: string } | null>(null);
-  const [plugins, setPlugins] = useState<PluginInfo[]>([]);
-  const [pluginDiagnostics, setPluginDiagnostics] = useState<PluginDiagnostic[]>([]);
-  const [providers, setProviders] = useState<ProviderInfo[]>([]);
   const [activeTab, setActiveTab] = useState<MainTab>(initialView.tab);
   const [settingsOpen, setSettingsOpen] = useState(initialView.settings);
   const { steps: traceSteps, open: traceOpen, setOpen: setTraceOpen, record: recordTraceStep, clear: clearTraceSteps } = useTraceSteps();
-  const [traceStats, setTraceStats] = useState<{ trace: Record<string, number>; cache: Record<string, number>; l1Enabled: boolean } | null>(
-    null,
-  );
+  const { traceStats, refreshTraceStats } = useTraceStats(traceOpen, activeTab);
   const [plan, setPlan] = useState<PlanState | null>(null);
   const [todos, setTodos] = useState<TodoCard[]>([]); // todo 插件：待办看板/模型 to do list（全量，按会话过滤展示）
-  const [theme, setTheme] = useState<Theme>(readTheme);
-  const [brand, setBrand] = useState<Brand>(readBrand);
+  const { theme, setTheme, brand, setBrand } = useBrandTheme();
   // 会话状态感知（agent harness 前端特征）：断点可恢复 / 角色接管 / 成本熔断
   const [budgetHit, setBudgetHit] = useState<{ cost: number; budget: number } | null>(null);
   // 会话累计成本（composer 区域实时显示：harness 管理认知资源的可见性）
@@ -111,9 +78,7 @@ export default function App() {
   const [liveState, setLiveState] = useState<'open' | 'down'>('open');
   // 并行小队进度（parallel.progress 广播）：按会话归集，渲染成"小队"气泡上的进度行。
   // 旧版这个事件根本没进 SSE 白名单——用户只能干等 4 分钟超时后的汇总，全程没有回声。
-  const [squad, setSquad] = useState<Record<string, { total: number; done: number; failed: number; running: Record<string, string> }>>({});
-  // provider 健康提示去重（60s 窗口：同一 provider 连续失败不刷屏）
-  const providerToastAtRef = useRef(new Map<string, number>());
+  const [squad, setSquad] = useState<SquadState>({});
   const abortRef = useRef<AbortController | null>(null);
   const [currentRun, setCurrentRun] = useState<RunInfo | null>(null);
   const currentRunRef = useRef<RunInfo | null>(null);
@@ -128,20 +93,20 @@ export default function App() {
   // trace.step 也混进来，你在 A 会话里看到 B 会话正在干什么）
   const traceIdsRef = useRef(new Set<string>());
   // 会话视图重置：切会话、建会话、删掉最后一个会话、/clear 都走同一套，避免漏清残留状态
-  const resetSessionView = useCallback(() => {
-    abortRef.current?.abort();
-    setStreaming(false);
-    setCurrentRun(null);
-    setMessages([]);
-    paging.reset();
-    clearTraceSteps();
-    traceIdsRef.current.clear();
-    setPlan(null);
-    setBudgetHit(null);
-    setSessionCost(0);
-    setStreamStatus(null);
-    setPendingInference(null);
-  }, [clearTraceSteps]);
+  const resetSessionView = useSessionViewReset({
+    abortRef,
+    resetPage: paging.reset,
+    clearTraceSteps,
+    traceIdsRef,
+    setStreaming,
+    setCurrentRun,
+    setMessages,
+    setPlan,
+    setBudgetHit,
+    setSessionCost,
+    setStreamStatus,
+    setPendingInference,
+  });
   const { selectSession, openSearchHit, focusMessageId, setFocusMessageId } = useSessionSelection({
     activeIdRef,
     sessionsRef,
@@ -179,33 +144,18 @@ export default function App() {
     onGlobalApproval: onApprovalFromBus,
     respond: respondApproval,
   } = useApprovals({ activeId, pushSystemMessage });
-  useEffect(() => {
-    const applyLocation = () => {
-      const next = viewFromLocation();
-      setSettingsOpen(next.settings);
-      setActiveTab(next.tab);
-      if (next.tab === 'chat' && next.session && sessionsRef.current.some((session) => session.id === next.session)) {
-        setActiveId(next.session);
-      }
-    };
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      const target = event.target as HTMLElement | null;
-      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return;
-      if (activeTab !== 'chat' || settingsOpen) {
-        event.preventDefault();
-        setActiveTab('chat');
-        setSettingsOpen(false);
-        writeViewLocation('chat', activeIdRef.current);
-      }
-    };
-    window.addEventListener('popstate', applyLocation);
-    window.addEventListener('keydown', onEscape);
-    return () => {
-      window.removeEventListener('popstate', applyLocation);
-      window.removeEventListener('keydown', onEscape);
-    };
-  }, [activeTab, settingsOpen]);
+  useAppEvents({
+    traceIdsRef,
+    activeIdRef,
+    recordTraceStep,
+    onApprovalFromBus,
+    refreshProviders,
+    setLiveState,
+    setPlan,
+    setTodos,
+    setSquad,
+  });
+  useAppNavigation({ activeTab, settingsOpen, setActiveTab, setSettingsOpen, setActiveId, activeIdRef, sessionsRef });
   // ---- 流式文本 rAF 合帧缓冲 ----
   // SSE 每 chunk 一次 setState 会让 App 整树以 chunk 频率全量重渲染（长会话下明显卡顿）。
   // 增量先累积进缓冲，requestAnimationFrame 每帧只提交一次——渲染频率 ≤ 显示器刷新率，
@@ -243,127 +193,10 @@ export default function App() {
     },
     [flushStreamBuffer],
   );
-  // 主题：写 dataset + localStorage + Sonner 主题同步（首帧由 main.tsx 预置，避免闪烁）
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-    document.documentElement.setAttribute('data-sonner-theme', theme);
-    // 浏览器窗口 chrome（标题栏/状态栏）跟随明暗主题
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#161411' : '#fff8ed');
-    applyFavicon();
-    try {
-      localStorage.setItem('maharness-theme', theme);
-    } catch {
-      /* 忽略 */
-    }
-  }, [theme]);
-  // 品牌色板预设（与明暗正交）：写 dataset + localStorage，并让 favicon 取新主色
-  useEffect(() => {
-    document.documentElement.dataset.brand = brand;
-    try {
-      localStorage.setItem('maharness-brand', brand);
-    } catch {
-      /* 忽略 */
-    }
-    applyFavicon();
-  }, [brand, theme]);
   // 初始加载
   useEffect(() => {
     void loadAll();
   }, []);
-  useEffect(() => {
-    const off = subscribeEvents((e: BusEvent) => {
-      if (e.type === 'trace.step') {
-        // 只收本会话的：/api/events 是全局广播，不过滤就会在 A 会话面板里看到 B 会话的步骤
-        const step = e.data as TraceStep;
-        if (!traceIdsRef.current.has(step.traceId)) return;
-        recordTraceStep(step);
-      } else if (e.type === 'plan.updated') {
-        // 计划同样按会话归属过滤：全局广播里别的会话的目标不该顶到你的窗口上
-        const d = e.data as (PlanState & { sessionId?: string }) | null;
-        if (d?.sessionId && activeIdRef.current && d.sessionId !== activeIdRef.current) return;
-        setPlan(d);
-      } else if (e.type === 'todo.updated') setTodos((e.data as { cards: TodoCard[] } | null)?.cards ?? []);
-      else if (e.type === 'parallel.progress') {
-        // 并行小队分头干活的进度：phase=start/done/fail + taskId/objective/total/sessionId
-        const d = e.data as { phase: 'start' | 'done' | 'fail'; taskId: string; objective: string; sessionId?: string; total?: number };
-        if (!d?.taskId) return;
-        const sid = d.sessionId ?? activeIdRef.current ?? '';
-        setSquad((prev) => {
-          const cur = prev[sid] ?? { total: 0, done: 0, failed: 0, running: {} };
-          const running = { ...cur.running };
-          if (d.phase === 'start') running[d.taskId] = d.objective;
-          else delete running[d.taskId];
-          return {
-            ...prev,
-            [sid]: {
-              total: d.total ?? cur.total,
-              done: cur.done + (d.phase === 'done' ? 1 : 0),
-              failed: cur.failed + (d.phase === 'fail' ? 1 : 0),
-              running,
-            },
-          };
-        });
-      } else if (e.type === 'approval.requested') {
-        // 子代理/并行任务的审批经全局事件广播（主执行器阻塞在子任务 handler 内，
-        // 审批事件无法从其 SSE 流到达）。合并逻辑（去重 + 补凭据）在 useApprovals 内。
-        onApprovalFromBus(
-          e.data as {
-            approvalId: string;
-            name: string;
-            summary: string;
-            sessionId?: string;
-            createdAt?: number;
-            expiresAt?: number;
-            approvalToken?: string;
-          },
-        );
-      } else if (e.type === 'provider.error') {
-        // Provider 健康回报（agent failover 链真实调用失败）：刷新健康标记 + 即时提示，
-        // 不等整条链耗尽才发现。同类提示 60s 内去重（连续消息失败不刷屏）
-        const d = e.data as { providerId: string; providerLabel: string; authFailed: boolean; error: string };
-        if (!d?.providerId) return;
-        const now = Date.now();
-        const last = providerToastAtRef.current.get(d.providerId) ?? 0;
-        if (now - last < 60_000) return;
-        providerToastAtRef.current.set(d.providerId, now);
-        void providersApi
-          .list()
-          .then(setProviders)
-          .catch(() => undefined);
-        if (d.authFailed) {
-          toast.error(`这条线路的钥匙好像过期了（${d.providerLabel}），我已经换了一条接着陪你聊`);
-          toast.warning('有空在「设置」里换一下新钥匙', { duration: 5000 });
-        } else {
-          toast.warning(`${d.providerLabel} 刚才没接上，我换了条线路再说一遍`);
-        }
-      } else if (e.type === 'provider.ok') {
-        // Provider 恢复（key 换好后首次成功）：清除红标
-        void providersApi
-          .list()
-          .then(setProviders)
-          .catch(() => undefined);
-      }
-    }, setLiveState);
-    return () => {
-      off();
-    };
-  }, []);
-  // trace 统计轮询：只在轨迹面板可见时进行（关面板 = 零后台请求）
-  useEffect(() => {
-    if (!traceOpen || activeTab !== 'chat') return;
-    void traceApi
-      .stats()
-      .then(setTraceStats)
-      .catch(() => undefined);
-    const t = setInterval(() => {
-      void traceApi
-        .stats()
-        .then(setTraceStats)
-        .catch(() => undefined);
-    }, 2000);
-    return () => clearInterval(t);
-  }, [traceOpen, activeTab]);
   // ---- 审批：状态机已抽到 hooks/useApprovals.ts（三个挂起来源 + 超时撤卡 + 回答）----
 
   // 次要视图 chunk 预取：首屏渲染完成后 idle 时拉取，首次切 Tab 无加载等待
@@ -377,21 +210,15 @@ export default function App() {
   }, []);
   async function loadAll() {
     try {
-      const [page, ms, pl, pvs, diagnostics, workspaceRows] = await Promise.all([
+      const [page, catalogData, workspaceRows] = await Promise.all([
         sessionApi.page(50, '', projectId === 'all' ? undefined : projectId),
-        modelsApi.list(),
-        pluginsApi.list(),
-        providersApi.list(),
-        pluginsApi.diagnostics(),
+        loadCatalog(),
         workspacesApi.list().catch(() => []),
       ]);
       let ss = page.sessions;
       setSessions(ss);
       setSessionPage({ nextCursor: page.nextCursor ?? null, hasMore: page.hasMore });
-      setModels(ms);
-      setPlugins(pl);
-      setPluginDiagnostics(diagnostics);
-      setProviders(pvs);
+      const ms = catalogData.models;
       const wanted = new URLSearchParams(location.search).get('session');
       const initial = await prepareInitialSession(ss, ms[0], wanted);
       ss = initial.sessions;
@@ -433,29 +260,6 @@ export default function App() {
     },
     [models, activeId, sel],
   );
-
-  const pluginAction = useCallback(async (id: string, action: 'enable' | 'disable' | 'reload' | 'uninstall') => {
-    try {
-      const r = await pluginsApi.action(id, action);
-      const [latest, diagnostics] = await Promise.all([pluginsApi.list(), pluginsApi.diagnostics()]);
-      setPlugins(latest);
-      setPluginDiagnostics(diagnostics);
-      const label = action === 'enable' ? '已启用' : action === 'disable' ? '已停用' : action === 'uninstall' ? '已卸载' : '已重载';
-      toast.success(`${label}（${id} · ${r.state}）`);
-    } catch (err) {
-      const label = action === 'enable' ? '启用' : action === 'disable' ? '停用' : action === 'uninstall' ? '卸载' : '重载';
-      toast.error(`插件${label}失败：${err instanceof Error ? err.message : String(err)}`);
-    }
-  }, []);
-
-  const refreshProviders = useCallback(async () => {
-    try {
-      setProviders(await providersApi.list());
-      setModels(await modelsApi.list());
-    } catch (err) {
-      toast.error(`刷新 Provider 失败：${err instanceof Error ? err.message : String(err)}`);
-    }
-  }, []);
 
   /** 流式回复处理器（send 与断点续跑共用；文本增量经 rAF 合帧批量提交）
    *  实时路径刻意产出与 replayMessages() 完全相同的形状：开始办事的那几轮文本挪进
@@ -850,13 +654,6 @@ export default function App() {
     }
   }, [activeId]);
 
-  const refreshTraceStats = useCallback(() => {
-    void traceApi
-      .stats()
-      .then(setTraceStats)
-      .catch(() => undefined);
-  }, []);
-
   const setSettingsOpenWithRoute = useCallback((open: boolean) => {
     setSettingsOpen(open);
     if (open) {
@@ -882,25 +679,7 @@ export default function App() {
   const activity = runningTool ? toolActivityLabel(runningTool.name) : null;
 
   // 切到后台：新消息提醒（标题角标 + 轻响，回前台恢复）
-  const baseTitleRef = useRef(document.title);
-  const notifiedRef = useRef(false);
-  useEffect(() => {
-    if (streaming && document.hidden && !notifiedRef.current) {
-      document.title = `【新消息】${baseTitleRef.current}`;
-      notifiedRef.current = true;
-      dingOnce();
-    }
-  }, [streaming, messages.length]);
-  useEffect(() => {
-    const onVis = () => {
-      if (!document.hidden) {
-        document.title = baseTitleRef.current;
-        notifiedRef.current = false;
-      }
-    };
-    document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
-  }, []);
+  useBackgroundNotice(streaming, messages.length);
 
   // 拍一拍（双击头像）：前端彩蛋，不耗 LLM—— warmth 来自被回应的感觉
   const pushSystem = useCallback((content: string) => {
@@ -924,37 +703,7 @@ export default function App() {
   ];
 
   // ---- 插件贡献的标签页（声明式）：遍历 /api/nav 生成导航 ----
-  // 插件在 plugin.json 声明 nav 即在前端拥有自己的一页；插件停用/热重载中，
-  // 服务端不再列出它（navContributions 只列 started 插件）→ 标签自动消失，
-  // 正停留在该页时回落到会话页。前端不认识任何插件，新增插件页面无需改前端。
-  const [pluginNav, setPluginNav] = useState<PluginNavItem[]>([]);
-  // 是否已成功取过一次导航：只有成功过，才能把「列表里没有」解读为「插件真的下线了」。
-  // 否则瞬时失败（后端重启/热重载中）会把 activeTab 误判为失效而打回会话页。
-  const navLoaded = useRef(false);
-  const refreshNav = useCallback(() => {
-    navApi
-      .list()
-      .then((r) => {
-        navLoaded.current = true;
-        setPluginNav([...r.items].sort((a, b) => b.order - a.order));
-      })
-      // 失败时保留上一次已知的导航：宁可让标签短暂陈旧，也不能因一次失败把用户
-      // 从插件页踢回会话页（「插件页闪一下就没」的根因就是这里清空列表）
-      .catch(() => undefined);
-  }, []);
-  useEffect(() => {
-    refreshNav();
-  }, [refreshNav, plugins]);
-  useEffect(() => {
-    // 当前标签页的贡献者确实不在了（插件被停用/卸载）→ 回落到会话页，不留死页面。
-    // 必须等成功取过一次导航才判定，避免把「还没加载/取失败」误当「插件没了」。
-    if (!navLoaded.current) return;
-    if (typeof activeTab === 'string' && activeTab.startsWith('plugin:') && !pluginNav.some((n) => n.key === activeTab)) {
-      setActiveTab('chat');
-      writeViewLocation('chat', activeIdRef.current);
-    }
-  }, [pluginNav, activeTab]);
-  const activePluginNav = pluginNav.find((n) => n.key === activeTab) ?? null;
+  const { pluginNav, activePluginNav } = usePluginNav({ plugins, activeTab, activeIdRef, setActiveTab });
 
   const onTab = useCallback((t: MainTab) => {
     setActiveTab(t);
