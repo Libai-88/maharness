@@ -59,14 +59,18 @@ export function parallelToolSucceeded(aggregate: Pick<ParallelAggregate, 'status
   return aggregate.status !== 'failed';
 }
 
+/** 未执行任务的占位结果：results 与 tasks 按下标一一对应，正常不会走到 */
+function skippedResult(task: NormalizedParallelTask): ParallelTaskResult {
+  return { taskId: task.id, objective: task.objective, ok: false, error: '任务未执行', dependsOn: task.dependsOn };
+}
+
 /** 校验任务标识与依赖，返回按原顺序归一化的任务；失败时给出可直接修正的中文原因。 */
 export function normalizeParallelTasks(input: ParallelTaskSpec[]): { tasks?: NormalizedParallelTask[]; error?: string } {
   if (input.length < 2) return { error: '并行任务需要至少 2 个子任务（1 个请用 run_subagent）' };
   if (input.length > MAX_PARALLEL) return { error: `并行子任务最多 ${MAX_PARALLEL} 个（收到 ${input.length}）` };
   const tasks: NormalizedParallelTask[] = [];
   const ids = new Set<string>();
-  for (let index = 0; index < input.length; index++) {
-    const task = input[index]!;
+  for (const [index, task] of input.entries()) {
     const objective = String(task.objective ?? '').trim();
     if (!objective) return { error: `任务 ${index + 1} 缺少 objective` };
     if (objective.length > 800) return { error: `任务 ${index + 1} 的 objective 过长（≤800 字符）` };
@@ -276,16 +280,18 @@ export default {
           const waves = planParallelWaves(tasks);
           if (!waves) return { ok: false, error: '任务依赖存在环，无法调度' };
           if (tctx.delegate) {
+            const delegate = tctx.delegate;
             const byId = new Map<string, ParallelTaskResult>();
             const shares = splitBudget(tctx.remainingBudget, tasks.length);
             for (const wave of waves) {
               const results = await Promise.all(
                 wave.map(async (id) => {
-                  const task = tasks.find((candidate) => candidate.id === id)!;
+                  const task = tasks.find((candidate) => candidate.id === id);
+                  if (!task) return { taskId: id, objective: '', ok: false, error: '任务不存在', cost: 0 };
                   if (task.dependsOn.some((dependency) => !byId.get(dependency)?.ok))
                     return { taskId: id, objective: task.objective, ok: false, error: '依赖任务未成功', cost: 0 };
                   try {
-                    const result = await tctx.delegate!(
+                    const result = await delegate(
                       {
                         objective: composeDependencyContext(task, byId),
                         tools: task.tools === 'all' ? 'all' : 'read',
@@ -312,7 +318,7 @@ export default {
                 byId.set(result.taskId, result);
               });
             }
-            const aggregate = aggregateParallelResults(tasks.map((task) => byId.get(task.id)!));
+            const aggregate = aggregateParallelResults(tasks.map((t) => byId.get(t.id)).filter((r): r is ParallelTaskResult => Boolean(r)));
             const ok = parallelToolSucceeded(aggregate);
             return {
               ok,
@@ -553,7 +559,9 @@ export default {
 
           try {
             for (const wave of waves) {
-              const waveTasks = wave.map((id) => tasks.find((task) => task.id === id)!).filter(Boolean);
+              const waveTasks = wave
+                .map((id) => tasks.find((task) => task.id === id))
+                .filter((task): task is NormalizedParallelTask => Boolean(task));
               const settled = await Promise.all(
                 waveTasks.map(async (task) => {
                   try {
@@ -592,16 +600,7 @@ export default {
             releaseSlots();
           }
 
-          const completed = results.map(
-            (result, index) =>
-              result ?? {
-                taskId: tasks[index]!.id,
-                objective: tasks[index]!.objective,
-                ok: false,
-                error: '任务未执行',
-                dependsOn: tasks[index]!.dependsOn,
-              },
-          );
+          const completed = tasks.map((task, index) => results[index] ?? skippedResult(task));
           if (reservation)
             completed.forEach((result, index) => {
               reservation.settle(index, Number((result as { cost?: number }).cost ?? 0));

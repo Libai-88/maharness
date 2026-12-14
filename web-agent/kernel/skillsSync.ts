@@ -77,7 +77,7 @@ function parseComparator(raw: string): { op: '=' | '^' | '~' | '>=' | '<=' | '>'
     .replace(/^v/, '');
   const match = /^(>=|<=|>|<|\^|~|=)?\s*(\d+\.\d+\.\d+)$/.exec(text);
   if (!match) return null;
-  const version = parseSemver(match[2]!);
+  const version = parseSemver(match[2] ?? '');
   if (!version) return null;
   return { op: (match[1] as '=' | '^' | '~' | '>=' | '<=' | '>' | '<' | undefined) ?? '=', version };
 }
@@ -142,9 +142,18 @@ export function validateLockFile(lock: LockFile, opts: { publicKey?: string } = 
   }
   const names = Object.keys(lock.skills ?? {});
   const dependencies = new Map<string, Set<string>>();
-  for (const name of names) {
+  // 依赖校验只依赖 dep 与 range，两种写法（数组 / 对象）共用同一段判定
+  const checkDependency = (name: string, dep: string, range: string | undefined) => {
+    const required = lock.skills[dep];
+    if (!required) errors.push(`${name}: 依赖不存在 ${dep}`);
+    const version = required?.version;
+    if (range === undefined) return;
+    if (!isValidVersionRange(range)) errors.push(`${name}: 依赖 ${dep} 的版本范围非法: ${range}`);
+    else if (!version) errors.push(`${name}: 依赖 ${dep} 缺少 version，无法校验范围 ${range}`);
+    else if (!satisfiesVersionRange(version, range)) errors.push(`${name}: 依赖 ${dep}@${range} 不满足实际版本 ${version}`);
+  };
+  for (const [name, entry] of Object.entries(lock.skills ?? {})) {
     if (!/^[A-Za-z0-9._-]{1,64}$/.test(name)) errors.push(`技能名非法: ${name}`);
-    const entry = lock.skills[name]!;
     if (entry.version && !parseSemver(entry.version)) errors.push(`${name}: version 不是合法 semver: ${entry.version}`);
     const deps = new Set<string>();
     const requires = entry.requires;
@@ -154,25 +163,12 @@ export function validateLockFile(lock: LockFile, opts: { publicKey?: string } = 
         if (!text) continue;
         const at = text.lastIndexOf('@');
         const dep = at > 0 ? text.slice(0, at) : text;
-        const range = at > 0 ? text.slice(at + 1) : undefined;
-        if (!lock.skills[dep]) errors.push(`${name}: 依赖不存在 ${dep}`);
-        if (range !== undefined) {
-          if (!isValidVersionRange(range)) errors.push(`${name}: 依赖 ${dep} 的版本范围非法: ${range}`);
-          else if (!lock.skills[dep]?.version) errors.push(`${name}: 依赖 ${dep} 缺少 version，无法校验范围 ${range}`);
-          else if (!satisfiesVersionRange(lock.skills[dep]!.version!, range)) {
-            errors.push(`${name}: 依赖 ${dep}@${range} 不满足实际版本 ${lock.skills[dep]!.version}`);
-          }
-        }
+        checkDependency(name, dep, at > 0 ? text.slice(at + 1) : undefined);
         deps.add(dep);
       }
     } else if (requires && typeof requires === 'object') {
       for (const [dep, range] of Object.entries(requires)) {
-        if (!lock.skills[dep]) errors.push(`${name}: 依赖不存在 ${dep}`);
-        if (!isValidVersionRange(range)) errors.push(`${name}: 依赖 ${dep} 的版本范围非法: ${range}`);
-        else if (!lock.skills[dep]?.version) errors.push(`${name}: 依赖 ${dep} 缺少 version，无法校验范围 ${range}`);
-        else if (!satisfiesVersionRange(lock.skills[dep]!.version!, range)) {
-          errors.push(`${name}: 依赖 ${dep}@${range} 不满足实际版本 ${lock.skills[dep]!.version}`);
-        }
+        checkDependency(name, dep, range);
         deps.add(dep);
       }
     } else if (requires !== undefined) {
