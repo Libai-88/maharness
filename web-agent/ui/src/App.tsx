@@ -11,6 +11,7 @@ import { useBackgroundNotice } from './hooks/useBackgroundNotice';
 import { useBrandTheme } from './hooks/useBrandTheme';
 import { usePluginNav } from './hooks/usePluginNav';
 import { useSessionViewReset } from './hooks/useSessionViewReset';
+import { useAppHandlers } from './hooks/use-app-handlers';
 import { useStreamBuffer } from './hooks/use-stream-buffer';
 import { useAppDerived } from './hooks/use-app-derived';
 import { useTraceStats } from './hooks/useTraceStats';
@@ -382,31 +383,22 @@ export default function App() {
     };
   }, [activeId, focusMessageId]);
 
-  // 稳定引用回调：配合 memo 化的 Sidebar/TracePanel，流式渲染期间跳过无关子树 reconcile
-  const handleRoleReset = useCallback(async () => {
-    if (!activeId) return;
-    try {
-      await sessionApi.update(activeId, { role: '' });
-      await refreshSessionPage();
-      toast.success('会话已交回主代理');
-    } catch (err) {
-      toast.error(`移交失败：${err instanceof Error ? err.message : String(err)}`);
-    }
-  }, [activeId]);
+  // 稳定引用回调（应用级小回调已抽到 hooks/use-app-handlers.ts），流式渲染期间跳过无关子树 reconcile
+  const { handleRoleReset, setSettingsOpenWithRoute, toggleSettings, onTab, pushSystem, removeMessage } = useAppHandlers({
+    activeId,
+    activeIdRef,
+    settingsOpen,
+    setSettingsOpen,
+    setActiveTab,
+    setMessages,
+    refreshSessionPage,
+  });
 
-  const setSettingsOpenWithRoute = useCallback((open: boolean) => {
-    setSettingsOpen(open);
-    if (open) {
-      setActiveTab('chat');
-      writeViewLocation('settings', activeIdRef.current);
-    } else {
-      setActiveTab('chat');
-      writeViewLocation('chat', activeIdRef.current);
-    }
-  }, []);
-  const toggleSettings = useCallback(() => setSettingsOpenWithRoute(!settingsOpen), [setSettingsOpenWithRoute, settingsOpen]);
+  // 切到后台：新消息提醒（标题角标 + 轻响，回前台恢复）
+  useBackgroundNotice(streaming, messages.length);
 
-  const currentSession = sessions.find((s) => s.id === activeId);
+  // ---- 插件贡献的标签页（声明式）：遍历 /api/nav 生成导航 ----
+  const currentSession = sessions.find((row) => row.id === activeId);
   const { groupMembers, activity, modeLabel, modelLabel, modelTag, pluginRunning, providerAuthFailed, modeItems } = useAppDerived({
     messages,
     plugins,
@@ -415,27 +407,8 @@ export default function App() {
     currentSession,
     providers,
   });
-
-  // 切到后台：新消息提醒（标题角标 + 轻响，回前台恢复）
-  useBackgroundNotice(streaming, messages.length);
-
-  // 拍一拍（双击头像）：前端彩蛋，不耗 LLM—— warmth 来自被回应的感觉
-  const pushSystem = useCallback((content: string) => {
-    setMessages((prev) => [...prev, { id: `sys-${Date.now()}`, role: 'system', content, ts: Date.now() }]);
-  }, []);
-
-  // 气泡长按菜单「删除」：仅从当前视图移除（服务端记录保留，重进会话即还原）
-  const removeMessage = useCallback((id: string) => {
-    setMessages((prev) => prev.filter((m) => m.id !== id));
-  }, []);
-  // ---- 插件贡献的标签页（声明式）：遍历 /api/nav 生成导航 ----
   const { pluginNav, activePluginNav } = usePluginNav({ plugins, activeTab, activeIdRef, setActiveTab });
 
-  const onTab = useCallback((t: MainTab) => {
-    setActiveTab(t);
-    setSettingsOpen(false);
-    writeViewLocation(t, activeIdRef.current);
-  }, []);
   const { projectViewProps } = useProjectSelection({
     projects,
     projectId,
