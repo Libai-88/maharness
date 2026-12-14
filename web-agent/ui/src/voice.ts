@@ -8,7 +8,6 @@ import type { ToolStep } from './types';
 
 /** 对手方在界面中的显示名；模型身份由用户人设层定义。 */
 export const AGENT_NAME = 'maharness';
-export const AGENT_ID = 'maharness';
 
 /** 界面显示的版本号：值由构建期从 ui/package.json 注入（见 vite.config.ts 的 define 与
  *  src/global.d.ts）。此前这里是硬编码字面量、Sidebar 里还有第三处兜底字面量，而

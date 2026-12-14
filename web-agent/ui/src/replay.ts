@@ -17,7 +17,7 @@ import type { ChatMessage, Message } from './types';
 import { isSubagentTool, subagentLabel } from './types';
 
 /** tool_calls 的 arguments 是 JSON 字符串（模型生成，可能残缺）：解不出就原样带着走 */
-export function parseToolArgs(raw: string | undefined): unknown {
+function parseToolArgs(raw: string | undefined): unknown {
   if (!raw) return {};
   try {
     return JSON.parse(raw);

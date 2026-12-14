@@ -23,7 +23,7 @@ interface ResultEntry {
 const MAX_ENTRIES_PER_SESSION = 50; // LRU：每会话最多保留 50 条结果
 const MAX_SESSIONS = 20; // LRU：最多保留 20 个会话的结果存储（防会话数膨胀）
 
-export class ResultStore {
+class ResultStore {
   /** 会话级 LRU（M3）：Map 尾部 = 最近使用（delete+set 即刷新位置） */
   private sessions = new Map<string, Map<string, ResultEntry>>();
 

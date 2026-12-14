@@ -11,7 +11,6 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname } from 'node:path';
 import type { LLMMessage, Plugin, ProviderDef } from '../../kernel/plugin-api';
 import { resolveInSandbox, isDeniedReadPath } from '../../kernel/core-sdk/content';
-import { capabilityFor } from '../chat/provider';
 import { routeForCapability, capabilitySatisfied } from '../chat/routing';
 import type { RouteDecision } from '../chat/routing';
 
@@ -358,11 +357,3 @@ export default {
     );
   },
 } satisfies Plugin;
-
-/** 供 UI/统计展示：内存中最近登记过的图片（不含 base64） */
-export function recentImages(): { id: string; path: string; mime: string; bytes: number; at: number }[] {
-  return store.map((r) => ({ id: r.id, path: r.path, mime: r.mime, bytes: r.bytes, at: r.at }));
-}
-
-/** 未登记模型的能力兜底（供测试与自检引用） */
-export const _capabilityFor = capabilityFor;

@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui
 import { CalibrationCard } from './CalibrationCard';
 import { ScoreRow, gateLabels, statusLabels, verdictLabels } from './shared';
 
-export function ReviewFacts({ review }: { review: AIUserReview }) {
+function ReviewFacts({ review }: { review: AIUserReview }) {
   return (
     <div>
       <p className="mb-2 flex items-center gap-2 text-sm font-medium">
@@ -158,7 +158,7 @@ function ReviewHeader({ review }: { review: AIUserReview }) {
   );
 }
 
-export type ReviewResultProps = {
+type ReviewResultProps = {
   review: AIUserReview;
   audits: Parameters<typeof CalibrationCard>[0]['audits'];
   findings: ExperienceFinding[];

@@ -368,11 +368,6 @@ export function validateViewPayload(value: unknown): ViewValidation {
   return { ok: issues.length === 0, issues, warnings, stats };
 }
 
-/** 把问题压成一行，给 fallback 的标题用。 */
 export { isSafeOpenUrl, readStatePath } from './spec-values';
-
-export function firstIssueMessage(validation: ViewValidation): string {
-  return validation.issues[0]?.message ?? '视图不可用';
-}
 
 export type { ViewPayload, ViewSpec, ViewValue };

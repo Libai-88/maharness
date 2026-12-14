@@ -364,13 +364,6 @@ export function toolActivityLabel(name: string): string {
   }
 }
 
-/** 由任意字符串稳定生成色相（0-359）：会话/群成员涂鸦头像配色 */
-export function hueFrom(seed: string): number {
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) % 360;
-  return h;
-}
-
 export interface ToolStep {
   /** tool_call_id：start/result 精确配对（同名并发调用不串卡）。实时与重建两路共用。 */
   id?: string;
@@ -462,44 +455,6 @@ export interface TodoCard {
   order: number;
   createdAt: number;
   updatedAt: number;
-}
-
-/** workbench 插件：办公工作台 v2（嵌入式全量应用 + 文件桥联动） */
-export type WbRepeat = 'daily' | 'weekdays' | 'weekly';
-export type WbProjectStatus = 'active' | 'paused' | 'done';
-
-/** 旧类型保留（向后兼容 /state 端点面板；插件页面现由 PluginTabView + nav 声明渲染） */
-export interface WbTask {
-  id: string;
-  title: string;
-  notes?: string;
-  date: string;
-  time?: string;
-  done: boolean;
-  doneAt?: number;
-  projectId?: string;
-  repeat?: WbRepeat;
-  order: number;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface WbProject {
-  id: string;
-  name: string;
-  desc?: string;
-  color: string;
-  status: WbProjectStatus;
-  deadline?: string;
-  order: number;
-  createdAt: number;
-  updatedAt: number;
-}
-
-export interface WbState {
-  today: string;
-  tasks: WbTask[];
-  projects: WbProject[];
 }
 
 /** 文件桥状态（工作台联动状态条使用） */
