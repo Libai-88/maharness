@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '../../api';
-import { runsApi } from '../../run-api';
 import { materialApi, type Material, type MaterialRef } from '../../material-api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,9 +14,9 @@ import RunFiles from '../../components/RunFiles';
 import { Choice } from '../workbench/shared';
 import { EmptyHint } from '@/components/ui/empty';
 import ItemCard from './ItemCard';
-import AttemptCard from './AttemptCard';
 import { openSession, type Row } from './types';
 import { LegacyDialog, PreviewDialog } from './ItemDialogs';
+import ItemDetailDialog from './ItemDetailDialog';
 import { useItemsData, useItemsMutation } from './use-items';
 export default function PersonalItemsView({ overview = false }: { overview?: boolean }) {
   const { items, projects, error, loaded, load } = useItemsData();
@@ -403,66 +402,15 @@ export default function PersonalItemsView({ overview = false }: { overview?: boo
           )}
         </DialogContent>
       </Dialog>
-      <Dialog
-        open={!!selected}
-        onOpenChange={(open) => {
-          if (!open) setDetail(undefined);
-        }}
-      >
-        <DialogContent className="max-h-[90dvh] overflow-auto">
-          <DialogHeader>
-            <DialogTitle>{selected?.title ?? '事项详情'}</DialogTitle>
-          </DialogHeader>
-          {selected && (
-            <>
-              <p className="whitespace-pre-wrap">{selected.note}</p>
-              <div className="flex flex-wrap gap-2">
-                {selected.sourceSessionId && (
-                  <Button variant="outline" onClick={() => openSession(selected.sourceSessionId!)}>
-                    来源会话
-                  </Button>
-                )}
-                {selected.executionSessionId && (
-                  <Button variant="outline" onClick={() => openSession(selected.executionSessionId!)}>
-                    执行会话
-                  </Button>
-                )}
-              </div>
-              {selected.materials.map((ref) => (
-                <Button
-                  key={ref.id}
-                  variant="ghost"
-                  onClick={() =>
-                    void materialApi
-                      .get(ref.id)
-                      .then((material) => {
-                        if (material.version !== ref.version) throw new Error('来源版本已变化，请重新关联');
-                        setViewing(material);
-                      })
-                      .catch((e) => toast.error(String(e)))
-                  }
-                >
-                  {names[ref.id] ?? '查看资料'}
-                </Button>
-              ))}
-              {selected.attempts.map((attempt) => (
-                <AttemptCard
-                  key={attempt.runId}
-                  attempt={attempt}
-                  revision={selected.revision}
-                  busy={busy}
-                  onResume={() => void mutate(() => runsApi.resume(attempt.runId))}
-                  onNewAttempt={() => void execute(selected, true)}
-                  onCancel={() => void mutate(() => runsApi.cancel(attempt.runId))}
-                />
-              ))}
-              {selected.executionSessionId && (
-                <RunFiles sessionId={selected.executionSessionId} revision={selected.attempts[0]?.run?.updatedAt} onOpen={setViewing} />
-              )}
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+      <ItemDetailDialog
+        selected={selected}
+        busy={busy}
+        names={names}
+        mutate={mutate}
+        execute={execute}
+        onView={setViewing}
+        onClose={() => setDetail(undefined)}
+      />
       <LegacyDialog
         legacy={legacy}
         busy={busy}
