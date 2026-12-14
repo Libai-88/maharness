@@ -2,13 +2,14 @@ import { sessionApi, workspacesApi } from '../api';
 import { prepareInitialSession } from '../session-bootstrap';
 import { writeViewLocation } from '../app-shell';
 import { toast } from 'sonner';
+import type { Session } from '../types';
 
 interface Deps {
   projectId: string;
   settingsOpen: boolean;
   activeTab: string;
   loadCatalog: () => Promise<{ models: { provider: string; model: string }[] }>;
-  setSessions: (rows: never) => void;
+  setSessions: (rows: Session[]) => void;
   setSessionPage: (page: { nextCursor: string | null; hasMore: boolean }) => void;
   hydrateProjects: (workspaces: never, session: never) => void;
   switchSessionScope: (workspaceId: string) => unknown;
@@ -24,7 +25,7 @@ export async function bootstrap(deps: Deps) {
       workspacesApi.list().catch(() => []),
     ]);
     let rows = page.sessions;
-    deps.setSessions(rows as never);
+    deps.setSessions(rows);
     deps.setSessionPage({ nextCursor: page.nextCursor ?? null, hasMore: page.hasMore });
     const wanted = new URLSearchParams(location.search).get('session');
     const initial = await prepareInitialSession(rows, catalogData.models[0], wanted);
