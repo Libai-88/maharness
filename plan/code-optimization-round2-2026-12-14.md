@@ -387,3 +387,15 @@
 
 - 生产断言剩余集中在 `kernel/plugin-loader.ts`(5)、`ui/src/plugins/workbench/Workbench.tsx`(4)、`ui/src/plugins/todo/PersonalItemsView.tsx`(4)、`kernel/tool-discovery.ts`(4)、`core/mcp/admin/read-tools.ts`(4)。
 - 最大函数：`ui/src/App.tsx` 652 行、`PersonalItemsView.tsx` 596 行、`core/skills/index.ts` 530 行、`core/chat/agent.ts:run` 489 行 / 复杂度 96。
+
+
+## P1 前端拆分收口（PersonalItemsView 629 → 277 行）
+
+拆分为 types / ItemCard / ItemActions / AttemptCard / use-items / ItemDialogs / ItemDetailDialog / ItemEditDialog 八个文件，全部受复杂度门禁（文件 ≤400、函数 ≤60、复杂度 ≤15、导出 ≤12）约束，未加基线。
+
+关键卡点与处理：
+- ItemCard 首次抽取 73 行触发函数行数超标 → 再拆 ItemActions，并把编辑入口从 onPatch({__edit:true}) 改为独立 onEdit 回调。
+- ItemEditDialog 主函数 62 行超标 → 抽出 EditForm 组合。
+
+验证：ui:typecheck、check:complexity、check:quality 通过；UI 单测 14 文件 58 条全过；ui:build 成功。
+提交：3ac0f8d、80d25eb、ab6b103、463b946、a8770e1、04d737e（后两条因网络未推送）。
