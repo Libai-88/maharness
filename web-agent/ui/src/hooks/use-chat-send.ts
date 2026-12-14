@@ -27,7 +27,7 @@ interface ChatSendDeps {
   setStreaming: any;
   setPendingInference: any;
   setSel: any;
-  onApprovalFromStream: (payload: any) => void;
+  onApprovalFromStream: any;
   refreshSessionPage: any;
   abortRef: { current: AbortController | null };
   sessionApi: { list: () => Promise<any> };
