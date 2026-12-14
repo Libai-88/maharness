@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, subscribeEvents } from '../../api';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { api } from '../../api';
 import { runsApi } from '../../run-api';
 import { materialApi, type Material, type MaterialRef } from '../../material-api';
 import { Button } from '@/components/ui/button';
@@ -18,13 +18,11 @@ import { EmptyHint } from '@/components/ui/empty';
 import ItemCard from './ItemCard';
 import AttemptCard from './AttemptCard';
 import { openSession, type Row } from './types';
+import { useItemsData, useItemsMutation } from './use-items';
 export default function PersonalItemsView({ overview = false }: { overview?: boolean }) {
-  const [items, setItems] = useState<Row[]>([]),
-    [projects, setProjects] = useState<{ id: string; name: string }[]>([]),
-    [error, setError] = useState(''),
-    [loaded, setLoaded] = useState(false);
+  const { items, projects, error, loaded, load } = useItemsData();
+  const { busy, setBusy, mutate } = useItemsMutation(load);
   const [filter, setFilter] = useState('open'),
-    [busy, setBusy] = useState(false),
     [quick, setQuick] = useState('');
   const [editing, setEditing] = useState<Row>(),
     [detail, setDetail] = useState<string | undefined>(() => new URLSearchParams(location.search).get('item') ?? undefined),
@@ -51,49 +49,6 @@ export default function PersonalItemsView({ overview = false }: { overview?: boo
   }, [editing?.materials, detail, items]);
   const [workspacePath, setWorkspacePath] = useState('');
   const [legacy, setLegacy] = useState<{ id: string; title: string; status: string }[]>();
-  const load = useCallback(async () => {
-    try {
-      const value = await api<{ items: Row[]; projects: { id: string; name: string }[] }>('/api/items');
-      setItems(value.items);
-      setProjects(value.projects);
-      setError('');
-      setLoaded(true);
-    } catch (e) {
-      setError(String(e));
-    }
-  }, []);
-  useEffect(() => {
-    void load();
-    const stop = subscribeEvents((event) => {
-      if (event.type === 'items.updated') void load();
-    });
-    const timer = setInterval(() => {
-      if (!document.hidden) void load();
-    }, 5000);
-    const visible = () => {
-      if (!document.hidden) void load();
-    };
-    document.addEventListener('visibilitychange', visible);
-    return () => {
-      stop();
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', visible);
-    };
-  }, [load]);
-  async function mutate(fn: () => Promise<unknown>) {
-    if (busy) return false;
-    setBusy(true);
-    try {
-      await fn();
-      await load();
-      return true;
-    } catch (e) {
-      toast.error(String(e));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
   const patch = (item: Row, change: Record<string, unknown>) =>
     api(`/api/items/${encodeURIComponent(item.id)}`, { method: 'PATCH', body: JSON.stringify({ revision: item.revision, ...change }) });
   async function add(event: FormEvent) {
