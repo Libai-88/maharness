@@ -11,6 +11,7 @@ import {
   classifyTask,
   countMessageTokens,
   createToolCatalog,
+  DEFAULT_CONTEXT_TOKENS,
   describeModelInput,
   estimateTokens,
   isContextOverflowError,
@@ -170,6 +171,11 @@ export class AgentRunner {
   ) {
     this.pendingApprovals = approvals ?? globalApprovalBoard;
   }
+
+  /** 本轮有效上下文窗口：显式 RunOptions 优先，否则读取配置默认值。 */
+  private contextWindow(opts: RunOptions): number {
+    return opts.contextWindow ?? this.kernel.config.get<number>('context.maxTokens', DEFAULT_CONTEXT_TOKENS);
+  }
   /** 发布钩子事件（v3 中间件语义）：走 waterfall 派发——每个监听器收到 (e)，
    *  e.data 即钩子上下文（可改写 history/tools/scratchpad/blocked 等），
    *  返回 undefined 自动继续下个监听器，落到底层 final（现状无底层，纯串联）。
@@ -262,7 +268,7 @@ export class AgentRunner {
       ? createToolCatalog(
           availableTools.map(annotateToolDef),
           opts.restoredEnabledTools ?? [],
-          toolCatalogBudget(opts.contextWindow ?? this.kernel.config.get<number>('context.maxTokens', 60_000)),
+          toolCatalogBudget(this.contextWindow(opts)),
           opts.restoredReleasedTools,
         )
       : availableTools.map(annotateToolDef);
@@ -333,7 +339,7 @@ export class AgentRunner {
     const schemasForCall = finalTurn ? [] : schemas;
     const toolsForCall = finalTurn ? [] : llmCtx.tools;
     if (opts.runId) {
-      const window = opts.contextWindow ?? this.kernel.config.get<number>('context.maxTokens', 60_000);
+      const window = this.contextWindow(opts);
       const toolTokens = estimateTokens(JSON.stringify(schemas));
       const inputBudget = Math.max(0, window - modelOutputBudget(provider, model, window).limit);
       // freehand 只在硬窗口（含工具面）放不下时做一次 last-resort；预算内交给模型，
@@ -497,7 +503,7 @@ export class AgentRunner {
           try {
             const release = opts.modelCallsManaged ? undefined : await opts.acquireExecution?.(signal);
             try {
-              const window = opts.contextWindow ?? this.kernel.config.get<number>('context.maxTokens', 60_000);
+              const window = this.contextWindow(opts);
               const outputBudget = modelOutputBudget(activeProvider, chainModel, window);
               opts.onModelInput?.({
                 diagnostics: {
@@ -555,7 +561,7 @@ export class AgentRunner {
             if (!overflowCompacted && isContextOverflowError(err) && opts.compactFn) {
               overflowCompacted = true;
               try {
-                const window = opts.contextWindow ?? this.kernel.config.get<number>('context.maxTokens', 60_000);
+                const window = this.contextWindow(opts);
                 const compacted = await opts.compactFn(llmCtx.history, window, signal, (billed) => {
                   meter.input += billed.input;
                   meter.output += billed.output;
@@ -580,10 +586,7 @@ export class AgentRunner {
                 continue;
               } catch (compactError) {
                 if (signal?.aborted || isAbortError(compactError)) throw new TaskStoppedError('已停止');
-                const capacity = new ContextCapacityError(
-                  countMessageTokens(llmCtx.history, provider.tokenizer),
-                  opts.contextWindow ?? this.kernel.config.get<number>('context.maxTokens', 60_000),
-                );
+                const capacity = new ContextCapacityError(countMessageTokens(llmCtx.history, provider.tokenizer), this.contextWindow(opts));
                 (capacity as Error & { cause?: unknown }).cause = err;
                 throw capacity;
               }
@@ -900,7 +903,7 @@ export class AgentRunner {
         refreshToolCatalog(
           toolDefs,
           [...fresh, ...staticTools.filter((tool) => !fresh.some((item) => item.name === tool.name))].map(annotateToolDef),
-          toolCatalogBudget(opts.contextWindow ?? this.kernel.config.get<number>('context.maxTokens', 60_000)),
+          toolCatalogBudget(this.contextWindow(opts)),
         );
       }
       setModelCallTurn((opts.turnOffset ?? 0) + turn);

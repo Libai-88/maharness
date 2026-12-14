@@ -6,6 +6,7 @@ import type { Express } from 'express';
 import { existsSync } from 'node:fs';
 import { openInExplorer, type RouteDeps } from './shared';
 import { stopAllWarmups } from './warmup';
+import { DEFAULT_CONTEXT_TOKENS } from '../../kernel/config';
 
 export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
   const { kernel } = deps;
@@ -31,7 +32,7 @@ export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
     res.json({
       revision: (kernel.config as typeof kernel.config & { getPersistedRevision?: () => string }).getPersistedRevision?.() ?? 'unversioned',
       context: {
-        maxTokens: kernel.config.get<number>('context.maxTokens', 60000),
+        maxTokens: kernel.config.get<number>('context.maxTokens', DEFAULT_CONTEXT_TOKENS),
       },
       cache: {
         l1Threshold: kernel.config.get<number>('cache.l1Threshold', 0.58),
@@ -39,6 +40,7 @@ export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
         warmup: kernel.config.get<'off' | 'light' | 'auto'>('cache.warmup', 'auto'),
       },
       agent: {
+        maxTurns: kernel.config.get<number>('agent.maxTurns', 30),
         modelRouting: kernel.config.get<Record<string, string>>('agent.modelRouting', {}),
         fallbackProviders: kernel.config.get<string[]>('agent.fallbackProviders', []),
       },

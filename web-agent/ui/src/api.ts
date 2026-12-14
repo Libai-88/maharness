@@ -404,6 +404,7 @@ export interface RuntimeConfig {
   context: { maxTokens: number };
   cache: { l1Threshold: number; l2TtlMin: number };
   agent: {
+    maxTurns: number;
     fallbackProviders?: string[];
     modelRouting: Record<string, string>;
   };

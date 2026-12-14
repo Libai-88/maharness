@@ -4,6 +4,7 @@
 import type { Express } from 'express';
 import { tenantIdOf, type RouteDeps } from './shared';
 import { tenantStorageBytes } from '../tenant-quota';
+import { DEFAULT_CONTEXT_TOKENS } from '../../kernel/config';
 
 export function registerStatsRoutes(app: Express, deps: RouteDeps): void {
   const { kernel, store } = deps;
@@ -24,7 +25,7 @@ export function registerStatsRoutes(app: Express, deps: RouteDeps): void {
     const trace = kernel.trace.stats();
     const cache = kernel.cache.stats();
     const overview = store.statsOverview(tenantId);
-    const maxCtx = kernel.config.get<number>('context.maxTokens', 60000);
+    const maxCtx = kernel.config.get<number>('context.maxTokens', DEFAULT_CONTEXT_TOKENS);
     const rate = (hits: number, misses: number): { hits: number; misses: number; rate: number } => {
       const total = hits + misses;
       return { hits, misses, rate: total > 0 ? Math.round((hits / total) * 1000) / 10 : 0 };

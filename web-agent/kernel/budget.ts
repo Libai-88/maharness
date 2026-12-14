@@ -143,11 +143,6 @@ export class Budget {
   }
 }
 
-/** Compatibility helper: task labels never alter the configured reasoning allowance. */
-export function reasoningBudgetFor(_taskType: string, base: number): number {
-  return base;
-}
-
 /** 任务类型分类：按最后 user 消息的关键词（harness 视角的任务画像） */
 export function classifyTask(userText: string): string {
   const t = userText.slice(0, 80);

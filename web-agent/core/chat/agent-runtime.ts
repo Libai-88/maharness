@@ -15,6 +15,7 @@ export {
 export {
   callModel,
   countMessageTokens,
+  DEFAULT_CONTEXT_TOKENS,
   estimateTokens,
   modelOutputBudget,
   setModelCallTurn,

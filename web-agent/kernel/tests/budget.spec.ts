@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Budget, classifyTask, reasoningBudgetFor, reserveBudget } from '../budget';
+import { Budget, classifyTask, reserveBudget } from '../budget';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'mh-budget-'));
 
@@ -20,9 +20,8 @@ describe('委派次数与模型方法独立', () => {
     }
     assert.equal(budget.subagentQuota().allowed, true);
   });
-  test('画像分类不改变模型预算', () => {
+  test('画像分类稳定', () => {
     assert.equal(classifyTask('代码 bug'), '代码');
-    for (const type of ['代码', '问答', '其他']) assert.equal(reasoningBudgetFor(type, 800), 800);
   });
 });
 

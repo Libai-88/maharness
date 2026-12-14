@@ -12,14 +12,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  isDeniedReadPath,
-  isProtectedWritePath,
-  isApprovalRequiredWritePath,
-  sensitiveTarget,
-  resolveInSandbox,
-  resetCoreEditGuard,
-} from '../sandbox';
+import { classifyPath, isDeniedReadPath, isProtectedWritePath, resolveInSandbox, resetCoreEditGuard } from '../sandbox';
 
 /** 造一个「沙箱根 ≠ 项目根」的真实部署形态 */
 function makeRoots() {
@@ -80,37 +73,29 @@ describe('A2：写侧敏感门（此前完全没有写侧名单）', () => {
   });
 
   test('.env 与 data/ 属「需批准」而非硬拒（用户仍可显式授权）', () => {
-    assert.equal(
-      isApprovalRequiredWritePath(abs('maharness/web-agent/.env'), { sandboxRoot: r.sandboxRoot, projectRoot: r.projectRoot }),
-      true,
-    );
-    assert.equal(
-      isApprovalRequiredWritePath(abs('maharness/web-agent/data/rules.json'), { sandboxRoot: r.sandboxRoot, projectRoot: r.projectRoot }),
-      true,
-    );
-    assert.equal(isApprovalRequiredWritePath(abs('notes.md'), { sandboxRoot: r.sandboxRoot, projectRoot: r.projectRoot }), false);
+    const bases = { sandboxRoot: r.sandboxRoot, projectRoot: r.projectRoot };
+    assert.equal(classifyPath(abs('maharness/web-agent/.env'), bases).write, 'approval');
+    assert.equal(classifyPath(abs('maharness/web-agent/data/rules.json'), bases).write, 'approval');
+    assert.equal(classifyPath(abs('notes.md'), bases).write, 'allow');
     // 保护区不算「可批准的敏感写」——它是硬拒
-    assert.equal(
-      isApprovalRequiredWritePath(abs('maharness/web-agent/kernel/index.ts'), { sandboxRoot: r.sandboxRoot, projectRoot: r.projectRoot }),
-      false,
-    );
+    assert.equal(classifyPath(abs('maharness/web-agent/kernel/index.ts'), bases).write, 'protect');
   });
 
-  test('sensitiveTarget 给出可读原因（审批卡要说明为什么拦）', () => {
-    const t = sensitiveTarget(abs('maharness/web-agent/data/agent.db'), { sandboxRoot: r.sandboxRoot, projectRoot: r.projectRoot });
-    assert.equal(t.hit, true);
-    assert.match(t.reason, /data/);
+  test('classifyPath 给出可读原因（审批卡要说明为什么拦）', () => {
+    const policy = classifyPath(abs('maharness/web-agent/data/agent.db'), { sandboxRoot: r.sandboxRoot, projectRoot: r.projectRoot });
+    assert.equal(policy.hit, true);
+    assert.match(policy.reason, /data/);
   });
 
   test('config.json 与项目规则文件写入需批准，仍可读', () => {
     const bases = { sandboxRoot: r.sandboxRoot, projectRoot: r.projectRoot };
     for (const path of ['config.json', 'AGENTS.md', '.maharness/rules/team.md']) {
       const file = abs(`maharness/web-agent/${path}`);
-      assert.equal(isApprovalRequiredWritePath(file, bases), true, path);
+      assert.equal(classifyPath(file, bases).write, 'approval', path);
       assert.equal(isDeniedReadPath(file, r.sandboxRoot, r.projectRoot), false, `${path} 不应被读拒`);
       assert.equal(isProtectedWritePath(file, r.sandboxRoot, r.projectRoot), false, `${path} 不是硬拒`);
     }
-    const config = sensitiveTarget(abs('maharness/web-agent/config.json'), bases);
+    const config = classifyPath(abs('maharness/web-agent/config.json'), bases);
     assert.equal(config.hit, true);
     assert.match(config.reason, /config\.json/);
   });

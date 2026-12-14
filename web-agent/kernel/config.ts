@@ -16,6 +16,8 @@ import { join } from 'node:path';
 import { EventBus } from './bus';
 import { atomicWriteFileSync, ConcurrentWriteError, fileRevisionSync } from './atomic-file';
 
+export { DEFAULT_CONTEXT_TOKENS } from './tokens';
+
 /** 防抖落盘间隔（毫秒）：一次 PATCH 会写多个键，合并成一次磁盘写 */
 const PERSIST_DEBOUNCE_MS = 200;
 

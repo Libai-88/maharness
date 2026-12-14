@@ -90,6 +90,13 @@ describe('provider circuit breaker config', () => {
     ]);
   });
 
+  test('GET exposes agent.maxTurns and PATCH persists the bounded value', () => {
+    const routes = setup();
+    assert.equal((invoke(routes.get).result as { agent: { maxTurns: number } }).agent.maxTurns, 30);
+    assert.equal(invoke(routes.patch, { agent: { maxTurns: 80 } }).status, 200);
+    assert.deepEqual(routes.writes, [['agent.maxTurns', 80]]);
+  });
+
   test('rejects non-finite and fractional values without persisting provider settings', () => {
     for (const value of [Number.NaN, Number.POSITIVE_INFINITY, 'invalid', 1.5]) {
       const routes = setup();

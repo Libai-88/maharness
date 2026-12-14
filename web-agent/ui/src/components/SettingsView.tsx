@@ -97,9 +97,10 @@ function ContextSection() {
     }
   };
 
-  // E3：后端各消费点的默认值统一是 60000（agent.ts / chat.ts / config.ts / stats.ts），
-  // 此前这里的 30000 兜底与代码与 README 旧文案互相矛盾，三处对齐到 60000。
+  // E3：后端默认值由 kernel/config.ts 的 DEFAULT_CONTEXT_TOKENS 单点提供；
+  // UI 保留 60000 兜底，避免首屏 stats/config 未返回时闪成旧值。
   const maxTokens = cfg?.context.maxTokens ?? stats?.context.maxTokens ?? 60000;
+  const maxTurns = cfg?.agent.maxTurns ?? 30;
   const truncations = stats?.overview.truncations ?? 0;
   // E1：兜底优先用后端真实生效阈值（statsApi 已带出），其次 0.58（代码默认）——
   // 此前兜底 0.85 恰是缓存体系设计文档实测否决的值（中文同义改写 0.85 永不命中）。
@@ -113,8 +114,8 @@ function ContextSection() {
       {!cfg && !error && <Skeleton className="h-32" />}
       <Card>
         <CardHeader>
-          <CardTitle>输入容量</CardTitle>
-          <CardDescription>控制每轮对话可使用的历史消息量。</CardDescription>
+          <CardTitle>输入与执行上限</CardTitle>
+          <CardDescription>控制每轮对话可使用的历史消息量与单次任务的模型轮数。</CardDescription>
         </CardHeader>
         <CardContent>
           <FieldGroup>
@@ -134,6 +135,27 @@ function ContextSection() {
                 onBlur={(e) => {
                   const v = Number(e.target.value);
                   if (v && v !== maxTokens) void patch({ context: { maxTokens: v } }, `maxTokens → ${v}`);
+                }}
+              />
+            </Field>
+            <Field orientation="responsive">
+              <FieldContent>
+                <FieldLabel htmlFor="agent-max-turns">agent.maxTurns</FieldLabel>
+                <FieldDescription>单次任务最多推进的模型轮数，超限后保留断点可继续；范围 1–200。</FieldDescription>
+              </FieldContent>
+              <Input
+                id="agent-max-turns"
+                className="@md/field-group:w-36"
+                type="number"
+                min={1}
+                max={200}
+                key={maxTurns}
+                defaultValue={maxTurns}
+                disabled={!cfg || saving}
+                onBlur={(e) => {
+                  const v = Number(e.target.value);
+                  if (Number.isInteger(v) && v >= 1 && v <= 200 && v !== maxTurns)
+                    void patch({ agent: { maxTurns: v } }, `maxTurns → ${v}`);
                 }}
               />
             </Field>
@@ -157,7 +179,9 @@ function ContextSection() {
             <Field orientation="horizontal">
               <FieldContent>
                 <FieldTitle>L1 · 相似答案缓存</FieldTitle>
-                <FieldDescription>运行时始终可用；是否参与对话由 cache.semanticAnswers 控制（默认关闭）。</FieldDescription>
+                <FieldDescription>
+                  运行时始终可用；文件高级配置 cache.semanticAnswers 控制是否参与对话（默认关闭，本页不提供开关）。
+                </FieldDescription>
               </FieldContent>
               <Badge variant="outline">{stats?.cache.l1Enabled ? '可用' : '不可用'}</Badge>
             </Field>

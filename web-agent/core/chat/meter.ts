@@ -5,7 +5,7 @@
  * 由 A/B 决定是否默认开启。只给数字，不给「该收尾了」这类建议。
  */
 import type { LLMMessage, ProviderDef } from '../../kernel/plugin-api';
-import { countMessageTokens, estimateTokens } from '../../kernel/core-sdk/model';
+import { countMessageTokens, DEFAULT_CONTEXT_TOKENS, estimateTokens } from '../../kernel/core-sdk/model';
 
 export type MeterState = {
   turn: number;
@@ -28,7 +28,7 @@ const duration = (ms: number) => `${Math.floor(ms / 60_000)}m${String(Math.floor
 
 export function meterMessage(state: MeterState, kernel: ConfigSource, force?: boolean): LLMMessage | null {
   if (!(force ?? kernel.config.get<boolean>('agent.meter', false))) return null;
-  const window = kernel.config.get<number>('context.maxTokens', 60_000);
+  const window = kernel.config.get<number>('context.maxTokens', DEFAULT_CONTEXT_TOKENS);
   const contextTokens = countMessageTokens(state.history, state.provider.tokenizer) + estimateTokens(JSON.stringify(state.schemas));
   const parts = [
     `第 ${state.turn + (state.turnOffset ?? 0)}/${state.maxTurns + (state.turnOffset ?? 0)} 轮`,

@@ -174,12 +174,6 @@ export function classifyPath(absPath: string, bases: SandboxBases): PathPolicy {
   return { hit: false, reason: '', readDenied: false, write: 'allow' };
 }
 
-/** 兼容旧调用：只暴露是否命中与原因，具体动作由调用方决定。 */
-export function sensitiveTarget(absPath: string, bases: SandboxBases): { hit: boolean; reason: string } {
-  const policy = classifyPath(absPath, bases);
-  return { hit: policy.hit, reason: policy.reason };
-}
-
 let allowCoreEditCache: boolean | null = null;
 
 /** kernel/ 与 core/chat/ 为 agent 运行时核心：写/删一律拒绝（自我接管防护）。
@@ -188,13 +182,6 @@ export function isProtectedWritePath(absPath: string, sandboxRoot: string, proje
   if (allowCoreEditCache === null) allowCoreEditCache = process.env.AGENT_ALLOW_CORE_EDIT === '1';
   if (allowEnvironmentOverride && allowCoreEditCache) return false;
   return classifyPath(absPath, basesOf(sandboxRoot, projectRoot)).write === 'protect';
-}
-
-/** 高危写目标（可写但必须用户批准）：`.env`、`data/**`、`config.json` 与项目规则文件。
- *  A2 修复：读侧早有黑名单、写侧什么都没有，于是 `write_file('…/.env')` 默认免审批
- *  就能改写密钥文件与策略规则文件（后者可注入 allow 规则旁路审批门）。 */
-export function isApprovalRequiredWritePath(absPath: string, bases: SandboxBases): boolean {
-  return classifyPath(absPath, bases).write === 'approval';
 }
 
 /** 重置 `AGENT_ALLOW_CORE_EDIT` 的一次性缓存（B10：该开关在进程首次判定后即固化，
