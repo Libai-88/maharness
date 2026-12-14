@@ -68,6 +68,16 @@
           }
         }
       }
+    },
+    {
+      // 这两个文件承担文档/框架改动的高风险路径，非空断言已全部换成显式判空；
+      // 提为 error 防止回潮（其余文件仍是 warn，按批次逐条清理）。
+      "includes": ["core/document/formats.ts", "server/framework-changes.ts"],
+      "linter": {
+        "rules": {
+          "style": { "noNonNullAssertion": "error" }
+        }
+      }
     }
   ],
   "css": { "parser": { "tailwindDirectives": true } }

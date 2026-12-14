@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import JSZip from 'jszip';
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 import type { DocumentBlock, DocumentContent } from '../../kernel/core-sdk/content';
+import { csvRows, toCsv } from './csv';
 
 const MAX_BYTES = 20 * 1024 * 1024;
 const XML_LIMIT = 20 * 1024 * 1024;
@@ -73,6 +74,20 @@ async function part(zip: JSZip, path: string) {
 function protectedPackage(zip: JSZip) {
   return Object.keys(zip.files).some((name) => /_xmlsignatures|vbaProject|encryption/i.test(name));
 }
+async function loadBook(bytes: Buffer) {
+  const { default: ExcelJS } = await import('exceljs');
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(bytes as never);
+  return book;
+}
+/** 首次定点修改前补一个 calcPr，让 Office 打开时按新值重算 */
+function appendCalcPr(doc: XmlDoc): XmlElement {
+  const root = doc.documentElement;
+  if (!root) throw new Error('工作簿结构损坏');
+  const calc = doc.createElementNS(root.namespaceURI, 'calcPr');
+  root.appendChild(calc);
+  return calc;
+}
 function paragraphs(doc: XmlDoc, format: string) {
   if (format === 'docx') return elements(doc, 'p');
   // Each ordinary text shape / table cell is an independently editable block.
@@ -86,39 +101,6 @@ function block(
   extra: Partial<DocumentBlock['anchor']> = {},
 ): DocumentBlock {
   return { id, type, text, anchor: { version, blockId: id, ...extra } };
-}
-function csvRows(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [],
-    value = '',
-    quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === '"') {
-      if (quoted && text[i + 1] === '"') {
-        value += '"';
-        i++;
-      } else quoted = !quoted;
-    } else if (!quoted && (c === ',' || c === '\n' || c === '\r')) {
-      row.push(value);
-      value = '';
-      if (c !== ',') {
-        rows.push(row);
-        row = [];
-        if (c === '\r' && text[i + 1] === '\n') i++;
-      }
-    } else value += c;
-    if (rows.length > 100_000) throw new Error('CSV 行数超限');
-  }
-  if (quoted) throw new Error('CSV 引号未闭合');
-  if (value || row.length) {
-    row.push(value);
-    rows.push(row);
-  }
-  return rows;
-}
-function toCsv(rows: (string | number | boolean | null)[][]) {
-  return '\ufeff' + rows.map((row) => row.map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(',')).join('\r\n');
 }
 
 export async function readContent(
@@ -156,9 +138,7 @@ export async function readContent(
       });
       warnings.push('内容预览，不代表原始分页或完整版式');
     } else if (format === 'xlsx') {
-      const { default: ExcelJS } = await import('exceljs');
-      const book = new ExcelJS.Workbook();
-      await book.xlsx.load(bytes as never);
+      const book = await loadBook(bytes);
       let cells = 0;
       for (const sheet of book.worksheets) {
         sheet.eachRow((row) => {
@@ -183,8 +163,7 @@ export async function readContent(
         if (!/^slides\/slide\d+\.xml$/.test(target)) throw new Error('不支持的幻灯片关系');
         return `ppt/${target}`;
       });
-      for (let i = 0; i < slides.length; i++) {
-        const name = slides[i]!;
+      for (const [i, name] of slides.entries()) {
         const doc = await part(zip, name);
         paragraphs(doc, format).forEach((node, index) => {
           blocks.push(
@@ -278,7 +257,7 @@ export async function readContent(
     const text = value.text.slice(0, 40_000 - chars);
     chars += text.length;
     let truncated = text.length < value.text.length;
-    const rows: string[][] | undefined = value.rows ? [] : undefined;
+    const rows: string[][] = [];
     if (value.rows)
       for (const row of value.rows.slice(0, 200)) {
         if (chars >= 40_000) {
@@ -294,11 +273,11 @@ export async function readContent(
           if (chars >= 40_000) break;
         }
         truncated ||= cells.length < row.length;
-        rows!.push(cells);
+        rows.push(cells);
       }
-    truncated ||= Boolean(value.rows && rows!.length < value.rows.length);
+    truncated ||= Boolean(value.rows && rows.length < value.rows.length);
     if (truncated) warnings.push(`内容块 ${value.id} 超过预览上限，已截断；定点修改前须缩小目标`);
-    selected.push({ ...value, text, ...(rows ? { rows } : {}) });
+    selected.push({ ...value, text, ...(value.rows ? { rows } : {}) });
   }
   const next = offset + selected.length;
   return {
@@ -461,46 +440,46 @@ export async function patchContent(bytes: Buffer, format: string, version: strin
   if (!['docx', 'xlsx', 'pptx'].includes(format)) throw new Error('此格式不支持定点修改');
   const zip = await packageOf(bytes);
   if (protectedPackage(zip)) throw new Error('宏或数字签名文件禁止编辑');
-  let spreadsheet: import('exceljs').Workbook | undefined;
-  if (format === 'xlsx') {
-    const { default: ExcelJS } = await import('exceljs');
-    spreadsheet = new ExcelJS.Workbook();
-    await spreadsheet.xlsx.load(bytes as never);
-  }
+  const sheetBook = format === 'xlsx' ? await loadBook(bytes) : null;
   const changed = new Map<string, XmlDoc>();
   const get = async (name: string) => {
-    if (!changed.has(name)) changed.set(name, await part(zip, name));
-    return changed.get(name)!;
+    const cached = changed.get(name);
+    if (cached) return cached;
+    const doc = await part(zip, name);
+    changed.set(name, doc);
+    return doc;
   };
   for (const patch of patches) {
-    if (format === 'xlsx') {
+    if (sheetBook) {
       const match = /^(\d+)!([A-Z]{1,3}[1-9]\d{0,6})$/.exec(patch.blockId);
       if (!match) throw new Error('无效单元格定位');
+      const [, sheetId, cellRef] = match;
       const book = await part(zip, 'xl/workbook.xml');
-      const sheet = elements(book, 'sheet').find((node) => node.getAttribute('sheetId') === match[1]);
+      const sheet = elements(book, 'sheet').find((node) => node.getAttribute('sheetId') === sheetId);
       const rels = await part(zip, 'xl/_rels/workbook.xml.rels');
       const rel = elements(rels, 'Relationship').find((node) => node.getAttribute('Id') === sheet?.getAttribute('r:id'));
       const target = (rel?.getAttribute('Target') ?? '').replace(/^\/?xl\//, '');
       if (!/^worksheets\/sheet\d+\.xml$/.test(target)) throw new Error('不支持的工作表关系');
       const doc = await get(`xl/${target}`);
-      const cell = elements(doc, 'c').find((node) => node.getAttribute('r') === match[2]);
+      const cell = elements(doc, 'c').find((node) => node.getAttribute('r') === cellRef);
       if (!cell || elements(cell, 'f').length) throw new Error('仅支持修改现有普通单元格');
       if (
         elements(doc, 'mergeCell').some((node) => {
           const range = node.getAttribute('ref')?.split(':');
           if (!range?.[1]) return false;
           const address = (value: string) => {
-            const m = /^([A-Z]+)(\d+)$/.exec(value)!;
-            return [m[1]!.split('').reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0), Number(m[2])];
+            const m = /^([A-Z]+)(\d+)$/.exec(value);
+            if (!m) throw new Error('无效单元格地址');
+            return [m[1].split('').reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0), Number(m[2])];
           };
-          const p = address(match[2]!),
-            a = address(range[0]!),
+          const p = address(cellRef),
+            a = address(range[0]),
             b = address(range[1]);
-          return p[0]! >= a[0]! && p[0]! <= b[0]! && p[1]! >= a[1]! && p[1]! <= b[1]!;
+          return p[0] >= a[0] && p[0] <= b[0] && p[1] >= a[1] && p[1] <= b[1];
         })
       )
         throw new Error('合并单元格不支持定点修改');
-      const original = spreadsheet!.getWorksheet(Number(match[1]))?.getCell(match[2]!);
+      const original = sheetBook.getWorksheet(Number(sheetId))?.getCell(cellRef);
       if (!original || (typeof original.value === 'object' && original.value !== null && !(original.value instanceof Date)))
         throw new Error('富文本和链接单元格不支持定点修改，请创建结果表格');
       const current = original.text;
@@ -512,14 +491,14 @@ export async function patchContent(bytes: Buffer, format: string, version: strin
           !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)?$/.test(patch.text) ||
           !Number.isFinite(date.getTime()) ||
           date.toISOString().slice(0, 10) !== patch.text.slice(0, 10) ||
-          date.getUTCFullYear() < (spreadsheet!.properties.date1904 ? 1904 : 1900)
+          date.getUTCFullYear() < (sheetBook.properties.date1904 ? 1904 : 1900)
         )
           throw new Error('日期新值必须是有效的 YYYY-MM-DD 或 UTC ISO 时间');
         dateSerial =
-          date.getTime() / 86_400_000 + 25569 - (spreadsheet!.properties.date1904 ? 1462 : date.getTime() < Date.UTC(1900, 2, 1) ? 1 : 0);
+          date.getTime() / 86_400_000 + 25569 - (sheetBook.properties.date1904 ? 1462 : date.getTime() < Date.UTC(1900, 2, 1) ? 1 : 0);
       }
       while (cell.firstChild) cell.removeChild(cell.firstChild);
-      const ns = cell.namespaceURI!;
+      const ns = cell.namespaceURI;
       const numeric = typeof original.value === 'number' && /^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(patch.text);
       if (dateSerial !== undefined) {
         cell.removeAttribute('t');
@@ -546,17 +525,14 @@ export async function patchContent(bytes: Buffer, format: string, version: strin
         cell.appendChild(is);
       }
       const workbook = await get('xl/workbook.xml');
-      let calc = elements(workbook, 'calcPr')[0];
-      if (!calc) {
-        calc = workbook.createElementNS(workbook.documentElement!.namespaceURI, 'calcPr');
-        workbook.documentElement!.appendChild(calc);
-      }
+      const calc = elements(workbook, 'calcPr')[0] ?? appendCalcPr(workbook);
       calc.setAttribute('fullCalcOnLoad', '1');
       calc.setAttribute('forceFullCalc', '1');
     } else {
       const match = /^(word\/document\.xml|ppt\/slides\/slide\d+\.xml)#(\d+)$/.exec(patch.blockId);
-      if (!match || (format === 'docx') !== match[1]!.startsWith('word/')) throw new Error('无效内容定位');
-      const doc = await get(match[1]!);
+      const name = match?.[1];
+      if (!name || (format === 'docx') !== name.startsWith('word/')) throw new Error('无效内容定位');
+      const doc = await get(name);
       const node = paragraphs(doc, format)[Number(match[2])];
       if (!node) throw new Error('目标不存在');
       replaceText(node, patch.expected, patch.text, format);

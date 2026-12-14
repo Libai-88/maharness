@@ -56,6 +56,15 @@ export class FrameworkChanges {
   private initialization?: Promise<void>;
   private busy = new Set<string>();
   constructor(private readonly project: string) {}
+  /** init() 之后才有值；未初始化就访问是编程错误，直接抛而不是让 undefined 往下游走 */
+  private get gitRoot(): string {
+    if (!this.root) throw new Error('框架修改隔离副本尚未初始化');
+    return this.root;
+  }
+  private get store(): string {
+    if (!this.management) throw new Error('框架修改隔离副本尚未初始化');
+    return this.management;
+  }
   private async init() {
     this.initialization ??= (async () => {
       const root = resolve((await this.git(this.project, ['rev-parse', '--show-toplevel'])).trim());
@@ -86,13 +95,13 @@ export class FrameworkChanges {
     return (await execute('git', ['-c', 'core.quotepath=false', ...args], { cwd, windowsHide: true, maxBuffer: 32 * 1024 * 1024 })).stdout;
   }
   private save(change: FrameworkChange) {
-    writeFileSync(join(this.management!, change.id, 'record.json'), JSON.stringify(change), 'utf8');
+    writeFileSync(join(this.store, change.id, 'record.json'), JSON.stringify(change), 'utf8');
   }
   async list(tenant: string) {
     await this.init();
-    return readdirSync(this.management!).flatMap((id) => {
+    return readdirSync(this.store).flatMap((id) => {
       try {
-        const record = JSON.parse(readFileSync(join(this.management!, id, 'record.json'), 'utf8')) as FrameworkChange;
+        const record = JSON.parse(readFileSync(join(this.store, id, 'record.json'), 'utf8')) as FrameworkChange;
         return record.tenantId === tenant ? [record] : [];
       } catch {
         return [];
@@ -102,18 +111,18 @@ export class FrameworkChanges {
   async get(id: string, tenant: string) {
     await this.init();
     if (!/^[\da-f-]{36}$/.test(id)) throw new Error('修改记录不存在');
-    const record = JSON.parse(readFileSync(join(this.management!, id, 'record.json'), 'utf8')) as FrameworkChange;
+    const record = JSON.parse(readFileSync(join(this.store, id, 'record.json'), 'utf8')) as FrameworkChange;
     if (record.tenantId !== tenant) throw new Error('修改记录不存在');
     return record;
   }
   async create(tenant: string): Promise<FrameworkChange> {
     await this.init();
     const id = randomUUID();
-    const folder = join(this.management!, id);
+    const folder = join(this.store, id);
     const copy = join(folder, 'worktree');
     mkdirSync(folder, { recursive: true });
     try {
-      await this.git(this.root!, ['worktree', 'add', '--detach', copy, 'HEAD']);
+      await this.git(this.gitRoot, ['worktree', 'add', '--detach', copy, 'HEAD']);
       // A tracked credential must also be absent from the checked-out HEAD.
       for (const path of (await this.git(copy, ['ls-files', '-z'])).split('\0').filter((path) => path && forbidden(path))) {
         const target = resolve(copy, path);
@@ -123,18 +132,18 @@ export class FrameworkChanges {
       }
       const paths = [
         ...new Set(
-          (await this.git(this.root!, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']))
+          (await this.git(this.gitRoot, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']))
             .split('\0')
             .filter((path) => path && !forbidden(path)),
         ),
       ];
-      const baseline = paths.map((path) => state(this.root!, path));
+      const baseline = paths.map((path) => state(this.gitRoot, path));
       for (const item of baseline) {
         const target = safeFile(copy, item.path);
         if (item.hash === null) {
           if (existsSync(target)) unlinkSync(target);
         } else {
-          const content = readFileSync(safeFile(this.root!, item.path));
+          const content = readFileSync(safeFile(this.gitRoot, item.path));
           mkdirSync(dirname(target), { recursive: true });
           writeFileSync(target, content);
           const before = safeFile(join(folder, 'baseline'), item.path);
@@ -145,8 +154,8 @@ export class FrameworkChanges {
       const record: FrameworkChange = {
         id,
         tenantId: tenant,
-        source: this.root!,
-        workspace: join(copy, relative(this.root!, this.project)),
+        source: this.gitRoot,
+        workspace: join(copy, relative(this.gitRoot, this.project)),
         baseline,
         createdAt: Date.now(),
         state: 'editing',
@@ -154,7 +163,7 @@ export class FrameworkChanges {
       this.save(record);
       return record;
     } catch (error) {
-      await this.git(this.root!, ['worktree', 'remove', '--force', copy]).catch(() => undefined);
+      await this.git(this.gitRoot, ['worktree', 'remove', '--force', copy]).catch(() => undefined);
       throw error;
     }
   }
@@ -164,7 +173,7 @@ export class FrameworkChanges {
   private async reviewUnlocked(id: string, tenant: string): Promise<FrameworkChange> {
     const record = await this.get(id, tenant);
     if (record.state === 'adopted') return record;
-    const copy = resolve(record.workspace, relative(this.project, this.root!));
+    const copy = resolve(record.workspace, relative(this.project, this.gitRoot));
     const paths = [
       ...new Set([
         ...record.baseline.map((file) => file.path),
@@ -174,7 +183,7 @@ export class FrameworkChanges {
     const original = new Map(record.baseline.map((file) => [file.path, file.hash]));
     const files = paths.map((path) => state(copy, path)).filter((file) => file.hash !== (original.get(file.path) ?? null));
     const digest = hash(Buffer.from(JSON.stringify(files)));
-    const snapshot = join(this.management!, id, 'review', digest);
+    const snapshot = join(this.store, id, 'review', digest);
     mkdirSync(snapshot, { recursive: true });
     const diff: string[] = [];
     for (const file of files) {
@@ -184,9 +193,9 @@ export class FrameworkChanges {
         writeFileSync(target, readFileSync(safeFile(copy, file.path)));
       }
       // Diff against the recorded baseline, including pre-existing uncommitted edits.
-      const empty = join(this.management!, id, 'empty');
+      const empty = join(this.store, id, 'empty');
       writeFileSync(empty, '');
-      const before = original.get(file.path) ? safeFile(join(this.management!, id, 'baseline'), file.path) : empty;
+      const before = original.get(file.path) ? safeFile(join(this.store, id, 'baseline'), file.path) : empty;
       const after = file.hash !== null ? safeFile(snapshot, file.path) : empty;
       try {
         diff.push(await this.git(copy, ['diff', '--no-index', '--no-ext-diff', '--', before, after]));
@@ -212,7 +221,7 @@ export class FrameworkChanges {
           /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|TEMP|TMP|COMSPEC|APPDATA|LOCALAPPDATA|PROGRAMFILES|PROGRAMFILES\(X86\))$/i.test(key),
         ),
       );
-      env.AGENT_DATA_DIR = join(this.management!, id, 'test-data');
+      env.AGENT_DATA_DIR = join(this.store, id, 'test-data');
       env.CI = '1';
       const npmCli = process.env.npm_execpath ?? join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
       const commands = [
@@ -263,7 +272,7 @@ export class FrameworkChanges {
         const baseline = new Map(record.baseline.map((file) => [file.path, file.hash]));
         for (const file of record.baseline)
           if (state(record.source, file.path).hash !== file.hash) throw new Error(`原工作区已变化，停止采纳: ${file.path}`);
-        const snapshot = join(this.management!, id, 'review', digest);
+        const snapshot = join(this.store, id, 'review', digest);
         for (const file of record.review.files) {
           if (state(record.source, file.path).hash !== (baseline.get(file.path) ?? null))
             throw new Error(`原工作区已变化，停止采纳: ${file.path}`);
