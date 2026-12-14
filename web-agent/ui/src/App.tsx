@@ -1,4 +1,3 @@
-import type { MaterialRef } from './material-api';
 import { activeRun, runsApi, type RunInfo } from './run-api';
 import { subscribeRun, streamChat } from './run-api';
 // ui/src/App.tsx —— 应用状态协调器
@@ -23,13 +22,11 @@ import { useSessionSelection } from './hooks/use-session-selection';
 import { useSessionActions } from './hooks/use-session-actions';
 import { useMessagePage } from './hooks/use-message-page';
 import { prepareInitialSession } from './session-bootstrap';
-import { sendTarget } from './session-helpers';
-import { runSlashCommand } from './app-commands';
 import type { ChatMessage, PlanState, TodoCard } from './types';
 // 演出重建：DB 行 → 界面消息（刷新前后同一形态）；文案中心：所有系统话术统一出口
 import { replayMessages } from './replay';
 import { resolveSessionModel } from './chat/modelSelection';
-import { createStreamHandlers } from './chat/stream-handlers';
+import { useChatSend } from './hooks/use-chat-send';
 import { preloadSecondaryViews, splitModelId, viewFromLocation, writeViewLocation } from './app-shell';
 import type { MainTab } from './components/sidebar-tabs';
 
@@ -224,99 +221,34 @@ export default function App() {
     [models, activeId, sel],
   );
 
-  const refreshSessions = useCallback(() => {
-    void sessionApi
-      .list()
-      .then(setSessions)
-      .catch(() => undefined);
-  }, [setSessions]);
-
-  const makeStreamHandlers = useCallback(
-    (assistantId: string) =>
-      createStreamHandlers(
-        {
-          activeId,
-          activeIdRef,
-          messagesRef,
-          pendingStreamRef,
-          traceIdsRef,
-          queueStreamText,
-          flushStreamBuffer,
-          clearTraceSteps,
-          setMessages,
-          setSessions,
-          setCurrentRun,
-          setSquad,
-          setStreamStatus,
-          setBudgetHit,
-          setSessionCost,
-          setStreaming,
-          onApprovalFromStream,
-          refreshSessions,
-        },
-        assistantId,
-      ),
-    [activeId, queueStreamText, flushStreamBuffer, clearTraceSteps, onApprovalFromStream, refreshSessions],
-  );
-
-  const send = useCallback(
-    async (text: string, frameworkChangeId?: string, materials?: MaterialRef[]) => {
-      const sid = sendTarget(text, activeId);
-      setPendingInference(null);
-      if (streaming || sid === null) return;
-
-      if (text.trim().startsWith('/')) {
-        await runSlashCommand(text.trim(), sid, {
-          activeId,
-          setMessages,
-          setSessions: setSessions as never,
-          setSel,
-          createSession,
-          resetSessionView,
-        });
-        return;
-      }
-
-      const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: 'user', content: text, ts: Date.now() };
-      const assistantMsg: ChatMessage = {
-        id: `a-${Date.now()}`,
-        role: 'assistant',
-        content: '',
-        streaming: true,
-        tools: [],
-        narration: [],
-        ts: Date.now(),
-      };
-      setMessages((prev) => [...prev, userMsg, assistantMsg]);
-      setStreaming(true);
-      const ac = new AbortController();
-      abortRef.current = ac;
-
-      // provider 一并上送：两个 provider 有同名模型时，服务端按 provider 优先解析才不会答错人
-      await streamChat(
-        sid,
-        { message: text, model: sel?.model ?? '', provider: sel?.provider ?? '', frameworkChangeId, materials },
-        makeStreamHandlers(assistantMsg.id),
-        ac.signal,
-      );
-
-      try {
-        await refreshSessionPage();
-      } catch {
-        /* 会话列表刷新失败不影响本次回复 */
-      }
-    },
-    [activeId, sel, streaming, createSession, makeStreamHandlers, resetSessionView],
-  );
-
-  const confirmInference = useCallback(
-    (objective: string, acceptance: string) => {
-      const condition = acceptance.trim();
-      if (!condition) return;
-      void send(`${objective}\n验收条件：${condition}`);
-    },
-    [send],
-  );
+  const { makeStreamHandlers, send, confirmInference } = useChatSend({
+    activeId,
+    sel,
+    streaming,
+    activeIdRef,
+    messagesRef,
+    pendingStreamRef,
+    traceIdsRef,
+    queueStreamText,
+    flushStreamBuffer,
+    clearTraceSteps,
+    setMessages,
+    setSessions,
+    setCurrentRun,
+    setSquad,
+    setStreamStatus,
+    setBudgetHit,
+    setSessionCost,
+    setStreaming,
+    onApprovalFromStream,
+    refreshSessionPage,
+    abortRef,
+    setPendingInference,
+    sessionApi,
+    setSel,
+    createSession,
+    resetSessionView,
+  });
 
   const resumeTask = useCallback(async () => {
     if (!currentRun || streaming || currentRun.status !== 'interrupted') return;
