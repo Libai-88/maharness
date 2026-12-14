@@ -43,7 +43,8 @@ function basicReason(history: LLMMessage[], index: number): string | undefined {
 function contentReason(history: LLMMessage[], index: number, action: EditAction): string | undefined {
   const reason = basicReason(history, index);
   if (reason) return reason;
-  const message = history[index]!;
+  const message = history[index];
+  if (!message) return undefined;
   if (message.role === 'assistant' && message.tool_calls?.length && action !== 'replace')
     return '含 tool_calls 的 assistant 只允许 replace 正文';
   if (index === lastUserIndex(history)) return '最后一条用户消息不可编辑';
@@ -74,7 +75,9 @@ function dropGroup(history: LLMMessage[], index: number): number[] | string {
       (item) => item.role === 'assistant' && item.tool_calls?.some((call) => call.id === message.tool_call_id),
     );
     if (owner < 0) return [index];
-    const ids = new Set(history[owner]!.tool_calls!.map((call) => call.id));
+    const ownerMessage = history[owner];
+    const calls = ownerMessage?.tool_calls ?? [];
+    const ids = new Set(calls.map((call) => call.id));
     return [
       owner,
       ...history.flatMap((item, itemIndex) => (item.role === 'tool' && item.tool_call_id && ids.has(item.tool_call_id) ? [itemIndex] : [])),
@@ -84,7 +87,8 @@ function dropGroup(history: LLMMessage[], index: number): number[] | string {
 }
 
 function pin(history: LLMMessage[], index: number): void {
-  const message = history[index]!;
+  const message = history[index];
+  if (!message) return;
   message.context = message.context
     ? { ...message.context, retention: 'required' }
     : {
@@ -132,7 +136,8 @@ function editResult(
       skipped.push({ index, reason });
       continue;
     }
-    const message = history[index]!;
+    const message = history[index];
+    if (!message) continue;
     if (action !== 'pin') {
       const key = keyOf(message, index);
       if (!archive.has(key)) archive.set(key, cloneMessage(message));

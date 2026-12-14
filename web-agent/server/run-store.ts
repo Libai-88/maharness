@@ -94,6 +94,12 @@ export const RUN_SCHEMA = `
 /** State and its public event commit together; subscribers only observe committed facts. */
 export class RunRepository {
   constructor(private readonly db: Database.Database) {}
+  /** 预算计算只在已存在的 run 上发生；记录缺失说明调用方传错了 id */
+  private require(id: string, tenantId: string): RunRecord {
+    const record = this.get(id, tenantId);
+    if (!record) throw new Error('RUN_NOT_FOUND: ' + id);
+    return record;
+  }
   plugins(runId: string): import('../kernel/task-plugins').TaskPluginBinding[] {
     const row = this.db.prepare('SELECT bindings FROM run_plugins_v2 WHERE run_id=?').get(runId) as { bindings: string } | undefined;
     return row ? JSON.parse(row.bindings) : [];
@@ -178,7 +184,8 @@ export class RunRepository {
     return rows
       .map((row) => JSON.parse(row.record) as ModelCallRecord)
       .reduce((sum, call) => {
-        const reserved = Number.isSafeInteger(call.reservedTokens) && call.reservedTokens! >= 0 ? call.reservedTokens! : 0;
+        const reservedTokens = call.reservedTokens;
+        const reserved = reservedTokens !== undefined && Number.isSafeInteger(reservedTokens) && reservedTokens >= 0 ? reservedTokens : 0;
         return sum + Math.max(0, reserved - ((call.input ?? 0) + (call.output ?? 0)));
       }, 0);
   }
@@ -308,16 +315,18 @@ export class RunRepository {
   }
   availableBudget(record: RunRecord): number | undefined {
     if (record.budgetUsd === undefined) return;
-    const current = this.get(record.id, record.tenantId)!;
+    const current = this.require(record.id, record.tenantId);
+    const budget = current.budgetUsd;
+    if (budget === undefined) return undefined;
     const { reserved } = this.db
       .prepare('SELECT COALESCE(SUM(amount),0) AS reserved FROM run_budget_reservations_v2 WHERE parent_id=?')
       .get(record.id) as { reserved: number };
-    return Math.max(0, current.budgetUsd! - current.cost - reserved);
+    return Math.max(0, budget - current.cost - reserved);
   }
   availableTokenBudget(record: RunRecord): number | undefined {
     if (record.budgetTokens === undefined) return undefined;
-    const current = this.get(record.id, record.tenantId)!;
-    const budget = current?.budgetTokens;
+    const current = this.require(record.id, record.tenantId);
+    const budget = current.budgetTokens;
     if (budget === undefined) return undefined;
     const { reserved } = this.db
       .prepare('SELECT COALESCE(SUM(amount),0) AS reserved FROM run_token_reservations_v2 WHERE parent_id=?')

@@ -92,7 +92,9 @@ export function validateTraceSteps(steps: readonly TraceStep[], options: TraceVa
         break;
       }
       seen.add(current.id);
-      current = byId.get(current.parentId)!;
+      const next = current.parentId ? byId.get(current.parentId) : undefined;
+      if (!next) break;
+      current = next;
     }
   }
   return errors;
@@ -234,7 +236,7 @@ export class Trace {
     const step: TraceStep = {
       ...init,
       traceId,
-      attempt: Number.isInteger(init.attempt) && init.attempt! >= 0 ? init.attempt : 0,
+      attempt: Number.isInteger(init.attempt) && (init.attempt ?? 0) >= 0 ? init.attempt : 0,
       id: `${this.pidPrefix}-${seq}`,
       status: 'running',
       ts: Date.now(),
@@ -411,9 +413,12 @@ export class Trace {
     if (filter?.parentId) out = out.filter((s) => s.parentId === filter.parentId);
     if (filter?.sessionId) out = out.filter((s) => s.sessionId === filter.sessionId);
     if (filter?.pluginId) out = out.filter((s) => s.pluginId === filter.pluginId);
-    if (filter?.fromTs !== undefined) out = out.filter((s) => s.ts >= filter.fromTs!);
-    if (filter?.toTs !== undefined) out = out.filter((s) => s.ts <= filter.toTs!);
-    if (filter?.beforeTs !== undefined) out = out.filter((s) => s.ts < filter.beforeTs!);
+    const fromTs = filter?.fromTs;
+    const toTs = filter?.toTs;
+    const beforeTs = filter?.beforeTs;
+    if (fromTs !== undefined) out = out.filter((s) => s.ts >= fromTs);
+    if (toTs !== undefined) out = out.filter((s) => s.ts <= toTs);
+    if (beforeTs !== undefined) out = out.filter((s) => s.ts < beforeTs);
     if (filter?.status) out = out.filter((s) => s.status === filter.status);
     if (filter?.errorCategory) out = out.filter((s) => s.errorCategory === filter.errorCategory);
     if (filter?.limit && filter.limit > 0) out = out.slice(-filter.limit);
@@ -434,7 +439,8 @@ export class Trace {
     const seen = new Set<string>();
     let depth = 0;
     while (pending.length && depth++ < maxDepth) {
-      const parentId = pending.shift()!;
+      const parentId = pending.shift();
+      if (parentId === undefined) break;
       if (seen.has(parentId)) continue;
       seen.add(parentId);
       const parent = byId.get(parentId);

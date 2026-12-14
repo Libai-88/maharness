@@ -34,6 +34,13 @@ export class RunAccount {
 
   constructor(private readonly deps: AccountDeps) {}
 
+  /** 记账只在已存在的 run 上发生；拿不到记录说明调用方拿错了 id，直接报错而不是继续算 */
+  private recordOf(id: string, tenantId: string): RunRecord {
+    const record = this.deps.repo.get(id, tenantId);
+    if (!record) throw new Error('RUN_NOT_FOUND: ' + id);
+    return record;
+  }
+
   /** 由模型调用账本接管记账后，执行循环不再按事件里的用量累计。 */
   get managed(): boolean {
     return this.ledgerManaged;
@@ -45,7 +52,7 @@ export class RunAccount {
 
   /** 把"累计用量"折算成本次增量，返回要写入 RunRecord 的补丁。 */
   patch(cost: number, input: number, output: number): Partial<RunRecord> {
-    const current = this.deps.repo.get(this.deps.record.id, this.deps.record.tenantId)!;
+    const current = this.recordOf(this.deps.record.id, this.deps.record.tenantId);
     const patch = {
       cost: current.cost + Math.max(0, cost - this.ownUsage.cost),
       tokensIn: current.tokensIn + Math.max(0, input - this.ownUsage.input),
@@ -75,7 +82,7 @@ export class RunAccount {
   account(patch: Partial<RunRecord>, type: string, data: Record<string, unknown>): RunEvent {
     const repo = this.deps.repo;
     const record = this.deps.record;
-    const current = repo.get(record.id, record.tenantId)!;
+    const current = this.recordOf(record.id, record.tenantId);
     const delta = {
       cost: (patch.cost ?? current.cost) - current.cost,
       tokensIn: (patch.tokensIn ?? current.tokensIn) - current.tokensIn,
@@ -84,7 +91,7 @@ export class RunAccount {
     const event = repo.update(record, patch, type, data);
     for (const ancestorEvent of repo.accountAncestors(record, delta)) {
       this.ancestorEvents.push(ancestorEvent);
-      const ancestor = repo.get(ancestorEvent.runId, record.tenantId)!;
+      const ancestor = this.recordOf(ancestorEvent.runId, record.tenantId);
       if (ancestor.usageMessageId)
         this.deps.store.updateMessageStats(ancestor.usageMessageId, {
           tokensIn: ancestor.tokensIn,
@@ -116,7 +123,7 @@ export class RunAccount {
     const rank = { reported: 0, estimated: 1, unknown: 2 };
     let current: RunRecord | undefined = record;
     while (current) {
-      const existing = repo.get(current.id, current.tenantId)!;
+      const existing = this.recordOf(current.id, current.tenantId);
       const usageStatus = existing.usageStatus && rank[existing.usageStatus] > rank[status] ? existing.usageStatus : status;
       this.deps.publish(repo.update(current, { usageStatus }, 'usage_status', { status: usageStatus }));
       current = current.parentId ? repo.get(current.parentId, record.tenantId) : undefined;
@@ -140,7 +147,7 @@ export class RunAccount {
         if (record.budgetPolicy !== 'enforce') return;
         if (call.reservedCost === undefined)
           throw new ModelAdmissionError('无法在显式硬预算内可靠预留本次模型调用；请核对价格与计费能力，或由用户选择费用提醒模式');
-        let bounded: RunRecord | undefined = repo.get(record.id, record.tenantId)!;
+        let bounded: RunRecord | undefined = this.recordOf(record.id, record.tenantId);
         while (bounded) {
           if (bounded.budgetUsd !== undefined && bounded.cost + repo.modelReservations(bounded) + call.reservedCost > bounded.budgetUsd)
             throw new ModelAdmissionError('本次模型调用超出任务或祖先任务的显式硬预算');
@@ -185,7 +192,7 @@ export class RunAccount {
       finish: (call) => {
         const events = repo.transaction(() => {
           if (!repo.finishModelCall(call)) return [];
-          const current = repo.get(record.id, record.tenantId)!;
+          const current = this.recordOf(record.id, record.tenantId);
           const delta = {
             cost: call.cost ?? 0,
             tokensIn: call.input ?? 0,
@@ -236,7 +243,7 @@ export class RunAccount {
           this.saveUsage();
           const ancestorEvents = repo.accountAncestors(record, delta);
           for (const ancestorEvent of [...ancestorEvents]) {
-            const ancestor = repo.get(ancestorEvent.runId, record.tenantId)!;
+            const ancestor = this.recordOf(ancestorEvent.runId, record.tenantId);
             if (ancestor.usageMessageId)
               this.deps.store.updateMessageStats(ancestor.usageMessageId, {
                 tokensIn: ancestor.tokensIn,

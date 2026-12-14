@@ -31,6 +31,8 @@ export const SUMMARY_MARK = '【历史摘要】';
 const COMPACT_TIMEOUT_MS = 30_000;
 /** 压缩段的总预算：目标保留量 = 预算 × 该比例（余量给新摘要与最新消息） */
 const KEEP_RATIO = 0.8;
+/** 下标兜底：仅在“索引已由长度守卫保证”的分支里让类型收窄，正常路径取不到它 */
+const EMPTY_MESSAGE: LLMMessage = { role: 'user', content: '' };
 
 export interface CompactOptions {
   onUsage?: (usage: { input: number; output: number; cost: number }) => void;
@@ -57,8 +59,7 @@ export function contextBoundaryPreservesTools(history: LLMMessage[], cut: number
   const afterAssistantCalls = new Set<string>();
   const beforeToolResults = new Set<string>();
   const afterToolResults = new Set<string>();
-  for (let i = 0; i < history.length; i++) {
-    const message = history[i]!;
+  for (const [i, message] of history.entries()) {
     const calls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
     for (const call of calls) {
       const id = (call as { id?: unknown }).id;
@@ -136,14 +137,14 @@ export async function compactHistory(history: LLMMessage[], maxTokens: number, o
   // 直接丢弃，导致本轮剩余轮次的请求不再带运行时提示词（且 L3 前缀从此断裂）。
   const headIsSystem = history[0]?.role === 'system' && history[0].context?.source !== 'history-summary';
   let compressibleFrom = summaryIdx >= 0 ? summaryIdx + 1 : headIsSystem ? 1 : 0;
-  while (compressibleFrom < history.length && isProtectedContextMessage(history[compressibleFrom]!)) compressibleFrom++;
+  while (compressibleFrom < history.length && isProtectedContextMessage(history[compressibleFrom] ?? EMPTY_MESSAGE)) compressibleFrom++;
 
   // 切点：从前往后找「压缩段结束」位置——使保留段（切点之后）估算 ≤ 预算 × KEEP_RATIO
   const keepBudget = Math.max(contextBudget * KEEP_RATIO, 512);
   let cut = history.length;
   let acc = 0;
   for (let i = history.length - 1; i >= compressibleFrom; i--) {
-    acc += count([history[i]!]);
+    acc += count([history[i] ?? EMPTY_MESSAGE]);
     if (acc > keepBudget) {
       cut = i + 1;
       break;
@@ -298,7 +299,7 @@ function truncate(history: LLMMessage[], maxTokens: number, total: number, token
       cut = i;
       continue;
     }
-    const tokens = countMessageTokens([history[i]!], tokenizer);
+    const tokens = countMessageTokens([history[i] ?? EMPTY_MESSAGE], tokenizer);
     if (acc + tokens + noticeReserve > maxTokens) break;
     selected.add(i);
     acc += tokens;
@@ -321,7 +322,8 @@ function truncate(history: LLMMessage[], maxTokens: number, total: number, token
     },
     ...kept,
   ];
-  if (history[0]?.role === 'system' && messages[1] === history[0]) [messages[0], messages[1]] = [messages[1]!, messages[0]!];
+  const [first = EMPTY_MESSAGE, second = EMPTY_MESSAGE] = messages;
+  if (history[0]?.role === 'system' && second === history[0]) [messages[0], messages[1]] = [second, first];
   if (countMessageTokens(messages, tokenizer) > maxTokens)
     messages.splice(
       messages.findIndex((message) => message.context?.id === 'history-omitted'),

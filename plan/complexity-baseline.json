@@ -108,9 +108,9 @@
   "exports": 2
  },
  "kernel/trace.ts": {
-  "lines": 693,
+  "lines": 699,
   "functionLines": 102,
-  "complexity": 54,
+  "complexity": 56,
   "exports": 3
  },
  "kernel/types.ts": {
@@ -158,7 +158,7 @@
  "core/chat/compact.ts": {
   "lines": 353,
   "functionLines": 97,
-  "complexity": 25,
+  "complexity": 27,
   "exports": 7
  },
  "core/chat/index.ts": {
@@ -558,7 +558,7 @@
   "exports": 2
  },
  "server/run-store.ts": {
-  "lines": 596,
+  "lines": 605,
   "functionLines": 38,
   "complexity": 16,
   "exports": 5

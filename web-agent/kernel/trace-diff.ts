@@ -21,11 +21,11 @@ export function diffTraceSteps(before: readonly TraceStep[], after: readonly Tra
   const removed: TraceStepChange[] = [];
   const changed: TraceStepChange[] = [];
   for (const [id, step] of right) {
-    if (!left.has(id)) {
+    const previous = left.get(id);
+    if (!previous) {
       added.push({ id, after: step });
       continue;
     }
-    const previous = left.get(id)!;
     const fields = changedFields(previous, step);
     if (fields.length) changed.push({ id, before: previous, after: step, fields });
   }
