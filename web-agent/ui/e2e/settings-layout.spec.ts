@@ -537,6 +537,7 @@ for (const width of [1440, 390])
     await page.route('**/api/v2/**', (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/api/v2/runs') return route.fulfill({ json: [run] });
+      if (path.endsWith('/file-turns')) return route.fulfill({ json: { turns: [] } });
       if (path.endsWith('/tools'))
         return route.fulfill({
           json: [
@@ -710,6 +711,7 @@ for (const width of [1440, 390])
     await page.route('**/api/v2/**', async (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path === '/api/v2/runs') return route.fulfill({ json: [run] });
+      if (path.endsWith('/file-turns')) return route.fulfill({ json: { turns: [] } });
       if (path.endsWith('/plugins'))
         return route.fulfill({
           json: {

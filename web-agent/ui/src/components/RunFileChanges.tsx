@@ -69,14 +69,14 @@ export default function RunFileChanges({ run }: { run: RunInfo }) {
       </FileSection>
     );
   }
-  if (error && !data?.turns.length) {
+  if (error && !data?.turns?.length) {
     return (
       <FileSection>
         <RetryNotice message={`文件快照读取失败：${error}`} loading={loading} onRetry={refresh} />
       </FileSection>
     );
   }
-  if (!data?.turns.length) return null;
+  if (!data?.turns?.length) return null;
   const closed = !activeRun(run);
 
   return (
