@@ -1,6 +1,6 @@
 # maharness 代码精简与一致性优化（第二轮）
 
-状态：批次一至批次四已执行；P4.1/P4.2 完成并通过质量门禁。
+状态：批次一至批次四已执行；第三轮 P1-P4 已完成并通过质量门禁。
 范围：Windows 本机、`maharness` 分支；优先修真实行为缺口，再做结构性精简。
 
 ## P1 修复工具面与角色接管的真实缺口
@@ -173,6 +173,54 @@
 
 ### 遗留债务
 
-- 完整 `settings-layout.spec.ts` 仍有 4 个与本次改动无关的旧 E2E 漂移：诊断面板在 1440/390 找不到 `run-diagnostics`，插件净化面板的“查看面板”按钮因轮询重渲染反复 detached；断言仍引用已在 `058c363` 删除的“请在任务结束后核对”文案。
+- ~~完整 `settings-layout.spec.ts` 仍有 4 个与本次改动无关的旧 E2E 漂移：诊断面板在 1440/390 找不到 `run-diagnostics`，插件净化面板的“查看面板”按钮因轮询重渲染反复 detached；断言仍引用已在 `058c363` 删除的“请在任务结束后核对”文案。~~（第三轮 P4 已修复，见下）
 - E2E 使用后端托管的 `ui/dist`，修改 UI 源码后必须先 `npm run ui:build`，否则会跑旧构建。
+
+## 第三轮（2026-12-14 续）：按顺序精简四批
+
+状态：P1-P4 已按顺序执行；每批独立提交，最后统一验证并推送。
+
+### P1 拆出 `App.tsx` 流式处理器
+
+- 新增 `ui/src/chat/stream-handlers.ts`，导出 `createStreamHandlers(context, assistantId)`，承接原先约 160 行 SSE 事件处理。
+- `App.tsx` 只保留 `useCallback` 组装 context；`refreshSessions` 由 context 注入，避免 handler 直接依赖 `sessionApi`，便于单测。
+- 行为保持：工具开始时正文转旁白、重试边界包含未冲刷缓冲、停止保留半句、完成落全文/用量/成本、handoff 通知与刷新。
+- 新增 `ui/src/chat/tests/stream-handlers.spec.ts`，5 个用例覆盖上述边界。
+- 指标：`App.tsx` 843 → 692 行；最大函数 786 → 652 行；未新增复杂度超标项。
+- 提交：`4bd2dc9 refactor(ui): extract chat stream handlers`。
+
+### P2 拆 `ExperienceReviewPanel`
+
+- 新增 `ui/src/components/experience-review/`：`ReviewEstimateCard`、`ReviewResultCard`、`CalibrationCard`、`shared`。
+- 容器只保留加载、轮询、估算、启动、校准、采纳等动作；结果区继续使用 `data-testid="experience-review"` 与 `experience-review-result`。
+- 为控制新文件函数长度，把估算摘要/动作、结果事实/维度/建议/取证、校准表单/维度行/审计再拆为局部小组件。
+- 指标：`ExperienceReviewPanel.tsx` 610 → 226 行，最大函数 526 行/复杂度 38 → 207 行/复杂度 9。
+- 验证：`ui:typecheck`、`ui:build`、`experience-review.spec.ts` 5/5 通过。
+- 提交：`92cc657 refactor(ui): split experience review panel`。
+
+### P3 拆 `core/tools-fs/index.ts`
+
+- 入口从 922 行降到 48 行，只保留插件声明、persona 与工具注册循环。
+- 新增模块：`shared`（缓存/版本/原子写等共享 helper）、`tool-spec`（`ToolSpec` + `bindTool`）、`ripgrep`（rg 探测/执行/解析）、`read-handlers`、`read-tools`、`write-handlers`、`write-tools`、`write-policy`、`sdk`。
+- 7 个工具的元数据顺序与权限声明不变；`runRipgrep` 仍从入口 re-export，`cancellation.spec.ts` 无需改 import。
+- 新增 `sdk.ts` 统一内核依赖面，避免拆分把 `coreSdkImporters` 从 34 推高；框架审计保持 34。
+- 指标：`core/tools-fs/index.ts` 从复杂度基线移除；基线超标文件 162 → 161。
+- 验证：tools-fs 全部 33 个用例通过；`probe:surface` 保持 88 个授权工具、首轮 10 个、2,193 tokens。
+- 提交：`2df95a0 refactor(tools): split fs plugin into handlers and specs`。
+
+### P4 修 4 个陈旧 E2E
+
+- 根因不是 `run-diagnostics` 标识缺失，而是测试对 `/api/v2/runs/:id/file-turns` 统一回落 `[]`；`RunFileChanges` 读取 `data.turns.length` 时抛错，整块诊断面板被 React 卸载，插件“查看面板”按钮也随之反复 detached。
+- 测试夹具为该端点补 `{ turns: [] }`；同时把 `RunFileChanges` 的判断改为 `data?.turns?.length`，接口异常时降级为空而不是白屏。
+- 验证：`settings-layout.spec.ts` 31/31 通过（含诊断 1440/390、插件面板 1440/390）。
+- 提交：`d0e438c test(ui): repair stale run diagnostics fixtures`。
+
+### 总体验证
+
+- `npm test`：1,751 个测试，1,749 通过，0 失败，2 跳过。
+- `npm run check:quality`：lint、typecheck、boundaries、complexity、framework、contracts、coverage 全部通过。
+- `npm run probe:surface`：88 个授权工具、首轮 10 个、2,193 tokens，无预算漂移。
+- 复杂度基线：162 → 161；框架基线同步收紧为 161。
+- 未引入新依赖；未使用 Linux/WSL/CI，全部在 Windows 本机完成。
+
 

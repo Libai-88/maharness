@@ -341,12 +341,6 @@
   "complexity": 21,
   "exports": 21
  },
- "core/tools-fs/index.ts": {
-  "lines": 922,
-  "functionLines": 639,
-  "complexity": 25,
-  "exports": 4
- },
  "core/vision/index.ts": {
   "lines": 368,
   "functionLines": 287,
@@ -660,8 +654,8 @@
   "exports": 35
  },
  "ui/src/App.tsx": {
-  "lines": 1078,
-  "functionLines": 1010,
+  "lines": 692,
+  "functionLines": 652,
   "complexity": 24,
   "exports": 2
  },
@@ -720,9 +714,9 @@
   "exports": 1
  },
  "ui/src/components/ExperienceReviewPanel.tsx": {
-  "lines": 610,
-  "functionLines": 526,
-  "complexity": 38,
+  "lines": 226,
+  "functionLines": 207,
+  "complexity": 9,
   "exports": 1
  },
  "ui/src/components/FilesView.tsx": {
@@ -804,9 +798,9 @@
   "exports": 1
  },
  "ui/src/components/SettingsProviders.tsx": {
-  "lines": 569,
-  "functionLines": 539,
-  "complexity": 31,
+  "lines": 111,
+  "functionLines": 90,
+  "complexity": 6,
   "exports": 1
  },
  "ui/src/components/SettingsView.tsx": {
