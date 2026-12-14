@@ -2,7 +2,7 @@ import { activeRun, runsApi, type RunInfo } from './run-api';
 import { subscribeRun, streamChat } from './run-api';
 // ui/src/App.tsx —— 应用状态协调器
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { planApi, sessionApi, workspacesApi } from './api';
+import { planApi, sessionApi } from './api';
 import { useApprovals } from './hooks/useApprovals';
 import { useAppCatalog } from './hooks/useAppCatalog';
 import { useAppEvents, type SquadState } from './hooks/useAppEvents';
@@ -12,6 +12,7 @@ import { useBrandTheme } from './hooks/useBrandTheme';
 import { usePluginNav } from './hooks/usePluginNav';
 import { useSessionViewReset } from './hooks/useSessionViewReset';
 import { useAppHandlers } from './hooks/use-app-handlers';
+import { bootstrap } from './hooks/use-app-bootstrap';
 import { useStreamBuffer } from './hooks/use-stream-buffer';
 import { useAppDerived } from './hooks/use-app-derived';
 import { useTraceStats } from './hooks/useTraceStats';
@@ -22,7 +23,6 @@ import { useSessionPagination } from './hooks/use-session-pagination';
 import { useSessionSelection } from './hooks/use-session-selection';
 import { useSessionActions } from './hooks/use-session-actions';
 import { useMessagePage } from './hooks/use-message-page';
-import { prepareInitialSession } from './session-bootstrap';
 import type { ChatMessage, PlanState, TodoCard } from './types';
 // 演出重建：DB 行 → 界面消息（刷新前后同一形态）；文案中心：所有系统话术统一出口
 import { replayMessages } from './replay';
@@ -169,30 +169,19 @@ export default function App() {
     const t = window.setTimeout(preloadSecondaryViews, 1500);
     return () => window.clearTimeout(t);
   }, []);
-  async function loadAll() {
-    try {
-      const [page, catalogData, workspaceRows] = await Promise.all([
-        sessionApi.page(50, '', projectId === 'all' ? undefined : projectId),
-        loadCatalog(),
-        workspacesApi.list().catch(() => []),
-      ]);
-      let ss = page.sessions;
-      setSessions(ss);
-      setSessionPage({ nextCursor: page.nextCursor ?? null, hasMore: page.hasMore });
-      const ms = catalogData.models;
-      const wanted = new URLSearchParams(location.search).get('session');
-      const initial = await prepareInitialSession(ss, ms[0], wanted);
-      ss = initial.sessions;
-      setSessions(ss);
-      hydrateProjects(workspaceRows, initial.initialSession);
-      if (initial.initialSession.workspaceId) void switchSessionScope(initial.initialSession.workspaceId);
-      setActiveId(initial.initialId);
-      writeViewLocation(settingsOpen ? 'settings' : activeTab, initial.initialId, true);
-    } catch (err) {
-      console.error('[maharness] 初始加载失败:', err);
-      toast.error(`初始加载失败：${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
+  const loadAll = () =>
+    bootstrap({
+      projectId,
+      settingsOpen,
+      activeTab,
+      loadCatalog,
+      setSessions,
+      setSessionPage,
+      hydrateProjects,
+      switchSessionScope,
+      setActiveId,
+    });
+
   const selectModel = useCallback(
     async (id: string) => {
       // 兼容两种 key：新格式 `provider@model`；旧格式纯 provider id（浏览器缓存旧 UI 时）
