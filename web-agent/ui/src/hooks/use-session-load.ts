@@ -6,8 +6,21 @@ import { replayMessages } from '../replay';
 import { toast } from 'sonner';
 import type { ChatMessage } from '../types';
 
+interface SessionLoadDeps {
+  activeId: string | null;
+  focusMessageId: string | null;
+  activeIdRef: { current: string | null };
+  abortRef: { current: AbortController | null };
+  handlerRef: { current: (assistantId: string) => any };
+  paging: { reset(): void; loadInitial(id: string, focus: string | null): Promise<any>; apply(page: any): void };
+  setCurrentRun: (run: any) => void;
+  setStreaming: (value: boolean) => void;
+  setPlan: (plan: any) => void;
+  setMessages: (update: any) => void;
+}
+
 /* 切会话装载：历史回放 + 计划 + 当前 run 续播。镜像 ref 由 App 注入。 */
-export function useSessionLoad(deps: any) {
+export function useSessionLoad(deps: SessionLoadDeps) {
   const { activeId, focusMessageId, activeIdRef, abortRef, handlerRef, paging, setCurrentRun, setStreaming, setPlan, setMessages } = deps;
   useEffect(() => {
     if (!activeId) return;
