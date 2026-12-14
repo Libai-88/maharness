@@ -399,3 +399,15 @@
 
 验证：ui:typecheck、check:complexity、check:quality 通过；UI 单测 14 文件 58 条全过；ui:build 成功。
 提交：3ac0f8d、80d25eb、ab6b103、463b946、a8770e1、04d737e（后两条因网络未推送）。
+
+
+## P2 App.tsx 拆分（692 → 412 行，最长函数 652 → 374，复杂度 24 → 10）
+
+拆出八个模块：hooks/use-stream-buffer、use-app-derived、use-app-handlers、use-app-bootstrap、use-session-load、use-run-control、use-chat-send，以及 app-commands。
+
+卡点记录：use-chat-send 首版三 callback 同 hook（函数体 115 行超标）拆成工厂/派发/组合三层；use-run-control 首版 82 行同样拆成独立函数 + 薄 hook。
+
+验证：ui:typecheck、check:complexity、check:quality 通过，UI 单测 58/58，ui:build 成功。
+基线已按实测评级更新：App 412/374/10，PersonalItemsView 277/261/11。
+提交：c2ec724 … 7bcebfc 共九条，全部推送远程。
+遗留：useChatSend / useRunControl / useSessionLoad / useAppBootstrap 的 deps 仍为 any，待类型收紧。
