@@ -3,7 +3,7 @@ import { activeRun, runsApi, type RunInfo } from './run-api';
 import { subscribeRun, streamChat } from './run-api';
 // ui/src/App.tsx —— 应用状态协调器
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { commandsApi, planApi, sessionApi, workspacesApi } from './api';
+import { planApi, sessionApi, workspacesApi } from './api';
 import { useApprovals } from './hooks/useApprovals';
 import { useAppCatalog } from './hooks/useAppCatalog';
 import { useAppEvents, type SquadState } from './hooks/useAppEvents';
@@ -23,13 +23,13 @@ import { useSessionSelection } from './hooks/use-session-selection';
 import { useSessionActions } from './hooks/use-session-actions';
 import { useMessagePage } from './hooks/use-message-page';
 import { prepareInitialSession } from './session-bootstrap';
-import { roleResetOf, sendTarget } from './session-helpers';
+import { sendTarget } from './session-helpers';
+import { runSlashCommand } from './app-commands';
 import type { ChatMessage, PlanState, TodoCard } from './types';
 // 演出重建：DB 行 → 界面消息（刷新前后同一形态）；文案中心：所有系统话术统一出口
 import { replayMessages } from './replay';
 import { resolveSessionModel } from './chat/modelSelection';
 import { createStreamHandlers } from './chat/stream-handlers';
-import { sys } from './voice';
 import { preloadSecondaryViews, splitModelId, viewFromLocation, writeViewLocation } from './app-shell';
 import type { MainTab } from './components/sidebar-tabs';
 
@@ -266,35 +266,14 @@ export default function App() {
       if (streaming || sid === null) return;
 
       if (text.trim().startsWith('/')) {
-        const systemMsg = (content: string) =>
-          setMessages((prev) => [...prev, { id: `cmd-${Date.now()}`, role: 'system', content, ts: Date.now() }]);
-        try {
-          const r = await commandsApi.exec(text.trim(), sid);
-          if (r.type === 'message') {
-            systemMsg(r.data?.text ?? '');
-          } else if (r.type === 'action') {
-            const a = r.data?.action;
-            if (a === 'new_session') await createSession();
-            else if (a === 'clear') {
-              resetSessionView();
-              systemMsg(sys.cleared);
-            } else if (a === 'set_mode') {
-              const mode = r.data?.mode ?? 'normal';
-              setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, mode, ...roleResetOf(r.data?.roleReset) } : s)));
-              systemMsg(sys.modeSet(mode === 'plan' ? '计划模式' : mode === 'goal' ? '目标模式' : '普通聊天'));
-            } else if (a === 'set_model') {
-              const provider = r.data?.provider ?? '';
-              const model = r.data?.model ?? '';
-              setSel({ provider, model });
-              if (activeId) setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, provider, model } : s)));
-              systemMsg(sys.modelSet(model));
-            }
-          } else if (!r.ok) {
-            systemMsg(sys.commandFailed(r.error ?? '说不清为什么'));
-          }
-        } catch (err) {
-          systemMsg(sys.commandFailed(err instanceof Error ? err.message : String(err)));
-        }
+        await runSlashCommand(text.trim(), sid, {
+          activeId,
+          setMessages,
+          setSessions: setSessions as never,
+          setSel,
+          createSession,
+          resetSessionView,
+        });
         return;
       }
 
