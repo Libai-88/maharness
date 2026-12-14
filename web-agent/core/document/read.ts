@@ -1,0 +1,239 @@
+/**
+ * core/document/read.ts —— 文档读取：把任意支持格式解成统一的 DocumentBlock 列表。
+ *
+ * 每种格式一个 reader，readContent 只做"分发 + 窗口化"；
+ * 这样新增格式只加一个 reader，不会再把单个函数推到几百行。
+ */
+import { createHash } from 'node:crypto';
+import type { DocumentBlock, DocumentContent } from '../../kernel/core-sdk/content';
+import { csvRows } from './csv';
+import { MAX_BYTES, elements, loadBook, packageOf, paragraphs, part, protectedPackage, textOf } from './ooxml';
+
+export const versionOf = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+/** 文档块的统一形状：读取侧用它描述"哪一段"，修改侧按 id 定位 */
+export function block(
+  id: string,
+  type: DocumentBlock['type'],
+  text: string,
+  version: string,
+  extra: Partial<DocumentBlock['anchor']> = {},
+): DocumentBlock {
+  return { id, type, text, anchor: { version, blockId: id, ...extra } };
+}
+
+type Blocks = { blocks: DocumentBlock[]; warnings: string[]; editable: boolean };
+
+function docxBlockType(node: ReturnType<typeof paragraphs>[number]): DocumentBlock['type'] {
+  if (elements(node, 'pStyle').some((p) => /heading|标题/i.test(p.getAttribute('w:val') ?? ''))) return 'heading';
+  return elements(node, 'numPr').length ? 'listItem' : 'paragraph';
+}
+
+async function readDocx(zip: Awaited<ReturnType<typeof packageOf>>, bytes: Buffer, version: string): Promise<Blocks> {
+  const doc = await part(zip, 'word/document.xml');
+  const { default: mammoth } = await import('mammoth');
+  const semantic = await mammoth.extractRawText({ buffer: bytes });
+  const blocks: DocumentBlock[] = [];
+  const warnings = semantic.messages.map((message) => message.message).slice(0, 5);
+  paragraphs(doc, 'docx').forEach((node, index) => {
+    blocks.push(block(`word/document.xml#${index}`, docxBlockType(node), textOf(node), version));
+  });
+  elements(doc, 'tbl').forEach((node, index) => {
+    const value = block(`table:${index}`, 'table', '', version);
+    value.rows = elements(node, 'tr').map((row) => elements(row, 'tc').map((cell) => textOf(cell)));
+    blocks.push(value);
+  });
+  warnings.push('内容预览，不代表原始分页或完整版式');
+  return { blocks, warnings, editable: true };
+}
+
+async function readXlsx(bytes: Buffer, version: string): Promise<Blocks> {
+  const book = await loadBook(bytes);
+  const blocks: DocumentBlock[] = [];
+  let cells = 0;
+  for (const sheet of book.worksheets) {
+    sheet.eachRow((row) => {
+      row.eachCell((cell) => {
+        if (++cells > 100_000) throw new Error('工作簿非空单元格超过 100000 个');
+        const value = block(`${sheet.id}!${cell.address}`, 'cell', cell.text, version, {
+          sheet: sheet.name,
+          cell: cell.address,
+        });
+        if (cell.formula) {
+          value.formula = cell.formula;
+          value.text = cell.result === undefined ? '' : String(cell.result);
+        }
+        blocks.push(value);
+      });
+    });
+  }
+  return { blocks, warnings: ['内容预览；公式显示缓存值，修改后需由 Office 重算'], editable: true };
+}
+
+type Zip = Awaited<ReturnType<typeof packageOf>>;
+
+/** 一张幻灯片 → 段落块、表格块、图片块（按此顺序） */
+async function readSlide(zip: Zip, name: string, index: number, version: string): Promise<DocumentBlock[]> {
+  const slide = index + 1;
+  const doc = await part(zip, name);
+  const blocks: DocumentBlock[] = [];
+  paragraphs(doc, 'pptx').forEach((node, at) => {
+    const text = elements(node, 'p')
+      .map((p) => textOf(p))
+      .join('\n');
+    blocks.push(block(`${name}#${at}`, 'paragraph', text, version, { slide }));
+  });
+  elements(doc, 'tbl').forEach((node, at) => {
+    const table = block(`${name}:table:${at}`, 'table', '', version, { slide });
+    table.rows = elements(node, 'tr').map((row) =>
+      elements(row, 'tc').map((cell) =>
+        elements(cell, 'p')
+          .map((p) => textOf(p))
+          .join('\n'),
+      ),
+    );
+    blocks.push(table);
+  });
+  const relPath = `${name.replace('slides/', 'slides/_rels/')}.rels`;
+  if (!zip.file(relPath)) return blocks;
+  const relationships = await part(zip, relPath);
+  for (const image of elements(doc, 'blip')) {
+    const relationship = elements(relationships, 'Relationship').find((r) => r.getAttribute('Id') === image.getAttribute('r:embed'));
+    const target = relationship?.getAttribute('Target') ?? '';
+    const inline = relationship && relationship.getAttribute('TargetMode') !== 'External';
+    if (!inline || !/^\.\.\/media\/[\w.-]+\.(png|jpe?g)$/i.test(target)) continue;
+    const data = await zip.file(`ppt/${target.slice(3)}`)?.async('nodebuffer');
+    if (!data || data.length > 1024 * 1024) continue;
+    const item = block(`${name}:image:${blocks.length}`, 'image', '幻灯片图片', version, { slide });
+    item.image = `data:image/${/\.png$/i.test(target) ? 'png' : 'jpeg'};base64,${data.toString('base64')}`;
+    blocks.push(item);
+  }
+  return blocks;
+}
+
+async function readPptx(zip: Zip, version: string): Promise<Blocks> {
+  const presentation = await part(zip, 'ppt/presentation.xml');
+  const rels = await part(zip, 'ppt/_rels/presentation.xml.rels');
+  const names = elements(presentation, 'sldId').map((node) => {
+    const rel = elements(rels, 'Relationship').find((r) => r.getAttribute('Id') === node.getAttribute('r:id'));
+    const target = rel?.getAttribute('Target') ?? '';
+    if (!/^slides\/slide\d+\.xml$/.test(target)) throw new Error('不支持的幻灯片关系');
+    return `ppt/${target}`;
+  });
+  const blocks: DocumentBlock[] = [];
+  for (const [index, name] of names.entries()) blocks.push(...(await readSlide(zip, name, index, version)));
+  return { blocks, warnings: ['内容预览，不代表原始版式；组合对象不支持定点修改'], editable: true };
+}
+
+async function readPdf(bytes: Buffer, version: string, pages?: number[]): Promise<Blocks> {
+  const { PDFParse } = await import('pdf-parse');
+  const parser = new PDFParse({ data: bytes });
+  const blocks: DocumentBlock[] = [];
+  const warnings: string[] = [];
+  try {
+    const text = await parser.getText(pages?.length ? { partial: pages } : {});
+    for (const page of text.pages) blocks.push(block(`page:${page.num}`, 'page', page.text, version, { page: page.num }));
+    try {
+      const tables = await parser.getTable(pages?.length ? { partial: pages } : {});
+      let index = 0;
+      for (const page of tables.pages)
+        for (const rows of page.tables) {
+          if (index >= 20) break;
+          const value = block(`page:${page.num}:table:${index++}`, 'table', '', version, { page: page.num });
+          value.rows = rows.slice(0, 200).map((row) => row.slice(0, 50));
+          blocks.push(value);
+        }
+    } catch {
+      warnings.push('本次未能检测 PDF 表格；可依据原页检查');
+    }
+  } finally {
+    await parser.destroy();
+  }
+  warnings.push('扫描件需要配置 OCR 后识别；PDF 不支持直接编辑');
+  return { blocks, warnings, editable: false };
+}
+
+/** 按格式解出全部块，并把"能否定点修改"的判定收在这里 */
+async function blocksOf(bytes: Buffer, format: string, version: string, pages?: number[]): Promise<Blocks> {
+  if (['docx', 'xlsx', 'pptx'].includes(format)) {
+    const zip = await packageOf(bytes);
+    if (protectedPackage(zip)) {
+      const inner = format === 'docx' ? await readDocx(zip, bytes, version) : await readPptx(zip, version);
+      return { ...inner, editable: false, warnings: ['包含宏或数字签名，禁止编辑', ...inner.warnings] };
+    }
+    if (format === 'docx') return readDocx(zip, bytes, version);
+    return format === 'xlsx' ? readXlsx(bytes, version) : readPptx(zip, version);
+  }
+  if (format === 'pdf') return readPdf(bytes, version, pages);
+  if (format === 'csv') {
+    const blocks = csvRows(bytes.toString('utf8').replace(/^\ufeff/, '')).map((row, index) => {
+      const value = block(`row:${index + 1}`, 'table', row.join(', '), version);
+      value.rows = [row];
+      return value;
+    });
+    return { blocks, warnings: [], editable: true };
+  }
+  if (['md', 'txt', 'json', 'bib'].includes(format))
+    return { blocks: [block('text', 'paragraph', bytes.toString('utf8'), version)], warnings: [], editable: false };
+  throw new Error('不支持此格式，请使用 PDF、DOCX、XLSX、CSV、PPTX、Markdown 或文本');
+}
+
+/** 单块截断：正文 4 万字、表格 200×50、单元格 2000 字，逐级让出剩余预算 */
+function clip(value: DocumentBlock, used: number): { value: DocumentBlock; used: number; truncated: boolean } {
+  const text = value.text.slice(0, 40_000 - used);
+  let chars = used + text.length;
+  let truncated = text.length < value.text.length;
+  const rows: string[][] = [];
+  if (value.rows)
+    for (const row of value.rows.slice(0, 200)) {
+      if (chars >= 40_000) {
+        truncated = true;
+        break;
+      }
+      const cells: string[] = [];
+      for (const cell of row.slice(0, 50)) {
+        const bounded = cell.slice(0, Math.min(2000, 40_000 - chars));
+        chars += bounded.length;
+        cells.push(bounded);
+        truncated ||= bounded.length < cell.length;
+        if (chars >= 40_000) break;
+      }
+      truncated ||= cells.length < row.length;
+      rows.push(cells);
+    }
+  truncated ||= Boolean(value.rows && rows.length < value.rows.length);
+  return { value: { ...value, text, ...(value.rows ? { rows } : {}) }, used: chars, truncated };
+}
+
+export async function readContent(
+  bytes: Buffer,
+  format: string,
+  options: { offset?: number; limit?: number; pages?: number[]; blockId?: string } = {},
+): Promise<DocumentContent> {
+  if (bytes.length > MAX_BYTES) throw new Error('文件超过 20 MB 上限');
+  const version = versionOf(bytes);
+  const { blocks, warnings, editable } = await blocksOf(bytes, format, version, options.pages);
+  const targetOffset = options.blockId ? blocks.findIndex((item) => item.id === options.blockId) : -1;
+  if (options.blockId && targetOffset < 0) throw new Error('来源定位不存在，请重新读取');
+  const offset = targetOffset >= 0 ? targetOffset : Math.max(0, Math.floor(options.offset ?? 0));
+  const limit = Math.max(1, Math.min(200, Math.floor(options.limit ?? 60)));
+  let used = 0;
+  const selected: DocumentBlock[] = [];
+  for (const value of blocks.slice(offset, offset + limit)) {
+    if (used >= 40_000) break;
+    const clipped = clip(value, used);
+    used = clipped.used;
+    if (clipped.truncated) warnings.push(`内容块 ${value.id} 超过预览上限，已截断；定点修改前须缩小目标`);
+    selected.push(clipped.value);
+  }
+  const next = offset + selected.length;
+  return {
+    format,
+    version,
+    blocks: selected,
+    total: blocks.length,
+    nextOffset: next < blocks.length ? next : undefined,
+    warnings,
+    editable,
+  };
+}

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import JSZip from 'jszip';
-import { createContent, readContent, patchContent, versionOf } from '../formats';
+import { createContent, readContent, versionOf } from '../formats';
+import { patchContent } from '../patch';
 import { documentService } from '../service';
 import plugin from '../index';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, readdirSync, existsSync } from 'node:fs';

@@ -209,12 +209,6 @@
   "complexity": 25,
   "exports": 2
  },
- "core/document/formats.ts": {
-  "lines": 575,
-  "functionLines": 190,
-  "complexity": 48,
-  "exports": 7
- },
  "core/document/index.ts": {
   "lines": 414,
   "functionLines": 300,
