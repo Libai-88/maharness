@@ -3,7 +3,19 @@ import { activeRun, runsApi, streamChat, subscribeRun } from '../run-api';
 import { toast } from 'sonner';
 import type { ChatMessage } from '../types';
 
-type Deps = any;
+interface Deps {
+  currentRun: any;
+  streaming: boolean;
+  activeIdRef: { current: string | null };
+  messagesRef: { current: ChatMessage[] };
+  abortRef: { current: AbortController | null };
+  currentRunRef: { current: any };
+  sel: any;
+  makeStreamHandlers: any;
+  setMessages: any;
+  setCurrentRun: any;
+  setStreaming: any;
+}
 
 async function resumeTask(deps: Deps) {
   const { currentRun, streaming, activeIdRef, messagesRef, abortRef, makeStreamHandlers, setMessages, setCurrentRun, setStreaming } = deps;
