@@ -14,15 +14,11 @@ import {
 } from '../../kernel/core-sdk/plugins';
 import type { Capability, KernelLike, LLMMessage, PluginManifest, ToolContext, ToolDef, ToolResult } from '../../kernel/plugin-api';
 import { callModel } from '../../kernel/core-sdk/model';
+import { kinds, lifecycle, reserved, validId } from './shared';
 import { taskPluginSDK } from './sdk';
 import { taskPluginExamples } from './examples';
 import type { TaskPluginBinding, TaskPluginPersistence, TaskPluginService, TaskPluginSession } from '../../kernel/core-sdk/tools';
 
-const kinds = ['tool', 'service', 'context', 'listener', 'command', 'role', 'provider', 'persona', 'api'];
-const reserved =
-  /^(service:)?(runner|chat|task-plugins|authorization|approvals?|secrets?|budget|cache|trace|runs?|persistence|model-call|scheduler|provider-gateway|tool-executor|config)$/;
-const lifecycle = new Set(['create_plugin', 'plugin_status', 'enable_plugin', 'disable_plugin', 'invoke_plugin']);
-const validId = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const failure = (code: string, error: string, outcome: 'not_started' | 'unknown' = 'not_started'): ToolResult => ({
   ok: false,
   error,
@@ -32,6 +28,8 @@ const digest = (manifest: PluginManifest, files: Record<string, string>) =>
   createHash('sha256')
     .update(JSON.stringify([manifest, Object.entries(files).sort(([a], [b]) => a.localeCompare(b))]))
     .digest('hex');
+/** 当前 run 允许的插件依赖；未授权开发时为空 */
+const allowedDeps = (run: RunRecord): string[] => run.authorization.pluginDevelopment?.dependencies ?? [];
 
 /** Trusted-code plugin implementation. Scope limits registration, not arbitrary JavaScript. */
 export class TaskPlugins implements TaskPluginService {
@@ -58,11 +56,13 @@ export class TaskPlugins implements TaskPluginService {
     }
   }
   save(run: RunRecord, id: string, hash: string): void {
+    const persistence = this.persistence;
+    if (!persistence) throw new Error('PLUGIN_PERSISTENCE_UNAVAILABLE');
     const binding = this.list(run).find((item) => item.id === id && item.hash === hash);
     if (!binding) throw new Error('PLUGIN_VERSION_CONFLICT');
     if (!['validated', 'active', 'stopped'].includes(binding.state)) throw new Error('PLUGIN_NOT_VALIDATED');
-    this.persistence!.save(run.tenantId, run.authorization.workspace, { ...binding, scope: 'workspace', state: 'validated' });
-    this.persistence!.event(run.id, 'plugin_saved', { id, hash, scope: 'workspace' });
+    persistence.save(run.tenantId, run.authorization.workspace, { ...binding, scope: 'workspace', state: 'validated' });
+    persistence.event(run.id, 'plugin_saved', { id, hash, scope: 'workspace' });
   }
   routes(runId: string) {
     return this.sessions.get(runId)?.routes() ?? [];
@@ -123,10 +123,26 @@ class Session implements TaskPluginSession {
     }
     return call;
   }
-  private registrations(loader: PluginLoader) {
+  private registrations(loader?: PluginLoader) {
+    if (!loader) return [];
     return (Object.keys(CAPABILITY_IDENTIFIERS) as Capability['kind'][]).flatMap((kind) =>
       loader.capabilities(kind).map((cap) => ({ kind, name: capabilityName(cap) })),
     );
+  }
+  /** 激活成功后的返回体：能力清单取自已注册的 loader，正常必然存在 */
+  private activationResult(plugin: TaskPluginBinding) {
+    const active = this.active.get(plugin.id);
+    return {
+      ok: true as const,
+      data: {
+        id: plugin.id,
+        hash: plugin.hash,
+        state: plugin.state,
+        revision: this.version,
+        capabilities: active?.loader.list().map((item) => item.manifest.permissions.capabilities) ?? [],
+        registered: this.registrations(active?.loader),
+      },
+    };
   }
   private event(type: string, data: Record<string, unknown>) {
     this.store.event(this.run.id, type, { ...data, revision: this.version });
@@ -270,7 +286,8 @@ class Session implements TaskPluginSession {
     if (!trial.ok) throw new Error('PLUGIN_TRIAL_FAILED: ' + trial.error);
     this.event('plugin_validated', { id: binding.id, hash: binding.hash, checks: ['source', 'manifest', 'types', 'trial'] });
     const paths = { ...this.kernel.paths, data: join(root, 'storage') };
-    let loader!: PluginLoader;
+    // 内核视图的回调可能在 loader 构造完成前触发：用持有者代替"先声明后赋值"的断言
+    const holder: { loader?: PluginLoader } = {};
     const base = this.kernel;
     const view: KernelLike = {
       ...base,
@@ -282,8 +299,8 @@ class Session implements TaskPluginSession {
       budget: base.budget,
       plugins: {
         ...base.plugins,
-        capabilities: (kind) => [...this.capabilities(kind), ...loader.capabilities(kind)],
-        tools: () => [...this.capabilities('tool'), ...loader.capabilities('tool')].map((cap) => cap.tool),
+        capabilities: (kind) => [...this.capabilities(kind), ...caps(kind)],
+        tools: () => [...this.capabilities('tool'), ...caps('tool')].map((cap) => cap.tool),
         list: () => [...this.active.values()].flatMap((item) => item.loader.list()),
         enable: async () => {
           throw new Error('USE_PLUGIN_LIFECYCLE_TOOLS');
@@ -291,9 +308,9 @@ class Session implements TaskPluginSession {
         disable: async () => {
           throw new Error('USE_PLUGIN_LIFECYCLE_TOOLS');
         },
-        resolveService: (key) => loader.resolveService(key) ?? this.service(key),
+        resolveService: (key) => holder.loader?.resolveService(key) ?? this.service(key),
         resolveTraced: (key) => {
-          const value = loader.resolveService(key) ?? this.service(key);
+          const value = holder.loader?.resolveService(key) ?? this.service(key);
           return value === undefined ? undefined : { provider: binding.id, value };
         },
         reloadChanged: async () => [],
@@ -307,7 +324,11 @@ class Session implements TaskPluginSession {
       if (reserved.test(key) || [...this.active].some(([id, item]) => id !== binding.id && item.loader.serviceKeys().includes(key)))
         throw new Error('PLUGIN_SERVICE_CONFLICT: ' + key);
     };
-    loader = new PluginLoader(
+    const secretsUnavailable = (): never => {
+      throw new Error('PLUGIN_SECRETS_UNAVAILABLE');
+    };
+    const caps = <T extends Capability['kind']>(kind: T) => (holder.loader ? holder.loader.capabilities(kind) : []);
+    const loader = new PluginLoader(
       this.bus,
       {
         kernel: view,
@@ -316,15 +337,7 @@ class Session implements TaskPluginSession {
         trace: base.trace,
         cache: base.cache,
         budget: base.budget,
-        secrets: {
-          available: () => false,
-          encrypt: () => {
-            throw new Error('PLUGIN_SECRETS_UNAVAILABLE');
-          },
-          decrypt: () => {
-            throw new Error('PLUGIN_SECRETS_UNAVAILABLE');
-          },
-        },
+        secrets: { available: () => false, encrypt: secretsUnavailable, decrypt: secretsUnavailable },
       },
       join(root, 'empty'),
       join(root, 'plugins'),
@@ -337,7 +350,7 @@ class Session implements TaskPluginSession {
             if (!event.data || (event.data as { kind: string }).kind === kind) callback();
           }),
         changed: (kind) => {
-          if (this.active.get(binding.id)?.loader === loader) {
+          if (this.active.get(binding.id)?.loader === holder.loader) {
             this.version++;
             this.bus.emit({ type: 'scope.capabilities.changed', ts: Date.now(), data: { kind } });
           }
@@ -354,7 +367,7 @@ class Session implements TaskPluginSession {
               )
             )
               throw new Error('TOOL_DEFINITION_CONFLICT: ' + tool.name);
-            if (tool.permissions?.some((permission) => !this.run.authorization.pluginDevelopment!.permissions.includes(permission)))
+            if (tool.permissions?.some((permission) => !this.run.authorization.pluginDevelopment?.permissions.includes(permission)))
               throw new Error('PLUGIN_PERMISSION_NOT_AUTHORIZED');
             if (tool.delegates && !tool.permissions.includes('delegate')) throw new Error('PLUGIN_PERMISSION_NOT_AUTHORIZED');
             const handler = tool.handler;
@@ -377,6 +390,7 @@ class Session implements TaskPluginSession {
         },
       },
     );
+    holder.loader = loader;
     try {
       const instance = await loader.register(directory);
       if (!instance)
@@ -490,24 +504,25 @@ class Session implements TaskPluginSession {
             };
           }
           const saved = this.store.workspace(this.run.tenantId, this.run.authorization.workspace);
-          if (args.path) {
+          const readSavedFile = (path: string) => {
             const binding = [...this.bindings, ...saved].find((item) => item.id === args.id);
-            const content = binding?.files[args.path];
-            if (content === undefined) return failure('PLUGIN_FILE_NOT_FOUND', '插件文件不存在');
+            const content = binding?.files[path];
+            if (!binding || content === undefined) return failure('PLUGIN_FILE_NOT_FOUND', '插件文件不存在');
             const offset = args.offset ?? 0,
               limit = args.limit ?? 4000;
             return {
               ok: true,
               data: {
-                id: binding!.id,
-                hash: binding!.hash,
-                path: args.path,
+                id: binding.id,
+                hash: binding.hash,
+                path,
                 content: content.slice(offset, offset + limit),
                 total: content.length,
                 nextOffset: offset + limit < content.length ? offset + limit : undefined,
               },
             };
-          }
+          };
+          if (args.path) return readSavedFile(args.path);
           return {
             ok: true,
             data: {
@@ -631,7 +646,8 @@ class Session implements TaskPluginSession {
             pluginFilePath('/plugin', name);
             const file = ts.createSourceFile(name, content, ts.ScriptTarget.Latest, true);
             const visit = (node: import('typescript').Node): void => {
-              let specifier: string | undefined;
+              // 空串表示"这个节点没有模块说明符"，省掉一层 undefined 判断
+              let specifier = '';
               let typeOnly = false;
               if (
                 (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
@@ -653,10 +669,10 @@ class Session implements TaskPluginSession {
                 if (!node.arguments[0] || !ts.isStringLiteral(node.arguments[0])) throw new Error('PLUGIN_DYNAMIC_IMPORT_NOT_ALLOWED');
                 specifier = node.arguments[0].text;
               }
-              if (specifier?.startsWith('.') || specifier?.startsWith('/') || specifier?.includes('\\')) {
+              if (specifier.startsWith('.') || specifier.startsWith('/') || specifier.includes('\\')) {
                 const sdkType =
-                  typeOnly && /^\.\.\/\.\.\/kernel\/(plugin-api|plugin-sdk|types|loop|run|task-plugins)(\.ts)?$/.test(specifier!);
-                const local = relative(resolve('/plugin'), resolve('/plugin', dirname(name), specifier!)).replaceAll('\\', '/');
+                  typeOnly && /^\.\.\/\.\.\/kernel\/(plugin-api|plugin-sdk|types|loop|run|task-plugins)(\.ts)?$/.test(specifier);
+                const local = relative(resolve('/plugin'), resolve('/plugin', dirname(name), specifier)).replaceAll('\\', '/');
                 if (
                   !sdkType &&
                   (local.startsWith('..') || ![local, local + '.ts', local + '.js', local + '/index.ts'].some((path) => path in files))
@@ -668,7 +684,7 @@ class Session implements TaskPluginSession {
             visit(file);
           }
           const review = reviewPluginSource(Object.values(files).join('\n'), undefined, {
-            allowedDependencies: this.run.authorization.pluginDevelopment!.dependencies,
+            allowedDependencies: allowedDeps(this.run),
           });
           if (!review.ok) throw new Error('PLUGIN_SOURCE_REJECTED: ' + review.issues.map((item) => item.message).join('; '));
           if (!args.manifest && !review.capabilityInferenceComplete)
@@ -747,20 +763,22 @@ class Session implements TaskPluginSession {
             }
           }
           if (!binding) throw new Error('PLUGIN_VERSION_NOT_FOUND');
-          if (this.active.get(binding.id)?.binding.hash === binding.hash)
-            return { ok: true, data: { id: binding.id, hash: binding.hash, state: 'active' } };
+          // 收窄结果落地成常量：try/catch 之后 TS 会重新放宽 let 变量的类型
+          const plugin = binding;
+          if (this.active.get(plugin.id)?.binding.hash === plugin.hash)
+            return { ok: true, data: { id: plugin.id, hash: plugin.hash, state: 'active' } };
           try {
-            await this.activate(binding);
+            await this.activate(plugin);
           } catch (error) {
-            binding.state = 'error';
-            binding.error = String(error);
+            plugin.state = 'error';
+            plugin.error = String(error);
             this.persist();
-            this.event('plugin_error', { id: binding.id, hash: binding.hash, error: binding.error });
+            this.event('plugin_error', { id: plugin.id, hash: plugin.hash, error: plugin.error });
             return {
               ...failure(
                 'PLUGIN_ACTIVATION_FAILED',
-                binding.error,
-                /PLUGIN_(TYPE_ERROR|DEPENDENCY_|PERMISSION_|VERSION_|DEVELOPMENT_|FILE_PATH)/.test(binding.error)
+                plugin.error,
+                /PLUGIN_(TYPE_ERROR|DEPENDENCY_|PERMISSION_|VERSION_|DEVELOPMENT_|FILE_PATH)/.test(plugin.error)
                   ? 'not_started'
                   : 'unknown',
               ),
@@ -769,28 +787,15 @@ class Session implements TaskPluginSession {
                   {
                     stage: 'activation',
                     code: /^[A-Z_]+/.exec(error instanceof Error ? error.message : String(error))?.[0] ?? 'PLUGIN_ACTIVATION_FAILED',
-                    message: binding.error,
+                    message: plugin.error,
                   },
                 ],
               },
             };
           }
-          this.bindings = this.bindings.filter((item) => item.id !== binding!.id || item.hash === binding!.hash);
+          this.bindings = this.bindings.filter((item) => item.id !== plugin.id || item.hash === plugin.hash);
           this.persist();
-          return {
-            ok: true,
-            data: {
-              id: binding.id,
-              hash: binding.hash,
-              state: binding.state,
-              revision: this.version,
-              capabilities: this.active
-                .get(binding.id)!
-                .loader.list()
-                .map((item) => item.manifest.permissions.capabilities),
-              registered: this.registrations(this.active.get(binding.id)!.loader),
-            },
-          };
+          return this.activationResult(plugin);
         },
       ),
       tool('disable_plugin', '释放当前任务的插件能力；已发出的调用保留原版本。', { id }, ['id'], async (args) => {

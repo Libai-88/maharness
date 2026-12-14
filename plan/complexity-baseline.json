@@ -288,7 +288,7 @@
   "exports": 1
  },
  "core/self-extend/runtime.ts": {
-  "lines": 833,
+  "lines": 838,
   "functionLines": 395,
   "complexity": 28,
   "exports": 1
