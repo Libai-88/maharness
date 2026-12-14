@@ -6,8 +6,37 @@ import { sendTarget } from '../session-helpers';
 import { runSlashCommand } from '../app-commands';
 import type { ChatMessage } from '../types';
 
+interface ChatSendDeps {
+  activeId: string | null;
+  sel: { provider: string; model: string } | null;
+  streaming: boolean;
+  activeIdRef: { current: string | null };
+  messagesRef: { current: ChatMessage[] };
+  pendingStreamRef: { current: unknown };
+  traceIdsRef: { current: Set<string> };
+  queueStreamText: (id: string, patch: { content?: string; reasoning?: string }) => void;
+  flushStreamBuffer: () => void;
+  clearTraceSteps: () => void;
+  setMessages: any;
+  setSessions: any;
+  setCurrentRun: any;
+  setSquad: any;
+  setStreamStatus: any;
+  setBudgetHit: any;
+  setSessionCost: any;
+  setStreaming: any;
+  setPendingInference: any;
+  setSel: any;
+  onApprovalFromStream: (payload: any) => void;
+  refreshSessionPage: any;
+  abortRef: { current: AbortController | null };
+  sessionApi: { list: () => Promise<any> };
+  createSession: () => Promise<unknown>;
+  resetSessionView: () => void;
+}
+
 /* 会话发送链路：事件处理器工厂、发送、验收条件确认。deps 由 App 装配。 */
-export function useStreamHandlers(deps: any) {
+export function useStreamHandlers(deps: ChatSendDeps) {
   const {
     activeId,
     activeIdRef,
@@ -62,7 +91,7 @@ export function useStreamHandlers(deps: any) {
   );
 }
 
-async function dispatchSend(deps: any, handlers: (id: string) => any, text: string, frameworkChangeId?: string, materials?: MaterialRef[]) {
+async function dispatchSend(deps: ChatSendDeps, handlers: (id: string) => any, text: string, frameworkChangeId?: string, materials?: MaterialRef[]) {
   const sid = sendTarget(text, deps.activeId);
   deps.setPendingInference(null);
   if (deps.streaming || sid === null) return;
@@ -104,7 +133,7 @@ async function dispatchSend(deps: any, handlers: (id: string) => any, text: stri
   }
 }
 
-export function useChatSend(deps: any) {
+export function useChatSend(deps: ChatSendDeps) {
   const makeStreamHandlers = useStreamHandlers(deps);
   const send = useCallback(
     (text: string, frameworkChangeId?: string, materials?: MaterialRef[]) =>
