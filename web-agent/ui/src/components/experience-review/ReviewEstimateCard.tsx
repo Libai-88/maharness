@@ -55,8 +55,8 @@ function EstimateSummary({ estimate }: { estimate: AIUserReviewEstimate }) {
         {estimate.crossModel ? '（跨模型，需明确确认）' : ''}
       </p>
       <p>
-        路径：{estimate.path === 'fast' ? '快速复盘' : '聚焦取证'} · {estimate.runCount} 个运行 · 输入上限 {estimate.inputTokenLimit}{' '}
-        token · 输出上限 {estimate.outputTokenLimit} token
+        路径：{estimate.path === 'fast' ? '快速复盘' : '聚焦取证'} · {estimate.runCount} 个运行 · 输入上限 {estimate.inputTokenLimit} token
+        · 输出上限 {estimate.outputTokenLimit} token
       </p>
       <p>
         预计费用：{estimate.estimatedCostUsd === null ? '未知，将按模型账本结算' : `$${estimate.estimatedCostUsd.toFixed(6)}`} · 价格来源：
@@ -66,7 +66,17 @@ function EstimateSummary({ estimate }: { estimate: AIUserReviewEstimate }) {
   );
 }
 
-function EstimateActions({ estimate, busy, onStart, onDismiss }: { estimate: AIUserReviewEstimate; busy: string; onStart: () => void; onDismiss: () => void }) {
+function EstimateActions({
+  estimate,
+  busy,
+  onStart,
+  onDismiss,
+}: {
+  estimate: AIUserReviewEstimate;
+  busy: string;
+  onStart: () => void;
+  onDismiss: () => void;
+}) {
   return (
     <div className="flex flex-wrap gap-2">
       <Button disabled={busy === 'start'} onClick={onStart}>

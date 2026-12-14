@@ -52,9 +52,7 @@ function CalibrationDimensionRow({
         aria-label={`人工证据 ${dimensionLabels[dimension.id] ?? dimension.id}`}
         className="mt-2 w-full rounded-md border bg-background p-1 text-[11px]"
         value={edited.evidenceRefs}
-        onChange={(event) =>
-          onChange({ ...edited, evidenceRefs: [...event.target.selectedOptions].map((option) => option.value) })
-        }
+        onChange={(event) => onChange({ ...edited, evidenceRefs: [...event.target.selectedOptions].map((option) => option.value) })}
       >
         {evidenceIndex.map((evidence) => (
           <option key={evidence.id} value={evidence.id}>
@@ -150,7 +148,13 @@ function CalibrationForm({
   );
 }
 
-function CalibrationActions({ review, busy, canCalibrate, onCalibrate, onAction }: {
+function CalibrationActions({
+  review,
+  busy,
+  canCalibrate,
+  onCalibrate,
+  onAction,
+}: {
   review: AIUserReview;
   busy: string;
   canCalibrate: boolean;
@@ -218,13 +222,7 @@ export function CalibrationCard({
           onVerdictChange={onVerdictChange}
           onDimensionsChange={onDimensionsChange}
         />
-        <CalibrationActions
-          review={review}
-          busy={busy}
-          canCalibrate={!!calibration.trim()}
-          onCalibrate={onCalibrate}
-          onAction={onAction}
-        />
+        <CalibrationActions review={review} busy={busy} canCalibrate={!!calibration.trim()} onCalibrate={onCalibrate} onAction={onAction} />
       </div>
       <CalibrationAudits humanAudits={humanAudits} aiAudits={aiAudits} />
     </div>
