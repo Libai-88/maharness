@@ -10,3 +10,4 @@ export * from '../vectors';
 export * from '../frontmatter';
 export * from '../content-safety';
 export * from '../glob';
+export * from '../net-address';
