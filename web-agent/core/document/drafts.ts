@@ -80,7 +80,12 @@ async function jsonFile(path: string) {
   if ((await stat(path)).size > MAX_STATE) throw new Error('草稿状态超过 20 MB');
   return JSON.parse(await readFile(path, 'utf8'));
 }
-async function load(ctx: ToolContext, draftId: string, runId = ctx.runId!, requestedVersion?: string): Promise<Revision> {
+async function load(
+  ctx: ToolContext,
+  draftId: string,
+  runId: string | undefined = ctx.runId,
+  requestedVersion?: string,
+): Promise<Revision> {
   if (!runId) throw new Error('草稿需要托管任务');
   const dir = directory(ctx, runId, draftId);
   const current = requestedVersion ?? (await readFile(join(dir, 'HEAD'), 'utf8')).trim();
@@ -139,7 +144,7 @@ function specOf(state: State): CreateSpec {
   if (state.format === 'md')
     return {
       format: 'md',
-      text: [state.title ? `# ${state.title}` : '', ...state.parts.map((part) => part.text!)]
+      text: [state.title ? `# ${state.title}` : '', ...state.parts.map((part) => part.text ?? '')]
         .filter(Boolean)
         .join(String.fromCharCode(10, 10)),
     };
@@ -148,13 +153,13 @@ function specOf(state: State): CreateSpec {
       format: 'docx',
       title: state.title,
       blocks: state.parts.map((part) =>
-        part.type === 'table' ? { rows: part.rows! } : { text: part.text!, heading: part.heading, bullet: part.bullet },
+        part.type === 'table' ? { rows: part.rows ?? [] } : { text: part.text ?? '', heading: part.heading, bullet: part.bullet },
       ),
     };
   return {
     format: 'pptx',
     title: state.title,
-    slides: state.parts.map((part) => ({ title: part.title!, text: part.text, rows: part.rows })),
+    slides: state.parts.map((part) => ({ title: part.title ?? '', text: part.text, rows: part.rows })),
   };
 }
 function summary(revision: Revision) {
@@ -342,10 +347,12 @@ export function registerDraftTools(plugin: PluginContext, publish: Publish) {
           throw new Error('DRAFT_OPERATION_CONFLICT：操作 ID 已用于不同参数');
         const saved = await load(ctx, args.draftId, ctx.runId, previous.version);
         if (saved.state.sequence > current.state.sequence) throw new Error('DRAFT_COMMIT_UNCERTAIN：保存结果尚未确认，禁止自动重放');
-        const file = saved.artifact?.data as { path: string; version: string } | undefined;
+        const artifact = saved.artifact;
+        if (!artifact) throw new Error('DRAFT_SNAPSHOT_CHANGED：已保存快照缺失或变化，请核对文件');
+        const file = artifact.data as { path: string; version: string } | undefined;
         if (!file || digest(await readFile(resolveInSandbox(ctx.sandboxRoot, file.path))) !== file.version)
           throw new Error('DRAFT_SNAPSHOT_CHANGED：已保存快照缺失或变化，请核对文件');
-        return { ...saved.artifact!, data: { ...(saved.artifact!.data as object), ...summary(saved) } };
+        return { ...artifact, data: { ...(artifact.data as object), ...summary(saved) } };
       }
       if (current.version !== args.version) throw new Error(`DRAFT_VERSION_CONFLICT：当前版本 ${current.version}，请重新读取`);
       const parts = [...current.state.parts];

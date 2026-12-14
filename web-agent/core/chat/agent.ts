@@ -889,11 +889,13 @@ export class AgentRunner {
     const taskContract = opts.task;
     const deadlineAt = taskContract?.deadlineAt;
     const deadlineExpired = () => deadlineAt !== undefined && Date.now() >= deadlineAt;
+    const deadlineText = () => (deadlineAt === undefined ? '' : new Date(deadlineAt).toISOString());
     let emptyResponses = 0;
     const toolLoopBreaker = new ToolLoopBreaker(this.kernel.config.get<number>('agent.maxRepeatedToolCalls', 3));
-    for (let i = history.length - 1; i >= 0 && history[i]!.role !== 'tool'; i--) {
-      if (history[i]!.context?.source === 'response-fragment')
-        progress.continuedAnswer = (history[i]!.content ?? '') + progress.continuedAnswer;
+    for (let i = history.length - 1; i >= 0; i--) {
+      const entry = history[i];
+      if (!entry || entry.role === 'tool') break;
+      if (entry.context?.source === 'response-fragment') progress.continuedAnswer = (entry.content ?? '') + progress.continuedAnswer;
     }
     for (let turn = 0; turn < maxTurns; turn++) {
       await opts.capabilityBoundary?.();
@@ -908,12 +910,12 @@ export class AgentRunner {
       }
       setModelCallTurn((opts.turnOffset ?? 0) + turn);
       if (deadlineExpired()) {
-        const error = `任务已超过截止时间（${new Date(deadlineAt!).toISOString()}）`;
+        const error = `任务已超过截止时间（${deadlineText()}）`;
         scopedTrace.startStep({ traceId, turn, type: 'system', name: 'task-deadline' }).fail(error);
         this.kernel.budget.recordTask({ type: classifyTask(q), turns: turn, cost: meter.cost, failed: true, ts: Date.now() });
         yield {
           type: 'task_failed',
-          objective: taskContract!.objective,
+          objective: taskContract?.objective ?? '',
           checks: [{ ok: false, reason: error }],
           evidence: [{ source: 'deadline', detail: error }],
         };
@@ -1050,11 +1052,11 @@ export class AgentRunner {
       // ---- 无工具调用：本轮结束 ----
       if (!collected.length) {
         if (deadlineExpired()) {
-          const error = `任务已超过截止时间（${new Date(deadlineAt!).toISOString()}）`;
+          const error = `任务已超过截止时间（${deadlineText()}）`;
           this.kernel.budget.recordTask({ type: classifyTask(q), turns: turn + 1, cost: meter.cost, failed: true, ts: Date.now() });
           yield {
             type: 'task_failed',
-            objective: opts.task!.objective,
+            objective: opts.task?.objective ?? '',
             checks: [{ ok: false, reason: error }],
             evidence: [{ source: 'deadline', detail: error }],
           };

@@ -54,7 +54,7 @@
   "exports": 6
  },
  "kernel/plugin-process-host.ts": {
-  "lines": 531,
+  "lines": 527,
   "functionLines": 104,
   "complexity": 15,
   "exports": 0
@@ -78,9 +78,9 @@
   "exports": 23
  },
  "kernel/skillsSync.ts": {
-  "lines": 817,
+  "lines": 813,
   "functionLines": 105,
-  "complexity": 33,
+  "complexity": 25,
   "exports": 20
  },
  "kernel/task-contract.ts": {
@@ -144,7 +144,7 @@
   "exports": 6
  },
  "core/chat/agent.ts": {
-  "lines": 1241,
+  "lines": 1243,
   "functionLines": 489,
   "complexity": 96,
   "exports": 7
@@ -204,8 +204,8 @@
   "exports": 6
  },
  "core/document/drafts.ts": {
-  "lines": 417,
-  "functionLines": 235,
+  "lines": 424,
+  "functionLines": 237,
   "complexity": 25,
   "exports": 2
  },
@@ -252,8 +252,8 @@
   "exports": 3
  },
  "core/parallel/index.ts": {
-  "lines": 647,
-  "functionLines": 469,
+  "lines": 646,
+  "functionLines": 464,
   "complexity": 18,
   "exports": 11
  },
@@ -276,10 +276,10 @@
   "exports": 1
  },
  "core/search/index.ts": {
-  "lines": 917,
-  "functionLines": 287,
+  "lines": 786,
+  "functionLines": 288,
   "complexity": 19,
-  "exports": 14
+  "exports": 10
  },
  "core/self-extend/index.ts": {
   "lines": 503,
@@ -288,9 +288,9 @@
   "exports": 1
  },
  "core/self-extend/runtime.ts": {
-  "lines": 633,
-  "functionLines": 395,
-  "complexity": 28,
+  "lines": 631,
+  "functionLines": 289,
+  "complexity": 26,
   "exports": 1
  },
  "core/skills/index.ts": {
@@ -324,9 +324,9 @@
   "exports": 1
  },
  "core/todo/items.ts": {
-  "lines": 575,
-  "functionLines": 60,
-  "complexity": 27,
+  "lines": 582,
+  "functionLines": 62,
+  "complexity": 28,
   "exports": 6
  },
  "core/tools-fs/fssearch.ts": {
@@ -336,10 +336,10 @@
   "exports": 21
  },
  "core/vision/index.ts": {
-  "lines": 368,
+  "lines": 359,
   "functionLines": 287,
   "complexity": 28,
-  "exports": 3
+  "exports": 1
  },
  "server/automations.ts": {
   "lines": 1484,
@@ -378,10 +378,10 @@
   "exports": 2
  },
  "server/http/security.ts": {
-  "lines": 314,
+  "lines": 187,
   "functionLines": 72,
   "complexity": 18,
-  "exports": 13
+  "exports": 8
  },
  "server/index.ts": {
   "lines": 857,
@@ -921,7 +921,7 @@
   "lines": 199,
   "functionLines": 74,
   "complexity": 22,
-  "exports": 6
+  "exports": 5
  },
  "ui/src/run-api.ts": {
   "lines": 402,
@@ -930,16 +930,16 @@
   "exports": 17
  },
  "ui/src/types.ts": {
-  "lines": 515,
+  "lines": 470,
   "functionLines": 50,
   "complexity": 27,
-  "exports": 37
+  "exports": 31
  },
  "ui/src/voice.ts": {
-  "lines": 281,
+  "lines": 280,
   "functionLines": 38,
   "complexity": 20,
-  "exports": 17
+  "exports": 16
  },
  "ui/e2e/run-fixture.ts": {
   "lines": 190,

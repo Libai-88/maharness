@@ -27,12 +27,13 @@ export class ItemError extends Error {
 }
 export function isItemError(error: unknown): error is ItemError {
   const value = error as Partial<ItemError> | null;
+  const status = value?.status ?? 0;
   return (
     !!value &&
     value.name === 'ItemError' &&
-    Number.isInteger(value.status) &&
-    value.status! >= 400 &&
-    value.status! < 600 &&
+    Number.isInteger(status) &&
+    status >= 400 &&
+    status < 600 &&
     typeof value.code === 'string' &&
     typeof value.message === 'string'
   );
@@ -348,7 +349,8 @@ export class PersonalItems {
     return this.mutate(tenant, (state) => {
       const index = state.notes.findIndex((note) => note.id === id);
       if (index < 0) fail('ITEM_NOT_FOUND', '笔记不存在', 404);
-      const old = state.notes[index]!;
+      const old = state.notes[index];
+      if (!old) fail('ITEM_NOT_FOUND', '笔记不存在', 404);
       if (old.updatedAt !== expectedUpdatedAt) fail('VERSION_CONFLICT', '笔记已变化，请重新读取后修改', 409);
       const note: Note = {
         ...old,
@@ -393,7 +395,8 @@ export class PersonalItems {
     return this.mutate(tenant, (state) => {
       const index = state.projects.findIndex((project) => project.id === id);
       if (index < 0) fail('ITEM_NOT_FOUND', '项目不存在', 404);
-      const old = state.projects[index]!;
+      const old = state.projects[index];
+      if (!old) fail('ITEM_NOT_FOUND', '项目不存在', 404);
       if (old.updatedAt !== expectedUpdatedAt) fail('VERSION_CONFLICT', '项目已变化，请重新读取后修改', 409);
       const project: Project = {
         ...old,
@@ -439,7 +442,9 @@ export class PersonalItems {
             | { fingerprint: string }
             | undefined;
           if (operation && operation.fingerprint !== fingerprint) fail('IDEMPOTENCY_CONFLICT', '同一操作标识对应不同内容', 409);
-          return this.decorate(state.tasks.find((task) => task.id === prior.item_id)!);
+          const replay = state.tasks.find((task) => task.id === prior.item_id);
+          if (!replay) return fail('ITEM_NOT_FOUND', '事项不存在', 404);
+          return this.decorate(replay);
         }
       }
       const item = this.decorate(
@@ -474,7 +479,9 @@ export class PersonalItems {
     return this.mutate(tenant, (state) => {
       const index = state.tasks.findIndex((task) => task.id === id);
       if (index < 0) return fail('ITEM_NOT_FOUND', '事项不存在', 404);
-      const old = this.decorate(state.tasks[index]!);
+      const task = state.tasks[index];
+      if (!task) return fail('ITEM_NOT_FOUND', '事项不存在', 404);
+      const old = this.decorate(task);
       if (old.revision !== revision) fail('VERSION_CONFLICT', '事项已变化，请重新读取后修改', 409);
       const allowed = [
         'title',

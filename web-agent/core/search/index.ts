@@ -290,7 +290,10 @@ export async function fetchDoc(
             return;
           }
           if (options.all) callback(null, target.addresses);
-          else callback(null, target.addresses[0]!.address, target.addresses[0]!.family);
+          else {
+            const first = target.addresses[0];
+            callback(null, first?.address ?? '', first?.family ?? 4);
+          }
         },
       },
     });
@@ -433,9 +436,10 @@ async function searchDdg(query: string, max: number): Promise<SearchResult[]> {
   const anchorRe = /class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
   const anchors = [...html.matchAll(anchorRe)];
   for (let i = 0; i < anchors.length && out.length < max; i++) {
-    const a = anchors[i]!;
+    const a = anchors[i];
+    if (!a) break;
     const blockStart = a.index ?? 0;
-    const blockEnd = i + 1 < anchors.length ? anchors[i + 1]!.index : html.length;
+    const blockEnd = anchors[i + 1]?.index ?? html.length;
     const block = html.slice(blockStart, blockEnd);
     const title = decodeHtml(stripTags(a[2] ?? ''));
     const href = a[1] ?? '';
@@ -727,7 +731,8 @@ export default {
             for (;;) {
               const index = next++;
               if (index >= urls.length) return;
-              const raw = urls[index]!;
+              const raw = urls[index];
+              if (raw === undefined) return;
               const key = tctx.cache.makeKey(['web_crawl', 'v1', raw.toLowerCase(), mode, String(perPage)], { tenantId: tctx.tenantId });
               const hit = tctx.cache.l2Get(key);
               if (hit.hit) {
