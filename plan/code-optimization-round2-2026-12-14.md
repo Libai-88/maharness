@@ -1,6 +1,6 @@
 # maharness 代码精简与一致性优化（第二轮）
 
-状态：批次一至批次四已执行；第三轮 P1-P4 已完成并通过质量门禁；第四轮（代码质量/冗余剔除）P1-P4 已完成。
+状态：批次一至批次四已执行；第三轮 P1-P4 已完成并通过质量门禁；第四轮（代码质量/冗余剔除）P1-P4 已完成；第五轮（断言清零与结构收口）P1-P5 已完成。
 范围：Windows 本机、`maharness` 分支；优先修真实行为缺口，再做结构性精简。
 
 ## P1 修复工具面与角色接管的真实缺口
@@ -269,4 +269,47 @@
 
 - 非空断言仍有 851 条（生产代码约 256 条），集中在 `ui/src/components/WorkbenchView.tsx`（23）、`core/mcp/security.ts`（14）、`server/model-cost-estimator.ts`（13）、`core/self-extend/runtime.ts`（12），可作为下一轮批次。
 - `formats.ts` 551 行仍在 400 行阈值之上，下轮可把 `patchContent` 整体拆成 `core/document/patch.ts`，预计两侧都落到阈值内并把该文件移出基线。
+- 前端单测覆盖仍偏薄（QUALITY-REVIEW-2026-11-21 已记录），非本轮范围。
+
+## 第五轮（代码质量：断言清零与结构收口）
+
+口径：只做“减冗余、提可维护性”，不追求行数下降；任何门禁数字变化都写在这里。
+
+### P1 MCP 地址判定并入内核（`62f1c6e`）
+
+- 上一轮宣称的“SSRF 单一事实源”并不完整：`core/mcp/security.ts` 还留着第三份独立实现，而且已经和内核分叉——MCP 拒 Teredo `2001::/32`，内核放行。
+- 做法：`kernel/net-address.ts` 的 `isReservedV6` 整段拒绝 Teredo（外层前缀落在 `2000::/3` 内，只按前缀判会当公网放过）；`core/mcp/security.ts` 272 → 181 行，删掉自研判定，改 `import { isPrivateAddress }` 并保留一行别名 `isPrivateHostAddress`。
+- 行为变化：`core/search`（web_fetch）与 server providers 现在也拒绝 Teredo，属于 fail-closed 收紧。
+- 基线：`kernel.lines` 13493 → 13495、`coreSdkImporters` 35 → 36。
+
+### P2 拆文档模块，`formats.ts` 退出复杂度基线（`275e482`）
+
+- 读 `check-complexity.mjs` 先确认规则：判每文件最差函数，阈值 lines 400 / 函数 60 / 复杂度 15 / exports 12，新文件超标直接失败且不能加基线。
+- 实测最差函数不是 `patchContent` 而是 `readContent`（187 行 / 复杂度 44），于是按职责整体拆：`ooxml.ts`（包与 XML 原语）、`read.ts`（每格式 reader + `readContent` 只做分发与窗口化）、`create.ts`（各格式 builder）、`patch.ts`（补丁校验与应用），`formats.ts` 缩成 24 行外观层，`tools.ts`/`service.ts`/`drafts.ts` 的 import 不用改。
+- 结果不是省行数（551 → 约 700，增的是文件头与签名），收益是每个函数都在阈值内、每个格式阶段可单测；基线 161 → 160。
+- 踩坑：基线 JSON 是 LF + 1 空格缩进 + 无尾随空行，必须 `JSON.stringify(o,null,1)+'\n'` 重写，否则整文件 diff。
+
+### P3 `WorkbenchView` 23 条非空断言（`d104de3`）
+
+- 23 条 `summary!` 同一个原因：守卫写成 `!summary && !error`，TS 收窄不了。改成 `if (error) return …` + `if (!summary) return <Skeleton/>` + `const view = summary`，语义顺序不变（error 优先）。
+- 文件 415 → 413、最差函数 282 → 280。
+
+### P4 三处断言清零（`18e04fc`）
+
+- `server/model-cost-estimator.ts`（13）：新增 `nonNegative`、`pricePair`（两侧价格都有效才算可计价）、`hasUsage` 类型守卫，`median()` 用 `upper === undefined` 显式判断。
+- `core/parallel/index.ts`（8）：`entries()` 循环、delegate 先绑定再进闭包、`skippedResult()`、类型守卫 filter。
+- `kernel/skillsSync.ts`（8）：`Object.entries` + 内部 `checkDependency`，三条诊断文案与顺序不变。
+- 量化：biome warnings 1,017 → 965（正好 −52 = 23+13+8+8）。
+
+### P5 `core/self-extend/runtime.ts` 12 条断言（本批）
+
+- `save()` 先取 `persistence` 再判空；`let loader!` 改成 `const holder: { loader?: PluginLoader }`，视图回调走 `holder.loader?.… ?? []`；`pluginDevelopment!` 两处改 `?.` + 模块级 `allowedDeps(run)`；`specifier!` 改 `let specifier = ''`（空串表示无说明符）；`binding!` 改 `if (!binding || content === undefined)`；`active.get(...)!` 收进私有 `activationResult()`，`registrations(loader?)` 缺省返回 `[]`；`secretsUnavailable()` 统一抛 `PLUGIN_SECRETS_UNAVAILABLE`。
+- 新建 `core/self-extend/shared.ts`（9 行，只放 kinds/reserved/lifecycle/validId 四个字面量常量，零 import）：最初把两处类型 import 带进来，触发 `coreSdkImporters 37 > 36`，改成纯常量后依赖面不变。
+- 基线变化（如实记录）：`runtime.ts` 行数 833 → 838。断言清零后代码更显式（guard、holder、`activationResult`）加上 biome 会把方法链重新拆行，压不回 833；复杂度 28 未变。基线条目只把 `lines` 调到 838，`functionLines 395`/`complexity 28` 不动，等于把行数上限钉在当前值，后续再涨就会失败。
+- 验证：`npm test` 1,796（1,794 通过 / 0 失败 / 2 跳过）、`npm run lint` 953 warnings / 0 errors、`check:complexity` / `check:framework` / `probe:surface`（88/10/2,193）全绿。
+
+### 遗留（下一轮候选）
+
+- 生产代码非空断言仍有约 200 条，集中在 `server/framework-changes.ts` 之后的零散模块与 spec 夹具。
+- `core/self-extend/runtime.ts` 的 `activate` 仍 217 行 / 复杂度 19，适合按“授权校验 / 激活 / 注册”三段再拆，但会牵动 `coreSdkImporters`，需要先想清楚拆分边界。
 - 前端单测覆盖仍偏薄（QUALITY-REVIEW-2026-11-21 已记录），非本轮范围。
