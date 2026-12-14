@@ -30,6 +30,101 @@ const digest = (manifest: PluginManifest, files: Record<string, string>) =>
     .digest('hex');
 /** 当前 run 允许的插件依赖；未授权开发时为空 */
 const allowedDeps = (run: RunRecord): string[] => run.authorization.pluginDevelopment?.dependencies ?? [];
+/** 字符窗口：只回传一段内容，并给出总量与下一段偏移 */
+function sliceWindow(content: string, offset: number, limit: number) {
+  const end = offset + limit;
+  return { content: content.slice(offset, end), total: content.length, nextOffset: end < content.length ? end : undefined };
+}
+/** 创建插件的入参形态（source 与 files 二选一，manifest 可省略） */
+type CreateArgs = { id: string; name?: string; source?: string; files?: Record<string, string>; manifest?: PluginManifest };
+function pluginFiles(args: CreateArgs): Record<string, string> {
+  const files = args.files ?? (typeof args.source === 'string' ? { 'index.ts': args.source } : {});
+  if (
+    !Object.keys(files).length ||
+    Object.values(files).some((content) => typeof content !== 'string') ||
+    JSON.stringify(files).length > 500_000
+  )
+    throw new Error('PLUGIN_FILES_INVALID');
+  return files;
+}
+/** 插件源码只允许静态、可解析的本地导入：越界路径与非字面量动态导入直接拒绝 */
+function assertPluginImports(files: Record<string, string>, ts: typeof import('typescript')): void {
+  for (const [name, content] of Object.entries(files)) {
+    pluginFilePath('/plugin', name);
+    const visit = (node: import('typescript').Node): void => {
+      // 空串表示"这个节点没有模块说明符"，省掉一层 undefined 判断
+      let specifier = '';
+      let typeOnly = false;
+      if (
+        (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+        node.moduleSpecifier &&
+        ts.isStringLiteral(node.moduleSpecifier)
+      ) {
+        specifier = node.moduleSpecifier.text;
+        typeOnly = ts.isImportDeclaration(node) ? node.importClause?.isTypeOnly === true : node.isTypeOnly;
+      }
+      if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
+        specifier = node.argument.literal.text;
+        typeOnly = true;
+      }
+      if (
+        ts.isCallExpression(node) &&
+        (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
+      ) {
+        if (!node.arguments[0] || !ts.isStringLiteral(node.arguments[0])) throw new Error('PLUGIN_DYNAMIC_IMPORT_NOT_ALLOWED');
+        specifier = node.arguments[0].text;
+      }
+      if (specifier.startsWith('.') || specifier.startsWith('/') || specifier.includes('\\')) {
+        const sdkType = typeOnly && /^\.\.\/\.\.\/kernel\/(plugin-api|plugin-sdk|types|loop|run|task-plugins)(\.ts)?$/.test(specifier);
+        const local = relative(resolve('/plugin'), resolve('/plugin', dirname(name), specifier)).replaceAll('\\', '/');
+        if (
+          !sdkType &&
+          (local.startsWith('..') || ![local, `${local}.ts`, `${local}.js`, `${local}/index.ts`].some((path) => path in files))
+        )
+          throw new Error(`PLUGIN_IMPORT_PATH_NOT_ALLOWED: ${specifier}`);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(ts.createSourceFile(name, content, ts.ScriptTarget.Latest, true));
+  }
+}
+/** manifest 结构校验：id/版本/入口/依赖/能力声明任一项不合法都拒绝 */
+function assertManifestShape(manifest: PluginManifest, files: Record<string, string>, id: string): void {
+  if (
+    manifest.id !== id ||
+    ![2, 3].includes(manifest.apiVersion) ||
+    typeof manifest.name !== 'string' ||
+    typeof manifest.version !== 'string' ||
+    !/^\d+\.\d+\.\d+$/.test(manifest.version) ||
+    !manifest.permissions?.capabilities ||
+    !files[manifest.entry] ||
+    (manifest.requires !== undefined && (!Array.isArray(manifest.requires) || manifest.requires.some((dep) => !validId.test(dep)))) ||
+    Object.values(manifest.permissions.capabilities).some(
+      (names) => !Array.isArray(names) || names.some((name) => typeof name !== 'string' || !name),
+    )
+  )
+    throw new Error('PLUGIN_MANIFEST_INVALID');
+}
+/** 激活失败的统一返回体：错误码、副作用结论与诊断信息 */
+function activationFailure(plugin: TaskPluginBinding, error: unknown): ToolResult {
+  const message = plugin.error ?? String(error);
+  return {
+    ...failure(
+      'PLUGIN_ACTIVATION_FAILED',
+      message,
+      /PLUGIN_(TYPE_ERROR|DEPENDENCY_|PERMISSION_|VERSION_|DEVELOPMENT_|FILE_PATH)/.test(message) ? 'not_started' : 'unknown',
+    ),
+    data: {
+      diagnostics: (error as { diagnostics?: unknown }).diagnostics ?? [
+        {
+          stage: 'activation',
+          code: /^[A-Z_]+/.exec(error instanceof Error ? error.message : String(error))?.[0] ?? 'PLUGIN_ACTIVATION_FAILED',
+          message,
+        },
+      ],
+    },
+  };
+}
 
 /** Trusted-code plugin implementation. Scope limits registration, not arbitrary JavaScript. */
 export class TaskPlugins implements TaskPluginService {
@@ -286,35 +381,15 @@ class Session implements TaskPluginSession {
             const example = taskPluginExamples.find((item) => item.id === args.example);
             return example ? { ok: true, data: example } : failure('PLUGIN_EXAMPLE_NOT_FOUND', '示例不存在');
           }
-          if (args.sdk) {
-            const offset = args.offset ?? 0,
-              limit = args.limit ?? 8000;
-            return {
-              ok: true,
-              data: {
-                content: taskPluginSDK.slice(offset, offset + limit),
-                total: taskPluginSDK.length,
-                nextOffset: offset + limit < taskPluginSDK.length ? offset + limit : undefined,
-              },
-            };
-          }
+          if (args.sdk) return { ok: true, data: sliceWindow(taskPluginSDK, args.offset ?? 0, args.limit ?? 8000) };
           const saved = this.store.workspace(this.run.tenantId, this.run.authorization.workspace);
           const readSavedFile = (path: string) => {
             const binding = [...this.bindings, ...saved].find((item) => item.id === args.id);
             const content = binding?.files[path];
             if (!binding || content === undefined) return failure('PLUGIN_FILE_NOT_FOUND', '插件文件不存在');
-            const offset = args.offset ?? 0,
-              limit = args.limit ?? 4000;
             return {
               ok: true,
-              data: {
-                id: binding.id,
-                hash: binding.hash,
-                path,
-                content: content.slice(offset, offset + limit),
-                total: content.length,
-                nextOffset: offset + limit < content.length ? offset + limit : undefined,
-              },
+              data: { id: binding.id, hash: binding.hash, path, ...sliceWindow(content, args.offset ?? 0, args.limit ?? 4000) },
             };
           };
           if (args.path) return readSavedFile(args.path);
@@ -429,59 +504,13 @@ class Session implements TaskPluginSession {
         ['id'],
         async (args) => {
           if (!validId.test(args.id)) throw new Error('PLUGIN_ID_INVALID');
-          const files: Record<string, string> = args.files ?? (typeof args.source === 'string' ? { 'index.ts': args.source } : {});
-          if (
-            !Object.keys(files).length ||
-            Object.values(files).some((content) => typeof content !== 'string') ||
-            JSON.stringify(files).length > 500_000
-          )
-            throw new Error('PLUGIN_FILES_INVALID');
+          const files = pluginFiles(args);
           const { default: ts } = await import('typescript');
-          for (const [name, content] of Object.entries(files)) {
-            pluginFilePath('/plugin', name);
-            const file = ts.createSourceFile(name, content, ts.ScriptTarget.Latest, true);
-            const visit = (node: import('typescript').Node): void => {
-              // 空串表示"这个节点没有模块说明符"，省掉一层 undefined 判断
-              let specifier = '';
-              let typeOnly = false;
-              if (
-                (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
-                node.moduleSpecifier &&
-                ts.isStringLiteral(node.moduleSpecifier)
-              ) {
-                specifier = node.moduleSpecifier.text;
-                typeOnly = ts.isImportDeclaration(node) ? node.importClause?.isTypeOnly === true : node.isTypeOnly;
-              }
-              if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
-                specifier = node.argument.literal.text;
-                typeOnly = true;
-              }
-              if (
-                ts.isCallExpression(node) &&
-                (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-                  (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
-              ) {
-                if (!node.arguments[0] || !ts.isStringLiteral(node.arguments[0])) throw new Error('PLUGIN_DYNAMIC_IMPORT_NOT_ALLOWED');
-                specifier = node.arguments[0].text;
-              }
-              if (specifier.startsWith('.') || specifier.startsWith('/') || specifier.includes('\\')) {
-                const sdkType =
-                  typeOnly && /^\.\.\/\.\.\/kernel\/(plugin-api|plugin-sdk|types|loop|run|task-plugins)(\.ts)?$/.test(specifier);
-                const local = relative(resolve('/plugin'), resolve('/plugin', dirname(name), specifier)).replaceAll('\\', '/');
-                if (
-                  !sdkType &&
-                  (local.startsWith('..') || ![local, local + '.ts', local + '.js', local + '/index.ts'].some((path) => path in files))
-                )
-                  throw new Error('PLUGIN_IMPORT_PATH_NOT_ALLOWED: ' + specifier);
-              }
-              ts.forEachChild(node, visit);
-            };
-            visit(file);
-          }
+          assertPluginImports(files, ts);
           const review = reviewPluginSource(Object.values(files).join('\n'), undefined, {
             allowedDependencies: allowedDeps(this.run),
           });
-          if (!review.ok) throw new Error('PLUGIN_SOURCE_REJECTED: ' + review.issues.map((item) => item.message).join('; '));
+          if (!review.ok) throw new Error(`PLUGIN_SOURCE_REJECTED: ${review.issues.map((item) => item.message).join('; ')}`);
           if (!args.manifest && !review.capabilityInferenceComplete)
             throw new Error('PLUGIN_MANIFEST_REQUIRED: 动态能力声明需要显式 manifest；能力授权不会自动推断');
           const permissions: Record<string, string[]> = {};
@@ -501,25 +530,11 @@ class Session implements TaskPluginSession {
             entry: 'index.ts',
             permissions: { capabilities: permissions, dependencies: review.dependencies },
           };
-          if (
-            manifest.id !== args.id ||
-            ![2, 3].includes(manifest.apiVersion) ||
-            typeof manifest.name !== 'string' ||
-            typeof manifest.version !== 'string' ||
-            !/^\d+\.\d+\.\d+$/.test(manifest.version) ||
-            !manifest.permissions?.capabilities ||
-            !files[manifest.entry] ||
-            (manifest.requires !== undefined &&
-              (!Array.isArray(manifest.requires) || manifest.requires.some((dep) => !validId.test(dep)))) ||
-            Object.values(manifest.permissions.capabilities).some(
-              (names) => !Array.isArray(names) || names.some((name) => typeof name !== 'string' || !name),
-            )
-          )
-            throw new Error('PLUGIN_MANIFEST_INVALID');
+          assertManifestShape(manifest, files, args.id);
           try {
             validatePluginManifest(manifest);
           } catch (error) {
-            throw new Error('PLUGIN_MANIFEST_INVALID: ' + String(error));
+            throw new Error(`PLUGIN_MANIFEST_INVALID: ${String(error)}`);
           }
           assertPluginGrant(this.grantScope, manifest);
           const binding: TaskPluginBinding = {
@@ -569,24 +584,7 @@ class Session implements TaskPluginSession {
             plugin.error = String(error);
             this.persist();
             this.event('plugin_error', { id: plugin.id, hash: plugin.hash, error: plugin.error });
-            return {
-              ...failure(
-                'PLUGIN_ACTIVATION_FAILED',
-                plugin.error,
-                /PLUGIN_(TYPE_ERROR|DEPENDENCY_|PERMISSION_|VERSION_|DEVELOPMENT_|FILE_PATH)/.test(plugin.error)
-                  ? 'not_started'
-                  : 'unknown',
-              ),
-              data: {
-                diagnostics: (error as { diagnostics?: unknown }).diagnostics ?? [
-                  {
-                    stage: 'activation',
-                    code: /^[A-Z_]+/.exec(error instanceof Error ? error.message : String(error))?.[0] ?? 'PLUGIN_ACTIVATION_FAILED',
-                    message: plugin.error,
-                  },
-                ],
-              },
-            };
+            return activationFailure(plugin, error);
           }
           this.bindings = this.bindings.filter((item) => item.id !== plugin.id || item.hash === plugin.hash);
           this.persist();
