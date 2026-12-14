@@ -91,7 +91,13 @@ export function useStreamHandlers(deps: ChatSendDeps) {
   );
 }
 
-async function dispatchSend(deps: ChatSendDeps, handlers: (id: string) => any, text: string, frameworkChangeId?: string, materials?: MaterialRef[]) {
+async function dispatchSend(
+  deps: ChatSendDeps,
+  handlers: (id: string) => any,
+  text: string,
+  frameworkChangeId?: string,
+  materials?: MaterialRef[],
+) {
   const sid = sendTarget(text, deps.activeId);
   deps.setPendingInference(null);
   if (deps.streaming || sid === null) return;
