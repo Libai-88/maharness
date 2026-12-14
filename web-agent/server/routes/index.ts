@@ -9,7 +9,6 @@ import express from 'express';
 import { createHash } from 'node:crypto';
 import type { Express } from 'express';
 import type { Kernel } from '../../kernel';
-import { toolsForRoleScope } from '../../kernel/core-sdk/tools';
 import type { RunRecord } from '../../kernel/run';
 import type { ProviderDef, ToolDef } from '../../kernel/types';
 import type { Store } from '../db';
@@ -53,6 +52,7 @@ import { beginRun, endRun } from '../index';
 import { loadPromptRules, personaRuleDescriptor, resolveRuleDescriptors, runtimeRuleDescriptor } from '../../kernel/rules';
 import { runtimeClockContext } from '../runtime-context';
 import { firstTurnToolNames, toolCatalogBudget } from '../../kernel/tool-discovery';
+import { activationTools, resolveRoleSurface } from './role-surface';
 
 export { refreshChatProviders, refreshChatPersonas } from './shared';
 
@@ -77,28 +77,6 @@ function resolveRunSurface(record: RunRecord, runTools: () => ToolDef[], context
   const initialTools =
     record.harnessProfile === 'freehand' ? ['powershell_execute'] : firstTurnToolNames(availableTools, toolCatalogBudget(contextWindow));
   return { availableTools, initialTools };
-}
-
-/** handoff 角色接管：会话持久化的 role 决定本轮提示词与工具范围；freehand 保持固定提示词。 */
-function resolveRoleSurface(
-  kernel: Kernel,
-  chat: NonNullable<ReturnType<typeof getChatRuntime>>,
-  store: Store,
-  record: RunRecord,
-  availableTools: ToolDef[],
-  freehand: boolean,
-): { systemPrompt: string; tools: ToolDef[] } {
-  const sessionRole = freehand ? '' : (store.getSession(record.sessionId)?.role ?? '');
-  const role = sessionRole
-    ? kernel.plugins
-        .capabilities('role')
-        .map((capability) => capability.role)
-        .find((candidate) => candidate.id === sessionRole)
-    : undefined;
-  return {
-    systemPrompt: role ? `${role.systemPrompt}\n\n${chat.getPrompt()}` : chat.getPrompt(),
-    tools: toolsForRoleScope(availableTools, role?.tools),
-  };
 }
 
 /** 文件回滚快照：配置读取、启动清理与执行钩子。 */
@@ -176,7 +154,8 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
               maxChars: Math.max(1000, kernel.config.get<number>('rules.maxChars', 12_000)),
             })
           : { text: '', segments: [], sources: [], resolution: { schemaVersion: 1 as const, applied: [], ignored: [], conflicts: [] } };
-      const userContext = freehand ? [] : (chat.getUserContext?.({ objective: record.objective, activeTools: initialTools }) ?? []);
+      const activationToolNames = activationTools(initialTools, roleSurface.tools);
+      const userContext = freehand ? [] : (chat.getUserContext?.({ objective: record.objective, activeTools: activationToolNames }) ?? []);
       const instructionDescriptor = {
         id: `user-instruction:${record.id}`,
         label: '当前用户指令',

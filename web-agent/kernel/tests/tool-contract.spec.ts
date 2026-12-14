@@ -26,16 +26,18 @@ const tool = (sideEffect: ToolDef['sideEffect'] = 'external'): ToolDef => ({
 
 describe('工具作用域共享契约', () => {
   test('只读角色只保留侦查工具，委派工具不进入只读白名单', () => {
-    const names = ['read_file', 'write_file', 'run_subagent', 'web_search'];
+    const names = ['read_file', 'write_file', 'run_subagent', 'handoff_to', 'web_search', 'web_crawl'];
     assert.deepEqual(
       toolsForRoleScope(
         names.map((name) => ({ name })),
         'readonly',
       ).map((item) => item.name),
-      ['read_file', 'web_search'],
+      ['read_file', 'web_search', 'web_crawl'],
     );
     assert.equal(READ_ONLY_TOOL_NAMES.has('run_subagent'), false);
+    assert.equal(READ_ONLY_TOOL_NAMES.has('web_crawl'), true);
     assert.equal(DELEGATION_TOOL_NAMES.has('run_subagent'), true);
+    assert.equal(DELEGATION_TOOL_NAMES.has('handoff_to'), true);
     assert.deepEqual(
       toolsForRoleScope(
         names.map((name) => ({ name })),
