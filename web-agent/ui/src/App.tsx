@@ -2,7 +2,7 @@ import type { MaterialRef } from './material-api';
 import { activeRun, runsApi, type RunInfo } from './run-api';
 import { subscribeRun, streamChat } from './run-api';
 // ui/src/App.tsx —— 应用状态协调器
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { commandsApi, planApi, sessionApi, workspacesApi } from './api';
 import { useApprovals } from './hooks/useApprovals';
 import { useAppCatalog } from './hooks/useAppCatalog';
@@ -12,6 +12,8 @@ import { useBackgroundNotice } from './hooks/useBackgroundNotice';
 import { useBrandTheme } from './hooks/useBrandTheme';
 import { usePluginNav } from './hooks/usePluginNav';
 import { useSessionViewReset } from './hooks/useSessionViewReset';
+import { useStreamBuffer } from './hooks/use-stream-buffer';
+import { useAppDerived } from './hooks/use-app-derived';
 import { useTraceStats } from './hooks/useTraceStats';
 import { useTraceSteps } from './hooks/useTraceSteps';
 import { useProjectList } from './hooks/use-project-list';
@@ -22,11 +24,9 @@ import { useSessionActions } from './hooks/use-session-actions';
 import { useMessagePage } from './hooks/use-message-page';
 import { prepareInitialSession } from './session-bootstrap';
 import { roleResetOf, sendTarget } from './session-helpers';
-import { sessionChrome } from './app-chrome';
 import type { ChatMessage, PlanState, TodoCard } from './types';
-import { toolActivityLabel } from './types';
 // 演出重建：DB 行 → 界面消息（刷新前后同一形态）；文案中心：所有系统话术统一出口
-import { collectMembers, replayMessages } from './replay';
+import { replayMessages } from './replay';
 import { resolveSessionModel } from './chat/modelSelection';
 import { createStreamHandlers } from './chat/stream-handlers';
 import { sys } from './voice';
@@ -155,43 +155,7 @@ export default function App() {
     setSquad,
   });
   useAppNavigation({ activeTab, settingsOpen, setActiveTab, setSettingsOpen, setActiveId, activeIdRef, sessionsRef });
-  // ---- 流式文本 rAF 合帧缓冲 ----
-  // SSE 每 chunk 一次 setState 会让 App 整树以 chunk 频率全量重渲染（长会话下明显卡顿）。
-  // 增量先累积进缓冲，requestAnimationFrame 每帧只提交一次——渲染频率 ≤ 显示器刷新率，
-  // 输入法/滚动等交互不再被流式输出抢占主线程。
-  const pendingStreamRef = useRef<{ id: string; content: string; reasoning: string } | null>(null);
-  const streamRafRef = useRef(0);
-  const flushStreamBuffer = useCallback(() => {
-    if (streamRafRef.current) {
-      cancelAnimationFrame(streamRafRef.current);
-      streamRafRef.current = 0;
-    }
-    const p = pendingStreamRef.current;
-    if (!p) return;
-    pendingStreamRef.current = null;
-    setMessages((prev) =>
-      prev.map((m) => (m.id === p.id ? { ...m, content: m.content + p.content, reasoning: (m.reasoning ?? '') + p.reasoning } : m)),
-    );
-  }, []);
-  const queueStreamText = useCallback(
-    (id: string, patch: { content?: string; reasoning?: string }) => {
-      const p = pendingStreamRef.current;
-      if (p && p.id === id) {
-        if (patch.content) p.content += patch.content;
-        if (patch.reasoning) p.reasoning += patch.reasoning;
-      } else {
-        if (p) flushStreamBuffer(); // 换消息前冲刷旧缓冲（正常时序下不会发生）
-        pendingStreamRef.current = { id, content: patch.content ?? '', reasoning: patch.reasoning ?? '' };
-      }
-      if (!streamRafRef.current) {
-        streamRafRef.current = requestAnimationFrame(() => {
-          streamRafRef.current = 0;
-          flushStreamBuffer();
-        });
-      }
-    },
-    [flushStreamBuffer],
-  );
+  const { pendingStreamRef, queueStreamText, flushStreamBuffer } = useStreamBuffer(setMessages);
   // 初始加载
   useEffect(() => {
     void loadAll();
@@ -532,16 +496,14 @@ export default function App() {
   const toggleSettings = useCallback(() => setSettingsOpenWithRoute(!settingsOpen), [setSettingsOpenWithRoute, settingsOpen]);
 
   const currentSession = sessions.find((s) => s.id === activeId);
-  // 微信群聊隐喻：会话头显示成员数（maharness + 你 + 已入群的子代理）
-  const groupMembers = useMemo(() => collectMembers(messages), [messages]);
-  // 活的状态：会话头实时显示 agent 正在忙什么（像朋友的微信签名）
-  const runningTool = useMemo(() => {
-    for (const m of messages) {
-      for (const t of m.tools ?? []) if (t.status === 'running') return t;
-    }
-    return null;
-  }, [messages]);
-  const activity = runningTool ? toolActivityLabel(runningTool.name) : null;
+  const { groupMembers, activity, modeLabel, modelLabel, modelTag, pluginRunning, providerAuthFailed, modeItems } = useAppDerived({
+    messages,
+    plugins,
+    models,
+    sel,
+    currentSession,
+    providers,
+  });
 
   // 切到后台：新消息提醒（标题角标 + 轻响，回前台恢复）
   useBackgroundNotice(streaming, messages.length);
@@ -555,18 +517,6 @@ export default function App() {
   const removeMessage = useCallback((id: string) => {
     setMessages((prev) => prev.filter((m) => m.id !== id));
   }, []);
-  const { pluginRunning, modeLabel, modelLabel, modelTag } = sessionChrome(plugins, currentSession, models, sel);
-  // 当前 provider 密钥失效（健康回报）：会话横幅即时提示，不等 failover 链耗尽
-  const activeProvider = sel?.provider ? providers.find((p) => p.id === sel.provider) : undefined;
-  const providerAuthFailed = activeProvider?.health?.authFailed
-    ? { label: activeProvider.label, lastError: activeProvider.health.lastError }
-    : null;
-  const modeItems = [
-    { key: 'normal', label: '普通模式', sub: '自由对话', dot: 'var(--muted-foreground)' },
-    { key: 'plan', label: '计划模式', sub: '先出计划再执行', dot: 'var(--mode-plan)' },
-    { key: 'goal', label: '目标模式', sub: '以目标驱动多轮', dot: 'var(--brand-accent)' },
-  ];
-
   // ---- 插件贡献的标签页（声明式）：遍历 /api/nav 生成导航 ----
   const { pluginNav, activePluginNav } = usePluginNav({ plugins, activeTab, activeIdRef, setActiveTab });
 
