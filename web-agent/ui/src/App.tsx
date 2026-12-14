@@ -1,5 +1,4 @@
-import { activeRun, runsApi, type RunInfo } from './run-api';
-import { subscribeRun, streamChat } from './run-api';
+import { runsApi, type RunInfo } from './run-api';
 // ui/src/App.tsx —— 应用状态协调器
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sessionApi } from './api';
@@ -13,6 +12,7 @@ import { usePluginNav } from './hooks/usePluginNav';
 import { useSessionViewReset } from './hooks/useSessionViewReset';
 import { useAppHandlers } from './hooks/use-app-handlers';
 import { useSessionLoad } from './hooks/use-session-load';
+import { useRunControl } from './hooks/use-run-control';
 import { bootstrap } from './hooks/use-app-bootstrap';
 import { useStreamBuffer } from './hooks/use-stream-buffer';
 import { useAppDerived } from './hooks/use-app-derived';
@@ -240,82 +240,19 @@ export default function App() {
     resetSessionView,
   });
 
-  const resumeTask = useCallback(async () => {
-    if (!currentRun || streaming || currentRun.status !== 'interrupted') return;
-    const run = await runsApi.resume(currentRun.id);
-    if (run.sessionId !== activeIdRef.current) return;
-    let existing: ChatMessage | undefined;
-    for (const message of messagesRef.current) {
-      if (message.role === 'assistant' && message.runId === run.id) existing = message;
-    }
-    const assistantMsg: ChatMessage = {
-      id: existing?.id ?? `run-${run.id}`,
-      runId: run.id,
-      role: 'assistant',
-      content: '',
-      streaming: true,
-      tools: existing?.tools?.filter((tool) => tool.status !== 'running') ?? [],
-      narration: existing?.narration ?? [],
-      ts: existing?.ts ?? Date.now(),
-      view: existing?.view,
-    };
-    setMessages((previous) =>
-      existing ? previous.map((message) => (message.id === existing!.id ? assistantMsg : message)) : [...previous, assistantMsg],
-    );
-    setCurrentRun(run);
-    setStreaming(true);
-    const ac = new AbortController();
-    abortRef.current = ac;
-    void subscribeRun(run.id, makeStreamHandlers(assistantMsg.id), ac.signal, run.eventCursor ?? 0);
-  }, [currentRun, streaming, makeStreamHandlers]);
-
-  const stop = useCallback(() => {
-    const run = currentRunRef.current;
-    if (run && activeRun(run))
-      void runsApi
-        .cancel(run.id)
-        .then(setCurrentRun)
-        .catch((error) => toast.error(String(error)));
-  }, []);
-
-  const newTask = useCallback(
-    async (message: string) => {
-      const run = currentRunRef.current;
-      if (!run) return;
-      await runsApi.cancel(run.id);
-      let next = await runsApi.get(run.id);
-      for (let attempt = 0; activeRun(next) && attempt < 60; attempt++) {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        next = await runsApi.get(run.id);
-      }
-      if (activeRun(next)) throw new Error('任务仍在停止，请等待后重试');
-      abortRef.current?.abort();
-      setStreaming(true);
-      const assistantMsg: ChatMessage = {
-        id: `a-${Date.now()}`,
-        role: 'assistant',
-        content: '',
-        streaming: true,
-        tools: [],
-        narration: [],
-        ts: Date.now(),
-      };
-      setMessages((previous) => [
-        ...previous.map((m) => ({ ...m, streaming: false })),
-        { id: `u-${Date.now()}`, role: 'user', content: message, ts: Date.now() },
-        assistantMsg,
-      ]);
-      const ac = new AbortController();
-      abortRef.current = ac;
-      await streamChat(
-        run.sessionId,
-        { message, model: sel?.model, provider: sel?.provider, reworkOfRunId: activeRun(run) ? undefined : run.id },
-        makeStreamHandlers(assistantMsg.id),
-        ac.signal,
-      );
-    },
-    [sel, makeStreamHandlers],
-  );
+  const { resumeTask, stop, newTask } = useRunControl({
+    currentRun,
+    streaming,
+    activeIdRef,
+    messagesRef,
+    abortRef,
+    currentRunRef,
+    sel,
+    makeStreamHandlers,
+    setMessages,
+    setCurrentRun,
+    setStreaming,
+  });
 
   const handlerRef = useRef(makeStreamHandlers);
   handlerRef.current = makeStreamHandlers;
