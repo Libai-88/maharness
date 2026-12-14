@@ -2,7 +2,7 @@ import { activeRun, runsApi, type RunInfo } from './run-api';
 import { subscribeRun, streamChat } from './run-api';
 // ui/src/App.tsx —— 应用状态协调器
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { planApi, sessionApi } from './api';
+import { sessionApi } from './api';
 import { useApprovals } from './hooks/useApprovals';
 import { useAppCatalog } from './hooks/useAppCatalog';
 import { useAppEvents, type SquadState } from './hooks/useAppEvents';
@@ -12,6 +12,7 @@ import { useBrandTheme } from './hooks/useBrandTheme';
 import { usePluginNav } from './hooks/usePluginNav';
 import { useSessionViewReset } from './hooks/useSessionViewReset';
 import { useAppHandlers } from './hooks/use-app-handlers';
+import { useSessionLoad } from './hooks/use-session-load';
 import { bootstrap } from './hooks/use-app-bootstrap';
 import { useStreamBuffer } from './hooks/use-stream-buffer';
 import { useAppDerived } from './hooks/use-app-derived';
@@ -25,7 +26,6 @@ import { useSessionActions } from './hooks/use-session-actions';
 import { useMessagePage } from './hooks/use-message-page';
 import type { ChatMessage, PlanState, TodoCard } from './types';
 // 演出重建：DB 行 → 界面消息（刷新前后同一形态）；文案中心：所有系统话术统一出口
-import { replayMessages } from './replay';
 import { resolveSessionModel } from './chat/modelSelection';
 import { useChatSend } from './hooks/use-chat-send';
 import { preloadSecondaryViews, splitModelId, viewFromLocation, writeViewLocation } from './app-shell';
@@ -319,58 +319,18 @@ export default function App() {
 
   const handlerRef = useRef(makeStreamHandlers);
   handlerRef.current = makeStreamHandlers;
-  useEffect(() => {
-    if (!activeId) return;
-    setCurrentRun(null);
-    setStreaming(false);
-    paging.reset();
-    const ac = new AbortController();
-    setStreaming(true);
-    void Promise.all([runsApi.list(activeId), paging.loadInitial(activeId, focusMessageId), planApi.get(activeId).catch(() => null)])
-      .then(async ([rows, page, pl]) => {
-        if (ac.signal.aborted || activeIdRef.current !== activeId) return;
-        const history = replayMessages(page.messages);
-        setPlan(pl?.plan ?? null);
-        paging.apply(page);
-        const run = rows.find((run) => !run.parentId);
-        setCurrentRun(run ?? null);
-        if (run && activeRun(run)) {
-          abortRef.current?.abort();
-          abortRef.current = ac;
-          let existing: ChatMessage | undefined;
-          for (const message of history) {
-            if (message.role === 'assistant' && message.runId === run.id) existing = message;
-          }
-          const assistantId = existing?.id ?? `run-${run.id}`;
-          const bubble: ChatMessage = {
-            id: assistantId,
-            runId: run.id,
-            role: 'assistant',
-            content: '',
-            streaming: true,
-            tools: [],
-            narration: [],
-            ts: existing?.ts ?? run.createdAt,
-            view: existing?.view,
-          };
-          setMessages(existing ? history.map((message) => (message.id === assistantId ? bubble : message)) : [...history, bubble]);
-          await subscribeRun(run.id, handlerRef.current(assistantId), ac.signal);
-        } else {
-          setMessages(history);
-          setStreaming(false);
-        }
-      })
-      .catch((error) => {
-        if (!ac.signal.aborted) {
-          setStreaming(false);
-          toast.error(String(error));
-        }
-      });
-    return () => {
-      ac.abort();
-      abortRef.current?.abort();
-    };
-  }, [activeId, focusMessageId]);
+  useSessionLoad({
+    activeId,
+    focusMessageId,
+    activeIdRef,
+    abortRef,
+    handlerRef,
+    paging,
+    setCurrentRun,
+    setStreaming,
+    setPlan,
+    setMessages,
+  });
 
   // 稳定引用回调（应用级小回调已抽到 hooks/use-app-handlers.ts），流式渲染期间跳过无关子树 reconcile
   const { handleRoleReset, setSettingsOpenWithRoute, toggleSettings, onTab, pushSystem, removeMessage } = useAppHandlers({
