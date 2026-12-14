@@ -1,23 +1,23 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 import { EventBus, type RunRecord } from '../../kernel/core-sdk/runtime';
 import {
   CAPABILITY_IDENTIFIERS,
   Config,
-  PluginLoader,
+  type PluginLoader,
   capabilityName,
   pluginFilePath,
   reviewPluginSource,
-  runPluginTrial,
   validatePluginManifest,
 } from '../../kernel/core-sdk/plugins';
 import type { Capability, KernelLike, LLMMessage, PluginManifest, ToolContext, ToolDef, ToolResult } from '../../kernel/plugin-api';
 import { callModel } from '../../kernel/core-sdk/model';
-import { kinds, lifecycle, reserved, validId } from './shared';
+import { validId } from './shared';
 import { taskPluginSDK } from './sdk';
 import { taskPluginExamples } from './examples';
 import type { TaskPluginBinding, TaskPluginPersistence, TaskPluginService, TaskPluginSession } from '../../kernel/core-sdk/tools';
+import { activatePlugin } from './activation';
+import { assertPluginGrant, type GrantScope } from './authorize';
 
 const failure = (code: string, error: string, outcome: 'not_started' | 'unknown' = 'not_started'): ToolResult => ({
   ok: false,
@@ -150,21 +150,9 @@ class Session implements TaskPluginSession {
   private persist() {
     this.store.put(this.run.id, this.bindings);
   }
-  private assertGrant(manifest?: PluginManifest) {
-    const grant = this.run.authorization.pluginDevelopment;
-    if (!grant?.enabled || this.run.authorization.readOnly) throw new Error('PLUGIN_DEVELOPMENT_NOT_AUTHORIZED');
-    if (manifest?.essential) throw new Error('PLUGIN_ESSENTIAL_NOT_ALLOWED');
-    if (manifest && Object.keys(manifest.permissions.capabilities).some((kind) => !kinds.includes(kind)))
-      throw new Error('PLUGIN_CAPABILITY_UNSUPPORTED');
-    if (manifest?.permissions.dependencies?.some((name) => !grant.dependencies.includes(name)))
-      throw new Error('PLUGIN_DEPENDENCY_NOT_AUTHORIZED');
-    const runtime = manifest?.permissions.runtime;
-    if (
-      runtime?.process ||
-      (runtime?.filesystem && runtime.filesystem !== 'none' && runtime.filesystem !== 'storage') ||
-      (runtime?.network && runtime.network !== 'none')
-    )
-      throw new Error('PLUGIN_DIRECT_RUNTIME_NOT_ALLOWED: 使用 ToolContext.invoke 调用宿主工具');
+  /** 开发授权口径只有一处定义，activate/restore/工具入口共用 */
+  private get grantScope(): GrantScope {
+    return { grant: this.run.authorization.pluginDevelopment, readOnly: this.run.authorization.readOnly };
   }
   private locked<T>(fn: () => Promise<T>): Promise<T> {
     const next = this.chain.then(() => {
@@ -181,7 +169,7 @@ class Session implements TaskPluginSession {
         (item) => pending.has(item.id) && (item.manifest.requires ?? []).every((dep) => this.active.has(dep)),
       );
       if (!binding) throw new Error('PLUGIN_DEPENDENCY_MISSING_OR_CYCLIC');
-      this.assertGrant(binding.manifest);
+      assertPluginGrant(this.grantScope, binding.manifest);
       if (digest(binding.manifest, binding.files) !== binding.hash) throw new Error('PLUGIN_VERSION_CONFLICT');
       await this.activate(binding);
       pending.delete(binding.id);
@@ -200,223 +188,30 @@ class Session implements TaskPluginSession {
     }
     return undefined;
   }
-  private async activate(binding: TaskPluginBinding): Promise<void> {
-    this.assertGrant(binding.manifest);
-    for (const dep of binding.manifest.requires ?? [])
-      if (!this.active.has(dep) || dep === binding.id) throw new Error('PLUGIN_DEPENDENCY_NOT_ACTIVE: ' + dep);
-    const visit = (id: string, path: Set<string>): void => {
-      if (path.has(id)) throw new Error('PLUGIN_DEPENDENCY_CYCLIC');
-      const manifest = id === binding.id ? binding.manifest : this.active.get(id)?.binding.manifest;
-      for (const dep of manifest?.requires ?? []) visit(dep, new Set([...path, id]));
-    };
-    visit(binding.id, new Set());
-    const root = join(this.kernel.paths.data, 'task-plugins', this.run.id, binding.hash);
-    const directory = join(root, 'plugins', binding.id);
-    mkdirSync(directory, { recursive: true });
-    if (!existsSync(join(root, 'kernel'))) symlinkSync(join(this.kernel.rootDir, 'kernel'), join(root, 'kernel'), 'junction');
-    const manifest = { ...binding.manifest, enabled: true, lazy: false, requires: [] };
-    writeFileSync(join(directory, 'plugin.json'), JSON.stringify(manifest));
-    for (const [name, content] of Object.entries(binding.files)) {
-      const file = pluginFilePath(directory, name);
-      if (existsSync(file) && readFileSync(file, 'utf8') !== content) throw new Error('PLUGIN_VERSION_CONFLICT');
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, content, 'utf8');
-    }
-    const { default: ts } = await import('typescript');
-    const program = ts.createProgram(
-      Object.keys(binding.files)
-        .filter((name) => /\.[cm]?tsx?$/.test(name))
-        .map((name) => join(directory, name)),
+  private activate(binding: TaskPluginBinding): Promise<void> {
+    return activatePlugin(
       {
-        noEmit: true,
-        strict: true,
-        skipLibCheck: true,
-        target: ts.ScriptTarget.ES2022,
-        module: ts.ModuleKind.ESNext,
-        moduleResolution: ts.ModuleResolutionKind.Bundler,
-        allowImportingTsExtensions: true,
-        esModuleInterop: true,
-      },
-    );
-    const diagnostics = ts
-      .getPreEmitDiagnostics(program)
-      .filter(
-        (item) => item.category === ts.DiagnosticCategory.Error && item.file && !relative(directory, item.file.fileName).startsWith('..'),
-      );
-    if (diagnostics.length) {
-      const error = new Error(
-        'PLUGIN_TYPE_ERROR: ' +
-          diagnostics
-            .map((item) => ts.flattenDiagnosticMessageText(item.messageText, '\n'))
-            .join('\n')
-            .slice(0, 8000),
-      );
-      Object.assign(error, {
-        diagnostics: diagnostics.slice(0, 30).map((item) => {
-          const position = item.file?.getLineAndCharacterOfPosition(item.start ?? 0);
-          return {
-            stage: 'types',
-            code: item.code,
-            file: item.file ? relative(directory, item.file.fileName).replaceAll('\\', '/') : undefined,
-            line: position ? position.line + 1 : undefined,
-            column: position ? position.character + 1 : undefined,
-            message: ts.flattenDiagnosticMessageText(item.messageText, '\n'),
-          };
-        }),
-      });
-      throw error;
-    }
-    const dependencies = new Set<string>();
-    const collect = (id: string) => {
-      if (dependencies.has(id)) return;
-      dependencies.add(id);
-      for (const dep of this.active.get(id)?.binding.manifest.requires ?? []) collect(dep);
-    };
-    for (const dep of binding.manifest.requires ?? []) collect(dep);
-    const trial = await runPluginTrial({
-      id: binding.id,
-      manifest: binding.manifest as unknown as Record<string, unknown>,
-      source: binding.files['index.ts'] ?? '',
-      files: binding.files,
-      dependencies: [...this.active.values()]
-        .filter((item) => dependencies.has(item.binding.id))
-        .map((item) => ({ manifest: item.binding.manifest as unknown as Record<string, unknown>, files: item.binding.files })),
-      timeoutMs: 15000,
-    });
-    if (!trial.ok) throw new Error('PLUGIN_TRIAL_FAILED: ' + trial.error);
-    this.event('plugin_validated', { id: binding.id, hash: binding.hash, checks: ['source', 'manifest', 'types', 'trial'] });
-    const paths = { ...this.kernel.paths, data: join(root, 'storage') };
-    // 内核视图的回调可能在 loader 构造完成前触发：用持有者代替"先声明后赋值"的断言
-    const holder: { loader?: PluginLoader } = {};
-    const base = this.kernel;
-    const view: KernelLike = {
-      ...base,
-      rootDir: base.rootDir,
-      paths,
-      config: this.config,
-      trace: base.trace,
-      cache: base.cache,
-      budget: base.budget,
-      plugins: {
-        ...base.plugins,
-        capabilities: (kind) => [...this.capabilities(kind), ...caps(kind)],
-        tools: () => [...this.capabilities('tool'), ...caps('tool')].map((cap) => cap.tool),
-        list: () => [...this.active.values()].flatMap((item) => item.loader.list()),
-        enable: async () => {
-          throw new Error('USE_PLUGIN_LIFECYCLE_TOOLS');
-        },
-        disable: async () => {
-          throw new Error('USE_PLUGIN_LIFECYCLE_TOOLS');
-        },
-        resolveService: (key) => holder.loader?.resolveService(key) ?? this.service(key),
-        resolveTraced: (key) => {
-          const value = holder.loader?.resolveService(key) ?? this.service(key);
-          return value === undefined ? undefined : { provider: binding.id, value };
-        },
-        reloadChanged: async () => [],
-        getDependencyVersion: () => this.version,
-        bumpEnv: () => {
-          throw new Error('GLOBAL_MUTATION_DENIED');
-        },
-      },
-    };
-    const checkService = (key: string) => {
-      if (reserved.test(key) || [...this.active].some(([id, item]) => id !== binding.id && item.loader.serviceKeys().includes(key)))
-        throw new Error('PLUGIN_SERVICE_CONFLICT: ' + key);
-    };
-    const secretsUnavailable = (): never => {
-      throw new Error('PLUGIN_SECRETS_UNAVAILABLE');
-    };
-    const caps = <T extends Capability['kind']>(kind: T) => (holder.loader ? holder.loader.capabilities(kind) : []);
-    const loader = new PluginLoader(
-      this.bus,
-      {
-        kernel: view,
-        paths,
+        kernel: this.kernel,
         config: this.config,
-        trace: base.trace,
-        cache: base.cache,
-        budget: base.budget,
-        secrets: { available: () => false, encrypt: secretsUnavailable, decrypt: secretsUnavailable },
-      },
-      join(root, 'empty'),
-      join(root, 'plugins'),
-      {
-        resolve: (key) => this.service(key),
-        service: checkService,
-        subscribe: (key, callback) => this.bus.on('scope.services.changed', () => callback(this.service(key))),
-        subscribeCapabilities: (kind, callback) =>
-          this.bus.on('scope.capabilities.changed', (event) => {
-            if (!event.data || (event.data as { kind: string }).kind === kind) callback();
-          }),
-        changed: (kind) => {
-          if (this.active.get(binding.id)?.loader === holder.loader) {
-            this.version++;
-            this.bus.emit({ type: 'scope.capabilities.changed', ts: Date.now(), data: { kind } });
-          }
+        bus: this.bus,
+        active: this.active,
+        retired: this.retired,
+        runId: this.run.id,
+        grant: this.run.authorization.pluginDevelopment,
+        readOnly: this.run.authorization.readOnly,
+        revision: () => this.version,
+        bumpVersion: () => {
+          this.version += 1;
         },
-        capability: (cap) => {
-          if (cap.kind === 'service') checkService('service:' + cap.service.id);
-          if (cap.kind === 'tool') {
-            const tool = cap.tool;
-            if (
-              lifecycle.has(tool.name) ||
-              this.kernel.plugins.tools().some((item) => item.name === tool.name) ||
-              [...this.active].some(
-                ([id, item]) => id !== binding.id && item.loader.tools().some((existing) => existing.name === tool.name),
-              )
-            )
-              throw new Error('TOOL_DEFINITION_CONFLICT: ' + tool.name);
-            if (tool.permissions?.some((permission) => !this.run.authorization.pluginDevelopment?.permissions.includes(permission)))
-              throw new Error('PLUGIN_PERMISSION_NOT_AUTHORIZED');
-            if (tool.delegates && !tool.permissions.includes('delegate')) throw new Error('PLUGIN_PERMISSION_NOT_AUTHORIZED');
-            const handler = tool.handler;
-            tool.handler = (args, context) =>
-              handler(args, { ...context, delegate: tool.permissions.includes('delegate') ? context.delegate : undefined });
-          }
-          if (cap.kind !== 'tool' && cap.kind !== 'listener' && cap.kind !== 'api' && cap.kind !== 'service') {
-            const key = (value: Capability) => {
-              const item = value as unknown as Record<string, { id?: string; name?: string }>;
-              const def = item[value.kind];
-              return def?.id ?? def?.name;
-            };
-            if (
-              [...this.active].some(
-                ([id, item]) => id !== binding.id && item.loader.capabilities(cap.kind).some((existing) => key(existing) === key(cap)),
-              )
-            )
-              throw new Error('PLUGIN_CAPABILITY_CONFLICT');
-          }
-        },
+        service: (key) => this.service(key),
+        capabilities: (kind) => this.capabilities(kind),
+        persist: () => this.persist(),
+        event: (type, data) => this.event(type, data),
       },
+      binding,
     );
-    holder.loader = loader;
-    try {
-      const instance = await loader.register(directory);
-      if (!instance)
-        throw new Error(
-          loader
-            .diagnostics()
-            .map((item) => item.message)
-            .join('\n'),
-        );
-      await loader.start(instance);
-      if (instance.state !== 'started') throw new Error(instance.error ?? 'PLUGIN_START_FAILED');
-      const previous = this.active.get(binding.id);
-      this.active.set(binding.id, { loader, binding });
-      this.bus.emit({ type: 'scope.services.changed', ts: Date.now() });
-      this.bus.emit({ type: 'scope.capabilities.changed', ts: Date.now() });
-      if (previous) this.retired.push(previous.loader);
-      this.version++;
-      binding.state = 'active';
-      delete binding.error;
-      this.persist();
-      this.event('plugin_activated', { id: binding.id, hash: binding.hash, scope: binding.scope });
-    } catch (error) {
-      await loader.dispose();
-      throw error;
-    }
   }
+
   tools(): ToolDef[] {
     const dependencies = [...this.active.values()].map((item) => item.loader);
     return [
@@ -451,7 +246,7 @@ class Session implements TaskPluginSession {
           try {
             if (this.closed) throw new Error('PLUGIN_SESSION_CLOSED');
             if (ctx.signal?.aborted) return failure('PLUGIN_CALL_CANCELLED', '调用已取消');
-            if (!read) this.assertGrant();
+            if (!read) assertPluginGrant(this.grantScope);
             return await handler(args, ctx);
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
@@ -726,7 +521,7 @@ class Session implements TaskPluginSession {
           } catch (error) {
             throw new Error('PLUGIN_MANIFEST_INVALID: ' + String(error));
           }
-          this.assertGrant(manifest);
+          assertPluginGrant(this.grantScope, manifest);
           const binding: TaskPluginBinding = {
             id: args.id,
             version: manifest.version,

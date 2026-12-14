@@ -6,3 +6,4 @@
 export { callModel, currentModelScope, withModelScope } from '../../kernel/core-sdk/model';
 export type { ModelCallScope, ProviderGateway } from '../../kernel/core-sdk/model';
 export { adminToolDenied } from '../../kernel/core-sdk/tools';
+export { isPrivateAddress } from '../../kernel/core-sdk/content';

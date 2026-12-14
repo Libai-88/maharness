@@ -6,7 +6,7 @@
  */
 import { isIP } from 'node:net';
 import { lookup } from 'node:dns/promises';
-import { isPrivateAddress } from '../../kernel/core-sdk/content';
+import { isPrivateAddress } from './sdk';
 import type { ServerCfg } from './protocol';
 
 /**
