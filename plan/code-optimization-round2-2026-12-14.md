@@ -1,6 +1,6 @@
 # maharness 代码精简与一致性优化（第二轮）
 
-状态：审计完成，待确认；本轮不修改代码。
+状态：批次一至批次四已执行；P4.1/P4.2 完成并通过质量门禁。
 范围：Windows 本机、`maharness` 分支；优先修真实行为缺口，再做结构性精简。
 
 ## P1 修复工具面与角色接管的真实缺口
@@ -145,4 +145,34 @@
   4. `refactor(ui): split provider settings`
   5. `refactor(ui): extract app data hooks`
 - 每个提交只含一个批次；P1 批次先推远程，再继续结构拆分。
+
+## 执行记录（2026-12-14）
+
+批次一至批次四已按顺序落地，提交如下：
+
+1. `2388e09 docs(plan): record round 2 code optimization plan`
+2. `fbfccb4 fix(agent): align readonly handoff tool surface`
+3. `ff05c18 refactor(tools): share first-turn surface selection`
+4. `19d6785 chore(config): close runtime config surface and prune dead compatibility exports`
+5. `acb7e4b refactor(ui): split provider settings and app coordination`
+
+### 实际结果与偏差
+
+- P1 只读角色工具面：新增 `server/routes/role-surface.ts`，persona 激活面改为首轮工具与角色实际工具的交集；`handoff_to` 进入委派黑名单，`web_crawl` 进入只读白名单。
+- P2-1：`selectInitial()` 成为 `firstTurnToolNames()` 与 `createToolCatalog()` 的唯一选择逻辑；`probe:surface` 保持 88 个授权工具、首轮 10 个、2,193 tokens。
+- P3：删除三个仅测试使用的兼容导出；`DEFAULT_CONTEXT_TOKENS` 单源到 `kernel/tokens.ts`；`GET /api/config` 暴露 `agent.maxTurns`；复杂度基线从 166 收紧到 162。
+- P4.1：`SettingsProviders.tsx` 从 571 行降到约百行，Provider 表单、卡片、保存/测试/健康检查拆到 `ui/src/components/providers/`。
+- P4.2：没有按原方案抽 `useRunLiveState()`，而是按实际耦合拆成 `useAppCatalog`、`useAppEvents`、`useTraceStats`、`useAppNavigation`、`useBrandTheme`、`usePluginNav`、`useBackgroundNotice`、`useSessionViewReset`。`App()` 最大函数从 1,010 行降到 786 行，达到 800 行以内的目标；`App.tsx` 文件 843 行。
+
+### 验证
+
+- `npm test`：1,751 个测试，1,749 通过，0 失败，2 跳过。
+- `npm run ui:typecheck`、`npm run lint`、`npm run check:quality`：全部通过。
+- 定向设置 E2E：8 个用例全部通过（导航、主题、首次配置、备用线路、Provider 卡片/表单、上下文容量、最大轮数）。
+- `check:framework` 提示可收紧 `kernel.lines` 13,335 与复杂度基线 162；本记录提交时同步收紧 `plan/framework-baseline.json`。
+
+### 遗留债务
+
+- 完整 `settings-layout.spec.ts` 仍有 4 个与本次改动无关的旧 E2E 漂移：诊断面板在 1440/390 找不到 `run-diagnostics`，插件净化面板的“查看面板”按钮因轮询重渲染反复 detached；断言仍引用已在 `058c363` 删除的“请在任务结束后核对”文案。
+- E2E 使用后端托管的 `ui/dist`，修改 UI 源码后必须先 `npm run ui:build`，否则会跑旧构建。
 
