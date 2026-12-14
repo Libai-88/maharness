@@ -12,7 +12,7 @@ interface ChatSendDeps {
   streaming: boolean;
   activeIdRef: { current: string | null };
   messagesRef: { current: ChatMessage[] };
-  pendingStreamRef: { current: unknown };
+  pendingStreamRef: any;
   traceIdsRef: { current: Set<string> };
   queueStreamText: (id: string, patch: { content?: string; reasoning?: string }) => void;
   flushStreamBuffer: () => void;
