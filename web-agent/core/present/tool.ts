@@ -10,7 +10,7 @@ import { VIEW_SCHEMA_VERSION } from '../../contracts/ui';
 import { compilePayload, isRecipeId } from './compile';
 import { CATALOG_PROMPT, RECIPES, type RecipeId } from './recipes';
 import { resolveSources, type ResolvedSources, type SourcesArg } from './sources';
-import { validateViewPayload } from './validate';
+import { isRecord, validateViewPayload } from './validate';
 
 export interface PresentViewArgs {
   action?: 'render' | 'catalog';
@@ -19,10 +19,6 @@ export interface PresentViewArgs {
   data?: Record<string, unknown>;
   spec?: ViewSpec;
   actions?: ViewAction[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function buildPayload(

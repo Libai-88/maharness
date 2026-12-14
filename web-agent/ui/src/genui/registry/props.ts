@@ -4,10 +4,7 @@
  * 绑定解析由 engine（json-render）在组件外完成；这里只做防御式读取，
  * 任何脏值都退化成可读的默认值，不让单个字段坏掉整张卡。
  */
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+import { isRecord } from '../spec-values';
 
 export function text(value: unknown, fallback = ''): string {
   if (typeof value === 'string') return value;

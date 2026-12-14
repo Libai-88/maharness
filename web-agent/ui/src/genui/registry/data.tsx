@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { cn } from 'cn';
 import { Badge as UIBadge } from '@/components/ui/badge';
-import { bool, isRecord, num, oneOf, records, text } from './props';
+import { bool, num, oneOf, records, text } from './props';
+import { isRecord } from '../spec-values';
 import type { GenUiComponent } from './types';
 
 export const Text: GenUiComponent = ({ props, children }) => {

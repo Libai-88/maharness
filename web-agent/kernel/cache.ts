@@ -302,6 +302,15 @@ export function dice(a: Set<string>, b: Set<string>): number {
   return (2 * inter) / (a.size + b.size);
 }
 
+/** 稳定缓存键：sha256(parts) 前 32 位，前缀 parts[0] 作命名空间（支持按工具批量失效）。
+ *  用 JSON.stringify 而非分隔符拼接：part 内含分隔符时不会撞键（["a|b","c"] vs ["a","b|c"]）。
+ *  主进程 Cache 与子进程宿主共用这一份；键必须逐字节一致，否则跨进程读写永远 miss。 */
+export function makeCacheKey(parts: string[], scope?: { tenantId?: string }): string {
+  const ns = parts[0] ?? '';
+  const scoped = scope?.tenantId ? [ns, `tenant:${scope.tenantId}`, ...parts.slice(1)] : parts;
+  return `${ns}:${createHash('sha256').update(JSON.stringify(scoped)).digest('hex').slice(0, 32)}`;
+}
+
 export interface CacheConfig {
   /** 内容词 bigram Dice 命中阈值（默认 0.58，可经 config.json 调整） */
   l1TextThreshold?: number;
@@ -538,17 +547,8 @@ export class Cache {
     this.embeddingFn = fn;
   }
 
-  /**
-   * 生成稳定缓存键（sha256 摘要，带命名空间前缀）。
-   *  命名空间 = parts[0]（惯例为工具名）：支持按命名空间批量失效（l2DeleteNamespace）——
-   *  写操作只需失效受影响工具的缓存，不必清空整个 L2（v1 全清会误伤其他工具）。
-   *  序列化用 JSON.stringify 而非 '|' 连接：part 内含分隔符（文件名/参数串）时
-   *  不会再碰撞出同键（["a|b","c"] 与 ["a","b|c"] 旧实现同键——静默串答案）。
-   */
   makeKey(parts: string[], scope?: { tenantId?: string }): string {
-    const ns = parts[0] ?? '';
-    const scoped = scope?.tenantId ? [ns, `tenant:${scope.tenantId}`, ...parts.slice(1)] : parts;
-    return `${ns}:${createHash('sha256').update(JSON.stringify(scoped)).digest('hex').slice(0, 32)}`;
+    return makeCacheKey(parts, scope);
   }
 
   // ---------- L2 工具结果缓存 ----------

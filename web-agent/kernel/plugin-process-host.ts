@@ -6,7 +6,6 @@
  * 进程边界解决的是崩溃隔离、生命周期回收、环境变量最小透传与可强杀超时。
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type {
@@ -29,6 +28,7 @@ import type { HostToParent, ParentToHost, ProcessToolDescriptor } from './plugin
 import { installNetworkGuard } from './plugin-network';
 import { installFilesystemGuard } from './plugin-fs-guard';
 import { createSecretBox } from './secret-box';
+import { makeCacheKey } from './cache';
 
 type Send = (message: HostToParent) => void;
 
@@ -173,11 +173,7 @@ function makeCache(): CacheLike {
     l2DeleteNamespace(ns) {
       for (const key of l2.keys()) if (key.startsWith(`${ns}:`)) l2.delete(key);
     },
-    makeKey(parts, scope) {
-      const ns = parts[0] ?? '';
-      const scoped = scope?.tenantId ? [ns, `tenant:${scope.tenantId}`, ...parts.slice(1)] : parts;
-      return `${ns}:${createHash('sha256').update(JSON.stringify(scoped)).digest('hex').slice(0, 32)}`;
-    },
+    makeKey: makeCacheKey,
     setEmbeddingFn() {
       /* 子进程内不共享父进程 embedding */
     },

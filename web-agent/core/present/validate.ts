@@ -21,7 +21,8 @@ const CONTAINERS = new Set<string>(VIEW_CONTAINER_COMPONENTS);
 
 const ACTION_KINDS = new Set(['prompt', 'open', 'copy', 'export']);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+/** 视图载荷的通用形状判定：非 null 且非数组的对象。present 三个模块共用这一份。 */
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 

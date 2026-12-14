@@ -6,6 +6,7 @@
  */
 import type { ViewValue } from '../../contracts/ui';
 import type { ToolContext } from '../../kernel/plugin-api';
+import { isRecord } from './validate';
 
 export type SourceRef = string | { id?: string; name?: string };
 export type SourcesArg = Record<string, SourceRef>;
@@ -18,10 +19,6 @@ export interface ResolvedSources {
 }
 
 export type ResolveResult = { ok: true; value: ResolvedSources } | { ok: false; error: string };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function sourceOf(raw: SourceRef): { id?: string; name?: string } {
   if (typeof raw === 'string') return raw.trim() ? { id: raw.trim() } : {};
