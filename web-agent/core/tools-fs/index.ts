@@ -13,8 +13,8 @@ import { readTools } from './read-tools';
 import { writeTools } from './write-tools';
 
 export { runRipgrep, type RgOut } from './ripgrep';
-export { resolveInSandbox, isProtectedWritePath, isDeniedReadPath, readTextSmart } from '../../kernel/core-sdk/content';
-export type { ReadResult } from '../../kernel/core-sdk/content';
+export { resolveInSandbox, isProtectedWritePath, isDeniedReadPath, readTextSmart } from './sdk';
+export type { ReadResult } from './sdk';
 
 export default {
   id: 'tools-fs',

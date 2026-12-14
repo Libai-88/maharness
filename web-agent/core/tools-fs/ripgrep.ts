@@ -65,7 +65,12 @@ function appendRgLine(line: string, opts: RgOpts, out: RgOut): boolean {
   }
 }
 
-function finishRg(code: number | null, out: RgOut, spawnError: Error | undefined, signal?: AbortSignal): { error?: Error; value?: RgOut | null } {
+function finishRg(
+  code: number | null,
+  out: RgOut,
+  spawnError: Error | undefined,
+  signal?: AbortSignal,
+): { error?: Error; value?: RgOut | null } {
   if (signal?.aborted) return { error: signal.reason instanceof Error ? signal.reason : new Error('搜索已取消') };
   if (spawnError) return { value: null };
   if (out.truncated && code !== 0 && code !== 1) return { value: out };
@@ -130,7 +135,14 @@ export function runRipgrep(rootAbs: string, opts: RgOpts, signal?: AbortSignal):
 
 export async function searchWithRipgrep(
   rootAbs: string,
-  opts: { pattern: string; glob?: string; ignoreCase?: boolean; literal?: boolean; limit: number; accept?: (relativePath: string) => boolean },
+  opts: {
+    pattern: string;
+    glob?: string;
+    ignoreCase?: boolean;
+    literal?: boolean;
+    limit: number;
+    accept?: (relativePath: string) => boolean;
+  },
   signal?: AbortSignal,
 ): Promise<unknown> {
   if (!(await hasRipgrep())) return null;

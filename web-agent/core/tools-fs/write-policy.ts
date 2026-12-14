@@ -1,5 +1,5 @@
 import { relative } from 'node:path';
-import { classifyPath, resolveInSandbox } from '../../kernel/core-sdk/content';
+import { classifyPath, resolveInSandbox } from './sdk';
 import type { ToolContext } from '../../kernel/plugin-api';
 
 export type WritePolicyContext = {
@@ -46,7 +46,11 @@ export function createWritePolicy(ctx: WritePolicyContext) {
   return { writeGate, sensitiveBypass, pluginReviewOptions };
 }
 
-export function artifactScopeError(args: unknown, tctx: ToolContext, artifactPath: (path: string) => string | null | undefined): string | null {
+export function artifactScopeError(
+  args: unknown,
+  tctx: ToolContext,
+  artifactPath: (path: string) => string | null | undefined,
+): string | null {
   const paths = tctx.authorization?.artifactWritePaths;
   if (!paths) return null;
   const path = (args as { path?: string })?.path ?? '';

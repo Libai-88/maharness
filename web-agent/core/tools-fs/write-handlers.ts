@@ -1,8 +1,7 @@
 import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
-import { contractArtifactPath, isProtectedWritePath, readTextSmart, resolveInSandbox } from '../../kernel/core-sdk/content';
+import { contractArtifactPath, isProtectedWritePath, readTextSmart, resolveInSandbox, reviewPluginWrite } from './sdk';
 import type { ToolContext, ToolResult } from '../../kernel/plugin-api';
-import { reviewPluginWrite } from '../../kernel/core-sdk/plugins';
 import type { EditOp } from './fssearch';
 import { applyEdits, convertEol, detectEol } from './fssearch';
 import type { createWritePolicy } from './write-policy';
@@ -78,6 +77,14 @@ function editGuard(file: string, args: { edits?: EditOp[] }, tctx: ToolContext, 
   return { ok: true as const, st };
 }
 
+function editFailed(reason: string): ToolResult {
+  return {
+    ok: false,
+    error: `${reason}（文件未改动）`,
+    failure: { code: 'EDIT_NO_MATCH', retryable: false, outcome: 'not_started' },
+  };
+}
+
 export async function editFileHandler(
   args: { path?: string; edits?: EditOp[]; expectedVersion?: string },
   tctx: ToolContext,
@@ -103,7 +110,7 @@ export async function editFileHandler(
     replaceAll: !!e.replaceAll,
   }));
   const outcome = applyEdits(r.text, edits);
-  if (!outcome.ok) return { ok: false, error: `${outcome.error}（文件未改动）`, failure: { code: 'EDIT_NO_MATCH', retryable: false, outcome: 'not_started' } };
+  if (!outcome.ok) return editFailed(outcome.error);
   const review = reviewPluginWrite(tctx.sandboxRoot, file, outcome.text, policy.pluginReviewOptions());
   if (review && !review.ok) {
     return {
@@ -130,7 +137,9 @@ export async function editFileHandler(
       bytesBefore: guard.st.size,
       bytesAfter,
     },
-    evidence: [{ kind: 'file', artifact: true, label: `已编辑 ${relative(tctx.sandboxRoot, file)}`, ref: relative(tctx.sandboxRoot, file) }],
+    evidence: [
+      { kind: 'file', artifact: true, label: `已编辑 ${relative(tctx.sandboxRoot, file)}`, ref: relative(tctx.sandboxRoot, file) },
+    ],
   };
 }
 

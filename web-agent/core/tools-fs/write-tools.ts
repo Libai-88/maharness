@@ -101,8 +101,16 @@ const DELETE_FILE: ToolSpec = {
 
 export function writeTools(projectRoot: string, policy: ReturnType<typeof createWritePolicy>): ToolDef[] {
   return [
-    bindTool(WRITE_FILE, (args, tctx) => writeFileHandler(args as Parameters<typeof writeFileHandler>[0], tctx, projectRoot, policy), policy.writeGate),
-    bindTool(EDIT_FILE, (args, tctx) => editFileHandler(args as Parameters<typeof editFileHandler>[0], tctx, projectRoot, policy), policy.writeGate),
+    bindTool(
+      WRITE_FILE,
+      (args, tctx) => writeFileHandler(args as Parameters<typeof writeFileHandler>[0], tctx, projectRoot, policy),
+      policy.writeGate,
+    ),
+    bindTool(
+      EDIT_FILE,
+      (args, tctx) => editFileHandler(args as Parameters<typeof editFileHandler>[0], tctx, projectRoot, policy),
+      policy.writeGate,
+    ),
     bindTool(DELETE_FILE, (args, tctx) => deleteFileHandler(args as { path?: string }, tctx, projectRoot)),
   ];
 }

@@ -1,16 +1,10 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
-import { isDeniedReadPath, matchesGlob, readTextSmart, resolveInSandbox } from '../../kernel/core-sdk/content';
+import { isDeniedReadPath, matchesGlob, readTextSmart, resolveInSandbox } from './sdk';
 import type { ToolContext, ToolResult } from '../../kernel/plugin-api';
 import { buildReadResult, readResult } from './read-result';
 import { grepFiles, directoryFingerprint, fileFingerprint, sliceLines, treeFingerprint } from './fssearch';
-import {
-  DEFAULT_READ_LINES,
-  MAX_READ_CHARS,
-  TOOLS_FS_CACHE_VER,
-  cachedRead,
-  fileVersion,
-} from './shared';
+import { DEFAULT_READ_LINES, MAX_READ_CHARS, TOOLS_FS_CACHE_VER, cachedRead, fileVersion } from './shared';
 import { searchWithRipgrep } from './ripgrep';
 
 export async function listDirHandler(args: { path?: string }, tctx: ToolContext, projectRoot: string): Promise<ToolResult> {
@@ -23,22 +17,30 @@ export async function listDirHandler(args: { path?: string }, tctx: ToolContext,
   const key = tctx.cache.makeKey(['list_dir', TOOLS_FS_CACHE_VER, dir.toLowerCase(), directoryFingerprint(dir)], {
     tenantId: tctx.tenantId,
   });
-  const result = cachedRead(tctx.cache, tctx.trace, tctx.traceId ?? '', tctx.turn, key, () => {
-    return readdirSync(dir, { withFileTypes: true })
-      .filter((e) => !isDeniedReadPath(resolve(dir, e.name), tctx.sandboxRoot, projectRoot))
-      .map((e) => {
-        const full = resolve(dir, e.name);
-        let info: { type: string; size?: number; mtime?: number };
-        try {
-          const s = statSync(full);
-          info = { type: e.isDirectory() ? 'dir' : 'file', size: s.size, mtime: s.mtimeMs };
-        } catch {
-          info = { type: e.isDirectory() ? 'dir' : 'file' };
-        }
-        return { name: e.name, ...info };
-      })
-      .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1));
-  }, tctx.tenantId);
+  const result = cachedRead(
+    tctx.cache,
+    tctx.trace,
+    tctx.traceId ?? '',
+    tctx.turn,
+    key,
+    () => {
+      return readdirSync(dir, { withFileTypes: true })
+        .filter((e) => !isDeniedReadPath(resolve(dir, e.name), tctx.sandboxRoot, projectRoot))
+        .map((e) => {
+          const full = resolve(dir, e.name);
+          let info: { type: string; size?: number; mtime?: number };
+          try {
+            const s = statSync(full);
+            info = { type: e.isDirectory() ? 'dir' : 'file', size: s.size, mtime: s.mtimeMs };
+          } catch {
+            info = { type: e.isDirectory() ? 'dir' : 'file' };
+          }
+          return { name: e.name, ...info };
+        })
+        .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1));
+    },
+    tctx.tenantId,
+  );
   return { ok: true, data: { path: relative(tctx.sandboxRoot, dir) || '.', entries: result } };
 }
 
@@ -90,7 +92,11 @@ function globData(snapshot: ReturnType<typeof treeFingerprint>, limit: number, r
   };
 }
 
-export async function globHandler(args: { pattern?: string; path?: string; limit?: number }, tctx: ToolContext, projectRoot: string): Promise<ToolResult> {
+export async function globHandler(
+  args: { pattern?: string; path?: string; limit?: number },
+  tctx: ToolContext,
+  projectRoot: string,
+): Promise<ToolResult> {
   const pattern = String(args.pattern ?? '').trim();
   if (!pattern) return { ok: false, error: 'pattern 不能为空' };
   const rootAbs = resolveInSandbox(tctx.sandboxRoot, args.path ?? '.');
@@ -109,7 +115,15 @@ export async function globHandler(args: { pattern?: string; path?: string; limit
       })
     : '';
   const data = key
-    ? cachedRead(tctx.cache, tctx.trace, tctx.traceId ?? '', tctx.turn, key, () => globData(snapshot, limit, rootAbs, tctx.sandboxRoot), tctx.tenantId)
+    ? cachedRead(
+        tctx.cache,
+        tctx.trace,
+        tctx.traceId ?? '',
+        tctx.turn,
+        key,
+        () => globData(snapshot, limit, rootAbs, tctx.sandboxRoot),
+        tctx.tenantId,
+      )
     : globData(snapshot, limit, rootAbs, tctx.sandboxRoot);
   return { ok: true, data };
 }
@@ -151,15 +165,36 @@ async function runGrep(
   signal?: AbortSignal,
 ): Promise<{ data?: unknown; error?: string }> {
   if (ctxLines === 0) {
-    const viaRg = await searchWithRipgrep(rootAbs, { pattern, glob: args.glob, ignoreCase: args.ignoreCase, literal: args.literal, limit, accept }, signal);
+    const viaRg = await searchWithRipgrep(
+      rootAbs,
+      { pattern, glob: args.glob, ignoreCase: args.ignoreCase, literal: args.literal, limit, accept },
+      signal,
+    );
     if (viaRg) return { data: viaRg };
   }
-  const r = grepFiles(rootAbs, { pattern, literal: args.literal, ignoreCase: args.ignoreCase, path: '.', glob: args.glob, contextLines: ctxLines, limit, accept });
+  const r = grepFiles(rootAbs, {
+    pattern,
+    literal: args.literal,
+    ignoreCase: args.ignoreCase,
+    path: '.',
+    glob: args.glob,
+    contextLines: ctxLines,
+    limit,
+    accept,
+  });
   return r.error ? { error: r.error } : { data: { ...r, engine: 'js' } };
 }
 
 export async function grepHandler(
-  args: { pattern?: string; path?: string; glob?: string; ignoreCase?: boolean; literal?: boolean; contextLines?: number; maxResults?: number },
+  args: {
+    pattern?: string;
+    path?: string;
+    glob?: string;
+    ignoreCase?: boolean;
+    literal?: boolean;
+    contextLines?: number;
+    maxResults?: number;
+  },
   tctx: ToolContext,
   projectRoot: string,
 ): Promise<ToolResult> {
@@ -193,4 +228,3 @@ export async function grepHandler(
   if (key) tctx.cache.l2Set(key, result.data, undefined, tctx.tenantId);
   return { ok: true, data: result.data };
 }
-

@@ -93,4 +93,3 @@ export function atomicWrite(file: string, content: string): void {
 export function fileSize(file: string): number {
   return existsSync(file) ? statSync(file).size : 0;
 }
-
