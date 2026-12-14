@@ -313,3 +313,34 @@
 - 生产代码非空断言仍有约 200 条，集中在 `server/framework-changes.ts` 之后的零散模块与 spec 夹具。
 - `core/self-extend/runtime.ts` 的 `activate` 仍 217 行 / 复杂度 19，适合按“授权校验 / 激活 / 注册”三段再拆，但会牵动 `coreSdkImporters`，需要先想清楚拆分边界。
 - 前端单测覆盖仍偏薄（QUALITY-REVIEW-2026-11-21 已记录），非本轮范围。
+
+## 第六轮（结构收口与断言清扫）
+
+口径同前：只做减冗余、提可维护性；门禁数字的每一次变化都记在这里。
+
+### P1 拆 `self-extend`：`authorize.ts` + `activation.ts`（`79e3368`）
+
+- 起因：`runtime.ts` 里 `activate` 一条函数 217 行 / 复杂度 19，把授权校验、落盘、类型检查、试运行、loader 组装、启动全塞在一起；`assertGrant` 也只有 Session 能用，工具入口没法复用。
+- 做法：`authorize.ts` 只放 `assertPluginGrant`（依赖 plugin-api 与 shared，不引 core-sdk）；`activation.ts` 按阶段拆成 `assertDependencyGraph` / `stagePluginFiles` / `assertPluginTypes` / `trialPlugin` / `createLoader` / `buildView` / `capabilityGuard` / `startLoader`，`activatePlugin` 只剩 6 行编排。会话状态经 `ActivationHost` 传入，Session 不放开私有字段；`grantScope` getter 统一授权口径。
+- 新文件要过“新文件不得超标”的门禁，所以没有再按行拆而是按阶段拆：activation.ts 300 行，最长函数 45 行、复杂度 5。
+- 依赖面守恒：activation 多出 1 个 core-sdk importer，同时把 `core/mcp/security.ts` 收进 `core/mcp/sdk.ts` 的单一进口面（该文件头本来就写着“MCP 对 core-sdk 的唯一进口面”，security.ts 是漏网），`coreSdkImporters` 仍是 36。
+- 结果：`runtime.ts` 838 → 633 行；新增 4 条授权单测（越权能力、未授权依赖、essential、直连运行时）。
+- 基线：`runtime.ts` lines 838 → 633；`framework-baseline` 的 `complexity.baselineFiles` 161 → 160（上轮移除 `formats.ts` 后忘了回填，属于收紧）。
+
+### P2 生产代码断言清扫（`1028c93`）
+
+- 先量后做：biome `style/noNonNullAssertion` 在 `kernel/core/server/ui` 生产文件里共 178 条（spec 夹具另计 596 条，不动），超过“低于 60 就不做”的门槛，因此执行。
+- 本批 36 条：`server/run/usage.ts` 7（`repo.get(...)!` 收进 `recordOf()`，缺失抛 `RUN_NOT_FOUND`）、`server/run-store.ts` 5（预算走 `require()`，`reservedTokens` 先取局部）、`kernel/vectors.ts` 6（局部取值）、`kernel/trace.ts` 6 + `trace-diff.ts` 1（父链与差异改显式判空）、`core/chat/compact.ts` 6 + `history-edit.ts` 5（for-of 与默认值解构）。
+- 量化：生产断言 178 → 142；biome 警告 953 → 917（正好 −36）。
+- 门禁代价（如实记）：`kernel/trace.ts` 693→699 行、复杂度 54→56；`core/chat/compact.ts` 复杂度 25→27；`server/run-store.ts` 596→605 行；`framework-baseline.kernel.lines` 13495→13499。原因是 `!` 换成显式判空会多出分支与局部变量，`??` 与 `&&` 同样计入复杂度，无法靠“删注释”抵掉。同一轮把 `runtime.ts` 收紧 205 行，基线整体仍是净收紧。
+
+### P3 插件快照目录的结论（无代码改动）
+
+- `core/*@hash/` 是 `kernel/plugin-snapshot.ts` 的内容寻址快照：插件依赖模块 URL 无法改写，只能换加载目录，内容一变就换目录名。`.gitignore` 已有 `core/*@*/`、`plugins/*@*/`。
+- 现有 21 个目录、合计约 1 MB，最旧的 12-07、最新的今天，属于正常运行残留；`pruneSnapshots` 在 reload/卸载时只保留当前版本。之前提到的 `core/document@7cd7f8ab31` 已被新一轮替换掉，不存在了。
+- 结论：不需要改代码，也不需要手工清理；若要清理，必须在服务停止时做，且下次启动会按内容重建。按你的要求没有删除。
+
+### 遗留（第七轮候选）
+
+- 最大的单函数已经变成 `runtime.ts` 的 `lifecycleTools`（386 行，内含 5 个工具定义），适合同样的按阶段拆分。
+- 生产断言还剩 142 条，集中在 `ui/src/components/WorkspacePermissions.tsx`(7)、`core/chat/agent.ts`(7)、`core/document/drafts.ts`(7) 等。
