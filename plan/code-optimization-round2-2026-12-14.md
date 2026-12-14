@@ -344,3 +344,46 @@
 
 - 最大的单函数已经变成 `runtime.ts` 的 `lifecycleTools`（386 行，内含 5 个工具定义），适合同样的按阶段拆分。
 - 生产断言还剩 142 条，集中在 `ui/src/components/WorkspacePermissions.tsx`(7)、`core/chat/agent.ts`(7)、`core/document/drafts.ts`(7) 等。
+
+
+## 第七轮（lifecycle 工具收口与断言清扫）
+
+口径同前：只减冗余、提可维护性；门禁数字的每一次变化都记在这里。
+
+### P1 `self-extend/runtime.ts` 的重复窗口与内嵌校验
+
+- 起因：`lifecycleTools` 一条函数 386 行；`plugin_status` 里“切片 + total + nextOffset”手写重复两处；`create_plugin` 把约 50 行 AST 导入校验和 15 行 manifest 结构校验塞在 handler 内；`enable_plugin` 的失败返回体占 20 行。
+- 做法：在文件内抽出纯函数：
+  - `sliceWindow`：三处窗口逻辑合一，只保留一处 nextOffset 计算；
+  - `pluginFiles`：source/files 归一、空集与 500KB 上限校验；
+  - `assertPluginImports`：TypeScript AST 导入校验（越界相对路径、绝对路径、非字面量动态导入、SDK 类型导入放行）；
+  - `assertManifestShape`：id/版本/入口/依赖/能力声明结构校验；
+  - `activationFailure`：激活失败的错误码、副作用结论与诊断返回体。
+  - 错误码、文案、`outcome` 判定、调用顺序全部保持原样。
+- 为什么没有跨文件拆：`coreSdkImporters` 必须守恒 36，新文件只要文本里出现 `kernel/core-sdk` 就会 +1；把工具搬走还得给 `Session` 的私有状态开一圈 host 接口，收益不如原地收口。
+- 结果：`runtime.ts` 633 → 631 行；最长函数（`lifecycleTools`）395 → 289 行、复杂度 28 → 26。
+
+### P2 生产断言清扫
+
+- `core/todo/items.ts`（6）：`isItemError` 用 `value?.status ?? 0` 收口 status 判空；`notes[index]!`/`projects[index]!`/`tasks[index]!` 改局部取值 + `fail('ITEM_NOT_FOUND')`；幂等重放分支先取再判。
+- `core/document/drafts.ts`（7）：`runId = ctx.runId!` 改可选参数 + 显式 `if (!runId) throw`；spec 组装改 `?? ''` / `?? []`；`saved.artifact!` 两处先落常量再判空。
+- `core/search/index.ts`（5）：DNS lookup 首地址改可选取值；结果块锚点用 `anchors[i]` 与 `anchors[i+1]?.index`；并发抓取的 `urls[index]!` 改显式 `undefined` 返回。
+- `core/chat/agent.ts`（7）：history 回扫改 `for` + `entry` 局部变量（遇到 tool 行即停，语义不变）；两处 `deadlineAt!` 收进 `deadlineText()`；`taskContract!.objective` / `opts.task!.objective` 改 `?.` + 默认值。
+- 结果：四个文件断言清零（biome `style/noNonNullAssertion` 诊断 6/7/5/7 → 0/0/0/0）。
+
+### 基线变化（如实记）
+
+- 收紧：`core/self-extend/runtime.ts` lines 633→631、functionLines 395→289、complexity 28→26。
+- 放宽（显式判空带来的分支与局部变量）：`core/chat/agent.ts` lines 1241→1243；`core/document/drafts.ts` lines 417→424、functionLines 235→237；`core/search/index.ts` functionLines 287→288；`core/todo/items.ts` lines 575→582、functionLines 60→62、complexity 27→28。
+- `--update-baseline` 顺带把几处历史虚高的条目收窄（`kernel/plugin-process-host.ts` 531→527、`kernel/skillsSync.ts` 817→813 / complexity 33→25 等）；它对 `kernel/cache.ts`、`core/chat/compact.ts`、`server/framework-changes.ts`、`server/run/usage.ts` 写出的值比旧基线略松，已按“只降不升”手工回退旧值并复跑门禁通过。
+
+### 验证
+
+- `npm run typecheck` 通过；`npx biome check` 无 error。
+- 定向用例 210 条通过（self-extend / todo / document / search）；`npm test` 1,800（1,798 通过 / 0 失败 / 2 跳过）。
+- `npm run check:quality` 全绿（lint / typecheck / boundaries / complexity / framework / contracts / coverage）。
+
+### 遗留（第八轮候选）
+
+- 生产断言剩余集中在 `kernel/plugin-loader.ts`(5)、`ui/src/plugins/workbench/Workbench.tsx`(4)、`ui/src/plugins/todo/PersonalItemsView.tsx`(4)、`kernel/tool-discovery.ts`(4)、`core/mcp/admin/read-tools.ts`(4)。
+- 最大函数：`ui/src/App.tsx` 652 行、`PersonalItemsView.tsx` 596 行、`core/skills/index.ts` 530 行、`core/chat/agent.ts:run` 489 行 / 复杂度 96。
