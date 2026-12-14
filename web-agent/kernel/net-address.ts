@@ -99,6 +99,9 @@ function isReservedV6(groups: number[]): boolean {
   if ((g0 & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
   if ((g0 & 0xffc0) === 0xfe80) return true; // fe80::/10 链路本地（含 fe90…febf，修掉旧实现的漏判）
   if ((g0 & 0xff00) === 0xff00) return true; // ff00::/8 组播
+  // Teredo 2001:0000::/32：客户端 IPv4 异或后藏在末两组，外层前缀落在 2000::/3 内，
+  // 只按前缀判就成公网。这里整段拒绝——Teredo 需要中继才可达，正常外呼用不到它。
+  if (g0 === 0x2001 && groups[1] === 0) return true;
   // fail-closed：IANA 只把 2000::/3 分给全局单播，其余前缀（100::/64 discard-only、
   // 2001:2::/48 benchmarking、fec0::/16 site-local 等）都不该由外呼访问——与其逐段列举漏一段，
   // 不如"高 3 位不是 001 即拒绝"。（掩码必须是 0xe000 而非 0x2000：只比第 13 位会把 fe80/fec0
@@ -113,8 +116,7 @@ function isReservedV6(groups: number[]): boolean {
  *   - `::ffff:0:0/96` IPv4-mapped（A3 的绕过点：`::ffff:7f00:1` == 127.0.0.1）
  *   - `2002::/16` 6to4：第 2、3 组就是 v4（`2002:7f00:1::` == 127.0.0.1）
  *   - `64:ff9b::/96` NAT64 Well-Known Prefix：低 32 位是 v4
- *  未覆盖：Teredo（`2001::/32`，客户端 v4 异或藏在末两组）与 6rd——需要知道中继前缀长度，
- *  留作后续项（见 A3 修复说明）。 */
+ *  Teredo（`2001::/32`）不还原内嵌 v4：它需要中继才可达，整段按保留处理（见 isReservedV6）。 */
 export function embeddedIpv4(groups: number[]): number | null {
   const [g0, g1, g2, g3, g4, g5, g6, g7] = groups;
   const headZero = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0;

@@ -6,6 +6,7 @@
  */
 import { isIP } from 'node:net';
 import { lookup } from 'node:dns/promises';
+import { isPrivateAddress } from '../../kernel/core-sdk/content';
 import type { ServerCfg } from './protocol';
 
 /**
@@ -116,105 +117,13 @@ export function assessApprovalGate(
   };
 }
 
-/** 首段即私网/环回/组播/保留的 IPv4 地址。 */
-function isPrivateFirstOctet(a: number): boolean {
-  return a === 0 || a === 10 || a === 127 || a >= 224;
-}
-
-/** 首段为特殊用途段时的第二、三段判定。 */
-function isPrivateV4Range(a: number, b: number, c: number): boolean {
-  if (a === 100) return b >= 64 && b <= 127; // 100.64.0.0/10 CGNAT（Tailscale 等）
-  if (a === 169) return b === 254; // 链路本地（云 metadata 169.254.169.254）
-  if (a === 172) return b >= 16 && b <= 31;
-  if (a === 192) return (b === 0 && c === 0) || b === 168; // 192.0.0.0/24 与 192.168.0.0/16
-  if (a === 198) return b === 18 || b === 19; // 198.18.0.0/15 基准测试
-  return false;
-}
-
-/** IPv4 私网/环回/链路本地/保留段判定（入参为四段数字） */
-function isPrivateV4Octets(o: number[]): boolean {
-  if (o.length !== 4 || o.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true; // 无法解析 → fail closed
-  const [a = 0, b = 0, c = 0] = o;
-  return isPrivateFirstOctet(a) || isPrivateV4Range(a, b, c);
-}
-
-/** 把 IPv6 文本展开成 8 组 16 位数（支持 :: 压缩与末尾内嵌 IPv4 点分形式） */
-function v6Groups(addr: string): number[] | null {
-  let s = addr.toLowerCase().split('%')[0] ?? ''; // 丢弃 zone id（fe80::1%eth0）
-  const mapped = /(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(s);
-  if (mapped) {
-    // ::ffff:127.0.0.1 → ::ffff:7f00:1（与 WHATWG URL 规范化后的形态统一）
-    const o = mapped[1]!.split('.').map(Number);
-    if (o.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
-    const hex = [((o[0]! << 8) | o[1]!).toString(16), ((o[2]! << 8) | o[3]!).toString(16)];
-    s = s.slice(0, s.length - mapped[1]!.length) + hex.join(':');
-  }
-  const toNums = (gs: string[]): number[] | null => {
-    const out: number[] = [];
-    for (const g of gs) {
-      if (!/^[0-9a-f]{1,4}$/.test(g)) return null;
-      out.push(parseInt(g, 16));
-    }
-    return out.length === 8 ? out : null;
-  };
-  const dbl = s.indexOf('::');
-  if (dbl >= 0) {
-    const head = s.slice(0, dbl).split(':').filter(Boolean);
-    const tail = s
-      .slice(dbl + 2)
-      .split(':')
-      .filter(Boolean);
-    if (head.length + tail.length > 7) return null;
-    return toNums([...head, ...Array(8 - head.length - tail.length).fill('0'), ...tail]);
-  }
-  return toNums(s.split(':'));
-}
-
-/** 把 IPv6 组里内嵌的 IPv4 还原出来；不是已知内嵌形态返回 null。 */
-function embeddedV4(g: number[]): number[] | null {
-  const octetsFrom = (hi: number, lo: number) => [(hi >> 8) & 255, hi & 255, (lo >> 8) & 255, lo & 255];
-  const zeroHead = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0;
-  if (zeroHead && (g[5] === 0xffff || g[5] === 0)) return octetsFrom(g[6]!, g[7]!); // ::ffff:/96 与 ::/96
-  if (g[0] === 0x2002) return octetsFrom(g[1]!, g[2]!); // 6to4 2002::/16 内嵌 IPv4
-  if (g[0] === 0x0064 && g[1] === 0xff9b && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) {
-    return octetsFrom(g[6]!, g[7]!); // NAT64 64:ff9b::/96
-  }
-  return null;
-}
-
-/** IPv6 组分类：内嵌 IPv4、Teredo、ULA、链路本地、组播与全局单播。 */
-function isPrivateV6Groups(g: number[]): boolean {
-  const v4 = embeddedV4(g);
-  if (v4) return isPrivateV4Octets(v4);
-  if (g[0] === 0 && g[1] === 0) return true; // ::/8（含 ::1、未指定地址）
-  if (g[0] === 0x2001 && g[1] === 0) return true; // Teredo 2001:0000::/32
-  const first = g[0]!;
-  if ((first & 0xfe00) === 0xfc00) return true; // ULA fc00::/7
-  if ((first & 0xffc0) === 0xfe80) return true; // 链路本地 fe80::/10
-  if ((first & 0xff00) === 0xff00) return true; // 组播 ff00::/8
-  return (first & 0xe000) !== 0x2000; // 非 2000::/3 全局单播 → 保留段，拒绝
-}
-
 /**
- * 判断地址是否为"内网/环回/链路本地/保留"（决定拒绝连接）。
- * 覆盖 A3/A5 同族绕过：`::ffff:7f00:1`（= 127.0.0.1）、`::ffff:a9fe:a9fe`（云 metadata）、
- * 6to4（2002::/16）、NAT64（64:ff9b::/96）、Teredo（2001::/32）内嵌 IPv4 全部还原后再判；
- * 只有 2000::/3 全局单播算公网——**解析不了就按私网拒绝（fail closed）**。
+ * 地址是否为"内网/环回/链路本地/保留"（true = 拒绝连接）。
+ * 判定的唯一事实源是 kernel/net-address.ts——本文件曾自带一份 IPv6 分组解析，
+ * 与内核那份在 Teredo 上已经分叉（MCP 拦、内核放），所以整段删掉改直接引用。
  * 导出仅为可测性。
  */
-export function isPrivateHostAddress(addr: string): boolean {
-  const a = (addr ?? '')
-    .replace(/^\[+|\]+$/g, '')
-    .trim()
-    .toLowerCase();
-  if (!a) return true;
-  if (!a.includes(':')) {
-    const o = a.split('.').map(Number);
-    return o.length !== 4 ? true : isPrivateV4Octets(o);
-  }
-  const g = v6Groups(a);
-  return g ? isPrivateV6Groups(g) : true; // 非法/片段形式 → 拒绝（A3 的 7f00:1 落这里）
-}
+export const isPrivateHostAddress = isPrivateAddress;
 
 /**
  * MCP HTTP 端点校验：仅 http/https，且拒绝解析到内网/环回/链路本地（与 search、

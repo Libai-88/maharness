@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { allowsPrivateUrls, embeddedIpv4, ipv4ToNumber, ipv6ToGroups, isPrivateAddress, isReservedIpv4 } from '../net-address';
 import { isPrivateAddress as searchIsPrivateAddress, ipv4ToNumber as searchIpv4ToNumber } from '../../core/search/index';
 import { isPrivateAddress as serverIsPrivateAddress, ipv4ToNumber as serverIpv4ToNumber } from '../../server/http/security';
+import { isPrivateHostAddress as mcpIsPrivateHostAddress } from '../../core/mcp/security';
 
 const PROJECT_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -47,6 +48,8 @@ const PRIVATE = [
   'ff00::1',
   'fec0::1',
   '100::1',
+  '2001::1', // Teredo 2001:0000::/32：外层在 2000::/3 内，必须整段拒绝
+  '2001:0:4136:e378:8000:63bf:3fff:fdd2', // 真实 Teredo 地址形态
 ];
 
 const PUBLIC = ['8.8.8.8', '1.2.3.4', '93.184.216.34', '2001:4860:4860::8888', '2600::1', '[2001:db8::1]'];
@@ -112,18 +115,19 @@ describe('net-address：私网/保留判定', () => {
 });
 
 describe('net-address：两侧调用方共用同一实现', () => {
-  it('core/search 与 server/http/security 的判定结果逐个对齐', () => {
+  it('core/search、server/http/security 与 core/mcp/security 的判定结果逐个对齐', () => {
     for (const ip of [...PRIVATE, ...PUBLIC, 'not-an-ip']) {
       assert.equal(searchIsPrivateAddress(ip), isPrivateAddress(ip), `core/search 漂移: ${ip}`);
       assert.equal(serverIsPrivateAddress(ip), isPrivateAddress(ip), `server/security 漂移: ${ip}`);
+      assert.equal(mcpIsPrivateHostAddress(ip), isPrivateAddress(ip), `core/mcp 漂移: ${ip}`);
     }
     assert.equal(searchIpv4ToNumber('127.0.0.1'), ipv4ToNumber('127.0.0.1'));
     assert.equal(serverIpv4ToNumber('127.0.0.1'), ipv4ToNumber('127.0.0.1'));
   });
 
-  it('两侧源码不再各自维护网段表', () => {
+  it('三个调用方源码不再各自维护网段表', () => {
     const forbidden = /0x6440_0000|0x0064\s*&&/;
-    for (const rel of ['core/search/index.ts', 'server/http/security.ts']) {
+    for (const rel of ['core/search/index.ts', 'server/http/security.ts', 'core/mcp/security.ts']) {
       const text = readFileSync(`${PROJECT_ROOT}${rel}`, 'utf8');
       assert.ok(!forbidden.test(text), `${rel} 又出现了第二份网段表/还原规则，应改 kernel/net-address.ts`);
       assert.ok(text.includes('kernel/core-sdk/content') || text.includes('kernel/net-address'), `${rel} 未引用单一事实源`);
