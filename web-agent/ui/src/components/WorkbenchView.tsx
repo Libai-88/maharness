@@ -210,17 +210,7 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
     }
   };
 
-  if (!summary && !error) {
-    return (
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 p-5 md:p-8">
-        <Skeleton className="h-28" />
-        <Skeleton className="h-60" />
-        <Skeleton className="h-44" />
-      </div>
-    );
-  }
-
-  if (error) {
+  if (error)
     return (
       <Empty className="flex-1">
         <EmptyHeader>
@@ -234,16 +224,26 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
         </Button>
       </Empty>
     );
-  }
 
-  const allItems = [...summary!.overdue, ...summary!.todayItems, ...summary!.upcoming, ...summary!.unscheduled];
+  if (!summary)
+    return (
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 p-5 md:p-8">
+        <Skeleton className="h-28" />
+        <Skeleton className="h-60" />
+        <Skeleton className="h-44" />
+      </div>
+    );
+
+  // 两个早返回之后 summary 已是必填，后续渲染统一用 view，避免满屏非空断言
+  const view = summary;
+  const allItems = [...view.overdue, ...view.todayItems, ...view.upcoming, ...view.unscheduled];
   const Container = ScrollArea;
   return (
     <Container className="min-h-0 flex-1">
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-5 md:p-8" data-testid="workbench-home">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="font-display text-[13px] italic tracking-[0.06em] text-muted-foreground">{summary!.today}</p>
+            <p className="font-display text-[13px] italic tracking-[0.06em] text-muted-foreground">{view.today}</p>
             <h1 className="mt-1 text-[30px] leading-tight font-medium tracking-[-0.03em]">今天从这里继续</h1>
             <p className="mt-1.5 text-sm text-muted-foreground">事项、自动化、最近结果和可继续处理的任务集中在这里。</p>
           </div>
@@ -264,7 +264,7 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
             <CardHeader>
               <CardTitle>今日与待办</CardTitle>
               <CardDescription>
-                逾期 {summary!.overdue.length} 项 · 今日 {summary!.todayItems.length} 项 · 未排期 {summary!.unscheduled.length} 项
+                逾期 {view.overdue.length} 项 · 今日 {view.todayItems.length} 项 · 未排期 {view.unscheduled.length} 项
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
@@ -285,7 +285,7 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
                   {busy === 'add' ? <RefreshCw className="animate-spin" /> : <Plus />}添加
                 </Button>
               </form>
-              {summary!.overdue.map((item) => (
+              {view.overdue.map((item) => (
                 <div key={item.id} className="rounded-lg border border-destructive/30 bg-destructive/5 p-2">
                   <Badge variant="destructive" className="mb-2">
                     逾期
@@ -293,7 +293,7 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
                   <ItemRow item={item} busy={busy === item.id} onExecute={() => void execute(item)} onChanged={load} />
                 </div>
               ))}
-              {[...summary!.todayItems, ...summary!.unscheduled, ...summary!.upcoming].map((item) => (
+              {[...view.todayItems, ...view.unscheduled, ...view.upcoming].map((item) => (
                 <ItemRow key={item.id} item={item} busy={busy === item.id} onExecute={() => void execute(item)} onChanged={load} />
               ))}
               {allItems.length === 0 && (
@@ -313,11 +313,11 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
               <CardHeader>
                 <CardTitle>待确认自动化</CardTitle>
                 <CardDescription>
-                  {summary!.pendingAutomations.length ? '周期或监控任务需要你确认后才会执行。' : '没有等待确认的自动化。'}
+                  {view.pendingAutomations.length ? '周期或监控任务需要你确认后才会执行。' : '没有等待确认的自动化。'}
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-2">
-                {summary!.pendingAutomations.slice(0, 4).map((item) => (
+                {view.pendingAutomations.slice(0, 4).map((item) => (
                   <div key={item.id} className="flex items-center gap-2 rounded-md border p-2">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{item.name}</p>
@@ -340,7 +340,7 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
                 <CardDescription>点击继续查看对应会话。</CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-2">
-                {summary!.recentRuns.slice(0, 5).map((run) => (
+                {view.recentRuns.slice(0, 5).map((run) => (
                   <button
                     key={run.id}
                     type="button"
@@ -354,7 +354,7 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
                     </Badge>
                   </button>
                 ))}
-                {summary!.recentRuns.length === 0 && <p className="text-sm text-muted-foreground">还没有运行记录。</p>}
+                {view.recentRuns.length === 0 && <p className="text-sm text-muted-foreground">还没有运行记录。</p>}
               </CardContent>
             </Card>
           </div>
@@ -367,7 +367,7 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
               <CardDescription>直接下载生成结果。</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-2">
-              {summary!.artifacts.slice(0, 6).map((artifact) => (
+              {view.artifacts.slice(0, 6).map((artifact) => (
                 <div key={artifact.id} className="flex items-center gap-2">
                   <FileText className="size-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1 truncate text-sm">{artifact.label}</span>
@@ -385,10 +385,10 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
                   </Button>
                 </div>
               ))}
-              {summary!.artifacts.length === 0 && <p className="text-sm text-muted-foreground">还没有生成文件。</p>}
+              {view.artifacts.length === 0 && <p className="text-sm text-muted-foreground">还没有生成文件。</p>}
             </CardContent>
           </Card>
-          <WorkbenchProjectsCard projects={summary!.projects} onOpenWorkbench={onOpenWorkbench} />
+          <WorkbenchProjectsCard projects={view.projects} onOpenWorkbench={onOpenWorkbench} />
           <Card>
             <CardHeader>
               <CardTitle>笔记</CardTitle>
@@ -398,17 +398,17 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
               </Button>
             </CardHeader>
             <CardContent className="flex flex-col gap-2">
-              {summary!.notes.slice(0, 6).map((note) => (
+              {view.notes.slice(0, 6).map((note) => (
                 <div key={note.id} className="flex items-start gap-2">
                   <Sparkles className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                   <span className="line-clamp-2 text-sm">{note.text || '未命名笔记'}</span>
                 </div>
               ))}
-              {!summary!.notes.length && <p className="text-sm text-muted-foreground">暂无笔记，可在完整工作台中记录。</p>}
+              {!view.notes.length && <p className="text-sm text-muted-foreground">暂无笔记，可在完整工作台中记录。</p>}
             </CardContent>
           </Card>
         </div>
-        <ExperienceFindingsPanel experience={summary!.experience} metrics={summary!.metrics} onSession={onSession} onChanged={load} />
+        <ExperienceFindingsPanel experience={view.experience} metrics={view.metrics} onSession={onSession} onChanged={load} />
       </main>
     </Container>
   );
