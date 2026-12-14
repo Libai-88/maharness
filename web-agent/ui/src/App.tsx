@@ -3,7 +3,7 @@ import { activeRun, runsApi, type RunInfo } from './run-api';
 import { subscribeRun, streamChat } from './run-api';
 // ui/src/App.tsx —— 应用状态协调器
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { commandsApi, planApi, sessionApi, workspacesApi, type ChatHandlers } from './api';
+import { commandsApi, planApi, sessionApi, workspacesApi } from './api';
 import { useApprovals } from './hooks/useApprovals';
 import { useAppCatalog } from './hooks/useAppCatalog';
 import { useAppEvents, type SquadState } from './hooks/useAppEvents';
@@ -23,14 +23,13 @@ import { useMessagePage } from './hooks/use-message-page';
 import { prepareInitialSession } from './session-bootstrap';
 import { roleResetOf, sendTarget } from './session-helpers';
 import { sessionChrome } from './app-chrome';
-import type { ErrorKind } from './api';
-import type { ChatMessage, PlanState, TaskVerificationInfo, TodoCard } from './types';
+import type { ChatMessage, PlanState, TodoCard } from './types';
 import { toolActivityLabel } from './types';
 // 演出重建：DB 行 → 界面消息（刷新前后同一形态）；文案中心：所有系统话术统一出口
 import { collectMembers, replayMessages } from './replay';
 import { resolveSessionModel } from './chat/modelSelection';
-import { applyToolResult } from './chat/tool-result';
-import { humanizeError, sys } from './voice';
+import { createStreamHandlers } from './chat/stream-handlers';
+import { sys } from './voice';
 import { preloadSecondaryViews, splitModelId, viewFromLocation, writeViewLocation } from './app-shell';
 import type { MainTab } from './components/sidebar-tabs';
 
@@ -261,173 +260,39 @@ export default function App() {
     [models, activeId, sel],
   );
 
-  /** 流式回复处理器（send 与断点续跑共用；文本增量经 rAF 合帧批量提交）
-   *  实时路径刻意产出与 replayMessages() 完全相同的形状：开始办事的那几轮文本挪进
-   *  narration（旁白）、工具卡带 tool_call_id、「加入了群聊」交给渲染期派生——
-   *  于是「刷新一次还是这场对话」，而不是换副面孔（旧的空气泡就是这么来的）。 */
+  const refreshSessions = useCallback(() => {
+    void sessionApi
+      .list()
+      .then(setSessions)
+      .catch(() => undefined);
+  }, [setSessions]);
+
   const makeStreamHandlers = useCallback(
-    (assistantId: string): ChatHandlers => ({
-      onRun: (run: RunInfo) => {
-        if (run.sessionId === activeIdRef.current) setCurrentRun(run);
-      },
-      onStart: (traceId: string) => {
-        if (traceId)
-          setMessages((previous) => previous.map((message) => (message.id === assistantId ? { ...message, runId: traceId } : message)));
-        traceIdsRef.current = traceId ? new Set([traceId]) : new Set();
-        clearTraceSteps();
-        // 新一轮开始：清掉上一轮的小队进度（否则"2/4"会挂在新对话上）
-        const sid = activeIdRef.current ?? '';
-        setSquad((prev) => ({ ...prev, [sid]: { total: 0, done: 0, failed: 0, running: {} } }));
-      },
-      onDelta: (t: string) => queueStreamText(assistantId, { content: t }),
-      onReasoning: (t: string) => queueStreamText(assistantId, { reasoning: t }),
-      onStatus: (text: string) => setStreamStatus(text),
-      onToolStart: (id: string | undefined, name: string, args: unknown) => {
-        flushStreamBuffer();
-        setStreamStatus(null);
-        setMessages((prev) =>
-          prev.map((m) => {
-            if (m.id !== assistantId) return m;
-            // 这一轮转去办事了：此前流出的文本是说给它自己听的旁白，从正文挪走
-            // （旧行为是让它留在正文里、最后被 done 的全文整体替换——
-            //  用户会看见对方先冒出一串英文工作日志、说完又被抽走）
-            const said = m.content.slice(m.retryFrom ?? 0).trim();
-            return {
-              ...m,
-              narration: said ? [...(m.narration ?? []), said] : m.narration,
-              content: '',
-              retryFrom: undefined,
-              tools: [...(m.tools ?? []), { id, name, args, status: 'running' as const, startedAt: Date.now() }],
-            };
-          }),
-        );
-      },
-      onToolResult: (...args) => {
-        flushStreamBuffer();
-        setMessages((prev) => applyToolResult(prev, assistantId, args));
-      },
-      onApprovalRequired: onApprovalFromStream,
-      onHandoff: (role: string, objective: string) => {
-        // 角色移交：消息流插入系统通知；会话角色由后端持久化（刷新列表同步）
-        flushStreamBuffer();
-        setMessages((prev) => [...prev, { id: `ho-${Date.now()}`, role: 'system', content: sys.handoff(role, objective), ts: Date.now() }]);
-        void sessionApi
-          .list()
-          .then(setSessions)
-          .catch(() => undefined);
-      },
-      onBudgetHit: (cost: number, budget: number) => {
-        // 成本熔断：横幅展示（harness 硬边界）
-        setBudgetHit({ cost, budget });
-      },
-      onTaskVerified: (objective: string, checks: TaskVerificationInfo['checks'], evidence?: TaskVerificationInfo['evidence']) => {
-        setStreamStatus('任务验收通过（有执行证据）');
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId ? { ...m, taskVerification: { status: 'verified', objective, checks, evidence: evidence ?? [] } } : m,
-          ),
-        );
-      },
-      onTaskPartial: (objective: string, checks: TaskVerificationInfo['checks'], evidence?: TaskVerificationInfo['evidence']) => {
-        setStreamStatus('任务部分完成（请查看未满足的验收条件）');
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId ? { ...m, taskVerification: { status: 'partial', objective, checks, evidence: evidence ?? [] } } : m,
-          ),
-        );
-      },
-      onTaskFailed: (objective: string, checks: TaskVerificationInfo['checks'], evidence?: TaskVerificationInfo['evidence']) => {
-        setStreamStatus('任务验收未通过（已保留执行证据）');
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId ? { ...m, taskVerification: { status: 'failed', objective, checks, evidence: evidence ?? [] } } : m,
-          ),
-        );
-      },
-      onTaskInference: (
-        objective: string,
-        inference: { confidence: number; basis: 'explicit' | 'inferred' | 'ambiguous'; needsConfirmation: boolean; rationale: string },
-      ) => {
-        if (!inference.needsConfirmation) return;
-        flushStreamBuffer();
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `task-inference-${Date.now()}`,
-            role: 'system',
-            content: `目标“${objective}”缺少明确验收标准（置信度 ${Math.round(inference.confidence * 100)}%）：${inference.rationale}。可继续执行，补充验收条件后可自动校验结果。`,
-            ts: Date.now(),
-          },
-        ]);
-      },
-      onRetry: (reason: 'attempt' | 'failover' | 'narration', detail?: string) => {
-        // provider 重试/换线路：截断边界记在消息上（含未冲刷增量），从该边界重新累积。
-        // 同时把"刚才那次作废了"说出来——否则用户看到的是说过的话被一口气擦掉。
-        const p = pendingStreamRef.current;
-        const base = messagesRef.current.find((m) => m.id === assistantId);
-        const pending = p?.id === assistantId ? p : null;
-        const cutContent = (base?.content.length ?? 0) + (pending?.content.length ?? 0);
-        const cutReasoning = (base?.reasoning?.length ?? 0) + (pending?.reasoning.length ?? 0);
-        setMessages((prev) =>
-          prev.map((m) => (m.id === assistantId ? { ...m, retryFrom: cutContent, retryFromReasoning: cutReasoning } : m)),
-        );
-        setStreamStatus(detail || (reason === 'failover' ? '这条线路没接通，换一个再说一遍…' : '刚才那下没接上，我再说一遍…'));
-      },
-      onDone: (d: { content: string; reasoning?: string; usage: { input: number; output: number }; cost: number; cached?: boolean }) => {
-        flushStreamBuffer();
-        setStreamStatus(null);
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId
-              ? {
-                  ...m,
-                  content: d.content,
-                  reasoning: d.reasoning ?? m.reasoning,
-                  streaming: false,
-                  usage: d.usage,
-                  cost: d.cost,
-                  cached: d.cached,
-                }
-              : m,
-          ),
-        );
-        setSessionCost((prev) => prev + (d.cost ?? 0));
-      },
-      onError: (e: string, kind?: ErrorKind) => {
-        flushStreamBuffer(); // 失败前已生成的部分内容保留可见
-        setStreamStatus(null);
-        const gentle = kind === 'aborted' || kind === 'busy';
-        const he = humanizeError(e, kind);
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId
-              ? {
-                  ...m,
-                  streaming: false,
-                  // 用户自己按的停止：留一条温和的话，而不是把取消说成故障
-                  stopped: kind === 'aborted' ? true : m.stopped,
-                  error: gentle ? (kind === 'busy' ? he.text : undefined) : he.text || e,
-                  errorRaw: gentle ? undefined : e,
-                  // 停止时正在说的那半句已经流出去了——归位到旁白，别让它凭空消失
-                  ...(kind === 'aborted'
-                    ? { narration: m.content.trim() ? [...(m.narration ?? []), m.content.trim()] : m.narration, content: '' }
-                    : {}),
-                }
-              : m,
-          ),
-        );
-        if (!gentle && he.severe) toast.error(he.text);
-        if (!gentle && he.hint) toast.warning(he.hint);
-        setStreaming(false);
-      },
-      onEnd: () => {
-        flushStreamBuffer();
-        setStreamStatus(null);
-        setStreaming(false);
-        setSessions((prev) => prev.map((s) => (s.id === activeId ? { ...s, updatedAt: Date.now() } : s)));
-      },
-    }),
-    [activeId, queueStreamText, flushStreamBuffer, clearTraceSteps],
+    (assistantId: string) =>
+      createStreamHandlers(
+        {
+          activeId,
+          activeIdRef,
+          messagesRef,
+          pendingStreamRef,
+          traceIdsRef,
+          queueStreamText,
+          flushStreamBuffer,
+          clearTraceSteps,
+          setMessages,
+          setSessions,
+          setCurrentRun,
+          setSquad,
+          setStreamStatus,
+          setBudgetHit,
+          setSessionCost,
+          setStreaming,
+          onApprovalFromStream,
+          refreshSessions,
+        },
+        assistantId,
+      ),
+    [activeId, queueStreamText, flushStreamBuffer, clearTraceSteps, onApprovalFromStream, refreshSessions],
   );
 
   const send = useCallback(
