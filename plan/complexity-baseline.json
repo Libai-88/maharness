@@ -239,12 +239,6 @@
     "complexity": 22,
     "exports": 3
   },
-  "core/parallel/index.ts": {
-    "lines": 646,
-    "functionLines": 464,
-    "complexity": 18,
-    "exports": 11
-  },
   "core/powershell/index.ts": {
     "lines": 883,
     "functionLines": 310,
