@@ -87,7 +87,7 @@ function MessageMenu({
   message: ChatMessage;
   children: React.ReactNode;
   canResend: boolean;
-  onResend: (text: string) => void;
+  onResend: (text: string, requestKey?: string) => void;
   onQuote?: (message: ChatMessage) => void;
   onRemove?: (id: string) => void;
 }) {
@@ -436,7 +436,7 @@ function FailurePart({
   part: Extract<ChatPart, { kind: 'failure' }>;
   retryText?: string;
   canResend: boolean;
-  onResend: (text: string) => void;
+  onResend: (text: string, requestKey?: string) => void;
 }) {
   return (
     <Alert variant="destructive" role="status" data-testid="message-failure" title={part.raw}>
@@ -444,7 +444,7 @@ function FailurePart({
       <AlertTitle>{part.text}</AlertTitle>
       {canResend && part.retryable && retryText?.trim() && (
         <AlertAction>
-          <Button variant="outline" size="xs" onClick={() => onResend(retryText)}>
+          <Button variant="outline" size="xs" onClick={() => onResend(retryText, part.requestKey)}>
             再试一次
           </Button>
         </AlertAction>
@@ -498,7 +498,7 @@ export function UserMessage({
 }: {
   message: ChatMessage;
   canResend: boolean;
-  onResend: (text: string) => void;
+  onResend: (text: string, requestKey?: string) => void;
   onQuote?: (message: ChatMessage) => void;
   onRemove?: (id: string) => void;
 }) {
@@ -548,7 +548,7 @@ export const AssistantRun = memo(function AssistantRun({
   run: ChatRun;
   retryText?: string;
   canResend: boolean;
-  onResend: (text: string) => void;
+  onResend: (text: string, requestKey?: string) => void;
   modelTag: string;
   squad?: { total: number; done: number; failed: number; running: Record<string, string> };
   patted?: boolean;

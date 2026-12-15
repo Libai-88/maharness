@@ -101,6 +101,7 @@ async function dispatchSend(
   text: string,
   frameworkChangeId?: string,
   materials?: MaterialRef[],
+  requestKey?: string,
 ) {
   const sid = sendTarget(text, deps.activeId);
   deps.setPendingInference(null);
@@ -116,7 +117,8 @@ async function dispatchSend(
     });
     return;
   }
-  const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: 'user', content: text, ts: Date.now() };
+  const key = requestKey ?? crypto.randomUUID();
+  const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: 'user', content: text, ts: Date.now(), requestKey: key };
   const assistantMsg: ChatMessage = {
     id: `a-${Date.now()}`,
     role: 'assistant',
@@ -125,6 +127,7 @@ async function dispatchSend(
     tools: [],
     narration: [],
     ts: Date.now(),
+    requestKey: key,
   };
   deps.setMessages((prev: ChatMessage[]) => [...prev, userMsg, assistantMsg]);
   deps.setStreaming(true);
@@ -132,7 +135,7 @@ async function dispatchSend(
   deps.abortRef.current = ac;
   await streamChat(
     sid,
-    { message: text, model: deps.sel?.model ?? '', provider: deps.sel?.provider ?? '', frameworkChangeId, materials },
+    { message: text, model: deps.sel?.model ?? '', provider: deps.sel?.provider ?? '', frameworkChangeId, materials, requestKey: key },
     handlers(assistantMsg.id),
     ac.signal,
   );
@@ -146,8 +149,8 @@ async function dispatchSend(
 export function useChatSend(deps: ChatSendDeps) {
   const makeStreamHandlers = useStreamHandlers(deps);
   const send = useCallback(
-    (text: string, frameworkChangeId?: string, materials?: MaterialRef[]) =>
-      dispatchSend(deps, makeStreamHandlers, text, frameworkChangeId, materials),
+    (text: string, frameworkChangeId?: string, materials?: MaterialRef[], requestKey?: string) =>
+      dispatchSend(deps, makeStreamHandlers, text, frameworkChangeId, materials, requestKey),
     [deps, makeStreamHandlers],
   );
   const confirmInference = useCallback(

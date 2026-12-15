@@ -11,7 +11,7 @@ export type ChatPart =
   /** 生成式视图：payload 先经 View 校验；失败只降级这一块，不动正文。 */
   | { kind: 'view'; id: string; payload: unknown }
   | { kind: 'status'; id: string; text: string }
-  | { kind: 'failure'; id: string; text: string; raw?: string; retryable: boolean }
+  | { kind: 'failure'; id: string; text: string; raw?: string; retryable: boolean; requestKey?: string }
   | { kind: 'stopped'; id: string; text: string };
 
 export interface ChatRun {
@@ -56,6 +56,7 @@ function appendTerminalParts(parts: ChatPart[], message: ChatMessage, content: s
       text: message.error,
       raw: message.errorRaw,
       retryable: !message.streaming,
+      requestKey: message.requestKey,
     });
   }
 }

@@ -177,10 +177,11 @@ export const runsApi = {
     materials?: MaterialRef[],
     reworkOfRunId?: string,
     harnessProfile?: HarnessProfile,
+    requestKey?: string,
   ) =>
     api<{ runId: string; run: RunInfo }>(`/api/v2/sessions/${session}/runs`, {
       method: 'POST',
-      headers: { 'Idempotency-Key': crypto.randomUUID() },
+      headers: { 'Idempotency-Key': requestKey ?? crypto.randomUUID() },
       body: JSON.stringify({
         message,
         model: model || undefined,
@@ -213,7 +214,6 @@ export const runsApi = {
   setPermission: (profile: WorkspacePermission['profile'], revision: number) =>
     api<WorkspacePermission>('/api/v2/workspace/permissions', { method: 'PUT', body: JSON.stringify({ profile, revision }) }),
 };
-
 function dispatch(event: string, d: Record<string, unknown>, h: Partial<ChatHandlers>) {
   const checks = (d.checks ?? []) as { ok: boolean; reason?: string }[];
   switch (event) {
@@ -275,7 +275,6 @@ function dispatch(event: string, d: Record<string, unknown>, h: Partial<ChatHand
       break;
   }
 }
-
 /** Each connection resumes from its last delivered sequence, without creating an execution. */
 export async function subscribeRun(id: string, h: Partial<ChatHandlers>, signal?: AbortSignal, after = 0): Promise<void> {
   let cursor = after;
@@ -362,7 +361,6 @@ export async function subscribeRun(id: string, h: Partial<ChatHandlers>, signal?
     });
   }
 }
-
 export async function streamChat(
   session: string,
   body: {
@@ -374,6 +372,7 @@ export async function streamChat(
     materials?: MaterialRef[];
     reworkOfRunId?: string;
     harnessProfile?: HarnessProfile;
+    requestKey?: string;
   },
   h: ChatHandlers,
   signal?: AbortSignal,
@@ -392,6 +391,7 @@ export async function streamChat(
             body.materials,
             body.reworkOfRunId,
             harnessProfile,
+            body.requestKey,
           )
         ).run;
     h.onRun?.(record);

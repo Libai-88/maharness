@@ -81,6 +81,49 @@ describe('streamChat harness profile', () => {
     await streamChat('s1', { message: '返工', reworkOfRunId: 'old-run' }, {} as ChatHandlers);
     expect(bodies[0].harnessProfile).toBeUndefined();
   });
+
+  it('显式 requestKey 原样作为 Idempotency-Key，供失败重试复用', async () => {
+    const keys: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (String(url).includes('/runs') && init?.method === 'POST') {
+          keys.push((init.headers as Record<string, string>)['Idempotency-Key'] ?? '');
+          return new Response(JSON.stringify({ runId: 'r1', run: run({ status: 'running' }) }), {
+            status: 202,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (String(url).endsWith('/api/v2/runs/r1')) return new Response(JSON.stringify(run()), { status: 200 });
+        return sse(frame(1, 'done', { content: 'ok', usage: { input: 1, output: 1 }, cost: 0 }));
+      }),
+    );
+    await streamChat('s1', { message: '重试同一条', requestKey: 'retry-key-1' }, {} as ChatHandlers);
+    expect(keys).toEqual(['retry-key-1']);
+  });
+
+  it('未提供 requestKey 时仍生成新的幂等键', async () => {
+    const keys: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (String(url).includes('/runs') && init?.method === 'POST') {
+          keys.push((init.headers as Record<string, string>)['Idempotency-Key'] ?? '');
+          return new Response(JSON.stringify({ runId: 'r1', run: run({ status: 'running' }) }), {
+            status: 202,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (String(url).endsWith('/api/v2/runs/r1')) return new Response(JSON.stringify(run()), { status: 200 });
+        return sse(frame(1, 'done', { content: 'ok', usage: { input: 1, output: 1 }, cost: 0 }));
+      }),
+    );
+    await streamChat('s1', { message: '新消息' }, {} as ChatHandlers);
+    await streamChat('s1', { message: '另一条' }, {} as ChatHandlers);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).not.toBe(keys[1]);
+    expect(keys.every((key) => key.length > 0)).toBe(true);
+  });
 });
 
 describe('activeRun', () => {

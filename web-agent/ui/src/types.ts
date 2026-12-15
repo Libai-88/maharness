@@ -50,7 +50,6 @@ export interface PluginInfo {
   execution?: { mode: 'process'; memoryMb?: number; timeoutMs?: number };
   circuitBreaker?: { failures: number; openedAt: number };
 }
-
 export interface PluginDiagnostic {
   id: string;
   kind: 'conflict' | 'load' | 'dependency' | 'rollback';
@@ -284,6 +283,7 @@ export interface ChatMessage {
   cost?: number;
   cached?: boolean; // L1 语义缓存命中（零 LLM 成本直接回答）
   runId?: string;
+  requestKey?: string; // 幂等键：失败重试复用
   taskVerification?: TaskVerificationInfo;
   view?: unknown;
   sysKind?: 'join';

@@ -43,7 +43,7 @@ interface Props {
   loadingEarlierMessages?: boolean;
   onLoadEarlierMessages?: () => void;
   streaming: boolean;
-  onSend: (text: string, materials?: MaterialRef[]) => void;
+  onSend: (text: string, materials?: MaterialRef[], requestKey?: string) => void;
   pendingInference?: { objective: string; rationale: string; confidence: number } | null;
   onConfirmInference?: (objective: string, acceptance: string) => void;
   onStop: () => void;
@@ -136,8 +136,8 @@ export default function ChatView({
 
   useEffect(() => () => window.clearTimeout(patTimerRef.current), []);
   const resend = useCallback(
-    (text: string) => {
-      if (text.trim() && !streaming) onSend(text);
+    (text: string, requestKey?: string) => {
+      if (text.trim() && !streaming) onSend(text, undefined, requestKey);
     },
     [streaming, onSend],
   );
