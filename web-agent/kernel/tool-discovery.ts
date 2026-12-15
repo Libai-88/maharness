@@ -11,10 +11,7 @@ const DEFAULT_TOOLS = new Set(['powershell_execute', 'list_dir', 'read_file', 'g
 export const DEFAULT_SURFACE: readonly string[] = [...DEFAULT_TOOLS].sort();
 const REQUIRED_TOOLS = new Set(['recall_tool_result']);
 const OBSERVATION_TOOLS = new Set(['list_dir', 'glob', 'grep', 'read_file']);
-/**
- * 保留名：插件不得注册这些名字。旧的三件目录工具已并入 manage_tools，
- * 名字仍保留在保留集里，避免旧插件或旧会话用同名工具覆盖目录语义。
- */
+/** 保留名：插件不得注册。旧的三件目录工具已并入 manage_tools，名字仍保留在保留集里，避免旧插件或旧会话用同名工具覆盖目录语义。 */
 export const CATALOG_MANAGER_TOOLS = new Set([
   'manage_tools',
   'discover_tools',
@@ -67,13 +64,6 @@ export function firstTurnToolNames(authorized: ToolDef[], tokenBudget = 4096): s
   const names = active.map((tool) => tool.name);
   if (!(small && active.length === tools.length)) names.push('manage_tools');
   return names.sort((a, b) => a.localeCompare(b));
-}
-
-/** enable() 的候选名已按 byName.has 过滤；查找收成一处，缺名按内部错误处理。 */
-function toolNamed(byName: Map<string, ToolDef>, name: string): ToolDef {
-  const tool = byName.get(name);
-  if (!tool) throw new Error(`TOOL_NOT_FOUND: ${name}`);
-  return tool;
 }
 
 /** The catalog only contains capabilities already authorized for this run. */
@@ -231,14 +221,14 @@ export function createToolCatalog(
         error: '包含不存在或未授权的工具或能力',
         failure: { code: 'TOOL_NOT_AUTHORIZED', retryable: false, outcome: 'not_started' as const },
       };
-    const names = [...new Set([...requested, ...capabilities.flatMap((item) => item.descriptor.tools)])].filter((name) => byName.has(name));
-    for (const name of names) {
-      released.delete(name);
-      if (!active.some((tool) => tool.name === name)) active.push(toolNamed(byName, name));
+    const tools = [...new Set([...requested, ...capabilities.flatMap((i) => i.descriptor.tools)])].flatMap((n) => byName.get(n) ?? []);
+    for (const tool of tools) {
+      released.delete(tool.name);
+      if (!active.some((item) => item.name === tool.name)) active.push(tool);
     }
     for (const item of capabilities) state.selectedCapabilities.add(item.key);
     active.sort((a, b) => a.name.localeCompare(b.name));
-    return { ok: true, data: { enabled: names, capabilities: capabilities.map((item) => item.key) } };
+    return { ok: true, data: { enabled: tools.map((tool) => tool.name), capabilities: capabilities.map((item) => item.key) } };
   };
   const release = (args: ManagerArgs) => {
     const names = [...new Set(args.names ?? [])].filter((name) => byName.has(name) && !REQUIRED_TOOLS.has(name));
