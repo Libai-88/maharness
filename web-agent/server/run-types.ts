@@ -27,6 +27,8 @@ export interface RunEnvironment {
   provider(session: Session, providerId?: string): { id: string; model: string } | undefined;
   activity?(active: boolean): void;
   tools?(): ToolDef[];
+  /** 工作区允许的插件依赖；full 的插件开发授权按此清单放开，而不是任意安装。 */
+  pluginDependencies?(): string[];
   maxDepth?: number;
   executionSlots?: number;
 }

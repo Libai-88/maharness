@@ -185,7 +185,11 @@ function buildAuthorization(args: RecordArgs): RunRecord['authorization'] {
     pluginDevelopment: input.frameworkChange
       ? undefined
       : full
-        ? { enabled: true, permissions: ['workspace.read', 'workspace.write', 'network', 'process', 'delegate', 'admin'], dependencies: [] }
+        ? {
+            enabled: true,
+            permissions: ['workspace.read', 'workspace.write', 'network', 'process', 'delegate', 'admin'],
+            dependencies: [...new Set(host.env.pluginDependencies?.() ?? [])],
+          }
         : host.env.store.runs.pluginGrant(tenantId, workspace),
   };
 }

@@ -144,13 +144,18 @@ test('完全访问写入快照、审计与 unrestricted 授权', async () => {
     run: {
       agentMode?: string;
       modeSnapshot?: { access?: { approval?: string } };
-      authorization?: { approval?: string };
+      authorization?: {
+        approval?: string;
+        pluginDevelopment?: { enabled?: boolean; dependencies?: string[] };
+      };
       fullAccessAudit?: { noticeVersion?: string };
     };
   };
   assert.equal(body.run.agentMode, 'full');
   assert.equal(body.run.modeSnapshot?.access?.approval, 'unrestricted');
   assert.equal(body.run.authorization?.approval, 'unrestricted');
+  assert.equal(body.run.authorization?.pluginDevelopment?.enabled, true);
+  assert.ok(Array.isArray(body.run.authorization?.pluginDevelopment?.dependencies));
   assert.ok(body.run.fullAccessAudit?.noticeVersion);
 });
 

@@ -8,7 +8,7 @@ const LEGACY_KEY = 'maharness-harness-profile';
 const FULL_RISK_KEY = 'maharness-full-access-risk';
 export const FULL_ACCESS_NOTICE_VERSION = 'full-access-2026-12-15';
 export const FULL_ACCESS_WARNING =
-  '完全访问会关闭审批、只读、工作区沙箱、密钥/授权配置/发布/插件开发/子代理限制。Agent 可以直接读取、修改、删除本机文件，执行任意命令，访问网络并读取密钥。由此造成的文件丢失、数据泄露、服务中断、费用和法律责任由你自行承担。请先备份数据，仅在隔离、可恢复的环境中使用。';
+  '完全访问会关闭审批、只读、工作区沙箱、密钥/授权配置/发布/插件开发/子代理限制。Agent 可以直接读取、修改、删除本机文件，执行任意命令，访问网络并读取密钥。由此造成的文件丢失、数据泄露、服务中断、费用和法律责任由你自行承担。若会话处于计划模式，发送 full 任务会退出计划模式。请先备份数据，仅在隔离、可恢复的环境中使用。';
 
 export function fullAccessRiskAccepted(): boolean {
   try {

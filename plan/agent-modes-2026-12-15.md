@@ -511,10 +511,10 @@ P0–P4 主体已完成，代码未提交：
 - `ui:typecheck` 通过。
 - 真实 Spark `spark-x2.6`：minimal 返回 `MODE-MINIMAL-OK`，工具面 `["powershell_execute"]`；full 返回 `MODE-FULL-OK`，`approval=unrestricted`，并成功写到工作区外 `../full-proof.txt`。
 
-已知偏差：
+已知偏差与产品决定：
 
-- UI 的 full 风险确认是“本地接受一次，后续 full run 自动带 flags”，不是每个 full run 重新弹窗；后端仍逐 run 写审计。
-- full 的 `pluginDevelopment.dependencies` 仍为空数组，未与 `plugins.allowedDependencies` 求交。
+- UI 的 full 风险确认是“本地接受一次，后续 full run 自动带 flags”，不是每个 full run 重新弹窗；这与 VS Code 信任工作区同一模型，后端仍逐 run 写审计。警告文案已明确：计划模式下发送 full 任务会退出计划模式。
+- full 的插件开发授权现在带上 `plugins.allowedDependencies` 的当前允许清单，不再固定空数组；仍不开放任意依赖安装。
 - `RunRecord.modeSnapshot` 在内核侧为 `unknown`，读取统一走 `modeOfRecord`。
 
 ## 15. 风险与待拍板

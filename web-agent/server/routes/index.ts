@@ -145,6 +145,7 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
     store,
     runner: () => getRunner(kernel),
     tools: runTools,
+    pluginDependencies: () => kernel.config.get<string[]>('plugins.allowedDependencies', []),
     maxDepth: kernel.config.get<number>('agent.maxDelegationDepth', 4),
     executionSlots: kernel.config.get<number>('agent.executionSlots', 16),
     workspace: (tenant) => tenantSandboxRoot(kernel.config.get<string>('sandboxRoot', kernel.rootDir), tenant),

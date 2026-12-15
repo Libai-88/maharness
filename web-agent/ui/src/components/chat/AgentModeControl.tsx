@@ -66,7 +66,6 @@ export function AgentModeControl() {
       setAck(false);
       return;
     }
-    if (next === 'full') setPendingFull(true);
     writeAgentMode(next);
     setMode(next);
     toast.success(`新任务将使用${LABELS[next]}模式`);
