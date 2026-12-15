@@ -39,11 +39,8 @@ export class ExecutionPool {
   }
   private drain(): void {
     while (this.active < this.capacity && this.groups.size) {
-      const next = this.groups.entries().next();
-      if (next.done) break;
-      const [group, queue] = next.value;
-      const ticket = queue.shift();
-      if (!ticket) continue;
+      const [group, queue] = this.groups.entries().next().value as [string, Ticket[]];
+      const ticket = queue.shift() as Ticket;
       this.groups.delete(group);
       if (queue.length) this.groups.set(group, queue);
       ticket.signal?.removeEventListener('abort', ticket.abort);

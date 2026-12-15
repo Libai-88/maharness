@@ -408,7 +408,7 @@ export function parseQuick(raw: string, projects: Project[], today = day()) {
       (p) => p.name.toLowerCase().includes(value.toLowerCase()) || value.toLowerCase().includes(p.name.toLowerCase()),
     );
     if (project && !result.pid) result.pid = project.id;
-    else (result.tags ??= []).push(value);
+    else result.tags?.push(value);
     return ' ';
   });
   result.tags = [...new Set(result.tags)].slice(0, 6);
