@@ -599,3 +599,44 @@
 ### 提交
 
 `cae938b`（P1）→ `5233b83`（P2）→ `26162dd`（P4）→ `2ba5b21`（P3 browser）。P3 其余五个插件未提交、未改动。
+
+## 第十二轮（2026-12-15）：memory / self-extend / subagent 三个插件拆分
+
+### 范围
+
+- 本轮只做三个低风险插件：`memory` → `self-extend` → `subagent`。
+- `evolve`、`parallel` 明确留到下一轮；`parallel` 的 `run_parallel` handler 349 行、内部 `runOne` 150 行，涉及调度、预算、审批、黑板四条链路。
+
+### memory：`onLoad` 463 行 → 24 行入口
+
+- 拆为：`runtime.ts`（类型 + `createMemoryRuntime`，load/save、facts/blocks/vectors、embedding、持久化、blockKey、setBlock/deleteBlock、remember）、`hooks.ts`（两条 `before_llm`、context provider、after_tool、persona）、`tools.ts` 编排 + `tools-facts.ts` / `tools-blocks.ts`（7 个工具）、`scoring.ts`（`memoryScore` / `cosineSimilarity`）。
+- `index.ts` 24 行，只负责组装；`memoryScore` 与 `cosineSimilarity` 仍从 `../index` 导出，`ranking.spec.ts` 导入路径未变。
+- `createMemoryRuntime` 首次 71 行/复杂度 18，超函数阈值；把 remember 闭包抽成 `createRemember`、淘汰逻辑抽成 `evictFacts`。`loadMemory` 复杂度 18，再拆 `sanitizeFacts` / `sanitizeBlocks` / `sanitizeVectors` 后达标。
+- `core/memory/tests` 10/10；基线条目删除，`baselineFiles` 157 → 156。
+
+### self-extend：`onLoad` 422 行 → 26 行入口
+
+- 拆为：`templates.ts`（root/plugins 路径、CORE_IDS、id 校验、默认骨架源码）、`runtime-state.ts`（总线事件跟踪插件状态）、`hooks.ts`（persona + panel API）、`tools.ts`（`create_plugin` / `plugin_status` / `enable_plugin` / `disable_plugin`）。
+- `create_plugin` 143 行 handler 继续拆为 `resolveTarget`（id/穿越/沙箱/已存在）、`prepareSource`（长度/契约提示）、`permissionsOf`、`writePlugin`、`waitForPlugin`，handler 本体只做编排。
+- `registerCreatePlugin` 首版 77 行，再把 handler 抽成 `createPluginHandler` 工厂；`core/self-extend/tests` 15/15；基线条目删除，`baselineFiles` 156 → 155。
+
+### subagent：`onLoad` 436 行 → 28 行入口
+
+- 拆为：`prompts.ts`（子代理/审查者系统提示）、`review-parse.ts`（`parseReview`）、`runtime.ts`（chat/rules 服务反应性注入 + `withUserRules`）、`tools-subagent.ts`（`run_subagent`）、`tools-review.ts`（`run_review`）、`hooks.ts`（reviewer 角色 + persona）。
+- `run_subagent` handler 拆为 `delegateSubagent`、`resolveRunPlan`、`executeSubagent`、`applySubagentEvent`、`formatOutcome`；`run_review` 拆为 `delegateReview`、`resolveReviewPlan`、`executeReview`、`repairReview`、`formatReview`。
+- `parseReview` 仍从 `../index` 导出，`review-parse.spec.ts` 导入路径未变；`core/subagent/tests` 4/4；基线条目删除，`baselineFiles` 155 → 154。
+
+### 框架边界回归与修正
+
+- 首次 `check:quality` 报 `core 中依赖 core-sdk 的文件数 38 > 基线 36`：拆分后 `memory/scoring.ts`、`memory/hooks.ts`、`subagent/tools-subagent.ts`、`subagent/tools-review.ts` 各自新增一条 core-sdk 导入。
+- 修正：新增 `core/memory/sdk.ts` 与 `core/subagent/sdk.ts` 做本地转发，其他拆分文件只依赖本地 `sdk.ts`；每个插件仍只有 1 个文件直接依赖 core-sdk，边界计数回到基线内。
+
+### 验证（第十二轮）
+
+- `npm test`：1,804 用例 / 1,802 通过 / 2 跳过 / 0 失败。
+- `npm run check:quality` 全绿；`check:complexity` 基线 154 个文件；`check:framework` 未超基线。
+- 真实模型（Spark X2.6）逐插件检验：
+  - memory：模型真实调用 `remember_fact` 写入测试桩 `MEM-42`，`recall_facts` 可召回，最终回复 `MEM-42`。
+  - self-extend：模型真实调用 `plugin_status`，`tool_result.ok=true`，最终回复 `PLUGIN-OK`。
+  - subagent：父代理真实调用 `run_subagent`，子代理独立调用模型并返回「子代理正常」，父代理原样回传。
+- 提交：`aaa45e8`（memory）→ `94c02f0`（self-extend）→ `5f53640`（subagent）→ `0a98539`（core-sdk 导入收敛）。
