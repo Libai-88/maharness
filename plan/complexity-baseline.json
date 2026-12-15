@@ -281,12 +281,6 @@
     "complexity": 21,
     "exports": 4
   },
-  "core/subagent/index.ts": {
-    "lines": 520,
-    "functionLines": 436,
-    "complexity": 35,
-    "exports": 2
-  },
   "core/todo/index.ts": {
     "lines": 406,
     "functionLines": 354,
