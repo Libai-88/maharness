@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { makeRunner } from '../../kernel/core-sdk/runtime';
-import { DELEGATION_TOOL_NAMES, READ_ONLY_TOOL_NAMES } from '../../kernel/core-sdk/tools';
+import { DELEGATION_TOOL_NAMES, makeRunner, READ_ONLY_TOOL_NAMES } from './sdk';
 import type { PluginContext, ProviderDef, ToolContext, ToolDef } from '../../kernel/plugin-api';
 import { SUB_SYSTEM_PROMPT } from './prompts';
 import type { SubagentRuntime } from './runtime';

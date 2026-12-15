@@ -1,5 +1,4 @@
-import { bigramSet } from '../../kernel/core-sdk/runtime';
-import { cosineSimilarity } from '../../kernel/core-sdk/content';
+import { bigramSet, cosineSimilarity } from './sdk';
 import type { Fact } from './runtime';
 
 const RELATED_BIGRAM_MIN = 3;

@@ -1,4 +1,4 @@
-import { isUserMessage } from '../../kernel/core-sdk/runtime';
+import { isUserMessage } from './sdk';
 import type { PluginContext } from '../../kernel/plugin-api';
 import type { AgentHookCtx } from '../chat/agent';
 import { isFactActive } from './schema';

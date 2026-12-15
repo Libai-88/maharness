@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { makeRunner } from '../../kernel/core-sdk/runtime';
-import { READ_ONLY_TOOL_NAMES } from '../../kernel/core-sdk/tools';
+import { READ_ONLY_TOOL_NAMES, makeRunner } from './sdk';
 import type { PluginContext, ProviderDef, ToolContext, ToolDef } from '../../kernel/plugin-api';
 import { REVIEWER_SYSTEM_PROMPT } from './prompts';
 import { parseReview } from './review-parse';
