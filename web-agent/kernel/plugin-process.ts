@@ -72,7 +72,7 @@ function childExecArgv(memoryMb: number): string[] {
   };
   const args: string[] = [];
   for (let i = 0; i < process.execArgv.length; i++) {
-    const arg = process.execArgv[i]!;
+    const arg = process.execArgv[i] as string;
     if (arg === '-e' || arg === '--eval' || arg.startsWith('--eval=') || arg.startsWith('--inspect')) {
       if (arg === '-e' || arg === '--eval') i++;
       continue;
@@ -86,7 +86,7 @@ function childExecArgv(memoryMb: number): string[] {
     }
     const inline = /^--(import|require)=(.+)$/.exec(arg);
     if (inline) {
-      args.push(`--${inline[1]}=${resolveTsx(inline[2]!) ?? inline[2]}`);
+      args.push(`--${inline[1]}=${resolveTsx(inline[2] as string) ?? inline[2]}`);
       continue;
     }
     args.push(arg);
@@ -351,7 +351,7 @@ export class ProcessPluginHost {
         return;
       }
       this.pending.set(id, pending);
-      tctx.signal?.addEventListener('abort', pending.onAbort!, { once: true });
+      tctx.signal?.addEventListener('abort', pending.onAbort as NonNullable<typeof pending.onAbort>, { once: true });
       try {
         this.send({ type: 'call', id, tool: name, args, context });
       } catch (err) {

@@ -137,7 +137,7 @@ export default {
     const setBlock = (tenantId: string, name: string, content: string): MemoryBlock => {
       blocks[blockKey(tenantId, name)] = { content, ts: Date.now() };
       persist();
-      return blocks[blockKey(tenantId, name)]!;
+      return blocks[blockKey(tenantId, name)] as MemoryBlock;
     };
     const deleteBlock = (tenantId: string, name: string): boolean => {
       const key = blockKey(tenantId, name);

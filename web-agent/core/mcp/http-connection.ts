@@ -71,8 +71,8 @@ export class HttpConnection implements McpConnection {
       const form = new URLSearchParams({
         grant_type: 'refresh_token',
         refresh_token: refreshToken,
-        ...(cfg.clientIdEnv && process.env[cfg.clientIdEnv] ? { client_id: process.env[cfg.clientIdEnv]! } : {}),
-        ...(cfg.clientSecretEnv && process.env[cfg.clientSecretEnv] ? { client_secret: process.env[cfg.clientSecretEnv]! } : {}),
+        ...(cfg.clientIdEnv && process.env[cfg.clientIdEnv] ? { client_id: String(process.env[cfg.clientIdEnv]) } : {}),
+        ...(cfg.clientSecretEnv && process.env[cfg.clientSecretEnv] ? { client_secret: String(process.env[cfg.clientSecretEnv]) } : {}),
       });
       const res = await this.pinnedFetch(cfg.tokenUrl, {
         method: 'POST',

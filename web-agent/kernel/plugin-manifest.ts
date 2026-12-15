@@ -53,7 +53,7 @@ function validateManifestCompatibility(manifest: PluginManifest): void {
   if (min && max && compareVersion(min, max) > 0) {
     throw new Error(`插件 ${manifest.id} compatibility.api.min 不能高于 max`);
   }
-  const host = semver(manifest.apiVersion === 2 ? LEGACY_PLUGIN_API_VERSION : PLUGIN_API_VERSION)!;
+  const host = semver(manifest.apiVersion === 2 ? LEGACY_PLUGIN_API_VERSION : PLUGIN_API_VERSION) as NonNullable<ReturnType<typeof semver>>;
   if ((min && compareVersion(host, min) < 0) || (max && compareVersion(host, max) > 0)) {
     throw new Error(`插件 ${manifest.id} 不兼容宿主插件 API ${PLUGIN_API_VERSION}`);
   }

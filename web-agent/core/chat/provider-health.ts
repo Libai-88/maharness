@@ -34,7 +34,7 @@ export class LLMHttpError extends Error {
     super(message);
     this.name = 'LLMHttpError';
     this.status = status;
-    if (Number.isFinite(retryAfterMs) && retryAfterMs! >= 0) this.retryAfterMs = Math.min(MAX_RETRY_AFTER_MS, retryAfterMs!);
+    if (retryAfterMs !== undefined && retryAfterMs >= 0) this.retryAfterMs = Math.min(MAX_RETRY_AFTER_MS, retryAfterMs);
   }
 }
 

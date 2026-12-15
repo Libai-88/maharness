@@ -48,7 +48,7 @@ function remember(ref: ImageRef): void {
   store.push(ref);
   const perSession = store.filter((item) => item.tenantId === ref.tenantId && item.sessionId === ref.sessionId);
   while (perSession.length > SESSION_STORE_MAX) {
-    const oldest = perSession.shift()!;
+    const oldest = perSession.shift() as ImageRef;
     store = store.filter((item) => item !== oldest);
   }
   let totalBytes = store.reduce((sum, item) => sum + item.dataUrl.length, 0);

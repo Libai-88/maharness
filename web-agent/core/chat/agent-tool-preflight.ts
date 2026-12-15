@@ -249,7 +249,7 @@ async function* checkPolicy(input: ToolCallSlot, base: ToolBase, argsError: stri
     };
     opts.toolJournal?.finish(resultId, result);
     history.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result) });
-    yield { type: 'tool_result', id: tc.id, name: tool.name, summary: result.error!, ok: false };
+    yield { type: 'tool_result', id: tc.id, name: tool.name, summary: result.error ?? '当前用户无权执行此操作', ok: false };
     return { kind: 'skip' };
   }
   const invalid = invalidArgumentMessage(tool, toolArgs, argsError);

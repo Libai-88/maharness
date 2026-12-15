@@ -102,7 +102,7 @@ export default {
     const getBoard = (sessionId: string, tenantId?: string): Board => {
       const key = scopeKey(tenantId, sessionId);
       if (!data[key]) data[key] = Object.create(null) as Board;
-      return data[key]!;
+      return data[key] as Board;
     };
     const persist = () => save(file, data);
 
@@ -131,7 +131,7 @@ export default {
           if (oldest) delete data[oldest];
         }
         persist();
-        return { key: normalizedKey, bytes: serialized.length, updatedAt: board[normalizedKey]!.updatedAt };
+        return { key: normalizedKey, bytes: serialized.length, updatedAt: (board[normalizedKey] as Entry).updatedAt };
       },
       get(sessionId, key, tenantId) {
         return getBoard(sessionId, tenantId)[String(key ?? '')];

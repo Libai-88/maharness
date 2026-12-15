@@ -38,7 +38,7 @@ function writeAtPath(root: Record<string, unknown>, key: string, value: unknown)
   let node = root;
   for (let i = 0; i < parts.length - 1; i++) {
     const k = parts[i];
-    const current = Object.prototype.hasOwnProperty.call(node, k) ? node[k] : undefined;
+    const current = Object.hasOwn(node, k) ? node[k] : undefined;
     if (typeof current !== 'object' || current === null || Array.isArray(current)) node[k] = {};
     node = node[k] as Record<string, unknown>;
   }
@@ -50,7 +50,7 @@ function readAtPath(root: unknown, key: string): unknown {
   let acc: unknown = root;
   for (const k of key.split('.')) {
     if (!k || UNSAFE_KEY_SEGMENTS.has(k) || !acc || typeof acc !== 'object') return undefined;
-    if (!Object.prototype.hasOwnProperty.call(acc, k)) return undefined;
+    if (!Object.hasOwn(acc, k)) return undefined;
     acc = (acc as Record<string, unknown>)[k];
   }
   return acc;

@@ -165,7 +165,7 @@ export async function* callModel(
   const certifiedBound = provider.inputTokenUpperBound?.(messages, options);
   const certified = certifiedBound !== undefined && Number.isSafeInteger(certifiedBound) && certifiedBound >= 0;
   const inputUpperBound = certified
-    ? certifiedBound!
+    ? (certifiedBound as number)
     : deterministicInputTokenUpperBound(messages, options.tools ?? [], options.responseFormat);
   record.inputUpperBound = inputUpperBound;
   record.inputUpperBoundSource = certified ? 'provider' : 'conservative';

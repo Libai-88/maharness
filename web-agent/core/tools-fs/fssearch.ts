@@ -66,7 +66,7 @@ export function walkFiles(root: string, opts: WalkOptions = {}): { hits: WalkHit
   let truncated = false;
   const stack: string[] = [base];
   while (stack.length) {
-    const dir = stack.pop()!;
+    const dir = stack.pop() as string;
     let entries: Dirent[];
     try {
       entries = readdirSync(dir, { withFileTypes: true });

@@ -94,7 +94,7 @@ export function deriveTaskContract(objective: string, now = Date.now()): TaskCon
     /(?:在|within|完成(?:时间)?(?:为|是|不超过)?|deadline(?:\s+in)?)\s*(\d+(?:\.\d+)?)\s*(秒|分钟|分|小时|天|seconds?|minutes?|hours?|days?)/i.exec(
       text,
     );
-  const duration = relativeDeadline ? Number(relativeDeadline[1]) * durationMs(relativeDeadline[2]!.toLowerCase()) : undefined;
+  const duration = relativeDeadline ? Number(relativeDeadline[1]) * durationMs(String(relativeDeadline[2]).toLowerCase()) : undefined;
   const relativeAt =
     duration !== undefined && Number.isFinite(duration) && duration > 0 && Number.isSafeInteger(now + duration)
       ? now + duration
@@ -104,7 +104,7 @@ export function deriveTaskContract(objective: string, now = Date.now()): TaskCon
     /(?:截止(?:时间|日期)?|完成前|by|deadline\s*(?:at|on)?)\s*(?:为|是|到|:)?\s*(\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[T\s]\d{1,2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)?)/i.exec(
       text,
     );
-  const parsedAbsolute = absoluteDeadline ? Date.parse(absoluteDeadline[1]!.replace(/\//g, '-')) : NaN;
+  const parsedAbsolute = absoluteDeadline ? Date.parse(String(absoluteDeadline[1]).replace(/\//g, '-')) : NaN;
   const absoluteAt = Number.isFinite(parsedAbsolute) ? parsedAbsolute : undefined;
   const deadlineCandidates = [relativeAt, absoluteAt].filter(
     (value): value is number => value !== undefined && Number.isSafeInteger(value),

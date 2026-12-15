@@ -104,7 +104,7 @@ export async function editFileHandler(
   const r = readTextSmart(file);
   if (r.isBinary) return { ok: false, error: '二进制文件不可编辑' };
   const eol = detectEol(r.text);
-  const edits = args.edits!.map((e) => ({
+  const edits = (args.edits ?? []).map((e) => ({
     oldText: convertEol(String(e.oldText ?? ''), eol),
     newText: convertEol(String(e.newText ?? ''), eol),
     replaceAll: !!e.replaceAll,

@@ -77,7 +77,7 @@ export async function readFileHandler(
   const r = readTextSmart(file);
   if (r.isBinary) return { ok: false, error: `二进制文件（${st.size} 字节），read_file 不支持；请使用已授权的文档或图片读取能力` };
   const s = sliceLines(r.text, offset, limit, MAX_READ_CHARS);
-  const result = buildReadResult(file, tctx.sandboxRoot, st.size, fileVersion(file)!, r.encoding, s, lineNumbers);
+  const result = buildReadResult(file, tctx.sandboxRoot, st.size, fileVersion(file) ?? '', r.encoding, s, lineNumbers);
   if (key) tctx.cache.l2Set(key, result, undefined, tctx.tenantId);
   return readResult(result, args.review === true);
 }

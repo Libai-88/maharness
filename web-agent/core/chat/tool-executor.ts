@@ -114,6 +114,8 @@ export class ToolExecutor {
         const timeoutMs = tool.executionTimeoutMs?.(options.args) ?? tool.timeoutMs ?? (tool.invokesTools ? 0 : options.timeoutMs);
         if (!Number.isFinite(timeoutMs) || timeoutMs < 0) throw new Error('TOOL_TIMEOUT_INVALID');
         handlerStarted = true;
+        const { invoke, delegate } = tctx;
+        const abort = (signal?: AbortSignal) => (signal ? AbortSignal.any([ac.signal, signal]) : ac.signal);
         const handler = Promise.resolve().then(() =>
           tool.handler(options.args, {
             ...tctx,
@@ -121,10 +123,8 @@ export class ToolExecutor {
             approvalId,
             policyApproved: options.policyApproved === true,
             signal: ac.signal,
-            invoke: tctx.invoke ? (name, args) => tctx.invoke!(name, args, ac.signal) : undefined,
-            delegate: tctx.delegate
-              ? (request, signal) => tctx.delegate!(request, signal ? AbortSignal.any([ac.signal, signal]) : ac.signal)
-              : undefined,
+            invoke: invoke ? (name, args) => invoke(name, args, ac.signal) : undefined,
+            delegate: delegate ? (request, signal) => delegate(request, abort(signal)) : undefined,
           }),
         );
         const execution = handler.finally(() => {

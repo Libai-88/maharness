@@ -42,7 +42,7 @@ export async function workerJob<T>(job: Record<string, unknown>, signal?: AbortS
         if ('terminate' in worker) void worker.terminate();
         else worker.kill();
         if (error) reject(error);
-        else resolve(value!);
+        else resolve(value as T);
       };
       const abort = () => finish(new Error('文档处理已取消'));
       const timer = setTimeout(() => finish(new Error('文档处理超时')), 120_000);

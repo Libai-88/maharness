@@ -746,7 +746,7 @@ export class Cache {
         );
       }
       if (vec && vec.length) {
-        let best: { key: string; score: number; scope?: string } | null = null;
+        let best: { key: string; score: number; scope?: string; entry: L1Entry } | null = null;
         for (const [key, entry] of this.l1) {
           if (entry.promptKey !== promptKey) continue;
           if (!tenantEntryVisible(entry.tenantId, tenantId)) continue;
@@ -767,10 +767,10 @@ export class Cache {
             continue;
           }
           const score = cosine(vec, ev);
-          if (score > (best?.score ?? 0)) best = { key, score, scope: entry.scope };
+          if (score > (best?.score ?? 0)) best = { key, score, scope: entry.scope, entry };
         }
         if (best && best.score >= L1_THRESHOLD) {
-          const entry = this.l1.get(best.key)!;
+          const entry = best.entry;
           // B5 修复：向量路径此前**不做动作方向校验**（只有 Dice 路径做），于是
           // "读文件 A" 与 "写文件 A" 这类语义相反的问答可能互串答案——而 L1 命中会
           // 直接结束本轮、跳过 LLM 与工具调用，即"要写的东西没写"。方向校验补上。
@@ -791,8 +791,8 @@ export class Cache {
     // 自研文本相似度：内容词 bigram Dice（轻量语义归一化——忽略表面措辞，保留内容词）
     // 精确匹配优先：归一化后全等（同句重复提问）直接命中，不走相似度
     const exactKey = l1EntryKey(promptKey, norm, tenantId);
-    if (this.l1.has(exactKey)) {
-      const entry = this.l1.get(exactKey)!;
+    const entry = this.l1.get(exactKey);
+    if (entry) {
       if (entry.scope && entry.scope !== scope) {
         // 精确键存在但作用域不匹配：会话自产答案不串用，继续相似度扫描
       } else if (tenantEntryVisible(entry.tenantId, tenantId) && entry.expiresAt >= Date.now()) {
@@ -807,7 +807,7 @@ export class Cache {
       }
     }
     const qBigrams = bigramSet(contentWords(norm));
-    let best: { key: string; score: number; scope?: string } | null = null;
+    let best: { key: string; score: number; scope?: string; entry: L1Entry } | null = null;
     for (const [key, entry] of this.l1) {
       if (entry.promptKey !== promptKey) continue;
       if (!tenantEntryVisible(entry.tenantId, tenantId)) continue;
@@ -818,10 +818,10 @@ export class Cache {
         continue;
       }
       const score = dice(qBigrams, entry.bigrams);
-      if (score > (best?.score ?? 0)) best = { key, score, scope: entry.scope };
+      if (score > (best?.score ?? 0)) best = { key, score, scope: entry.scope, entry };
     }
     if (best && best.score >= this.l1TextThreshold) {
-      const entry = this.l1.get(best.key)!;
+      const entry = best.entry;
       // 动作方向校验：写/读/删等类别不一致 = 不同任务，不串答案（防内容词过滤导致的误命中）
       const a1 = new Set(entry.actions);
       const sameAction = a1.size === qActions.size && [...qActions].every((x) => a1.has(x));

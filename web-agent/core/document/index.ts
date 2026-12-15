@@ -94,7 +94,7 @@ function normalizeText(text: string): string {
     .trim();
 }
 
-function normalizeTableRows(rows: string[][]): string[][] {
+function normalizeTableRows(rows: string[][] = []): string[][] {
   let cells = 0;
   return rows.slice(0, MAX_TABLE_ROWS).map((row) =>
     row.map((cell) => {
@@ -208,7 +208,7 @@ export default {
               ? content.blocks
                   .filter((block) => block.rows?.length)
                   .slice(0, MAX_TABLES)
-                  .map((block) => ({ ...(block.anchor.page ? { page: block.anchor.page } : {}), rows: normalizeTableRows(block.rows!) }))
+                  .map((block) => ({ ...(block.anchor.page ? { page: block.anchor.page } : {}), rows: normalizeTableRows(block.rows) }))
               : [];
             return {
               ok: true,
@@ -375,7 +375,7 @@ export default {
             }
             const pages: { page: number; text: string }[] = [];
             for (let i = 0; i < rendered.length; i++) {
-              const pageFile = join(outDir, rendered[i]!);
+              const pageFile = join(outDir, String(rendered[i]));
               const argv = (Array.isArray(cfg.args) && cfg.args.length ? cfg.args : ['{file}', 'stdout']).map((arg) =>
                 arg.replaceAll('{file}', pageFile),
               );

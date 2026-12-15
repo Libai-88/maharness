@@ -17,11 +17,10 @@ type Invoker = (approved: boolean, approvalId?: string) => AsyncGenerator<AgentE
 
 function buildToolContext(kernel: KernelLike, input: ToolCallSlot, tStep: StepHandle): ToolContext {
   const { opts, traceId, turn, model, providerId, sandboxRoot, signal, meter } = input;
+  const delegate = opts.delegate;
   const quota = kernel.tenantQuota;
   return {
-    delegate: opts.delegate
-      ? (request, innerSignal) => opts.delegate!({ ...request, parentStepId: tStep.id }, innerSignal ?? opts.signal)
-      : undefined,
+    delegate: delegate ? (request, innerSignal) => delegate({ ...request, parentStepId: tStep.id }, innerSignal ?? opts.signal) : undefined,
     results: opts.toolJournal,
     runId: opts.runId,
     parentRunId: opts.parentRunId,

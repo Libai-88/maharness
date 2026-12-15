@@ -300,7 +300,7 @@ export default {
           }
           p.completed = true;
           p.updatedAt = Date.now();
-          if (args.summary) p.steps[p.steps.length - 1]!.note = String(args.summary);
+          if (args.summary) (p.steps[p.steps.length - 1] as { note?: string }).note = String(args.summary);
           putPlan(key, p);
           notify(key);
           return { ok: true, data: { completed: true, objective: p.objective } };

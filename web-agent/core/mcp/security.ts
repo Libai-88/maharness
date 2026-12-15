@@ -161,7 +161,7 @@ export async function resolveSafeMcpTarget(
   if (!host) throw new Error('MCP url 缺少主机名');
   const allowPrivate = opts.allowPrivate ?? process.env.AGENT_ALLOW_PRIVATE_URLS === '1';
   const resolve = opts.resolve
-    ? async (h: string) => (await opts.resolve!(h)).map((address) => ({ address, family: isIP(address) }))
+    ? async (h: string) => ((await opts.resolve?.(h)) ?? []).map((address) => ({ address, family: isIP(address) }))
     : async (h: string) => (await lookup(h, { all: true })).map((r) => ({ address: r.address, family: r.family }));
   if (isIP(host)) {
     if (!allowPrivate && isPrivateHostAddress(host)) throw new Error('拒绝访问内网/回环/链路本地地址');

@@ -120,7 +120,7 @@ export class McpRuntime implements McpRuntimeHost {
       type: cfg?.type ?? 'unknown',
       ...(this.statuses.get(name) ?? { state: 'error', tools: 0, error: '未尝试连接' }),
       ...(cfg ? { health: this.breakerFor(name, cfg).snapshot() } : {}),
-      ...(cfg?.auth?.type === 'oauth' && this.oauthClientFor(name, cfg) ? { auth: this.oauthClientFor(name, cfg)!.status() } : {}),
+      ...(cfg?.auth?.type === 'oauth' && this.oauthClientFor(name, cfg) ? { auth: this.oauthClientFor(name, cfg)?.status() } : {}),
     }));
   }
 
@@ -245,7 +245,8 @@ export class McpRuntime implements McpRuntimeHost {
 
   entries(server?: string): McpEntry[] {
     const name = String(server ?? '').trim();
-    if (name) return this.servers?.[name] ? [[name, this.servers[name]!]] : [];
+    const entry = name ? this.servers?.[name] : undefined;
+    if (name) return entry ? [[name, entry]] : [];
     return Object.entries(this.servers ?? {});
   }
 

@@ -208,7 +208,7 @@ function mergeList<T extends Mergeable>(local: T[], remote: T[], tomb: Record<st
   const left = local.filter((x) => !rReal || (lReal && !x._s));
   const right = remote.filter((x) => !lReal || (rReal && !x._s));
   const map = new Map(left.map((x) => [x.id, x]));
-  for (const record of right) if (!map.has(record.id) || record.updatedAt > map.get(record.id)!.updatedAt) map.set(record.id, record);
+  for (const record of right) if ((map.get(record.id)?.updatedAt ?? 0) < record.updatedAt) map.set(record.id, record);
   return [...map.values()].filter((record) => {
     if (tomb[record.id] && tomb[record.id] >= (Number(record.updatedAt) || 0)) return false;
     delete tomb[record.id];
@@ -257,7 +257,7 @@ export function mergeMeta(local: { meta?: Record<string, unknown> }, remote: { m
 }
 export function mergeState(local: WorkbenchState, remote: WorkbenchState) {
   const bin = new Map<string, BinEntry>();
-  for (const entry of [...remote.bin, ...local.bin]) if (!bin.has(entry.id) || bin.get(entry.id)!.at <= entry.at) bin.set(entry.id, entry);
+  for (const entry of [...remote.bin, ...local.bin]) if ((bin.get(entry.id)?.at ?? 0) <= entry.at) bin.set(entry.id, entry);
   return normalize({
     ...remote,
     ...local,
@@ -408,7 +408,7 @@ export function parseQuick(raw: string, projects: Project[], today = day()) {
       (p) => p.name.toLowerCase().includes(value.toLowerCase()) || value.toLowerCase().includes(p.name.toLowerCase()),
     );
     if (project && !result.pid) result.pid = project.id;
-    else result.tags!.push(value);
+    else (result.tags ??= []).push(value);
     return ' ';
   });
   result.tags = [...new Set(result.tags)].slice(0, 6);

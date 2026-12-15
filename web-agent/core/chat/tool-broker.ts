@@ -160,7 +160,7 @@ export async function* forwardToolEvents<T>(execute: (emit: (event: AgentEvent) 
     });
   promise.catch(() => undefined);
   while (!done || queue.length) {
-    if (queue.length) yield queue.shift()!;
+    if (queue.length) yield queue.shift() as NonNullable<ReturnType<typeof queue.shift>>;
     else
       await new Promise<void>((resolve) => {
         wake = resolve;

@@ -237,7 +237,7 @@ export function loadPromptRules(opts: { dataDir: string; projectRoot: string; ma
       text: renderRuleSegment(segment.scope, segment.label, segment.text),
       descriptor: descriptors.find(
         (descriptor) => descriptor.id === `rules:${segment.scope}:${segment.label}:${segment.source.contentHash.slice(0, 8)}`,
-      )!,
+      ) as (typeof descriptors)[number],
     })),
     sources,
     truncated,

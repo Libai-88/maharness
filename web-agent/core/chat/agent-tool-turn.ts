@@ -182,10 +182,10 @@ export async function* runToolTurn(kernel: KernelLike, input: ToolTurnInput): As
   for (const [toolIndex, tc] of input.collected.entries()) {
     if (input.signal?.aborted) throw new TaskStoppedError('已停止');
     if (input.deadlineExpired()) {
-      const error = `任务已超过截止时间（${new Date(input.deadlineAt!).toISOString()}）`;
+      const error = `任务已超过截止时间（${new Date(input.deadlineAt ?? Date.now()).toISOString()}）`;
       yield {
         type: 'task_failed',
-        objective: input.opts.task!.objective,
+        objective: input.opts.task?.objective ?? '未命名任务',
         checks: [{ ok: false, reason: error }],
         evidence: [{ source: 'deadline', detail: error }],
       };

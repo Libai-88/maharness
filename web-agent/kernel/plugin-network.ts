@@ -36,7 +36,7 @@ function parseEntry(raw: string): AllowEntry | null {
     .toLowerCase();
   if (!text) return null;
   const ipv6 = /^\[([^\]]+)\](?::(\d+))?$/.exec(text);
-  if (ipv6) return { host: normalizeHost(ipv6[1]!), wildcard: false, ...(ipv6[2] ? { port: Number(ipv6[2]) } : {}) };
+  if (ipv6) return { host: normalizeHost(ipv6[1] ?? ''), wildcard: false, ...(ipv6[2] ? { port: Number(ipv6[2]) } : {}) };
   const lastColon = text.lastIndexOf(':');
   const hasSingleColon = lastColon > 0 && text.indexOf(':') === lastColon;
   const host = hasSingleColon ? text.slice(0, lastColon) : text;

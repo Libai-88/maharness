@@ -113,7 +113,8 @@ export class StdioConnection implements McpConnection {
         error?: { message?: string };
       };
       if (typeof msg.id === 'number' && this.pending.has(msg.id)) {
-        const p = this.pending.get(msg.id)!;
+        const p = this.pending.get(msg.id);
+        if (!p) return;
         this.pending.delete(msg.id);
         if (p.timer) clearTimeout(p.timer);
         if (p.signal && p.onAbort) p.signal.removeEventListener('abort', p.onAbort);
@@ -149,7 +150,9 @@ export class StdioConnection implements McpConnection {
         const scopes = [...this.samplingScopes.values()];
         const scope = scopes.length === 1 ? scopes[0] : undefined;
         if (!scope) throw new Error('MCP sampling task ownership is missing or ambiguous');
-        const result = await withModelScope(scope, () => this.samplingHandler!(params ?? {}));
+        const handler = this.samplingHandler;
+        if (!handler) throw new Error('MCP sampling handler is missing');
+        const result = await withModelScope(scope, () => handler(params ?? {}));
         this.write({ jsonrpc: '2.0', id, result });
       } catch (error) {
         this.write({
