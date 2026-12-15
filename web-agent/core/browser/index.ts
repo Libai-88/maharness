@@ -7,7 +7,7 @@ import { mkdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { Page } from 'playwright-core';
 import type { Plugin, PluginContext, ToolContext } from '../../kernel/plugin-api';
-import { resolveInSandbox } from '../../kernel/core-sdk/content';
+import { resolveToolPath } from '../tools-fs/sdk';
 const DEFAULT_MAX_CHARS = 8_000;
 const MAX_CHARS = 40_000;
 import { MAX_NETWORK_ENTRIES, openBrowserPage, type BrowserSession } from './page';
@@ -563,7 +563,7 @@ function registerBrowserScreenshot(ctx: PluginContext, deps: BrowserDeps): void 
         const raw = String(args.path ?? '').trim();
         if (!raw) return { ok: false, error: '缺少 path' };
         if (!/\.png$/i.test(raw)) return { ok: false, error: '截图路径必须以 .png 结尾' };
-        const file = resolveInSandbox(tctx.sandboxRoot, raw);
+        const file = resolveToolPath(tctx, raw);
         mkdirSync(join(file, '..'), { recursive: true });
         try {
           await page.screenshot({ path: file, fullPage: args.fullPage === true });

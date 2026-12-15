@@ -38,6 +38,7 @@ function mapSessionRow(r: Record<string, unknown>): Session {
     model: r.model as string,
     provider: (r.provider as string) ?? '',
     mode: (r.mode as string) ?? 'normal',
+    agentMode: (r.agentMode as Session['agentMode']) ?? 'standard',
     planPending: (r.planPending as number) ?? 0,
     role: (r.role as string) || undefined,
     tenantId: (r.tenantId as string) ?? 'default',
@@ -131,13 +132,21 @@ export class SqliteSessionRepo implements SessionPort {
     return row ? this.hydrateLastMessages([mapSessionRow(row)])[0] : undefined;
   }
 
-  createSession(model: string, provider = '', tenantId = 'default', workspace?: string, workspaceId?: string): Session {
+  createSession(
+    model: string,
+    provider = '',
+    tenantId = 'default',
+    workspace?: string,
+    workspaceId?: string,
+    agentMode: Session['agentMode'] = 'standard',
+  ): Session {
     const s: Session = {
       id: randomUUID(),
       title: '新会话',
       model,
       provider,
       mode: 'normal',
+      agentMode,
       planPending: 0,
       archived: 0,
       pinned: 0,
@@ -150,7 +159,7 @@ export class SqliteSessionRepo implements SessionPort {
     const create = this.db.transaction(() => {
       this.db
         .prepare(
-          'INSERT INTO sessions (id, title, model, provider, mode, plan_pending, archived, pinned, tenant_id, created_at, updated_at, workspace, workspace_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          'INSERT INTO sessions (id, title, model, provider, mode, agent_mode, plan_pending, archived, pinned, tenant_id, created_at, updated_at, workspace, workspace_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
         )
         .run(
           s.id,
@@ -158,6 +167,7 @@ export class SqliteSessionRepo implements SessionPort {
           s.model,
           s.provider,
           s.mode,
+          s.agentMode ?? 'standard',
           s.planPending,
           s.archived,
           s.pinned,
@@ -175,20 +185,21 @@ export class SqliteSessionRepo implements SessionPort {
 
   updateSession(
     id: string,
-    patch: Partial<Pick<Session, 'title' | 'model' | 'provider' | 'mode' | 'planPending' | 'role' | 'archived' | 'pinned'>>,
+    patch: Partial<Pick<Session, 'title' | 'model' | 'provider' | 'mode' | 'agentMode' | 'planPending' | 'role' | 'archived' | 'pinned'>>,
   ): void {
     const cur = this.getSession(id);
     if (!cur) return;
     const write = this.db.transaction(() => {
       this.db
         .prepare(
-          'UPDATE sessions SET title = ?, model = ?, provider = ?, mode = ?, plan_pending = ?, role = ?, archived = ?, pinned = ?, updated_at = ? WHERE id = ?',
+          'UPDATE sessions SET title = ?, model = ?, provider = ?, mode = ?, agent_mode = ?, plan_pending = ?, role = ?, archived = ?, pinned = ?, updated_at = ? WHERE id = ?',
         )
         .run(
           patch.title ?? cur.title,
           patch.model ?? cur.model,
           patch.provider ?? cur.provider,
           patch.mode ?? cur.mode,
+          patch.agentMode ?? cur.agentMode ?? 'standard',
           patch.planPending ?? cur.planPending,
           // role 允许显式清空（'' = 交回主代理）：不能用 ??（空串是合法值）
           patch.role !== undefined ? patch.role : (cur.role ?? ''),

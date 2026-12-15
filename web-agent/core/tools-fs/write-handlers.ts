@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
-import { contractArtifactPath, isProtectedWritePath, readTextSmart, resolveInSandbox, reviewPluginWrite } from './sdk';
+import { contractArtifactPath, isProtectedWritePath, readTextSmart, resolveToolPath, reviewPluginWrite } from './sdk';
 import type { ToolContext, ToolResult } from '../../kernel/plugin-api';
 import type { EditOp } from './fssearch';
 import { applyEdits, convertEol, detectEol } from './fssearch';
@@ -10,6 +10,18 @@ import { MAX_EDIT_BYTES, atomicWrite, fileSize, fileVersion, invalidateFileCache
 
 type Policy = ReturnType<typeof createWritePolicy>;
 
+function isProtectedWrite(file: string, tctx: ToolContext, projectRoot: string): boolean {
+  return (
+    tctx.authorization?.approval !== 'unrestricted' &&
+    !tctx.authorization?.frameworkChangeId &&
+    isProtectedWritePath(file, tctx.sandboxRoot, projectRoot, !tctx.runId)
+  );
+}
+
+function deleteNeedsApproval(tctx: ToolContext): boolean {
+  return tctx.authorization?.approval !== 'unrestricted' && !tctx.approved && !tctx.policyApproved;
+}
+
 export async function writeFileHandler(
   args: { path?: string; content?: string; expectedVersion?: string | null },
   tctx: ToolContext,
@@ -18,8 +30,8 @@ export async function writeFileHandler(
 ): Promise<ToolResult> {
   const scopeError = artifactScopeError(args, tctx, (path) => contractArtifactPath(tctx.sandboxRoot, path));
   if (scopeError) return { ok: false, error: scopeError };
-  const file = resolveInSandbox(tctx.sandboxRoot, args.path ?? '');
-  if (!tctx.authorization?.frameworkChangeId && isProtectedWritePath(file, tctx.sandboxRoot, projectRoot, !tctx.runId)) {
+  const file = resolveToolPath(tctx, args.path ?? '');
+  if (isProtectedWrite(file, tctx, projectRoot)) {
     return {
       ok: false,
       error: `拒绝写入内核保护区（kernel/、core/chat/）: ${relative(tctx.sandboxRoot, file)}。如确需修改 agent 运行时核心，请在开发者权限下创建隔离框架副本。`,
@@ -30,7 +42,10 @@ export async function writeFileHandler(
   if (conflict) return conflict;
   const gate = policy.sensitiveBypass(file, tctx);
   if (gate) return gate;
-  const review = reviewPluginWrite(tctx.sandboxRoot, file, args.content, policy.pluginReviewOptions());
+  const review =
+    tctx.authorization?.approval === 'unrestricted'
+      ? undefined
+      : reviewPluginWrite(tctx.sandboxRoot, file, args.content, policy.pluginReviewOptions());
   if (review && !review.ok) {
     return {
       ok: false,
@@ -65,7 +80,7 @@ export async function writeFileHandler(
 }
 
 function editGuard(file: string, args: { edits?: EditOp[] }, tctx: ToolContext, projectRoot: string) {
-  if (!tctx.authorization?.frameworkChangeId && isProtectedWritePath(file, tctx.sandboxRoot, projectRoot, !tctx.runId)) {
+  if (isProtectedWrite(file, tctx, projectRoot)) {
     return { ok: false as const, error: `拒绝编辑内核保护区（kernel/、core/chat/）: ${relative(tctx.sandboxRoot, file)}` };
   }
   if (!existsSync(file)) return { ok: false as const, error: `文件不存在: ${relative(tctx.sandboxRoot, file)}——新建请用 write_file` };
@@ -85,6 +100,17 @@ function editFailed(reason: string): ToolResult {
   };
 }
 
+function pluginReviewFailure(file: string, tctx: ToolContext, text: string, policy: Policy): ToolResult | undefined {
+  if (tctx.authorization?.approval === 'unrestricted') return;
+  const review = reviewPluginWrite(tctx.sandboxRoot, file, text, policy.pluginReviewOptions());
+  if (!review || review.ok) return;
+  return {
+    ok: false,
+    error: `插件源码未通过静态安全审查：${review.issues.map((issue) => issue.message).join('；')}（文件未改动）`,
+    data: { path: relative(tctx.sandboxRoot, file), issues: review.issues },
+  };
+}
+
 export async function editFileHandler(
   args: { path?: string; edits?: EditOp[]; expectedVersion?: string },
   tctx: ToolContext,
@@ -93,7 +119,7 @@ export async function editFileHandler(
 ): Promise<ToolResult> {
   const scopeError = artifactScopeError(args, tctx, (path) => contractArtifactPath(tctx.sandboxRoot, path));
   if (scopeError) return { ok: false, error: scopeError };
-  const file = resolveInSandbox(tctx.sandboxRoot, args.path ?? '');
+  const file = resolveToolPath(tctx, args.path ?? '');
   const guard = editGuard(file, args, tctx, projectRoot);
   if (!guard.ok) return guard;
   const conflict = versionConflict(file, args.expectedVersion);
@@ -111,14 +137,8 @@ export async function editFileHandler(
   }));
   const outcome = applyEdits(r.text, edits);
   if (!outcome.ok) return editFailed(outcome.error);
-  const review = reviewPluginWrite(tctx.sandboxRoot, file, outcome.text, policy.pluginReviewOptions());
-  if (review && !review.ok) {
-    return {
-      ok: false,
-      error: `插件源码未通过静态安全审查：${review.issues.map((issue) => issue.message).join('；')}（文件未改动）`,
-      data: { path: relative(tctx.sandboxRoot, file), issues: review.issues },
-    };
-  }
+  const reviewFailure = pluginReviewFailure(file, tctx, outcome.text, policy);
+  if (reviewFailure) return reviewFailure;
   const bytesAfter = Buffer.byteLength((bom ? '\ufeff' : '') + outcome.text, 'utf8');
   try {
     tctx.quota?.assertWritable(Math.max(0, bytesAfter - guard.st.size));
@@ -144,11 +164,11 @@ export async function editFileHandler(
 }
 
 export async function deleteFileHandler(args: { path?: string }, tctx: ToolContext, projectRoot: string): Promise<ToolResult> {
-  const target = resolveInSandbox(tctx.sandboxRoot, args.path ?? '');
+  const target = resolveToolPath(tctx, args.path ?? '');
   if (!existsSync(target)) return { ok: false, error: `目标不存在: ${relative(tctx.sandboxRoot, target) || '.'}` };
   const rel = relative(tctx.sandboxRoot, target) || '.';
   if (rel === '.') return { ok: false, error: '不能删除沙箱根目录' };
-  if (!tctx.authorization?.frameworkChangeId && isProtectedWritePath(target, tctx.sandboxRoot, projectRoot, !tctx.runId)) {
+  if (isProtectedWrite(target, tctx, projectRoot)) {
     return {
       ok: false,
       error: `拒绝删除内核保护区（kernel/、core/chat/）: ${rel}。如确需修改 agent 运行时核心，请在开发者权限下创建隔离框架副本。`,
@@ -156,7 +176,7 @@ export async function deleteFileHandler(args: { path?: string }, tctx: ToolConte
   }
   // A8：删除的 handler 侧二次校验保留，但必须承认用户策略规则的放行
   //（policyApproved 此前未透传，规则 allow 会被这里误拦）
-  if (!tctx.approved && !tctx.policyApproved) {
+  if (deleteNeedsApproval(tctx)) {
     return { ok: false, needsApproval: true, approvalSummary: `删除文件/目录\n路径：${rel}` };
   }
   const st = statSync(target);

@@ -10,7 +10,7 @@ import type { PluginDevelopmentGrant } from '../kernel/task-plugins';
 export { RunError, type RunEnvironment } from './run-types';
 import { RunError, type RunEnvironment } from './run-types';
 // 执行循环、断点恢复、事件发布与用量记账各自成模块（ADR 0008），本文件只做门面
-import { createRun } from './run/create';
+import { createRun, type CreateRunInput } from './run/create';
 import { delegateRun } from './run/delegate';
 import { RunJournal } from './run/journal';
 import { recoverCheckpoint, resumeChildren } from './run/recovery';
@@ -83,30 +83,7 @@ export class RunService {
     if (!record) throw new RunError(404, 'RUN_NOT_FOUND', '任务不存在');
     return record;
   }
-  create(
-    session: Session,
-    input: {
-      message: string;
-      reworkOfRunId?: string;
-      materials?: import('../kernel/material').MaterialRef[];
-      provider?: string;
-      model?: string;
-      requestKey?: string;
-      budgetUsd?: number;
-      budgetTokens?: number;
-      budgetPolicy?: 'advisory' | 'enforce';
-      deadlineAt?: number;
-      acceptance?: RunRecord['acceptance'];
-      principalRole?: RunRecord['principalRole'];
-      frameworkChange?: { id: string; workspace: string };
-      origin?: RunRecord['origin'];
-      projectId?: string;
-      instructions?: string;
-      toolNames?: string[];
-      harnessProfile?: 'guided' | 'freehand';
-      authorization?: { workspace: string; readOnly: boolean; profile: 'standard' | 'developer' };
-    },
-  ): RunRecord {
+  create(session: Session, input: CreateRunInput): RunRecord {
     return createRun(this, session, input);
   }
 

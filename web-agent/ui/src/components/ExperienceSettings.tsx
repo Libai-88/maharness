@@ -2,53 +2,84 @@ import { useEffect, useState } from 'react';
 import { Bot, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import { experienceApi, type AIUserReview } from '../experience-api';
-import { readHarnessProfile, writeHarnessProfile, type HarnessProfile } from '../harness-profile';
+import {
+  FULL_ACCESS_WARNING,
+  acceptFullAccessRisk,
+  fullAccessRiskAccepted,
+  readAgentMode,
+  writeAgentMode,
+  type AgentMode,
+} from '../harness-profile';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldTitle } from './ui/field';
-import { Switch } from './ui/switch';
 
-/** Freehand 是实验档：开关只改“下一次新任务”的执行边界，不重写已有运行。 */
+const MODE_LABEL: Record<AgentMode, string> = { minimal: '极简', standard: '标准', full: '完全访问' };
+
+function FullAccessRiskNotice({ ack, onAck }: { ack: boolean; onAck: (value: boolean) => void }) {
+  return (
+    <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs leading-relaxed">
+      <p className="font-medium text-destructive">完全访问（无边界）</p>
+      <p className="mt-1 text-muted-foreground">{FULL_ACCESS_WARNING}</p>
+      <label className="mt-2 flex items-start gap-2">
+        <input type="checkbox" checked={ack} onChange={(event) => onAck(event.target.checked)} className="mt-0.5" />
+        <span>我已阅读并承担全部责任，且已备份重要数据。</span>
+      </label>
+    </div>
+  );
+}
+
+/** 模式选择只改“下一次新任务”的执行边界，不重写已有运行。 */
 function HarnessProfileCard() {
-  const [profile, setProfile] = useState<HarnessProfile>(() => readHarnessProfile());
-  const freehand = profile === 'freehand';
+  const [mode, setMode] = useState<AgentMode>(() => readAgentMode());
+  const [ack, setAck] = useState(() => fullAccessRiskAccepted());
+  const choose = (next: AgentMode) => {
+    if (next === 'full' && !ack) return;
+    writeAgentMode(next);
+    setMode(next);
+    toast.success(`新任务将使用${MODE_LABEL[next]}模式`);
+  };
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
-          实验模式
-          <Badge variant="secondary">实验</Badge>
+          Agent 模式
+          {mode === 'full' && <Badge variant="destructive">高风险</Badge>}
         </CardTitle>
-        <CardDescription>只影响之后新建的任务；已有任务保持创建时的档位。</CardDescription>
+        <CardDescription>只影响之后新建的任务；已有任务保持创建时的模式。</CardDescription>
       </CardHeader>
       <CardContent>
         <FieldGroup>
+          <Field>
+            <FieldContent>
+              <FieldTitle>新会话默认模式</FieldTitle>
+              <FieldDescription>极简只给一个 shell；标准保留完整工具与规则；完全访问关闭 harness 层边界。</FieldDescription>
+            </FieldContent>
+            <div className="flex flex-wrap gap-2">
+              {(['minimal', 'standard', 'full'] as AgentMode[]).map((item) => (
+                <Button key={item} type="button" variant={item === mode ? 'default' : 'outline'} size="sm" onClick={() => choose(item)}>
+                  {MODE_LABEL[item]}
+                </Button>
+              ))}
+            </div>
+          </Field>
           <Field orientation="horizontal">
             <FieldContent>
-              <FieldTitle>Freehand（自由执行）</FieldTitle>
-              <FieldDescription>
-                新任务最大 200 轮，只启用 PowerShell 工具，跳过人设、用户规则、任务插件和历史归档；审批、沙箱、断点与多 Provider 仍保留。
-              </FieldDescription>
+              <FieldTitle>当前模式</FieldTitle>
+              <FieldDescription>保存在本机浏览器；换浏览器不会跟随。每个完全访问任务仍会记录确认审计。</FieldDescription>
             </FieldContent>
-            <Switch
-              checked={freehand}
-              onCheckedChange={(value) => {
-                const next: HarnessProfile = value ? 'freehand' : 'guided';
-                writeHarnessProfile(next);
-                setProfile(next);
-                toast.success(next === 'freehand' ? '新任务将使用 Freehand' : '新任务恢复 Guided');
+            <Badge variant={mode === 'full' ? 'destructive' : 'secondary'}>{MODE_LABEL[mode]}</Badge>
+          </Field>
+          {mode === 'full' && (
+            <FullAccessRiskNotice
+              ack={ack}
+              onAck={(value) => {
+                setAck(value);
+                acceptFullAccessRisk(value);
               }}
-              aria-label="Freehand 实验模式"
             />
-          </Field>
-          <Field orientation="horizontal">
-            <FieldContent>
-              <FieldTitle>当前档位</FieldTitle>
-              <FieldDescription>保存在本机浏览器，换浏览器不会跟随。</FieldDescription>
-            </FieldContent>
-            <Badge variant={freehand ? 'default' : 'secondary'}>{freehand ? 'Freehand' : 'Guided'}</Badge>
-          </Field>
+          )}
         </FieldGroup>
       </CardContent>
     </Card>

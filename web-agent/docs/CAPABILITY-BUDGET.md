@@ -27,23 +27,23 @@
 
 模型是否能看到这份工具面，还受真实能力探测约束：`confirmed` 开启、`not_confirmed` 关闭、`manual` 手工配置优先、HTTP/传输失败不改判定；判定 `tools=false` 时 OpenAI 与 Anthropic 请求都不携带工具 schema。未探测的未知模型仍按目录推断值运行。
 
-## freehand 实验档（不改变默认）
+## Agent 模式（minimal / standard / full）
 
-`core/chat/profile.ts` 新增第二个模型面 `freehand`，只在显式传 `harnessProfile: 'freehand'` 时生效，默认仍是 `guided`：
+2026-12-15 起，`harnessProfile` 升级为三档 Agent 模式；`freehand` 保留为 `minimal` 的兼容别名，`guided` 映射到 `standard`：
 
-| 维度 | guided（默认） | freehand（实验） |
-| --- | --- | --- |
-| 最大轮数 | 30 | 200 |
-| 工具目录 | `manage_tools` 按需 | 不注入目录，直接暴露已挂载工具 |
-| 已挂载工具 | 8 原语 + `recall_tool_result` + `manage_tools` | 首轮只有 shell；结果被截断后才在下一轮挂 `recall_tool_result`；从第 2 条消息起加 `history_edit` |
-| 插件 persona | 默认首轮 6 条（池 18） | 0 条，改用约 150 字运行时说明 |
-| meter / history_edit | 默认关 | meter 开；history_edit 懒加载 |
+| 维度 | minimal（极简） | standard（默认） | full（完全访问） |
+| --- | --- | --- | --- |
+| 最大轮数 | 200 | 30 | 200 |
+| 工具目录 | 不注入目录，只给 shell | `manage_tools` 按需 | `manage_tools` 按需 |
+| 已挂载工具 | `powershell_execute` | 8 原语 + 目录 + `recall_tool_result` | 同 standard |
+| 插件 persona | 不注入，改用最小运行时说明 | 默认首轮 6 条（池 18） | 同 standard |
+| 工作区规则 / 任务插件 / 历史归档 | 关 | 开 | 开 |
+| meter / history_edit | meter 开；history_edit 懒加载 | 默认关 | 同 minimal |
+| 审批与边界 | 审批、沙箱、断点全保留 | 同 minimal | 关闭 harness 审批、只读、沙箱、敏感路径/插件开发/子代理只读限制；保留 OS/租户/远端鉴权 |
 
-单条 PowerShell 命令的超时默认 **120s / 上限 3600s**；显式配置 `powershell.maxTimeoutSec` 后可放宽到 **86400s**，它是单次工具调用边界，不是任务 deadline。长任务推荐用 `Start-Process` 重定向日志后轮询。审批、沙箱、插件、断点、恢复语义都不因 profile 改变。
+`full` 只能显式选择，必须随请求带 `confirmFullAccess` 与 `acceptFullAccessRisk`，并记录 `fullAccessAudit`；计划模式冲突需 `overrideReadOnly`。它关闭的是 harness 层边界，不是 OS 账号权限或租户隔离。
 
-`eval:loop` 用 `--profile freehand` 复现该模型面；`npm run probe:surface -- --profile freehand` 实测首轮 **1 个工具、schema 313 tokens、persona 0 条**。`recall_tool_result` 改为按需挂载：只有工具结果超过 8000 字符被截断、返回 `resultRef` 后，下一轮才注入，不占首轮 schema；guided 仍固定挂载，首轮 10 个工具 / 2,175 tokens。2026-12-06 8 题 A/B（2 个本地模型 × 1 轮，修复后复跑）中，guided 16/16、freehand 16/16；freehand 输入 tokens 少 7.4%，但耗时多 41.6%、输出 tokens 多 32.5%。初跑的两个失败已定位为“正文 JSON 工具调用”和“已批准命令失败被当成结果未知终止 run”，均已修复。首轮总 tokens 仍高于 800 的实验目标，说明剩余开销不只在工具 schema；详见 `plan/freehand-gap-2026-12.md`。
-
-生产面已接一个显式入口：`POST /api/v2/sessions/:id/runs` 的 `harnessProfile` 可为 `guided`（缺省）或 `freehand`。freehand 任务落库时带 `maxTurns=200`、工具白名单 `powershell_execute`；`prepare` 使用最小运行时提示，跳过 persona、工作区规则、任务插件与历史归档，但仍保留审批、沙箱、断点和多 Provider。设置 → 高级 →「实验模式」已提供本机开关：只影响之后新建的任务，返工任务沿用原 run 的档位；开关状态存在浏览器 localStorage，不写入服务端配置。
+`eval:loop` 用 `--mode minimal|standard|full`（或 `EVAL_AGENT_MODE`）复现对应模型面，报告新增模式、轮数、审批次数与首轮 token；`--profile freehand|guided` 保留一版兼容。`npm run probe:surface -- --profile freehand` 仍可复现极简面的首轮工具与 persona 开销。
 
 ## 稳定性边界
 

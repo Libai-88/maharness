@@ -2,7 +2,8 @@ import { readFile, stat, mkdir, writeFile, link, unlink } from 'node:fs/promises
 import { basename, extname, join, relative, resolve } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import type { PluginContext, ToolContext } from '../../kernel/plugin-api';
-import { isDeniedReadPath, isProtectedWritePath, resolveInSandbox, type DocumentContent } from '../../kernel/core-sdk/content';
+import { isDeniedReadPath, isProtectedWritePath, type DocumentContent } from '../../kernel/core-sdk/content';
+import { isUnrestricted, resolveToolPath } from '../tools-fs/sdk';
 import { documentService } from './service';
 import type { CreateSpec, Patch } from './formats';
 import { registerDraftTools } from './drafts';
@@ -11,8 +12,8 @@ const textRows = { type: 'array', items: { type: 'array', items: { type: 'string
 const READ_DOCUMENT_TOOL_VERSION = '1.0.0';
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 async function inputFile(path: string, tctx: ToolContext, projectRoot: string) {
-  const file = resolveInSandbox(tctx.sandboxRoot, path);
-  if (isDeniedReadPath(file, tctx.sandboxRoot, projectRoot)) throw new Error('拒绝读取受保护路径');
+  const file = resolveToolPath(tctx, path);
+  if (isDeniedReadPath(file, tctx.sandboxRoot, projectRoot) && !isUnrestricted(tctx)) throw new Error('拒绝读取受保护路径');
   const info = await stat(file);
   if (!info.isFile() || info.size > 20 * 1024 * 1024) throw new Error('需要不超过 20 MB 的普通文件');
   return { file, bytes: await readFile(file), format: extname(file).slice(1).toLowerCase() };
@@ -30,9 +31,9 @@ async function publish(
     basename(name ?? 'result', extname(name ?? ''))
       .replace(/[^\p{L}\p{N}._-]/gu, '_')
       .slice(0, 80) || 'result';
-  const dir = resolveInSandbox(tctx.sandboxRoot, join('outputs', tctx.runId ?? randomUUID()));
-  const file = resolveInSandbox(tctx.sandboxRoot, join(relative(tctx.sandboxRoot, dir), `${stem}-${randomUUID().slice(0, 8)}.${format}`));
-  if (isProtectedWritePath(file, tctx.sandboxRoot)) throw new Error('拒绝写入受保护路径');
+  const dir = resolveToolPath(tctx, join('outputs', tctx.runId ?? randomUUID()));
+  const file = resolveToolPath(tctx, join(relative(tctx.sandboxRoot, dir), `${stem}-${randomUUID().slice(0, 8)}.${format}`));
+  if (!isUnrestricted(tctx) && isProtectedWritePath(file, tctx.sandboxRoot)) throw new Error('拒绝写入受保护路径');
   tctx.quota?.assertWritable(bytes.length);
   await mkdir(dir, { recursive: true });
   const temp = file + '.tmp';

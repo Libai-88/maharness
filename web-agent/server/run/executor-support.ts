@@ -7,7 +7,7 @@ import type { TaskPluginSession } from '../../kernel/task-plugins';
 import type { RunAccount } from './usage';
 import type { ExecutorRuntime } from './executor';
 import { terminalStatus } from './state';
-import { resolveHarnessProfile } from '../host/adapters/chat';
+import { maxTurnsOf, modeOfRecord, toolAllowedByMode } from '../host/adapters/chat';
 
 type RunRepo = ExecutorRuntime['env']['store']['runs'];
 type RunOptions = ReturnType<ExecutorRuntime['env']['prepare']>;
@@ -40,10 +40,11 @@ export function mergeChildReceipts(options: RunOptions, children: RunRecord[], r
 export function resolveToolsFor(runtime: ExecutorRuntime, repo: RunRepo, record: RunRecord, options: RunOptions) {
   return () => {
     const current = repo.get(record.id, record.tenantId) ?? record;
-    const allowed =
-      current.harnessProfile === 'freehand' ? new Set(['powershell_execute']) : current.toolNames ? new Set(current.toolNames) : undefined;
-    const tools = (runtime.env.tools?.() ?? options.tools ?? []).filter((tool) => !allowed || allowed.has(tool.name));
-    return tools;
+    const mode = modeOfRecord(current);
+    const allowed = current.toolNames ? new Set(current.toolNames) : undefined;
+    return (runtime.env.tools?.() ?? options.tools ?? []).filter(
+      (tool) => toolAllowedByMode(mode, tool) && (!allowed || allowed.has(tool.name)),
+    );
   };
 }
 
@@ -60,12 +61,19 @@ export function overlayPluginSession(
   const resolveBase = options.resolveTools ?? (() => base);
   options.resolveTools = () => {
     const current = repo.get(record.id, record.tenantId) ?? record;
-    const allowed =
-      current.harnessProfile === 'freehand' ? new Set(['powershell_execute']) : current.toolNames ? new Set(current.toolNames) : undefined;
-    return [
-      ...resolveBase().filter((tool) => !['create_plugin', 'plugin_status', 'enable_plugin', 'disable_plugin'].includes(tool.name)),
-      ...session.tools().filter((tool) => !allowed || allowed.has(tool.name)),
+    const mode = modeOfRecord(current);
+    const allowed = current.toolNames ? new Set(current.toolNames) : undefined;
+    const denyPluginAdmin = mode.id !== 'full' ? ['create_plugin', 'plugin_status', 'enable_plugin', 'disable_plugin'] : [];
+    const merged = [
+      ...resolveBase().filter((tool) => !denyPluginAdmin.includes(tool.name)),
+      ...session.tools().filter((tool) => toolAllowedByMode(mode, tool) && (!allowed || allowed.has(tool.name))),
     ];
+    const seen = new Set<string>();
+    return merged.filter((tool) => {
+      if (seen.has(tool.name)) return false;
+      seen.add(tool.name);
+      return true;
+    });
   };
   options.tools = options.resolveTools();
   options.scopedCapabilities = (kind) => session.capabilities(kind);
@@ -173,9 +181,7 @@ export function finishRun(
 ): void {
   // 被迫收尾不是「轮数耗尽失败」：它仍有可续跑的答复与检查点，按 interrupted 保留恢复语义。
   const exhausted =
-    !forcedFinal &&
-    (repo.checkpoint(record.id)?.turn ?? -1) + 1 >=
-      (record.maxTurns ?? options.maxTurns ?? resolveHarnessProfile(record.harnessProfile).maxTurns);
+    !forcedFinal && (repo.checkpoint(record.id)?.turn ?? -1) + 1 >= (record.maxTurns ?? options.maxTurns ?? maxTurnsOf(record));
   const terminal = repo.transaction(() => {
     const state = repo.update(record, { status: terminalStatus({ completed, exhausted }) });
     return state;

@@ -1,5 +1,5 @@
 import { relative } from 'node:path';
-import { classifyPath, resolveInSandbox } from './sdk';
+import { classifyPath, resolveToolPath } from './sdk';
 import type { ToolContext } from '../../kernel/plugin-api';
 
 export type WritePolicyContext = {
@@ -17,9 +17,10 @@ export function createWritePolicy(ctx: WritePolicyContext) {
   const bases = (sandboxRoot: string) => ({ sandboxRoot, projectRoot: ctx.paths.root });
 
   const writeGate = (args: unknown, tctx: ToolContext): { needsApproval: boolean; reason: string } => {
+    if (tctx.authorization?.approval === 'unrestricted') return { needsApproval: false, reason: '' };
     let file: string;
     try {
-      file = resolveInSandbox(tctx.sandboxRoot, String((args as { path?: string })?.path ?? ''));
+      file = resolveToolPath(tctx, String((args as { path?: string })?.path ?? ''));
     } catch {
       return { needsApproval: true, reason: '路径无法解析（越界或非法），按高危处理' };
     }
@@ -33,6 +34,7 @@ export function createWritePolicy(ctx: WritePolicyContext) {
   /** handler 侧纵深防御（与 powershell/delete_file 同一口径）：执行器审批门是主防线，
    *  这里兜住「绕过门直接调 handler」的情形；policyApproved 是用户策略规则的合法授权。 */
   const sensitiveBypass = (file: string, tctx: ToolContext): { ok: false; needsApproval: boolean; approvalSummary: string } | null => {
+    if (tctx.authorization?.approval === 'unrestricted') return null;
     const policy = classifyPath(file, bases(tctx.sandboxRoot));
     if (policy.write !== 'approval') return null;
     if (tctx.approved || tctx.policyApproved) return null;
@@ -51,6 +53,7 @@ export function artifactScopeError(
   tctx: ToolContext,
   artifactPath: (path: string) => string | null | undefined,
 ): string | null {
+  if (tctx.authorization?.approval === 'unrestricted') return null;
   const paths = tctx.authorization?.artifactWritePaths;
   if (!paths) return null;
   const path = (args as { path?: string })?.path ?? '';

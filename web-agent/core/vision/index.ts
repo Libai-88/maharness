@@ -10,9 +10,11 @@ import { callModel } from '../../kernel/core-sdk/model';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname } from 'node:path';
 import type { LLMMessage, Plugin, ProviderDef } from '../../kernel/plugin-api';
-import { resolveInSandbox, isDeniedReadPath } from '../../kernel/core-sdk/content';
+import { isReadDeniedFor, resolveToolPath } from '../tools-fs/sdk';
 import { routeForCapability, capabilitySatisfied } from '../chat/routing';
 import type { RouteDecision } from '../chat/routing';
+
+const readDenied = isReadDeniedFor;
 
 const MIME: Record<string, string> = {
   '.png': 'image/png',
@@ -165,8 +167,8 @@ export default {
         },
         async handler(args: { path?: string }, tctx) {
           if (!enabled) return { ok: false, error: '视觉能力已由配置关闭' };
-          const file = resolveInSandbox(tctx.sandboxRoot, args.path ?? '');
-          if (isDeniedReadPath(file, tctx.sandboxRoot)) return { ok: false, error: '拒绝读取该路径（.env / data/ 内部数据）' };
+          const file = resolveToolPath(tctx, args.path ?? '');
+          if (readDenied(tctx, file, tctx.sandboxRoot)) return { ok: false, error: '拒绝读取该路径（.env / data/ 内部数据）' };
           if (!existsSync(file)) return { ok: false, error: `文件不存在: ${args.path}` };
           const mime = MIME[extname(file).toLowerCase()];
           if (!mime) return { ok: false, error: `不支持的图片类型（支持 ${Object.keys(MIME).join(' ')}）` };
@@ -260,8 +262,8 @@ export default {
           const owner = ownerOf(tctx);
           let ref = args.imageId ? findImage(String(args.imageId), owner) : undefined;
           if (!ref && args.path) {
-            const file = resolveInSandbox(tctx.sandboxRoot, String(args.path));
-            if (isDeniedReadPath(file, tctx.sandboxRoot)) return { ok: false, error: '拒绝读取该路径（.env / data/ 内部数据）' };
+            const file = resolveToolPath(tctx, String(args.path));
+            if (readDenied(tctx, file, tctx.sandboxRoot)) return { ok: false, error: '拒绝读取该路径（.env / data/ 内部数据）' };
             const mime = MIME[extname(file).toLowerCase()];
             if (!mime) return { ok: false, error: `不支持的图片类型: ${args.path}` };
             if (!existsSync(file)) return { ok: false, error: `文件不存在: ${args.path}` };

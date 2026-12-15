@@ -6,6 +6,7 @@ export type PermissionProfile = 'standard' | 'developer';
 export interface RunAuthorization {
   workspace: string;
   profile: PermissionProfile;
+  approval?: 'guarded' | 'unrestricted';
   readOnly: boolean;
   revision: number;
   frameworkChangeId?: string;
@@ -54,6 +55,9 @@ export interface RunRecord {
   maxTurns?: number;
   /** 模型面档位：freehand 是显式实验档，不改变审批/沙箱/工作区边界。 */
   harnessProfile?: 'guided' | 'freehand';
+  agentMode?: 'minimal' | 'standard' | 'full';
+  modeSnapshot?: unknown;
+  fullAccessAudit?: { acceptedAt: number; noticeVersion: string; actor?: string; workspace: string; planOverridden: boolean };
   budgetPolicy?: 'advisory' | 'enforce';
   billingAcknowledgedAt?: number;
   billingNotice?: string;

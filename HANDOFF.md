@@ -1,6 +1,6 @@
 # maharness 开发交接
 
-更新日期：2026-12-12（P2 会话全文搜索 + P1 稳定游标分页 + P4.5 项目分页索引；本批已推送到 `408e173`）；2026-12-10 追加生成式 UI P2.1 注记。
+更新日期：2026-12-15（Agent 三档模式 minimal / standard / full 已完成并通过真实 Spark 冒烟）；2026-12-12（P2 会话全文搜索 + P1 稳定游标分页 + P4.5 项目分页索引；本批已推送到 `408e173`）；2026-12-10 追加生成式 UI P2.1 注记。
 
 > **2026-12-05 架构审计注记**：AI 劳动组织层与 AI 社会运行层已下线，`?view=society` 入口与 `server/services/society|organization` 已移除；数据库中的 `organization_*` 表仅作为已发布迁移的兼容层保留，领域代码已无读写者，经审计决定不执行 drop（见 `plan/agent-os-reset-v1.md`）。本文件 2026-11-23 的验收数字是历史快照，不代表当前全量状态。当前框架边界、预算与整改顺序见 [框架宪章](web-agent/docs/FRAMEWORK-CHARTER.md) 与 [框架审计](plan/framework-audit-2026-12.md)。
 
@@ -35,6 +35,8 @@
 
 ## 已完成的关键改动
 
+- Agent 三档模式（2026-12-15）：`minimal` / `standard` / `full` 预设与 `ResolvedAgentMode` 快照落地，`freehand`→`minimal`、`guided`→`standard` 保留兼容；Session 持久化 `agent_mode`，Run 记录 `agentMode` / `modeSnapshot` / `fullAccessAudit`。minimal 只暴露 shell，standard 保持现默认面，full 关闭 harness 层审批/只读/sandbox/敏感路径/插件开发/子代理只读限制，保留 OS/租户/远端鉴权。UI 增加输入框模式选择器与 full 风险面板，`eval:loop` 支持 `--mode` 并报告轮数、审批与首轮 token。方案与实施记录见 [Agent 模式方案](plan/agent-modes-2026-12-15.md)。
+
 - 质量门禁恢复（2026-12-12）：Linux 专属 `auth` 用例改为平台无关根路径；复盘 E2E 对 `/api/workspaces` 返回 `[]` 且前端归一化；复杂度恶化 12 个文件全部拆回基线；`requestWorkspace` 对 session/project/fallback 统一复检，堵住修复前危险会话的文件入口。
 - 工作区收口（2026-12-12）：schema v20→v21，v20 合并等价 `workspaces.path` 并建唯一索引，v21 增加项目会话分页索引；删除仍有会话的工作区默认 409，`force=1` 解绑后删除；危险根判定统一到 `server/workspace-path.ts`，登记/切换/文件入口均先 `realpath`；技能扫描改 LRU + realpath 去重，团队技能走 `.tenants/<tenant>`；技能导入默认 2000 文件 / 20MB，超限 413、取消 499；会话列表首屏 50 条分页并支持深链接单条补取，项目视图按 `workspaceId` 在服务端过滤，首屏定位到项目或点击历史项目会话会补拉该项目分页，快速切换工作区时以最后一次请求为准。UI 统一“工作区”命名。
 - 项目身份与切换（2026-12-12）：`sessions.workspace_id`（schema v19）保留 `workspace` 兼容列；UI 按 id 过滤项目会话，团队 `.tenants` 子目录也能归属同一项目；文件入口优先按 id 解析项目路径。`/api/workspaces/switch` 改为 `setPersistent`，重启后保持；`GET /api/workspaces` 的 current 比较在 Windows 上大小写不敏感。
@@ -61,6 +63,7 @@
 
 | 验收 | 结果 |
 | --- | --- |
+| Agent 模式（2026-12-15） | `check:quality` 全链路通过；`npm test` 1,815 通过 / 2 跳过 / 0 失败；真实 Spark：minimal `MODE-MINIMAL-OK`、full `MODE-FULL-OK` 且越界写文件成功 |
 | 双端类型检查与构建 | 通过（`npm run build`：ui:typecheck + ui:build + tsc） |
 | 单测（2026-12-12） | **1637 通过、2 跳过、0 失败**（`npm test`，1639 个用例） |
 | 数据库迁移（2026-12-12） | schema **20**；v18→v19 的 `sessions.workspace_id` 回填（含团队 `.tenants` 子目录）与 v19→v20 等价路径合并/唯一索引/删除保护测试通过；真实库 `db:verify` 无 checksum 不匹配 |

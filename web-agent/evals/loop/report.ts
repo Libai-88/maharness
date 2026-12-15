@@ -5,6 +5,7 @@ import type { TaskPack } from '../tasks/types';
 import type { EvalTarget, PublicTarget } from './targets';
 import { publicTarget } from './targets';
 import type { Sample } from './harness';
+import type { AgentMode } from '../../core/chat/mode-policy';
 
 export type FailureKind = 'case' | 'gauge' | 'model' | 'gateway';
 
@@ -20,6 +21,7 @@ type Bucket = {
   elapsedStdev: number;
   avgCalls: number;
   avgElapsedMs: number;
+  avgFirstTurnTokens: number;
   forcedFinal: number;
   costUsd: number;
 };
@@ -55,8 +57,8 @@ export type Report = {
   targets: PublicTarget[];
   repeat: number;
   maxCalls: number;
-  /** 本轮模型面档位；缺省视为 guided。 */
-  profile?: 'guided' | 'freehand';
+  /** 本轮 Agent 预设；缺省视为 standard。 */
+  agentMode?: AgentMode;
   /** 该轮是否开启运行时 meter；缺省视为 false。 */
   meter?: boolean;
   /** 该轮是否挂载按需 history_edit；缺省视为 false。 */
@@ -113,7 +115,7 @@ export function suiteFingerprint(
   repeat: number,
   maxCalls: number,
   caseTimeoutMs: number,
-  profile: 'guided' | 'freehand' = 'guided',
+  agentMode: AgentMode = 'standard',
 ): string {
   return createHash('sha256')
     .update(
@@ -121,7 +123,7 @@ export function suiteFingerprint(
         repeat,
         maxCalls,
         caseTimeoutMs,
-        profile,
+        agentMode,
         tasks: tasks.map((task) => taskFingerprint(task, maxCalls, task.timeoutMs ?? caseTimeoutMs)),
       }),
     )
@@ -149,6 +151,7 @@ function bucket(rows: Sample[], target: string, model: string, task: string): Bu
     elapsedStdev: stdev(rows.map((row) => row.elapsedMs)),
     avgCalls: total ? rows.reduce((sum, row) => sum + row.calls, 0) / total : 0,
     avgElapsedMs: total ? rows.reduce((sum, row) => sum + row.elapsedMs, 0) / total : 0,
+    avgFirstTurnTokens: total ? rows.reduce((sum, row) => sum + (row.firstTurnTokens ?? 0), 0) / total : 0,
     forcedFinal: rows.filter((row) => row.forcedFinal).length,
     costUsd: rows.reduce((sum, row) => sum + row.costUsd, 0),
   };
@@ -164,7 +167,7 @@ function acceptanceOf(input: {
   repeat: number;
   maxCalls: number;
   caseTimeoutMs: number;
-  profile: 'guided' | 'freehand';
+  agentMode: AgentMode;
   samples: Sample[];
 }): Acceptance {
   const issues: string[] = [];
@@ -210,7 +213,7 @@ function acceptanceOf(input: {
     plugins: task.plugins ?? [],
     checks: taskChecks[task.id] ?? [],
   }));
-  const suite = suiteFingerprint(input.tasks, input.repeat, input.maxCalls, input.caseTimeoutMs, input.profile);
+  const suite = suiteFingerprint(input.tasks, input.repeat, input.maxCalls, input.caseTimeoutMs, input.agentMode);
   return {
     schemaVersion: 1,
     suiteFingerprint: suite,
@@ -231,11 +234,11 @@ export function buildReport(input: {
   caseTimeoutMs: number;
   startedAt: string;
   samples: Sample[];
-  profile?: 'guided' | 'freehand';
+  agentMode?: AgentMode;
   meter?: boolean;
   historyEdit?: boolean;
 }): Report {
-  const profile = input.profile ?? 'guided';
+  const agentMode = input.agentMode ?? 'standard';
   const models = [...new Set(input.targets.map((target) => target.model))];
   const byTarget = input.targets.map((target) =>
     bucket(
@@ -273,7 +276,7 @@ export function buildReport(input: {
     targets: input.targets.map(publicTarget),
     repeat: input.repeat,
     maxCalls: input.maxCalls,
-    profile,
+    agentMode,
     ...(input.meter === undefined ? {} : { meter: input.meter }),
     ...(input.historyEdit === undefined ? {} : { historyEdit: input.historyEdit }),
     acceptance: acceptanceOf({
@@ -282,7 +285,7 @@ export function buildReport(input: {
       repeat: input.repeat,
       maxCalls: input.maxCalls,
       caseTimeoutMs: input.caseTimeoutMs,
-      profile,
+      agentMode,
       samples: input.samples,
     }),
     samples: input.samples,
@@ -304,9 +307,9 @@ export function writeSummary(report: Report, output: string): string {
     `- 目标：${report.targets.map((target) => `${target.id}（${target.provider}/${target.model}）`).join('、')}`,
     `- Provider 覆盖：${providers.join('、') || '-'}${providers.length === 1 ? '（单 Provider 矩阵只比较模型，不外推跨 Provider 差异）' : ''}`,
     `- 轮次：每个目标 × 每题 ${report.repeat} 次；调用上限 ${report.maxCalls}`,
-    `- Profile：${report.profile ?? 'guided'}`,
+    `- Profile：${report.agentMode ?? 'standard'}`,
     `- Meter：${report.meter ? '开' : '关'}`,
-    `- History edit：${report.historyEdit ? (report.profile === 'freehand' ? '开（lazy，会话≥2 条才挂）' : '开') : '关'}`,
+    `- History edit：${report.historyEdit ? (report.agentMode === 'minimal' ? '开（lazy，会话≥2 条才挂）' : '开') : '关'}`,
     `- 时间：${report.startedAt} → ${report.finishedAt}`,
     '',
   ];
@@ -316,8 +319,8 @@ export function writeSummary(report: Report, output: string): string {
   lines.push(
     '## 目标 × 任务',
     '',
-    '| 目标 | Provider / 模型 | 任务 | 通过 | 调用σ | 耗时σ | 平均调用 | 平均耗时 | 被迫收尾 |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| 目标 | Provider / 模型 | 任务 | 通过 | 轮数 | 审批 | 首轮 token | 调用σ | 耗时σ | 平均调用 | 平均耗时 | 被迫收尾 |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...report.summary.byTarget.flatMap((target) => {
       const rows = report.summary.byTask.map((task) => {
         const rows = report.samples.filter((sample) => sample.target === target.target && sample.task === task.task);
@@ -327,18 +330,21 @@ export function writeSummary(report: Report, output: string): string {
         const callsStdev = stdev(rows.map((row) => row.calls));
         const elapsedStdev = stdev(rows.map((row) => row.elapsedMs));
         const forced = rows.filter((row) => row.forcedFinal).length;
-        return `| ${target.target} | ${target.model} | ${task.task} | ${passed}/${rows.length}（${pct(passed, rows.length)}） | ${num(callsStdev)} | ${num(elapsedStdev / 1000)}s | ${num(avgCalls)} | ${num(avgElapsed / 1000)}s | ${forced} |`;
+        const avgTurns = rows.length ? rows.reduce((sum, row) => sum + row.turns, 0) / rows.length : 0;
+        const approvals = rows.reduce((sum, row) => sum + row.approvals, 0);
+        const firstTokens = rows.length ? rows.reduce((sum, row) => sum + (row.firstTurnTokens ?? 0), 0) / rows.length : 0;
+        return `| ${target.target} | ${target.model} | ${task.task} | ${passed}/${rows.length}（${pct(passed, rows.length)}） | ${num(avgTurns)} | ${approvals} | ${num(firstTokens)} | ${num(callsStdev)} | ${num(elapsedStdev / 1000)}s | ${num(avgCalls)} | ${num(avgElapsed / 1000)}s | ${forced} |`;
       });
       return rows;
     }),
     '',
     '## 模型汇总',
     '',
-    '| 模型 | 通过 | 调用σ | 耗时σ | 平均调用 | 平均耗时 |',
-    '| --- | --- | --- | --- | --- | --- |',
+    '| 模型 | 通过 | 首轮 token | 调用σ | 耗时σ | 平均调用 | 平均耗时 |',
+    '| --- | --- | --- | --- | --- | --- | --- |',
     ...report.summary.byModel.map(
       (row) =>
-        `| ${row.model} | ${row.passed}/${row.total}（${pct(row.passed, row.total)}） | ${num(row.callsStdev)} | ${num(row.elapsedStdev / 1000)}s | ${num(row.avgCalls)} | ${num(row.avgElapsedMs / 1000)}s |`,
+        `| ${row.model} | ${row.passed}/${row.total}（${pct(row.passed, row.total)}） | ${num(row.avgFirstTurnTokens)} | ${num(row.callsStdev)} | ${num(row.elapsedStdev / 1000)}s | ${num(row.avgCalls)} | ${num(row.avgElapsedMs / 1000)}s |`,
     ),
     '',
     '## 失败归因',

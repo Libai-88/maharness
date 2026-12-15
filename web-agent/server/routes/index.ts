@@ -41,7 +41,7 @@ import type { Scheduler } from '../scheduler';
 import { createHostServices } from '../host/container';
 import { WorkspaceSnapshots } from '../store/workspace-snapshots';
 import { getChatRuntime, SseConnectionLimiter } from './shared';
-import { freehandSystemPrompt, HARNESS_PROFILES } from '../host/adapters/chat';
+import { freehandSystemPrompt, modeOfRecord, toolAllowedByMode } from '../host/adapters/chat';
 import { activeRunCount } from '../index';
 import { RunService } from '../run-service';
 import { registerItemRoutes } from './items';
@@ -86,10 +86,13 @@ function readPersonaContext(chat: PersonaContextSource, objective: string, activ
 /** 首轮工具目录与按 run 授权的工具集；persona 激活只认这一份快照。 */
 function resolveRunSurface(record: RunRecord, runTools: () => ToolDef[], contextWindow: number) {
   const allowed = record.toolNames?.length ? new Set(record.toolNames) : undefined;
-  const all = runTools();
+  const mode = modeOfRecord(record);
+  const all = runTools().filter((tool) => toolAllowedByMode(mode, tool));
   const availableTools = allowed ? all.filter((tool) => allowed.has(tool.name)) : all;
   const initialTools =
-    record.harnessProfile === 'freehand' ? ['powershell_execute'] : firstTurnToolNames(availableTools, toolCatalogBudget(contextWindow));
+    mode.surface.toolScope === 'shell'
+      ? availableTools.map((tool) => tool.name)
+      : firstTurnToolNames(availableTools, toolCatalogBudget(contextWindow));
   return { availableTools, initialTools };
 }
 
@@ -113,7 +116,7 @@ function createWorkspaceSnapshots(kernel: Kernel): WorkspaceSnapshots {
 }
 
 function fileUndoHooks(kernel: Kernel, snapshots: WorkspaceSnapshots, record: RunRecord) {
-  const freehand = record.harnessProfile === 'freehand';
+  const freehand = modeOfRecord(record).id === 'minimal';
   if (!kernel.config.get<boolean>('files.undo.enabled', freehand)) return {};
   return {
     onBeforeMutation: (turn: number) => snapshots.beginTurn(record.id, turn, record.authorization.workspace),
@@ -156,12 +159,12 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
       const chat = getChatRuntime(kernel);
       const provider = chat?.providers.find((p) => p.id === record.providerId);
       if (!chat || !provider) throw new Error('任务模型供应商不可用，请恢复配置后重试');
-      const freehand = record.harnessProfile === 'freehand';
+      const mode = modeOfRecord(record);
       const contextWindow = resolveContextWindow(provider.models, record.model, kernel.config.get<number>('context.maxTokens', 60_000));
       const { availableTools, initialTools } = resolveRunSurface(record, runTools, contextWindow);
-      const roleSurface = resolveRoleSurface(kernel, chat, store, record, availableTools, freehand);
+      const roleSurface = resolveRoleSurface(kernel, chat, store, record, availableTools, mode.id === 'minimal');
       const rules =
-        kernel.config.get<boolean>('rules.enabled', true) && !freehand
+        kernel.config.get<boolean>('rules.enabled', true) && mode.surface.rules
           ? loadPromptRules({
               dataDir: kernel.paths.data,
               projectRoot: record.authorization.workspace,
@@ -169,17 +172,8 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
             })
           : { text: '', segments: [], sources: [], resolution: { schemaVersion: 1 as const, applied: [], ignored: [], conflicts: [] } };
       const activationToolNames = activationTools(initialTools, roleSurface.tools);
-      const userContext = freehand ? [] : readPersonaContext(chat, record.objective, activationToolNames);
-      const instructionDescriptor = {
-        id: `user-instruction:${record.id}`,
-        label: '当前用户指令',
-        source: 'user' as const,
-        scope: 'run' as const,
-        priority: 900,
-        trust: 'user' as const,
-        contentHash: createHash('sha256').update(record.objective).digest('hex'),
-        active: true,
-      };
+      const userContext = mode.surface.personas ? readPersonaContext(chat, record.objective, activationToolNames) : [];
+      const instructionDescriptor = userInstructionDescriptor(record);
       const resolvedRules = resolveRuleDescriptors([
         runtimeRuleDescriptor(),
         instructionDescriptor,
@@ -200,31 +194,32 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
         model: record.model,
         messages: [],
         traceId: record.id,
-        ...(freehand ? {} : { ruleResolution }),
-        harnessProfile: record.harnessProfile ?? 'guided',
+        ...(mode.id === 'minimal' ? {} : { ruleResolution }),
+        harnessProfile: mode.id === 'minimal' ? 'freehand' : 'guided',
         tools: roleSurface.tools,
         contextWindow,
-        systemPrompt: freehand ? freehandSystemPrompt() : roleSurface.systemPrompt,
-        contextMessages: freehand
-          ? [authorizationContext]
-          : [
-              runtimeClockContext(),
-              ...userContext,
-              ...rules.segments.map((segment) => ({
-                role: 'user' as const,
-                content: segment.text,
-                context: {
-                  id: segment.descriptor.id,
-                  source: segment.descriptor.label,
-                  scope: 'workspace' as const,
-                  trust: 'user' as const,
-                  retention: 'required' as const,
-                },
-              })),
-              authorizationContext,
-            ],
-        toolContext: freehand ? undefined : (tools) => readPersonaContext(chat, record.objective, tools),
-        maxTurns: record.maxTurns ?? (freehand ? HARNESS_PROFILES.freehand.maxTurns : kernel.config.get<number>('agent.maxTurns', 30)),
+        systemPrompt: mode.surface.prompt === 'minimal' ? freehandSystemPrompt() : roleSurface.systemPrompt,
+        contextMessages:
+          mode.id === 'minimal'
+            ? [authorizationContext]
+            : [
+                runtimeClockContext(),
+                ...userContext,
+                ...rules.segments.map((segment) => ({
+                  role: 'user' as const,
+                  content: segment.text,
+                  context: {
+                    id: segment.descriptor.id,
+                    source: segment.descriptor.label,
+                    scope: 'workspace' as const,
+                    trust: 'user' as const,
+                    retention: 'required' as const,
+                  },
+                })),
+                authorizationContext,
+              ],
+        toolContext: mode.surface.personas ? (tools) => readPersonaContext(chat, record.objective, tools) : undefined,
+        maxTurns: record.maxTurns ?? mode.budget.maxTurns,
         ...fileUndoHooks(kernel, workspaceSnapshots, record),
         fallbackProviders: kernel.config
           .get<string[]>('agent.fallbackProviders', [])
@@ -287,6 +282,19 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
 }
 
 /** 授权上下文是模型必须知道的运行事实；freehand 也只保留这一条系统消息。 */
+function userInstructionDescriptor(record: RunRecord) {
+  return {
+    id: `user-instruction:${record.id}`,
+    label: '当前用户指令',
+    source: 'user' as const,
+    scope: 'run' as const,
+    priority: 900,
+    trust: 'user' as const,
+    contentHash: createHash('sha256').update(record.objective).digest('hex'),
+    active: true,
+  };
+}
+
 function authorizationContextOf(record: RunRecord) {
   return {
     role: 'system' as const,

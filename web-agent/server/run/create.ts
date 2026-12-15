@@ -5,6 +5,10 @@ import type { LLMMessage, Session } from '../../kernel/types';
 import { RUN_TERMINAL, type RunCheckpoint, type RunRecord } from '../../kernel/run';
 import { RunError } from '../run-types';
 import type { RunService } from '../run-service';
+import { isAgentMode, modeFromLegacy, resolveAgentMode } from '../host/adapters/chat';
+
+type AgentMode = 'minimal' | 'standard' | 'full';
+import { FULL_ACCESS_NOTICE_VERSION } from '../host/adapters/chat';
 
 export type CreateRunInput = {
   message: string;
@@ -26,6 +30,13 @@ export type CreateRunInput = {
   toolNames?: string[];
   /** 模型面档位：缺省 guided；freehand 是显式实验档。 */
   harnessProfile?: 'guided' | 'freehand';
+  /** 用户可见的 Agent 预设；优先于 harnessProfile。 */
+  agentMode?: AgentMode;
+  /** full 的逐次风险确认；缺任一项拒绝创建。 */
+  confirmFullAccess?: boolean;
+  acceptFullAccessRisk?: boolean;
+  /** full 与计划模式冲突时，显式确认退出计划模式。 */
+  overrideReadOnly?: boolean;
   authorization?: { workspace: string; readOnly: boolean; profile: 'standard' | 'developer' };
 };
 
@@ -56,6 +67,8 @@ function fingerprintOf(input: CreateRunInput): string {
     input.acceptance ?? null,
     input.frameworkChange?.id ?? null,
     input.harnessProfile ?? null,
+    input.agentMode ?? null,
+    input.overrideReadOnly === true,
   ];
   if (input.materials?.length) parts.push(input.materials.map(({ id, version }) => ({ id, version })));
   if (input.origin) parts.push(input.origin);
@@ -114,6 +127,7 @@ type RecordArgs = {
   rework?: RunRecord;
   materials: Materials;
   fingerprint: string;
+  mode: ReturnType<typeof resolveAgentMode>;
   id: string;
   now: number;
 };
@@ -147,32 +161,65 @@ function buildRecord(args: RecordArgs): RunRecord {
   };
 }
 
-/** 授权字段：计划模式、只读角色、返工沿袭都会收紧权限，只允许收紧不允许放宽。 */
+/** 授权字段：计划模式、只读角色、返工沿袭都会收紧权限；full 的放宽只来自显式确认。 */
 function buildAuthorization(args: RecordArgs): RunRecord['authorization'] {
-  const { host, session, input, tenantId, workspace, permission, rework } = args;
+  const { host, session, input, tenantId, workspace, permission, rework, mode } = args;
+  const full = mode.id === 'full';
   return {
     workspace,
     ...permission,
-    profile: input.authorization?.profile === 'standard' || rework?.authorization.profile === 'standard' ? 'standard' : permission.profile,
-    readOnly:
-      session.mode === 'plan' ||
-      input.principalRole === 'readonly' ||
-      input.authorization?.readOnly === true ||
-      rework?.authorization.readOnly === true,
+    profile:
+      full || input.authorization?.profile === 'standard' || rework?.authorization.profile === 'standard'
+        ? full
+          ? 'developer'
+          : 'standard'
+        : permission.profile,
+    approval: full ? 'unrestricted' : 'guarded',
+    readOnly: full
+      ? false
+      : session.mode === 'plan' ||
+        input.principalRole === 'readonly' ||
+        input.authorization?.readOnly === true ||
+        rework?.authorization.readOnly === true,
     frameworkChangeId: input.frameworkChange?.id,
-    pluginDevelopment: input.frameworkChange ? undefined : host.env.store.runs.pluginGrant(tenantId, workspace),
+    pluginDevelopment: input.frameworkChange
+      ? undefined
+      : full
+        ? { enabled: true, permissions: ['workspace.read', 'workspace.write', 'network', 'process', 'delegate', 'admin'], dependencies: [] }
+        : host.env.store.runs.pluginGrant(tenantId, workspace),
+  };
+}
+
+/** full 的 harness 边界关闭是显式产品决定；审计必须能回答“谁在何时接受了哪版警告”。 */
+function fullAccessAudit(input: CreateRunInput, workspace: string, actor?: string): RunRecord['fullAccessAudit'] {
+  return {
+    acceptedAt: Date.now(),
+    noticeVersion: FULL_ACCESS_NOTICE_VERSION,
+    actor,
+    workspace,
+    planOverridden: input.overrideReadOnly === true,
   };
 }
 
 /** 可选字段：返工沿袭、来源、委派指令、工具白名单、资料清单。 */
 function optionalRecordFields(args: RecordArgs): Partial<RunRecord> {
-  const { input, rework, materials } = args;
-  const harnessProfile = input.harnessProfile ?? rework?.harnessProfile;
+  const { input, rework, materials, mode, host } = args;
+  const shellTools = (host.env.tools?.() ?? []).filter((tool) => tool.name === 'powershell_execute').map((tool) => tool.name);
   const toolNames =
-    harnessProfile === 'freehand' ? ['powershell_execute'] : input.toolNames?.length ? [...new Set(input.toolNames)] : rework?.toolNames;
+    mode.surface.toolScope === 'shell'
+      ? shellTools.length
+        ? shellTools
+        : ['powershell_execute']
+      : input.toolNames?.length
+        ? [...new Set(input.toolNames)]
+        : rework?.toolNames;
   return {
     ...(rework ? { reworkOfRunId: rework.id } : {}),
-    ...(harnessProfile ? { harnessProfile } : {}),
+    harnessProfile: mode.id === 'minimal' ? 'freehand' : 'guided',
+    agentMode: mode.id,
+    modeSnapshot: mode,
+    maxTurns: mode.budget.maxTurns,
+    ...(mode.id === 'full' ? { fullAccessAudit: fullAccessAudit(input, args.workspace, input.principalRole) } : {}),
     ...(toolNames?.length ? { toolNames } : {}),
     ...(input.origin ? { origin: input.origin } : {}),
     ...(input.instructions ? { instructions: input.instructions } : {}),
@@ -276,6 +323,29 @@ function persistCreate(
   });
 }
 
+/** 选择预设：请求 > 旧档位映射 > 返工原模式 > 会话默认 > standard；full 绝不隐式继承。 */
+function selectMode(session: Session, input: CreateRunInput, rework?: RunRecord): AgentMode {
+  const explicit = isAgentMode(input.agentMode) ? input.agentMode : input.harnessProfile ? modeFromLegacy(input.harnessProfile) : undefined;
+  if (explicit) return explicit;
+  if (rework?.agentMode) return rework.agentMode;
+  if (session.agentMode) return session.agentMode;
+  return modeFromLegacy(rework?.harnessProfile);
+}
+
+/** full 的确认清单；缺项直接拒绝，不创建 run。 */
+function guardFullAccess(host: Host, session: Session, input: CreateRunInput, mode: AgentMode): void {
+  if (mode !== 'full') return;
+  if (input.principalRole === 'readonly') throw new RunError(403, 'FULL_ACCESS_IDENTITY_RESTRICTED', '只读身份不能被完全访问覆盖');
+  if (input.confirmFullAccess !== true || input.acceptFullAccessRisk !== true)
+    throw new RunError(400, 'FULL_ACCESS_RISK_NOT_ACCEPTED', '完全访问需要同时确认风险和承担责任');
+  if (session.mode === 'plan' && input.overrideReadOnly !== true)
+    throw new RunError(409, 'FULL_ACCESS_PLAN_CONFLICT', '完全访问与计划模式互斥；如确认退出计划模式，请显式 overrideReadOnly');
+  if (session.mode === 'plan' && input.overrideReadOnly === true) {
+    host.env.store.updateSession(session.id, { mode: 'normal', planPending: 0 });
+    session.mode = 'normal';
+  }
+}
+
 /** 任务创建（校验、指纹、幂等、预算/授权落库）——从 RunService 迁出的执行前置（ADR 0008） */
 export function createRun(host: Host, session: Session, input: CreateRunInput): RunRecord {
   const tenantId = session.tenantId ?? 'default';
@@ -287,13 +357,29 @@ export function createRun(host: Host, session: Session, input: CreateRunInput): 
   const provider = guardQuota(host, tenantId, session, input);
   const workspace = input.authorization?.workspace ?? input.frameworkChange?.workspace ?? session.workspace ?? host.env.workspace(tenantId);
   const rework = loadRework(host, input, tenantId, session, workspace);
+  const mode = resolveAgentMode(selectMode(session, input, rework));
+  guardFullAccess(host, session, input, mode.id);
   const materials = host.env.store.materials.validate(input.materials, tenantId, workspace, host.env.projectRoot ?? workspace);
   const permission = host.env.store.runs.permission(tenantId, workspace);
   if (input.frameworkChange && (permission.profile !== 'developer' || (input.principalRole && input.principalRole !== 'admin')))
     throw new RunError(403, 'DEVELOPER_AUTHORIZATION_REQUIRED', '框架修改需要用户开启开发者权限');
   const id = randomUUID();
   const now = Date.now();
-  const record = buildRecord({ host, session, input, tenantId, workspace, permission, provider, rework, materials, fingerprint, id, now });
+  const record = buildRecord({
+    host,
+    session,
+    input,
+    tenantId,
+    workspace,
+    permission,
+    provider,
+    rework,
+    materials,
+    fingerprint,
+    mode,
+    id,
+    now,
+  });
   const history = buildHistory(host, session, input, record, materials);
   const event = persistCreate(host, session, input, record, materials, history);
   host.publish(event);

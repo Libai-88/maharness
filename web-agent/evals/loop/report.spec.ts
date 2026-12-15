@@ -62,6 +62,7 @@ function sample(target: EvalTarget, overrides: Partial<Sample> = {}): Sample {
     costUsd: 0.01,
     tokensIn: 10,
     tokensOut: 5,
+    firstTurnTokens: 15,
     forcedFinal: false,
     ...overrides,
   };
@@ -96,6 +97,8 @@ test('builds a comparable target matrix when every target has every round', () =
     ],
   );
   assert.equal(result.summary.byModel.length, 2);
+  assert.equal(result.summary.byTarget[0]?.avgFirstTurnTokens, 15);
+  assert.equal(result.agentMode, 'standard');
 });
 
 test('repeated replay exposes pass rate and call variance', () => {

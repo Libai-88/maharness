@@ -16,6 +16,10 @@ export { patchContent } from './patch';
 export type { CreateSpec } from './create';
 export type { Patch } from './patch';
 
+export function normalizePartType<T extends string>(type: T, format: string): T {
+  return (format === 'docx' && type === 'section' ? 'paragraph' : type) as T;
+}
+
 export async function documentJob(job: Record<string, unknown>) {
   const bytes = job.bytes ? Buffer.from(job.bytes as Uint8Array) : Buffer.alloc(0);
   if (job.action === 'create') return createContent(job.spec as CreateSpec);

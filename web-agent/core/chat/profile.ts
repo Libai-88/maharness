@@ -5,7 +5,17 @@
  * 默认 guided 必须保持原行为；freehand 是显式实验档，用来对齐 Microsoft FreeHand
  * 「一个 shell、少提示、长任务」的模型面，不替代生产默认。
  */
-type ProfileRun = { harnessProfile?: 'guided' | 'freehand'; maxTurns?: number; runId?: string; messages?: { length: number } };
+import type { AgentMode, ResolvedAgentMode } from './mode-policy';
+import { modeOfRecord } from './mode-policy';
+
+type ProfileRun = {
+  harnessProfile?: 'guided' | 'freehand';
+  agentMode?: AgentMode;
+  modeSnapshot?: ResolvedAgentMode;
+  maxTurns?: number;
+  runId?: string;
+  messages?: { length: number };
+};
 type ConfigSource = { get<T>(key: string, fallback?: T): T };
 
 export type HarnessProfileId = 'guided' | 'freehand';
@@ -66,6 +76,9 @@ export function freehandSystemPrompt(shell = 'powershell_execute'): string {
   ].join('\n');
 }
 
+/** 极简模式与旧 freehand 共用同一段提示；保留新名字便于模式系统引用。 */
+export const minimalSystemPrompt = freehandSystemPrompt;
+
 /** 未知/缺省一律回落到 guided，避免配置拼写错误把生产切到实验档。 */
 export function resolveHarnessProfile(id?: string | null): HarnessProfile {
   return id === 'freehand' ? HARNESS_PROFILES.freehand : HARNESS_PROFILES.guided;
@@ -76,14 +89,15 @@ export function profileSettings(
   opts: ProfileRun,
   config: ConfigSource,
 ): { maxTurns: number; historyEdit: boolean; useCatalog: boolean; meterForce: boolean | undefined } {
-  const profile = resolveHarnessProfile(opts.harnessProfile);
+  const mode = modeOfRecord(opts);
   const configuredEdit = config.get<boolean>('agent.historyEdit');
-  const editMode = configuredEdit === true ? 'on' : configuredEdit === false ? 'off' : profile.historyEdit;
-  const historyEditAt = profile.historyEditAt ?? LAZY_HISTORY_EDIT_AT;
+  const editMode = configuredEdit === true ? 'on' : configuredEdit === false ? 'off' : mode.surface.historyEdit;
+  const historyEditAt = mode.surface.profile === 'minimal' ? 2 : LAZY_HISTORY_EDIT_AT;
+  const fallbackTurns = config.get<number>('agent.maxTurns');
   return {
-    maxTurns: opts.maxTurns ?? config.get<number>('agent.maxTurns') ?? profile.maxTurns,
+    maxTurns: opts.maxTurns ?? fallbackTurns ?? mode.budget.maxTurns,
     historyEdit: editMode === 'on' || (editMode === 'lazy' && (opts.messages?.length ?? 0) >= historyEditAt),
-    useCatalog: Boolean(opts.runId) && profile.toolCatalog !== 'none',
-    meterForce: profile.meter ? true : undefined,
+    useCatalog: Boolean(opts.runId) && mode.surface.toolCatalog !== 'none',
+    meterForce: mode.surface.meter ? true : undefined,
   };
 }

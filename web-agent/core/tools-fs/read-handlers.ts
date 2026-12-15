@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
-import { isDeniedReadPath, matchesGlob, readTextSmart, resolveInSandbox } from './sdk';
+import { isReadDeniedFor, matchesGlob, readTextSmart, resolveToolPath } from './sdk';
 import type { ToolContext, ToolResult } from '../../kernel/plugin-api';
 import { buildReadResult, readResult } from './read-result';
 import { grepFiles, directoryFingerprint, fileFingerprint, sliceLines, treeFingerprint } from './fssearch';
@@ -8,8 +8,8 @@ import { DEFAULT_READ_LINES, MAX_READ_CHARS, TOOLS_FS_CACHE_VER, cachedRead, fil
 import { searchWithRipgrep } from './ripgrep';
 
 export async function listDirHandler(args: { path?: string }, tctx: ToolContext, projectRoot: string): Promise<ToolResult> {
-  const dir = resolveInSandbox(tctx.sandboxRoot, args.path ?? '.');
-  if (isDeniedReadPath(dir, tctx.sandboxRoot, projectRoot))
+  const dir = resolveToolPath(tctx, args.path ?? '.');
+  if (isReadDeniedFor(tctx, dir, tctx.sandboxRoot, projectRoot))
     return { ok: false, error: '该目录不可读取', failure: { code: 'TOOL_PERMISSION', retryable: false, outcome: 'not_started' } };
   if (!existsSync(dir)) return { ok: false, error: `目录不存在: ${relative(tctx.sandboxRoot, dir) || '.'}` };
   const st = statSync(dir);
@@ -25,7 +25,7 @@ export async function listDirHandler(args: { path?: string }, tctx: ToolContext,
     key,
     () => {
       return readdirSync(dir, { withFileTypes: true })
-        .filter((e) => !isDeniedReadPath(resolve(dir, e.name), tctx.sandboxRoot, projectRoot))
+        .filter((e) => !isReadDeniedFor(tctx, resolve(dir, e.name), tctx.sandboxRoot, projectRoot))
         .map((e) => {
           const full = resolve(dir, e.name);
           let info: { type: string; size?: number; mtime?: number };
@@ -49,8 +49,8 @@ export async function readFileHandler(
   tctx: ToolContext,
   projectRoot: string,
 ): Promise<ToolResult> {
-  const file = resolveInSandbox(tctx.sandboxRoot, args.path ?? '');
-  if (isDeniedReadPath(file, tctx.sandboxRoot, projectRoot)) {
+  const file = resolveToolPath(tctx, args.path ?? '');
+  if (isReadDeniedFor(tctx, file, tctx.sandboxRoot, projectRoot)) {
     return { ok: false, error: `拒绝读取: ${relative(tctx.sandboxRoot, file)}（密钥与环境配置 .env、内部数据 data/ 不可读）` };
   }
   if (!existsSync(file)) return { ok: false, error: `文件不存在: ${relative(tctx.sandboxRoot, file)}` };
@@ -99,13 +99,13 @@ export async function globHandler(
 ): Promise<ToolResult> {
   const pattern = String(args.pattern ?? '').trim();
   if (!pattern) return { ok: false, error: 'pattern 不能为空' };
-  const rootAbs = resolveInSandbox(tctx.sandboxRoot, args.path ?? '.');
-  if (isDeniedReadPath(rootAbs, tctx.sandboxRoot, projectRoot))
+  const rootAbs = resolveToolPath(tctx, args.path ?? '.');
+  if (isReadDeniedFor(tctx, rootAbs, tctx.sandboxRoot, projectRoot))
     return { ok: false, error: '该目录不可读取', failure: { code: 'TOOL_PERMISSION', retryable: false, outcome: 'not_started' } };
   if (!existsSync(rootAbs)) return { ok: false, error: `目录不存在: ${relative(tctx.sandboxRoot, rootAbs) || '.'}` };
   const limit = Math.min(500, Math.max(1, Math.floor(Number(args.limit) || 200)));
   const snapshot = treeFingerprint(rootAbs, {
-    accept: (rel) => !isDeniedReadPath(resolve(rootAbs, rel), tctx.sandboxRoot, projectRoot) && matchesGlob(rel, pattern),
+    accept: (rel) => !isReadDeniedFor(tctx, resolve(rootAbs, rel), tctx.sandboxRoot, projectRoot) && matchesGlob(rel, pattern),
     maxFiles: 20_000,
     maxMs: 8_000,
   });
@@ -200,10 +200,10 @@ export async function grepHandler(
 ): Promise<ToolResult> {
   const pattern = String(args.pattern ?? '');
   if (!pattern) return { ok: false, error: 'pattern 不能为空' };
-  const rootAbs = resolveInSandbox(tctx.sandboxRoot, args.path ?? '.');
-  if (isDeniedReadPath(rootAbs, tctx.sandboxRoot, projectRoot))
+  const rootAbs = resolveToolPath(tctx, args.path ?? '.');
+  if (isReadDeniedFor(tctx, rootAbs, tctx.sandboxRoot, projectRoot))
     return { ok: false, error: '该目录不可读取', failure: { code: 'TOOL_PERMISSION', retryable: false, outcome: 'not_started' } };
-  const accept = (rel: string) => !isDeniedReadPath(resolve(rootAbs, rel), tctx.sandboxRoot, projectRoot);
+  const accept = (rel: string) => !isReadDeniedFor(tctx, resolve(rootAbs, rel), tctx.sandboxRoot, projectRoot);
   if (!existsSync(rootAbs)) return { ok: false, error: `目录不存在: ${relative(tctx.sandboxRoot, rootAbs) || '.'}` };
   const limit = Math.min(500, Math.max(1, Math.floor(Number(args.maxResults) || 200)));
   const ctxLines = Math.max(0, Math.min(5, Math.floor(Number(args.contextLines) || 0)));

@@ -2,11 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { PluginContext, ToolContext, ToolResult } from '../../kernel/plugin-api';
-import { isDeniedReadPath, isProtectedWritePath, resolveInSandbox } from '../../kernel/core-sdk/content';
+import { isDeniedReadPath, isProtectedWritePath } from '../../kernel/core-sdk/content';
+import { isUnrestricted, resolveToolPath } from '../tools-fs/sdk';
 import { ExecutionPool } from '../../kernel/core-sdk/runtime';
 import { documentService } from './service';
 import type { CreateSpec } from './formats';
-type Format = 'md' | 'docx' | 'pptx';
+import { normalizePartType } from './formats';
 export interface DraftPart {
   id: string;
   type: 'section' | 'paragraph' | 'table' | 'slide';
@@ -29,7 +30,7 @@ interface State {
   draftId: string;
   runId: string;
   tenant: string;
-  format: Format;
+  format: 'md' | 'docx' | 'pptx';
   name: string;
   title?: string;
   sources: Source[];
@@ -72,8 +73,8 @@ const safeVersion = (value: string) => {
   return value;
 };
 function directory(ctx: ToolContext, runId: string, draftId: string) {
-  const path = resolveInSandbox(ctx.sandboxRoot, join('outputs', safeId(runId), '.drafts', safeId(draftId)));
-  if (isProtectedWritePath(path, ctx.sandboxRoot)) throw new Error('拒绝访问受保护路径');
+  const path = resolveToolPath(ctx, join('outputs', safeId(runId), '.drafts', safeId(draftId)));
+  if (!isUnrestricted(ctx) && isProtectedWritePath(path, ctx.sandboxRoot)) throw new Error('拒绝访问受保护路径');
   return path;
 }
 async function jsonFile(path: string) {
@@ -103,14 +104,13 @@ async function load(
 async function checkSources(sources: Source[], ctx: ToolContext, projectRoot: string) {
   if (sources.length > 10) throw new Error('最多 10 个来源');
   for (const source of sources) {
-    const file = resolveInSandbox(ctx.sandboxRoot, source.path);
+    const file = resolveToolPath(ctx, source.path);
     if (isDeniedReadPath(file, ctx.sandboxRoot, projectRoot)) throw new Error('拒绝读取受保护来源');
     if ((await stat(file)).size > MAX_STATE) throw new Error('来源超过 20 MB');
     if (digest(await readFile(file)) !== source.version) throw new Error('FILE_VERSION_CONFLICT：来源已变化，请重新读取，旧草稿保留');
   }
 }
-const normalizePartType = (type: DraftPart['type'], format: Format) => (format === 'docx' && type === 'section' ? 'paragraph' : type);
-function validatePart(part: DraftPart, format: Format) {
+function validatePart(part: DraftPart, format: 'md' | 'docx' | 'pptx') {
   safeId(part.id);
   part.type = normalizePartType(part.type, format);
   if (
@@ -258,7 +258,7 @@ export function registerDraftTools(plugin: PluginContext, publish: Publish) {
     },
     ['format'],
     true,
-    async (args: { format: Format; name?: string; title?: string; sources?: Source[]; fromDraft?: Ref }, ctx) => {
+    async (args: { format: 'md' | 'docx' | 'pptx'; name?: string; title?: string; sources?: Source[]; fromDraft?: Ref }, ctx) => {
       if (!ctx.runId || !['md', 'docx', 'pptx'].includes(args.format)) throw new Error('草稿需要托管任务及受支持格式');
       const parent = args.fromDraft
         ? (await load(ctx, args.fromDraft.draftId, args.fromDraft.runId, args.fromDraft.version)).state
@@ -350,7 +350,7 @@ export function registerDraftTools(plugin: PluginContext, publish: Publish) {
         const artifact = saved.artifact;
         if (!artifact) throw new Error('DRAFT_SNAPSHOT_CHANGED：已保存快照缺失或变化，请核对文件');
         const file = artifact.data as { path: string; version: string } | undefined;
-        if (!file || digest(await readFile(resolveInSandbox(ctx.sandboxRoot, file.path))) !== file.version)
+        if (!file || digest(await readFile(resolveToolPath(ctx, file.path))) !== file.version)
           throw new Error('DRAFT_SNAPSHOT_CHANGED：已保存快照缺失或变化，请核对文件');
         return { ...artifact, data: { ...(artifact.data as object), ...summary(saved) } };
       }
@@ -390,7 +390,7 @@ export function registerDraftTools(plugin: PluginContext, publish: Publish) {
         await atomic(opPath, receiptData, ctx);
         await atomic(join(dir, 'HEAD'), next.version, ctx);
       } catch (error) {
-        await unlink(resolveInSandbox(ctx.sandboxRoot, (artifact.data as { path: string }).path)).catch(() => undefined);
+        await unlink(resolveToolPath(ctx, (artifact.data as { path: string }).path)).catch(() => undefined);
         await unlink(opPath).catch(() => undefined);
         await unlink(join(dir, `${next.version}.json`)).catch(() => undefined);
         throw error;

@@ -26,6 +26,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Questionnaire } from '@shadcn/react/questionnaire';
 import { cn } from '@/lib/utils';
+import { AgentModeControl } from './AgentModeControl';
 
 const EMOJI = ['😊', '😂', '🥳', '👍', '🙏', '🤝', '🎉', '🔥', '💪', '🤔', '😴', '✅', '❤️', '🐑', '✨', '📌', '☕', '🌙', '👋', '🫡'];
 
@@ -151,7 +152,6 @@ export default function ChatComposer({
           </div>
         </ScrollArea>
       )}
-
       {composer.quote && (
         <Alert data-testid="quote-bar">
           <IconReturn />
@@ -164,7 +164,6 @@ export default function ChatComposer({
           </AlertAction>
         </Alert>
       )}
-
       <div className="min-w-0">
         <Popover open={commandsVisible} onOpenChange={composer.setCmdOpen}>
           <PopoverAnchor asChild>
@@ -205,6 +204,7 @@ export default function ChatComposer({
                 />
                 <InputGroupAddon align="block-end" className="justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
+                    <AgentModeControl />
                     <Popover open={modelOpen} onOpenChange={setModelOpen}>
                       <PopoverTrigger asChild>
                         <Button

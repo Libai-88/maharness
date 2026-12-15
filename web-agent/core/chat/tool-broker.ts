@@ -39,6 +39,31 @@ const pendingApproval = (
   approvalSource: input.options.approvalSource,
 });
 
+/** 完全访问跳过 harness 审批门；其余模式保留只读/策略/钩子三道拦截。 */
+function applyApprovalGuards(
+  gate: { needsApproval: boolean; reason: string },
+  hook: AgentHookCtx,
+  tool: ToolDef,
+  actual: unknown,
+  context: ToolContext,
+): void {
+  if (context.authorization?.approval === 'unrestricted') {
+    hook.blocked = false;
+    return;
+  }
+  const sideEffect = effectiveToolSideEffect(tool, actual);
+  if (context.authorization?.readOnly && !tool.delegates && !['none', 'read'].includes(sideEffect)) {
+    gate.needsApproval = true;
+    gate.reason = '当前任务的写入需要用户批准';
+    hook.policyApproved = false;
+  }
+  if (hook.forceApproval) {
+    gate.needsApproval = true;
+    gate.reason = hook.forceApprovalReason ?? '策略要求审批';
+    hook.policyApproved = false;
+  }
+}
+
 /** Nested calls retain the caller's permission ceiling and the host's approval/journal path. */
 export function createToolBroker(input: BrokerOptions, depth = 0): NonNullable<ToolContext['invoke']> {
   let sequence = 0;
@@ -69,17 +94,7 @@ export function createToolBroker(input: BrokerOptions, depth = 0): NonNullable<T
       };
       context.invoke = createToolBroker({ ...input, caller: tool, context, key }, depth + 1);
       const gate = input.assess(tool, actual, context);
-      const sideEffect = effectiveToolSideEffect(tool, actual);
-      if (context.authorization?.readOnly && !tool.delegates && !['none', 'read'].includes(sideEffect)) {
-        gate.needsApproval = true;
-        gate.reason = '当前任务的写入需要用户批准';
-        hook.policyApproved = false;
-      }
-      if (hook.forceApproval) {
-        gate.needsApproval = true;
-        gate.reason = hook.forceApprovalReason ?? '策略要求审批';
-        hook.policyApproved = false;
-      }
+      applyApprovalGuards(gate, hook, tool, actual, context);
       const effectKey = shouldJournalToolEffect(tool, actual) ? key : undefined;
       const executor = new ToolExecutor({
         tool,

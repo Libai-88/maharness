@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { extname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Plugin, ToolContext } from '../../kernel/plugin-api';
-import { isDeniedReadPath, resolveInSandbox } from '../../kernel/core-sdk/content';
+import { isReadDeniedFor, resolveToolPath } from '../tools-fs/sdk';
 import { buildProcessEnv } from '../../kernel/core-sdk/plugins';
 import { registerDocumentTools } from './tools';
 import { documentService } from './service';
@@ -183,8 +183,8 @@ export default {
           if (format !== '.pdf' && format !== '.docx') {
             return { ok: false, error: '当前文档插件仅支持 PDF / DOCX；文本文件请用 read_file' };
           }
-          const file = resolveInSandbox(tctx.sandboxRoot, raw);
-          if (isDeniedReadPath(file, tctx.sandboxRoot, ctx.paths?.root ?? tctx.sandboxRoot)) {
+          const file = resolveToolPath(tctx, raw);
+          if (isReadDeniedFor(tctx, file, tctx.sandboxRoot, ctx.paths?.root ?? tctx.sandboxRoot)) {
             return { ok: false, error: `拒绝读取: ${raw}（密钥与环境配置 .env、内部数据 data/ 不可读）` };
           }
           const info = await stat(file).catch(() => null);
@@ -268,8 +268,8 @@ export default {
         async handler(args: { path?: string; maxChars?: number }, tctx: ToolContext) {
           const cfg = ctx.config.get<OcrConfig>('document.ocr', {});
           if (!cfg.command) return { ok: false, error: 'OCR 未配置：请在 config.json 设置 document.ocr.command（如 tesseract）' };
-          const file = resolveInSandbox(tctx.sandboxRoot, String(args.path ?? ''));
-          if (isDeniedReadPath(file, tctx.sandboxRoot, ctx.paths?.root ?? tctx.sandboxRoot))
+          const file = resolveToolPath(tctx, String(args.path ?? ''));
+          if (isReadDeniedFor(tctx, file, tctx.sandboxRoot, ctx.paths?.root ?? tctx.sandboxRoot))
             return { ok: false, error: '拒绝读取受保护路径' };
           const ext = extname(file).toLowerCase();
           if (!OCR_EXTS.has(ext)) return { ok: false, error: `不支持的图片格式: ${ext || '(无扩展名)'}` };
@@ -348,8 +348,8 @@ export default {
           const cfg = ctx.config.get<OcrConfig>('document.ocr', {});
           if (!cfg.pdfCommand) return { ok: false, error: '扫描版 PDF OCR 未配置：请设置 document.ocr.pdfCommand（PDF→图片渲染命令）' };
           if (!cfg.command) return { ok: false, error: 'OCR 未配置：请设置 document.ocr.command' };
-          const file = resolveInSandbox(tctx.sandboxRoot, String(args.path ?? ''));
-          if (isDeniedReadPath(file, tctx.sandboxRoot, ctx.paths?.root ?? tctx.sandboxRoot))
+          const file = resolveToolPath(tctx, String(args.path ?? ''));
+          if (isReadDeniedFor(tctx, file, tctx.sandboxRoot, ctx.paths?.root ?? tctx.sandboxRoot))
             return { ok: false, error: '拒绝读取受保护路径' };
           if (extname(file).toLowerCase() !== '.pdf') return { ok: false, error: 'ocr_pdf 只接受 .pdf 文件' };
           const info = await stat(file).catch(() => null);

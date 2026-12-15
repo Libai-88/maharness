@@ -195,6 +195,10 @@ function applySessionColumns(db: Database.Database): void {
   if (!sCols.some((c) => c.name === 'provider')) {
     db.exec("ALTER TABLE sessions ADD COLUMN provider TEXT NOT NULL DEFAULT ''");
   }
+  // 迁移：sessions.agent_mode 列（极简 / 标准 / 完全访问；缺省标准）
+  if (!sCols.some((c) => c.name === 'agent_mode')) {
+    db.exec("ALTER TABLE sessions ADD COLUMN agent_mode TEXT NOT NULL DEFAULT 'standard'");
+  }
   if (!sCols.some((c) => c.name === 'tenant_id')) {
     db.exec("ALTER TABLE sessions ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'default'");
   }

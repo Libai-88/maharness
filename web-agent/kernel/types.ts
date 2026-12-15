@@ -4,9 +4,7 @@
  */
 import type { TokenizerAdapter } from './tokens';
 import type { SecretBox } from './secret-box';
-
 // ============ 事件 ============
-
 export interface Event<T = unknown> {
   type: string; // 域.对象.动作，如 agent.turn.started
   traceId?: string; // 关联执行轨迹
@@ -15,11 +13,8 @@ export interface Event<T = unknown> {
   /** waterfall 派发时由 EventBus 注入；普通事件不存在。 */
   next?: (data?: unknown) => unknown;
 }
-
 export type EventListener = (e: Event) => unknown | Promise<unknown>;
-
 // ============ 插件 ============
-
 export interface PluginManifest {
   /** v3 is the authoring contract. v2 remains accepted through the loader adapter. */
   apiVersion: 2 | 3;
@@ -561,6 +556,7 @@ export interface ToolDef {
   invokesTools?: boolean;
   version: string;
   permissions: ToolPermission[];
+  group?: 'read' | 'write' | 'shell' | 'network' | 'delegate' | 'admin';
   delegates?: boolean;
   name: string;
   description: string; // 给 LLM 看的能力说明
@@ -991,9 +987,7 @@ export interface CacheStats {
   l3RealMissTokens: number;
   savedCost: number;
 }
-
 // ============ 会话/消息（数据模型） ============
-
 export interface Session {
   workspace?: string;
   /** 稳定的工作区/项目身份；workspace 是兼容的绝对路径（团队租户为其 .tenants 子目录） */
@@ -1005,6 +999,8 @@ export interface Session {
   model: string;
   provider: string;
   mode: string; // normal / plan / goal：会话级 Agent 模式
+  /** 用户可见的 Agent 预设；缺省 standard。与 mode（计划/目标）正交。 */
+  agentMode?: 'minimal' | 'standard' | 'full';
   planPending: number; // 计划模式进度：0 未提出 / 1 待确认 / 2 已确认
   /** 当前接管角色（handoff）：空 = 主代理（默认）；有值 = 该角色接管会话 */
   role?: string;

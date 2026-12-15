@@ -8,9 +8,9 @@ import { existsSync, readdirSync, readFileSync, statSync, type Dirent } from 'no
 import { dirname, extname, join, relative, sep } from 'node:path';
 import type { Plugin, ToolContext } from '../../kernel/plugin-api';
 import { isDeniedReadPath, resolveInSandbox } from '../../kernel/core-sdk/content';
+import { isUnrestricted, resolveToolPath } from '../tools-fs/sdk';
 import { LspClient, pickLspServer, type LspServerConfig } from './lsp';
 import { extractSymbolsWithTreeSitter, treeSitterSupported } from './treesitter';
-
 const CODE_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.py', '.go', '.rs', '.java', '.cs', '.cpp', '.c', '.h']);
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'data', '.dsh', 'vendor', 'coverage', '__pycache__']);
 const MAX_FILES = 400;
@@ -123,7 +123,7 @@ function walk(root: string, dir: string, files: string[], limit: number): void {
 }
 
 function repoFiles(tctx: ToolContext, input?: string): { root: string; files: string[] } {
-  const root = resolveInSandbox(tctx.sandboxRoot, input ?? '.');
+  const root = resolveToolPath(tctx, input ?? '.');
   const files: string[] = [];
   walk(root, root, files, MAX_FILES);
   return { root, files: files.slice(0, MAX_FILES) };
@@ -450,9 +450,9 @@ export default {
     });
 
     const lspTarget = (tctx: ToolContext, input?: string, server?: string) => {
-      const file = resolveInSandbox(tctx.sandboxRoot, String(input ?? ''));
+      const file = resolveToolPath(tctx, String(input ?? ''));
       if (!existsSync(file)) return { error: `文件不存在: ${input}` };
-      if (isDeniedReadPath(file, tctx.sandboxRoot)) return { error: '拒绝读取受保护路径' };
+      if (isDeniedReadPath(file, tctx.sandboxRoot) && !isUnrestricted(tctx)) return { error: '拒绝读取受保护路径' };
       const picked = lspClientFor(file, tctx, server);
       if (!picked) return { error: '没有匹配的 language server；请在 config.json 配置 codeIntel.lsp' };
       return { file, ...picked };

@@ -156,8 +156,10 @@ function resolveGate(
 ): { gate: ReturnType<typeof assessToolApproval>; policyAllowed?: boolean } {
   const { opts, traceId, turn } = input;
   const gate = assessToolApproval(ready.tool, ready.toolArgs, tctx);
+  const unrestricted = opts.authorization?.approval === 'unrestricted';
   let policyAllowed = ready.policyApproved;
   if (
+    !unrestricted &&
     opts.authorization?.readOnly &&
     !ready.tool.delegates &&
     ready.effectiveSideEffect !== 'none' &&
@@ -167,7 +169,7 @@ function resolveGate(
     gate.reason = '当前任务的写入和外部变更需要用户批准';
     policyAllowed = false;
   }
-  if (ready.forceApproval && !tctx.approved) {
+  if (!unrestricted && ready.forceApproval && !tctx.approved) {
     gate.needsApproval = true;
     gate.reason = ready.forceApprovalReason || gate.reason || `工具 ${ready.tool.name} 需要用户审批`;
   }

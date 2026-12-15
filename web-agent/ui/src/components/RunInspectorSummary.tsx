@@ -19,7 +19,24 @@ const metric = (label: string, value: string) => (
 const usageNote = (status: RunInfo['usageStatus']): string =>
   status === 'unknown' ? '（用量不完整）' : status === 'estimated' ? '（估算）' : '';
 
-const harnessLabel = (profile: RunInfo['harnessProfile']): string => (profile === 'freehand' ? 'Freehand 档' : 'Guided 档');
+const harnessLabel = (run: Pick<RunInfo, 'agentMode' | 'harnessProfile'>): string => {
+  if (run.agentMode === 'full') return '完全访问';
+  if (run.agentMode === 'minimal') return '极简';
+  if (run.agentMode === 'standard') return '标准';
+  return run.harnessProfile === 'freehand' ? '极简（旧 Freehand）' : '标准（旧 Guided）';
+};
+
+const modeBadgeVariant = (run: Pick<RunInfo, 'agentMode'>) => (run.agentMode === 'full' ? 'destructive' : 'outline');
+
+function FullBoundariesNote({ run }: { run: Pick<RunInfo, 'agentMode'> }) {
+  if (run.agentMode !== 'full') return null;
+  return (
+    <p className="mt-1 break-words text-xs text-destructive">
+      已关闭 harness 边界：审批、只读、工作区沙箱、密钥/授权配置保护、发布保护、插件开发限制、子代理只读限制。OS 账号权限、文件 ACL、
+      租户隔离与远端鉴权仍生效。
+    </p>
+  );
+}
 
 const permissionLabel = (profile: RunInfo['authorization']['profile'], readOnly: boolean): string =>
   `权限：${profile === 'developer' ? '开发者' : '标准'}${readOnly ? '（只读）' : ''}`;
@@ -47,7 +64,7 @@ export default function RunInspectorSummary({ run, summary }: { run: RunInfo; su
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-medium">运行检查器</h2>
         <Badge variant="outline">{runLabels[run.status]}</Badge>
-        <Badge variant="outline">{harnessLabel(run.harnessProfile)}</Badge>
+        <Badge variant={modeBadgeVariant(run)}>{harnessLabel(run)}</Badge>
         <Badge variant={tone}>{summary.verdict}</Badge>
         {summary.claimedOnly && <Badge variant="destructive">未机器验收</Badge>}
         <span className="text-xs text-muted-foreground">
@@ -61,6 +78,7 @@ export default function RunInspectorSummary({ run, summary }: { run: RunInfo; su
         {run.budgetUsd === undefined ? '未设置' : `$${run.budgetUsd}`} · 截止时间：
         {run.deadlineAt === undefined ? '未设置' : new Date(run.deadlineAt).toLocaleString()}
       </p>
+      <FullBoundariesNote run={run} />
       <ResolutionLine summary={summary} />
       <dl className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
         {metric(

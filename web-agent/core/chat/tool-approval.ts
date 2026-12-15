@@ -2,6 +2,8 @@ import type { ToolContext, ToolDef } from '../../kernel/plugin-api';
 
 /** Approval assessment is shared by model calls and composite/leaf execution. */
 export function assessToolApproval(tool: ToolDef, args: unknown, context: ToolContext): { needsApproval: boolean; reason: string } {
+  // 完全访问只关闭 harness 审批；平台边界仍由工具自身/运行时校验。
+  if (context.authorization?.approval === 'unrestricted') return { needsApproval: false, reason: '' };
   if (tool.assessApproval) {
     try {
       const result = tool.assessApproval(args, context);

@@ -24,6 +24,8 @@ export interface Session {
   provider: string;
   /** normal / plan / goal：会话级 Agent 模式 */
   mode: string;
+  /** minimal / standard / full：用户可见的 Agent 预设；缺省 standard */
+  agentMode?: 'minimal' | 'standard' | 'full';
   /** 计划模式进度：0 未提出 / 1 待确认 / 2 已确认 */
   planPending: number;
   /** 当前接管角色（handoff）：空 = 主代理 */

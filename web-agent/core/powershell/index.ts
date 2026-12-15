@@ -12,6 +12,7 @@ import type { Plugin, ToolContext, ToolSideEffect } from '../../kernel/plugin-ap
 import { adminToolDenied } from '../../kernel/core-sdk/tools';
 import { stripTerminalControls } from '../terminal-controls';
 import { commandFailureOutcome, normalizeTimeoutFor } from './timeout';
+import { handlerNeedsApproval } from './approval';
 /** 只读可执行程序 / cmdlet 别名（首 token 命中且**参数不含可执行构造**才免审批）。
  *
  * A1 修复要点：白名单从「够用就行」扩到「覆盖常用只读管道」，是因为新的判定规则要求
@@ -592,6 +593,7 @@ export default {
       tool: {
         version: '2.0.0',
         permissions: ['process'],
+        group: 'shell',
         name: 'powershell_execute',
         risk: 'high',
         costHint: 'medium',
@@ -635,11 +637,9 @@ export default {
 
           const { needsApproval, reason } = assessCommand(command);
           const readOnly = !needsApproval;
-          // A8 纵深防御（与 delete_file 的 handler 侧二次校验对齐）：执行器审批门是主防线，
-          // 但「策略放行 / 已批准」之外若有任何路径绕过门直接调 handler（未来的新调用面、
-          // 插件互调），高危命令也不该落下去。注意 policyApproved 是用户写的 allow 规则，
-          // 属合法授权，不能当绕过处理（否则规则形同废掉）。
-          if (needsApproval && !tctx.approved && !tctx.policyApproved) {
+          // A8 纵深防御：执行器审批门是主防线；这里兜住绕过门直接调 handler 的路径。
+          // policyApproved 是用户 allow 规则，属合法授权，不能当绕过处理。
+          if (handlerNeedsApproval(tctx, needsApproval)) {
             return {
               ok: false,
               needsApproval: true,

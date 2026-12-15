@@ -16,6 +16,7 @@ import 'dotenv/config';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isAgentMode, modeFromLegacy, type AgentMode } from '../core/chat/mode-policy';
 import { TASKS } from '../evals/tasks';
 import { runCase, type LoopConfig, type Sample } from '../evals/loop/harness';
 import { buildReport, writeSummary, type Report } from '../evals/loop/report';
@@ -51,14 +52,24 @@ const requestTimeoutMs = Math.max(15_000, Number(process.env.EVAL_REQUEST_TIMEOU
 const meter = (arg('--meter') ?? process.env.EVAL_METER ?? 'off').toLowerCase() === 'on';
 const historyEditRaw = arg('--history-edit') ?? process.env.EVAL_HISTORY_EDIT;
 const historyEdit = historyEditRaw?.toLowerCase() === 'on';
-const profileArg = (arg('--profile') ?? process.env.EVAL_PROFILE ?? 'guided').toLowerCase();
-if (profileArg !== 'guided' && profileArg !== 'freehand') {
+/** 三档模式；--profile 保留一版兼容，freehand→minimal、guided→standard。 */
+const modeArg = (arg('--mode') ?? process.env.EVAL_AGENT_MODE)?.toLowerCase();
+const profileArg = (arg('--profile') ?? process.env.EVAL_PROFILE)?.toLowerCase();
+if (modeArg && !isAgentMode(modeArg)) {
+  console.error('[eval:loop] --mode / EVAL_AGENT_MODE 只能是 minimal、standard 或 full。');
+  process.exit(2);
+}
+if (profileArg && profileArg !== 'guided' && profileArg !== 'freehand') {
   console.error('[eval:loop] --profile / EVAL_PROFILE 只能是 guided 或 freehand。');
   process.exit(2);
 }
-const profile = profileArg === 'freehand' ? 'freehand' : 'guided';
-const meterOn = meter || profile === 'freehand';
-const historyEditOn = historyEditRaw === undefined ? profile === 'freehand' : historyEdit;
+const agentMode: AgentMode = isAgentMode(modeArg) ? modeArg : modeFromLegacy(profileArg);
+if (modeArg && profileArg && modeFromLegacy(profileArg) !== agentMode) {
+  console.error('[eval:loop] --mode 与 --profile 指向不同模式，请只保留一个口径。');
+  process.exit(2);
+}
+const meterOn = agentMode === 'minimal' || agentMode === 'full' || meter;
+const historyEditOn = historyEditRaw === undefined ? agentMode !== 'standard' : historyEdit;
 const maxTurns = Number(arg('--max-turns') ?? process.env.EVAL_MAX_TURNS) || undefined;
 const targetsPath = arg('--targets') ?? process.env.EVAL_TARGETS;
 
@@ -103,7 +114,7 @@ const config: LoopConfig = {
   requestTimeoutMs,
   maxCalls,
   caseTimeoutMs,
-  profile,
+  agentMode,
   agentMeter: meterOn,
   agentHistoryEdit: historyEditRaw === undefined ? undefined : historyEdit,
   ...(maxTurns === undefined ? {} : { maxTurns }),
@@ -119,7 +130,7 @@ const build = (): Report =>
     caseTimeoutMs,
     startedAt,
     samples,
-    profile,
+    agentMode,
     meter: meterOn,
     historyEdit: historyEditOn,
   });

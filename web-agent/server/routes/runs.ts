@@ -27,6 +27,33 @@ function harnessProfile(value: unknown): 'guided' | 'freehand' | undefined {
   if (value !== 'guided' && value !== 'freehand') throw new RunError(400, 'INVALID_INPUT', '模型面档位只能是 guided 或 freehand');
   return value;
 }
+function agentMode(value: unknown): 'minimal' | 'standard' | 'full' | undefined {
+  if (value === undefined) return undefined;
+  if (value !== 'minimal' && value !== 'standard' && value !== 'full')
+    throw new RunError(400, 'INVALID_INPUT', 'Agent 模式只能是 minimal、standard 或 full');
+  return value;
+}
+function flag(value: unknown, label: string): boolean | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'boolean') throw new RunError(400, 'INVALID_INPUT', `${label} 必须是布尔值`);
+  return value;
+}
+
+function runModeInput(body: {
+  harnessProfile?: unknown;
+  agentMode?: unknown;
+  confirmFullAccess?: unknown;
+  acceptFullAccessRisk?: unknown;
+  overrideReadOnly?: unknown;
+}) {
+  return {
+    harnessProfile: harnessProfile(body.harnessProfile),
+    agentMode: agentMode(body.agentMode),
+    confirmFullAccess: flag(body.confirmFullAccess, '完全访问确认'),
+    acceptFullAccessRisk: flag(body.acceptFullAccessRisk, '风险责任确认'),
+    overrideReadOnly: flag(body.overrideReadOnly, '退出计划模式确认'),
+  };
+}
 export function registerRunRoutes(app: Express, deps: RouteDeps, service: RunService): void {
   const changes = new FrameworkChanges(deps.kernel.rootDir);
   const wrap = (fn: (req: Request, res: Response) => unknown) => (req: Request, res: Response, next: NextFunction) => {
@@ -88,7 +115,7 @@ export function registerRunRoutes(app: Express, deps: RouteDeps, service: RunSer
         principalRole: (req as Request & { apiRole?: 'admin' | 'member' | 'readonly' }).apiRole,
         frameworkChange,
         projectId: body.projectId === undefined ? undefined : text(body.projectId, '项目'),
-        harnessProfile: harnessProfile(body.harnessProfile),
+        ...runModeInput(body),
       });
       res.status(202).json({ runId: record.id, run: record });
     }),

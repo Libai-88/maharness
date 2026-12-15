@@ -681,12 +681,12 @@ export class Store {
   getSession(id: string, tenantId?: string): Session | undefined {
     return this.sessionRepo.getSession(id, tenantId);
   }
-  createSession(model: string, provider = '', tenantId = 'default', workspace?: string, workspaceId?: string): Session {
-    return this.sessionRepo.createSession(model, provider, tenantId, workspace, workspaceId);
+  createSession(...args: [string, string?, string?, string?, string?, Session['agentMode']?]): Session {
+    return this.sessionRepo.createSession(...args);
   }
   updateSession(
     id: string,
-    patch: Partial<Pick<Session, 'title' | 'model' | 'provider' | 'mode' | 'planPending' | 'role' | 'archived' | 'pinned'>>,
+    patch: Partial<Pick<Session, 'title' | 'model' | 'provider' | 'mode' | 'agentMode' | 'planPending' | 'role' | 'archived' | 'pinned'>>,
   ): void {
     this.sessionRepo.updateSession(id, patch);
   }

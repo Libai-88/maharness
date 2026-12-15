@@ -1,7 +1,7 @@
 /**
  * server/routes/sessions.ts —— 会话 CRUD / 消息查询 / 批量删除
  */
-import type { Express } from 'express';
+import type { Express, Request, Response } from 'express';
 import { isHiddenMessage } from '../db';
 import { decodeMessageCursor } from '../message-cursor';
 import { decodeSessionCursor, encodeSessionCursor } from '../session-cursor';
@@ -122,49 +122,76 @@ function registerSessionMessageRoutes(app: Express, deps: RouteDeps): void {
   });
 }
 
+function createSessionRoute(req: Request, res: Response, deps: RouteDeps): void {
+  const model = String(req.body?.model ?? '');
+  const provider = String(req.body?.provider ?? '');
+  const tenantId = tenantIdOf(req);
+  const quotaError = sessionQuotaError(deps, tenantId);
+  if (quotaError) return void res.status(429).json({ error: quotaError });
+  const workspace = resolveSessionWorkspace(req.body?.workspaceId, deps, tenantId);
+  if (!workspace.ok) return void res.status(400).json({ error: workspace.error });
+  const agentMode = req.body?.agentMode;
+  if (agentMode !== undefined && !['minimal', 'standard', 'full'].includes(String(agentMode)))
+    return void res.status(400).json({ error: 'agentMode 仅支持 minimal / standard / full' });
+  res.json(deps.store.createSession(model, provider, tenantId, workspace.path, workspace.workspaceId, agentMode));
+}
+
+type SessionPatch = Parameters<RouteDeps['store']['updateSession']>[1];
+
+function sessionPatch(body: {
+  title?: unknown;
+  model?: unknown;
+  provider?: unknown;
+  mode?: unknown;
+  agentMode?: unknown;
+  role?: unknown;
+  archived?: unknown;
+  pinned?: unknown;
+}): SessionPatch {
+  return {
+    ...(typeof body.title === 'string' ? { title: body.title } : {}),
+    ...(typeof body.model === 'string' ? { model: body.model } : {}),
+    ...(typeof body.provider === 'string' ? { provider: body.provider } : {}),
+    ...(typeof body.mode === 'string' ? { mode: body.mode, planPending: body.mode === 'plan' ? 1 : 0 } : {}),
+    ...(typeof body.agentMode === 'string' ? { agentMode: body.agentMode as SessionPatch['agentMode'] } : {}),
+    ...(typeof body.role === 'string' ? { role: body.role } : {}),
+    ...(body.archived !== undefined ? { archived: body.archived ? 1 : 0 } : {}),
+    ...(body.pinned !== undefined ? { pinned: body.pinned ? 1 : 0 } : {}),
+  };
+}
+
+function patchSessionRoute(req: Request, res: Response, store: RouteDeps['store']): void {
+  const tenantId = tenantIdOf(req);
+  const session = store.getSession(String(req.params.id), tenantId);
+  if (!session) return void res.status(404).json({ error: '会话不存在' });
+  const body = req.body ?? {};
+  const { mode, agentMode, archived, pinned } = body;
+  if (mode !== undefined && !['normal', 'plan', 'goal'].includes(String(mode))) {
+    return void res.status(400).json({ error: 'mode 仅支持 normal / plan / goal' });
+  }
+  if (agentMode !== undefined && !['minimal', 'standard', 'full'].includes(String(agentMode))) {
+    return void res.status(400).json({ error: 'agentMode 仅支持 minimal / standard / full' });
+  }
+  for (const [k, v] of [
+    ['archived', archived],
+    ['pinned', pinned],
+  ] as const) {
+    if (v !== undefined && v !== 0 && v !== 1 && v !== false && v !== true) {
+      return void res.status(400).json({ error: `${k} 仅支持 0/1` });
+    }
+  }
+  store.updateSession(session.id, sessionPatch(body));
+  res.json(store.getSession(session.id, tenantId));
+}
+
 export function registerSessionRoutes(app: Express, deps: RouteDeps): void {
   const { store } = deps;
   registerSessionReadRoutes(app, deps);
   registerSessionMessageRoutes(app, deps);
 
-  app.post('/api/sessions', (req, res) => {
-    const model = String(req.body?.model ?? '');
-    const provider = String(req.body?.provider ?? '');
-    const tenantId = tenantIdOf(req);
-    const quotaError = sessionQuotaError(deps, tenantId);
-    if (quotaError) return res.status(429).json({ error: quotaError });
-    const workspace = resolveSessionWorkspace(req.body?.workspaceId, deps, tenantId);
-    if (!workspace.ok) return res.status(400).json({ error: workspace.error });
-    res.json(store.createSession(model, provider, tenantId, workspace.path, workspace.workspaceId));
-  });
+  app.post('/api/sessions', (req, res) => createSessionRoute(req, res, deps));
 
-  app.patch('/api/sessions/:id', (req, res) => {
-    const tenantId = tenantIdOf(req);
-    const session = store.getSession(req.params.id, tenantId);
-    if (!session) return res.status(404).json({ error: '会话不存在' });
-    const { title, model, provider, mode, role, archived, pinned } = req.body ?? {};
-    if (mode !== undefined && !['normal', 'plan', 'goal'].includes(String(mode))) {
-      return res.status(400).json({ error: 'mode 仅支持 normal / plan / goal' });
-    }
-    for (const [k, v] of [
-      ['archived', archived],
-      ['pinned', pinned],
-    ] as const) {
-      if (v !== undefined && v !== 0 && v !== 1 && v !== false && v !== true) {
-        return res.status(400).json({ error: `${k} 仅支持 0/1` });
-      }
-    }
-    store.updateSession(session.id, {
-      ...(typeof title === 'string' ? { title } : {}),
-      ...(typeof model === 'string' ? { model } : {}),
-      ...(typeof provider === 'string' ? { provider } : {}),
-      ...(typeof mode === 'string' ? { mode, planPending: mode === 'plan' ? 1 : 0 } : {}),
-      ...(typeof role === 'string' ? { role } : {}),
-      ...(archived !== undefined ? { archived: archived ? 1 : 0 } : {}),
-      ...(pinned !== undefined ? { pinned: pinned ? 1 : 0 } : {}),
-    });
-    res.json(store.getSession(session.id, tenantId));
-  });
+  app.patch('/api/sessions/:id', (req, res) => patchSessionRoute(req, res, store));
 
   app.delete('/api/sessions/:id', (req, res) => {
     const tenantId = tenantIdOf(req);

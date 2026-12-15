@@ -34,6 +34,13 @@ const base = `http://127.0.0.1:${port}`;
 let started: Awaited<ReturnType<typeof startServer>> | undefined;
 let sessionId = '';
 
+async function waitIdle(): Promise<void> {
+  for (let i = 0; i < 40; i++) {
+    if (!started?.store.runs.active('default', sessionId).some((run) => !run.parentId)) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 before(async () => {
   started = await startServer();
   started.store.upsertProvider({
@@ -106,6 +113,71 @@ test('非法档位在路由层拒绝', async () => {
     body: JSON.stringify({ message: 'x', harnessProfile: 'unbounded' }),
   });
   assert.equal(response.status, 400);
+});
+
+test('完全访问缺风险确认时拒绝创建', async () => {
+  const response = await fetch(`${base}/api/v2/sessions/${sessionId}/runs`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ message: '无确认 full', agentMode: 'full' }),
+  });
+  assert.equal(response.status, 400);
+  assert.equal(((await response.json()) as { code?: string }).code, 'FULL_ACCESS_RISK_NOT_ACCEPTED');
+});
+
+test('完全访问写入快照、审计与 unrestricted 授权', async () => {
+  await waitIdle();
+  const response = await fetch(`${base}/api/v2/sessions/${sessionId}/runs`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      message: '确认 full',
+      agentMode: 'full',
+      confirmFullAccess: true,
+      acceptFullAccessRisk: true,
+    }),
+  });
+  const raw = await response.text();
+  assert.equal(response.status, 202, raw);
+  const body = JSON.parse(raw) as {
+    runId: string;
+    run: {
+      agentMode?: string;
+      modeSnapshot?: { access?: { approval?: string } };
+      authorization?: { approval?: string };
+      fullAccessAudit?: { noticeVersion?: string };
+    };
+  };
+  assert.equal(body.run.agentMode, 'full');
+  assert.equal(body.run.modeSnapshot?.access?.approval, 'unrestricted');
+  assert.equal(body.run.authorization?.approval, 'unrestricted');
+  assert.ok(body.run.fullAccessAudit?.noticeVersion);
+});
+
+test('完全访问与计划模式冲突，显式 override 后退回 normal', async () => {
+  await waitIdle();
+  started!.store.updateSession(sessionId, { mode: 'plan', planPending: 1 });
+  const blocked = await fetch(`${base}/api/v2/sessions/${sessionId}/runs`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ message: 'plan full', agentMode: 'full', confirmFullAccess: true, acceptFullAccessRisk: true }),
+  });
+  assert.equal(blocked.status, 409);
+  assert.equal(((await blocked.json()) as { code?: string }).code, 'FULL_ACCESS_PLAN_CONFLICT');
+
+  const allowed = await fetch(`${base}/api/v2/sessions/${sessionId}/runs`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      message: 'plan full override',
+      agentMode: 'full',
+      confirmFullAccess: true,
+      acceptFullAccessRisk: true,
+      overrideReadOnly: true,
+    }),
+  });
+  assert.equal(allowed.status, 202);
+  assert.equal(started!.store.getSession(sessionId)?.mode, 'normal');
 });
 
 test('persona 按任务目标与首轮工具目录过滤', () => {

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { Kernel } from '../../kernel';
 import { AgentRunner } from '../../core/chat/agent';
 import { freehandSystemPrompt } from '../../core/chat/profile';
+import { modeOfRecord, resolveAgentMode, toolAllowedByMode, type AgentMode } from '../../core/chat/mode-policy';
 import { globalApprovalBoard } from '../../core/chat/approvals';
 import { createProvider } from '../../core/chat/provider';
 import { Store } from '../../server/db';
@@ -36,6 +37,8 @@ export type Sample = {
   costUsd: number;
   tokensIn: number;
   tokensOut: number;
+  /** 首轮模型调用的 input+output token；用来观察模式提示词的首屏成本。 */
+  firstTurnTokens?: number;
   forcedFinal: boolean;
   /** 哪几次调用里模型看到了环境状态（用于判断状态是否真的送到模型眼前）。 */
   notices?: number[];
@@ -49,8 +52,8 @@ export type LoopConfig = {
   requestTimeoutMs: number;
   maxCalls: number;
   caseTimeoutMs: number;
-  /** 模型面档位；默认 guided，保持既有评测口径。 */
-  profile?: 'guided' | 'freehand';
+  /** Agent 预设；默认 standard，保持既有评测口径。 */
+  agentMode?: AgentMode;
   /** 每轮 history 副本里追加运行时 meter；缺省跟随 profile。 */
   agentMeter?: boolean;
   /** 显式 true/false 覆盖 profile；缺省跟随 profile（freehand 为 lazy）。 */
@@ -96,7 +99,10 @@ function cappedProvider(base: ReturnType<typeof createProvider>, sample: Sample,
         sample.notices ??= [];
         sample.notices.push(call);
       }
-      yield* base.chat(messages, { ...options, temperature: 0, maxTokens: 4096 });
+      for await (const event of base.chat(messages, { ...options, temperature: 0, maxTokens: 4096 })) {
+        if (call === 1 && event.type === 'usage') sample.firstTurnTokens ??= event.input + event.output;
+        yield event;
+      }
     },
   };
 }
@@ -127,16 +133,19 @@ async function buildRig(
   task: TaskPack,
   callLimit: number,
 ): Promise<Rig> {
-  const profile = config.profile ?? 'guided';
-  const meter = config.agentMeter ?? profile === 'freehand';
+  const mode = resolveAgentMode(config.agentMode);
+  const meter = config.agentMeter ?? mode.surface.meter;
   const defaults = {
     sandboxRoot: workspace,
     ...(meter ? { 'agent.meter': true } : {}),
     ...(config.agentHistoryEdit === undefined ? {} : { 'agent.historyEdit': config.agentHistoryEdit }),
   };
   const kernel = new Kernel(config.root, defaults, { dataDir: join(dir, 'runtime'), userPluginsDir: join(dir, 'plugins') });
-  // freehand 只挂 shell：技能、文件原语、任务插件都不注入，保持「一个 shell」的模型面。
-  const plugins = profile === 'freehand' ? ['powershell'] : [...new Set(['skills', 'tools-fs', 'powershell', ...(task.plugins ?? [])])];
+  // 极简只挂 shell；标准/完全访问再注入 skills、文件原语与任务插件。
+  const shellOnly = mode.surface.toolScope === 'shell';
+  const plugins = shellOnly
+    ? ['powershell']
+    : [...new Set(['skills', 'tools-fs', 'powershell', ...(mode.surface.taskPlugins ? (task.plugins ?? []) : [])])];
   for (const plugin of plugins) {
     await kernel.plugins.register(join(config.root, 'core', plugin));
     await kernel.plugins.enable(plugin);
@@ -160,17 +169,20 @@ async function buildRig(
     workspace: () => workspace,
     projectRoot: config.root,
     provider: () => ({ id: target.provider, model: target.model }),
-    prepare: (): RunOptions => ({
-      provider,
-      model: target.model,
-      messages: [],
-      tools,
-      traceId: '',
-      harnessProfile: profile,
-      maxTurns: config.maxTurns ?? (profile === 'freehand' ? 200 : callLimit),
-      contextWindow: 60000,
-      systemPrompt: profile === 'freehand' ? freehandPrompt() : basePrompt(kernel),
-    }),
+    prepare: (record): RunOptions => {
+      const recordMode = modeOfRecord(record);
+      return {
+        provider,
+        model: target.model,
+        messages: [],
+        tools: tools.filter((tool) => toolAllowedByMode(recordMode, tool)),
+        traceId: '',
+        harnessProfile: recordMode.id === 'minimal' ? 'freehand' : 'guided',
+        maxTurns: config.maxTurns ?? recordMode.budget.maxTurns,
+        contextWindow: 60000,
+        systemPrompt: recordMode.surface.prompt === 'minimal' ? freehandPrompt() : basePrompt(kernel),
+      };
+    },
     runner: () => {
       const runner = new AgentRunner(kernel, kernel.bus);
       return {
@@ -281,7 +293,13 @@ export async function runCase(
   try {
     rig = await buildRig(workspace, dir, target, sample, config, task, callLimit);
     const session = rig.store.createSession(target.model, 'eval-loop');
-    const record = rig.service.create(session, { message: task.prompt, principalRole: 'admin', deadlineAt: Date.now() + timeoutMs });
+    const record = rig.service.create(session, {
+      message: task.prompt,
+      principalRole: 'admin',
+      agentMode: config.agentMode ?? 'standard',
+      ...(config.agentMode === 'full' ? { confirmFullAccess: true, acceptFullAccessRisk: true } : {}),
+      deadlineAt: Date.now() + timeoutMs,
+    });
     unsubscribe = rig.service.subscribe(record.id, (event) => {
       if (event.type === 'tool_start' && typeof event.data.name === 'string') sample.toolCalls.push(event.data.name);
     });

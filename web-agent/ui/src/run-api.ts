@@ -1,6 +1,6 @@
-import type { Material, MaterialRef } from './material-api';
+import type { MaterialRef } from './material-api';
 import { api, authHeaders, type ChatHandlers, type ErrorKind } from './api';
-import { readHarnessProfile, type HarnessProfile } from './harness-profile';
+import { fullAccessRiskAccepted, harnessProfileOf, readAgentMode, type AgentMode, type HarnessProfile } from './harness-profile';
 export type RunStatus = 'queued' | 'running' | 'waiting_approval' | 'stopping' | 'interrupted' | 'completed' | 'failed' | 'cancelled';
 export type RuleSource = 'runtime' | 'user' | 'project' | 'skill' | 'plugin' | 'example';
 export interface RuleDescriptor {
@@ -13,55 +13,8 @@ export interface RuleDescriptor {
   contentHash: string;
   active: boolean;
 }
-export interface RunInfo {
-  reworkOfRunId?: string;
-  supplements?: { queued: number; delivered: number };
-  materials?: Material[];
-  id: string;
-  sessionId: string;
-  parentId?: string;
-  objective: string;
-  status: RunStatus;
-  providerId: string;
-  model: string;
-  harnessProfile?: HarnessProfile;
-  cost: number;
-  tokensIn: number;
-  tokensOut: number;
-  budgetPolicy?: 'advisory' | 'enforce';
-  billingNotice?: string;
-  billingAcknowledgedAt?: number;
-  usageStatus?: 'reported' | 'estimated' | 'unknown';
-  eventCursor?: number;
-  budgetUsd?: number;
-  deadlineAt?: number;
-  answer?: string;
-  error?: string;
-  verification?: unknown;
-  createdAt: number;
-  updatedAt: number;
-  prunedAt?: number;
-  problem?: { code: string; stage: string; hint: string };
-  authorization: { workspace: string; profile: 'standard' | 'developer'; readOnly: boolean; revision: number };
-  capabilityResolution?: {
-    selected: string[];
-    tools: string[];
-    reason: string;
-    conflicts: {
-      capabilityId: string;
-      shadowedBy: string;
-      reason?: string;
-      candidates?: { pluginId: string; priority: number; version?: string }[];
-    }[];
-  };
-  ruleResolution?: {
-    schemaVersion: 1;
-    applied: RuleDescriptor[];
-    ignored: RuleDescriptor[];
-    conflicts: { left: string; right: string; reason: string; winner: string }[];
-  };
-  origin?: { kind: 'item'; itemId: string; revision: number } | { kind: 'automation'; automationId: string; occurrenceId: string };
-}
+export type { RunInfo } from './run-info';
+import type { RunInfo } from './run-info';
 export interface RunArtifact {
   id: string;
   runId: string;
@@ -176,8 +129,9 @@ export const runsApi = {
     frameworkChangeId?: string,
     materials?: MaterialRef[],
     reworkOfRunId?: string,
-    harnessProfile?: HarnessProfile,
+    agentMode?: AgentMode,
     requestKey?: string,
+    fullAccess?: { confirm: boolean; acceptRisk: boolean; overrideReadOnly?: boolean },
   ) =>
     api<{ runId: string; run: RunInfo }>(`/api/v2/sessions/${session}/runs`, {
       method: 'POST',
@@ -189,7 +143,11 @@ export const runsApi = {
         frameworkChangeId,
         materials,
         reworkOfRunId,
-        harnessProfile,
+        agentMode,
+        harnessProfile: agentMode ? harnessProfileOf(agentMode) : undefined,
+        confirmFullAccess: fullAccess?.confirm === true ? true : undefined,
+        acceptFullAccessRisk: fullAccess?.acceptRisk === true ? true : undefined,
+        overrideReadOnly: fullAccess?.overrideReadOnly === true ? true : undefined,
       }),
     }),
   supplement: (id: string, message: string) =>
@@ -371,14 +329,22 @@ export async function streamChat(
     frameworkChangeId?: string;
     materials?: MaterialRef[];
     reworkOfRunId?: string;
+    agentMode?: AgentMode;
+    /** 兼容旧调用方；agentMode 优先。 */
     harnessProfile?: HarnessProfile;
+    confirmFullAccess?: boolean;
+    acceptFullAccessRisk?: boolean;
+    overrideReadOnly?: boolean;
     requestKey?: string;
   },
   h: ChatHandlers,
   signal?: AbortSignal,
 ) {
   try {
-    const harnessProfile = body.reworkOfRunId ? undefined : (body.harnessProfile ?? readHarnessProfile());
+    const requestedMode =
+      body.agentMode ?? (body.harnessProfile === 'freehand' ? 'minimal' : body.harnessProfile === 'guided' ? 'standard' : undefined);
+    const agentMode = body.reworkOfRunId ? undefined : (requestedMode ?? readAgentMode());
+    const fullAccepted = agentMode === 'full' && fullAccessRiskAccepted();
     const record = body.resume
       ? await runsApi.resume((await runsApi.list(session)).find((run) => !run.parentId && run.status === 'interrupted')?.id ?? '')
       : (
@@ -390,8 +356,13 @@ export async function streamChat(
             body.frameworkChangeId,
             body.materials,
             body.reworkOfRunId,
-            harnessProfile,
+            agentMode,
             body.requestKey,
+            {
+              confirm: body.confirmFullAccess === true || fullAccepted,
+              acceptRisk: body.acceptFullAccessRisk === true || fullAccepted,
+              overrideReadOnly: body.overrideReadOnly === true || agentMode === 'full',
+            },
           )
         ).run;
     h.onRun?.(record);
