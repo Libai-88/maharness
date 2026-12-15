@@ -560,3 +560,42 @@
   - 普通对话：`deltas=1`、无 error、`assistant_done` 正文「链路正常」。
   - 工具循环：模型真实发起 `get_probe_value` 调用，`tool_start` 出现、handler 执行 1 次，模型复述桩数据 `PROBE-42`（工具返回的是测试桩，不代表任何真实世界事实；首版用 `get_weather` 桩数据被误读成真实天气，已更正）。
 - 结论：`agent.ts` 拆分后的决策→动作→观察链路、流式收尾与工具回填均未被破坏。
+
+## 第十一轮（2026-12-15）：模型阶段拆分、校验器拆分、类型清零
+
+### P1 `core/chat/agent.ts::callModelTurn` 489 行 / 复杂度 96 → 199 行 / 复杂度 19
+
+- 新增 7 个模块：`agent-model-stream.ts`（流式状态机）、`agent-model-attempt.ts`（单线路尝试与失败结算）、`agent-model-failure.ts`（阶段失败收尾）、`agent-model-settle.ts`（用量结算与截断续写）、`agent-model-budget.ts`（发送前预算压缩）、`agent-provider-outcome.ts`（熔断/健康/failover）、`agent-model-plan.ts`（工具计划与发送历史）。
+- `agent.ts` 1,172 → 868 行；`run` 363 行 / 复杂度 50；`callModelTurn` 199 行 / 复杂度 19；新增函数均 ≤60 行、复杂度 ≤15。
+- 回归定位：拆分后 `retry-policy.spec.ts` 4 条失败（重试 1 次即停、401 不 failover）。根因是 `settleAttemptError` 解构 `AttemptInput` 时漏了 `attempts`，`trace.startStep` 读到未定义变量抛错，被外层当成最终失败。补回 `attempts` 后 27/27 通过，chat 全量 168/168。
+- 提交 `cae938b`；基线条目 `core/chat/agent.ts` 收紧为 868 / 363 / 50 / 7。
+
+### P2 `kernel/validate.ts::check` 136 行 / 复杂度 89 → 规则拆分
+
+- 拆为 `check`（编排）、`checkScalarRules`（const/enum）、`checkCombinators` + `applyCombinator`（allOf/anyOf/oneOf）、`declaredTypeIssue`（type fail-closed）、`branchFor`（分支选择）、`checkObject` / `checkObjectShape` / `applyPatternProperties`、`checkArray`、`checkString`、`checkNumber`。
+- 保持原有短路语义与报错文案；文件仍为 219 行，`kernel.lines` 未增；`check` 从 136 行/89 复杂度降到编排层，各项均落进阈值。
+- `kernel/tests/validate.spec.ts` 6/6；基线条目删除，`complexity.baselineFiles` 158 → 157。提交 `5233b83`。
+
+### P3 六个插件 `onLoad` 拆分（完成 1/6）
+
+- `core/browser/index.ts` 697 → 649 行：9 个工具注册拆为 `registerBrowser*`，启动逻辑抽到 `core/browser/page.ts`（`openBrowserPage` 52 行）。`functionLines` 468 → 88，条目保留但已收紧；`browser.spec.ts` 5 条（3 通过、2 跳过）。提交 `2ba5b21`。
+- 未完成：`core/parallel`（worst 464）、`core/memory`（463）、`core/evolve`（448）、`core/subagent`（436）、`core/self-extend`（422）。这五个的 `onLoad` 里包含 180–400 行的工具 handler（`run_parallel`、`propose_skill`、`run_subagent`、`create_plugin` 等），仅搬 `ctx.register` 外壳不会降低 `functionLines`，必须先做行为等价的 handler 分段；本轮未动，留待下一轮。
+- 明确记录：P3 未完成，不能按“六个插件全部拆完”对外表述。
+
+### P4 生产 `any` 13 → 0
+
+- `core/todo/items.ts`：迁移输入用 `Record<string, unknown>` + 局部 `Legacy` 形状；`create/update` 参数改 `Record<string, unknown>`，在 `taskDefaults` 处用窄化断言，不新增 `??` 分支。
+- `server/routes/items.ts`：旧卡片用 `Record<string, unknown>`；`apiRole` 统一为 `(req as Request & { apiRole?: 'admin' | 'member' | 'readonly' }).apiRole`。
+- `plugins/workbench/index.ts`：`WorkbenchArgs` / `WorkbenchRequest` / `WorkbenchResponse` 三个显式接口替换 `any`；`items.ts` 文件 578 行（低于基线 582），复杂度未升。
+- 提交 `26162dd`；相关 18 条测试全过。
+
+### 验证（第十一轮）
+
+- `npm test`：1,804 用例 / 1,802 通过 / 2 跳过 / 0 失败。
+- `check:quality` 全绿（lint / typecheck / boundaries / complexity / framework / contracts / coverage）；`check:complexity` 基线 157 个文件；`check:framework` 未超基线。
+- `ui test`：15 文件 / 60 用例通过；`ui:build` 通过；`probe:surface`：88 授权工具 / 首轮 10 / 2,193 tokens。
+- 真实模型检验（Spark X2.6）：普通对话返回「链路正常」；工具循环真实发起 `get_probe_value`，handler 执行 1 次，模型复述测试桩 `PROBE-42`（桩数据，不代表真实世界事实）。
+
+### 提交
+
+`cae938b`（P1）→ `5233b83`（P2）→ `26162dd`（P4）→ `2ba5b21`（P3 browser）。P3 其余五个插件未提交、未改动。
