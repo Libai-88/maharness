@@ -132,8 +132,8 @@
     "exports": 3
   },
   "core/browser/index.ts": {
-    "lines": 697,
-    "functionLines": 468,
+    "lines": 649,
+    "functionLines": 88,
     "complexity": 13,
     "exports": 6
   },
