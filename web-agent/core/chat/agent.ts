@@ -26,10 +26,11 @@ import {
   toolCatalogBudget,
   toolSideEffectLabel,
 } from './agent-runtime';
-import { finishAnswer } from './agent-finish';
+import { finishWithoutTools } from './agent-no-tool';
 import { prepareTurnContext } from './agent-context';
 import { resolveHarnessProfile } from './profile';
 import { runToolTurn } from './agent-tool-turn';
+import { guardTurn } from './agent-turn-guard';
 import type {
   AgentEvent,
   AgentHookCtx,
@@ -889,8 +890,7 @@ export class AgentRunner {
     const taskContract = opts.task;
     const deadlineAt = taskContract?.deadlineAt;
     const deadlineExpired = () => deadlineAt !== undefined && Date.now() >= deadlineAt;
-    const deadlineText = () => (deadlineAt === undefined ? '' : new Date(deadlineAt).toISOString());
-    let emptyResponses = 0;
+    const emptyResponses = { count: 0 };
     const toolLoopBreaker = new ToolLoopBreaker(this.kernel.config.get<number>('agent.maxRepeatedToolCalls', 3));
     for (let i = history.length - 1; i >= 0; i--) {
       const entry = history[i];
@@ -909,48 +909,9 @@ export class AgentRunner {
         );
       }
       setModelCallTurn((opts.turnOffset ?? 0) + turn);
-      if (deadlineExpired()) {
-        const error = `任务已超过截止时间（${deadlineText()}）`;
-        scopedTrace.startStep({ traceId, turn, type: 'system', name: 'task-deadline' }).fail(error);
-        this.kernel.budget.recordTask({ type: classifyTask(q), turns: turn, cost: meter.cost, failed: true, ts: Date.now() });
-        yield {
-          type: 'task_failed',
-          objective: taskContract?.objective ?? '',
-          checks: [{ ok: false, reason: error }],
-          evidence: [{ source: 'deadline', detail: error }],
-        };
-        yield { type: 'error', error, kind: 'deadline' };
+      // ---- 三道硬边界：截止时间、用户中止、成本熔断（见 agent-turn-guard.ts） ----
+      if (yield* guardTurn({ kernel: this.kernel, opts, traceId, turn, q, meter, costBudget, deadlineAt, trace: scopedTrace, emitFinish }))
         return;
-      }
-      if (signal?.aborted) {
-        yield { type: 'error', error: '已停止', kind: 'aborted' };
-        return;
-      }
-
-      // ---- 成本熔断（harness 硬边界，实时核算）：累计成本 ≥ 预算 → 不再发起新 LLM 调用 ----
-      // 与 server 侧的成本警告（软边界，注入文本）分级配合：警告让 LLM 收敛，
-      // 熔断由 harness 强制执行——预算不是建议，是边界。
-      if ((costBudget !== undefined && meter.cost >= costBudget) || opts.availableBudget?.() === 0) {
-        const exhaustedBudget = costBudget ?? meter.cost;
-        scopedTrace
-          .startStep({ traceId, turn, type: 'system', name: 'cost-breaker', parentId: opts.parentStepId })
-          .fail(`成本预算已耗尽`, { outputSummary: `$${meter.cost.toFixed(6)} ≥ $${exhaustedBudget.toFixed(6)}，熔断停止` });
-        this.kernel.budget.recordTask({
-          type: classifyTask(q),
-          turns: turn + 1,
-          cost: meter.cost,
-          failed: true,
-          ts: Date.now(),
-        });
-        emitFinish('budget-hit', q, '', turn + 1);
-        yield { type: 'budget_hit', cost: meter.cost, budget: exhaustedBudget };
-        yield {
-          type: 'error',
-          error: `成本预算已耗尽（本次运行累计 $${meter.cost.toFixed(6)} ≥ 剩余额度 $${exhaustedBudget.toFixed(6)}），已停止。已完成的部分结果保留在会话中；如需继续请新建会话或提高预算。`,
-          kind: 'budget',
-        };
-        return;
-      }
 
       history.push(...(opts.takeMessages?.(history, turn) ?? []));
       const contextTurn = yield* prepareTurnContext(this.kernel, {
@@ -1049,68 +1010,36 @@ export class AgentRunner {
         tool_calls: collected.length ? collected : undefined,
       });
 
-      // ---- 无工具调用：本轮结束 ----
+      // ---- 无工具调用：本轮结束（收尾判定见 agent-no-tool.ts） ----
       if (!collected.length) {
-        if (deadlineExpired()) {
-          const error = `任务已超过截止时间（${deadlineText()}）`;
-          this.kernel.budget.recordTask({ type: classifyTask(q), turns: turn + 1, cost: meter.cost, failed: true, ts: Date.now() });
-          yield {
-            type: 'task_failed',
-            objective: opts.task?.objective ?? '',
-            checks: [{ ok: false, reason: error }],
-            evidence: [{ source: 'deadline', detail: error }],
-          };
-          emitFinish('failed', q, text, turn + 1);
-          yield { type: 'error', error, kind: 'deadline' };
-          return;
-        }
-        // 补充消息只在模型调用边界交付。
-        const additional = opts.takeMessages?.(history, turn) ?? [];
-        if (additional.length) {
-          history.push(...additional);
-          yield { type: 'retry', reason: 'attempt', detail: '补充要求已送达模型' };
-          continue;
-        }
-        if (!text.trim()) {
-          emptyResponses++;
-          if (emptyResponses >= 2 || turn + 1 >= maxTurns) {
-            const error = finalTurn ? '最后一轮已禁用工具，模型仍未给出正文，任务未完成。' : '模型未返回正文或工具操作，任务未完成。';
-            this.kernel.budget.recordTask({ type: classifyTask(q), turns: turn + 1, cost: meter.cost, failed: true, ts: Date.now() });
-            emitFinish('failed', q, '', turn + 1);
-            yield { type: 'error', error, kind: 'upstream', code: 'EMPTY_RESPONSE', stage: 'model' };
-            return;
-          }
-          history.push({ role: 'user', content: '上次没有返回正文或工具操作。请直接完成回答，或调用工具执行任务。' });
-          syncHistory();
-          await opts.onCheckpoint?.((opts.turnOffset ?? 0) + turn, history, {
-            ...runStats,
-            costUsd: restoredCost + meter.cost,
-            selectedCapabilities: selectedCapabilityNames(toolDefs),
-            capabilityConflicts: capabilityConflicts(toolDefs),
-          });
-          yield { type: 'retry', reason: 'attempt', detail: '模型没有返回结果，正在重试' };
-          continue;
-        }
-        yield* finishAnswer(this.kernel, {
+        const outcome = yield* finishWithoutTools({
+          kernel: this.kernel,
           opts,
           traceId,
-          text,
-          q,
           turn,
+          maxTurns,
           finalTurn,
-          runReasoning: progress.runReasoning,
+          q,
+          text,
+          history,
           llmHistory: llmCtx.history,
           provider,
           model,
           systemPrompt,
           cacheScope,
           sandboxRoot,
-          meter: { input: meter.input, output: meter.output, cost: meter.cost },
+          deadlineAt,
+          meter,
           runStats,
+          toolDefs,
+          reasoning,
+          emptyResponses,
+          restoredCost,
           trace: scopedTrace,
           emitFinish,
           syncHistory,
         });
+        if (outcome === 'continue') continue;
         return;
       }
 
