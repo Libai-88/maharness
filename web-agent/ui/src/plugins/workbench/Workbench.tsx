@@ -16,6 +16,7 @@ import {
 import { toast } from 'sonner';
 import { day, live, removeRecords, type Kind } from '../../../../plugins/workbench/model';
 import { WorkbenchStore } from './store';
+import { useWorkbenchShortcuts } from './use-workbench-shortcuts';
 import { Choice, WorkbenchContext, type Editor } from './shared';
 import Tasks, { type Preferences } from './Tasks';
 import { Focus, Notes, Projects } from './Views';
@@ -238,34 +239,14 @@ export default function Workbench() {
   useEffect(() => {
     document.title = clock ? `${time} · ${L('办公工作台', 'Workbench')}` : L('办公工作台', 'Workbench');
   }, [time, clock]);
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => {
-      const editable =
-        event.target instanceof HTMLElement &&
-        (event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName));
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-        event.preventDefault();
-        setSearch((open) => !open);
-        return;
-      }
-      if (editable || document.querySelector('[role=dialog],[role=alertdialog]')) return;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-        event.preventDefault();
-        store.undo();
-      } else if (event.altKey && /^[1-6]$/.test(event.key)) {
-        event.preventDefault();
-        setView(navigation[Number(event.key) - 1].id);
-      } else if (!event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'n') {
-        event.preventDefault();
-        setEditor({ kind: 'task' });
-      } else if (event.key === '?') {
-        event.preventDefault();
-        setHelp(true);
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, []);
+  useWorkbenchShortcuts({
+    store,
+    viewIds: navigation.map((item) => item.id),
+    setView,
+    setSearch,
+    setEditor,
+    setHelp,
+  });
   const edit = (next: Editor) => {
     setSearch(false);
     setEditor(next);
