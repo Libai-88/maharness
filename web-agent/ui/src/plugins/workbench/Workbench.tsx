@@ -17,8 +17,9 @@ import { toast } from 'sonner';
 import { day, live, removeRecords, type Kind } from '../../../../plugins/workbench/model';
 import { WorkbenchStore } from './store';
 import { useWorkbenchShortcuts } from './use-workbench-shortcuts';
+import { useWorkbenchPrefs } from './use-workbench-prefs';
 import { Choice, WorkbenchContext, type Editor } from './shared';
-import Tasks, { type Preferences } from './Tasks';
+import Tasks from './Tasks';
 import { Focus, Notes, Projects } from './Views';
 import { Backups, Review } from './Reports';
 import RecordEditor from './RecordEditor';
@@ -70,23 +71,6 @@ const navigation = [
   { id: 'review', title: L('复盘', 'Review'), icon: BriefcaseBusiness },
   { id: 'backup', title: L('数据与备份', 'Data and backups'), icon: Database },
 ];
-function readPreferences(): Preferences {
-  let saved: Partial<Preferences> = {};
-  try {
-    saved = JSON.parse(localStorage.getItem('pd_wb_uipref') || '{}') || {};
-  } catch {}
-  return {
-    ...saved,
-    taskView: ['list', 'board', 'matrix', 'timeline', 'month'].includes(String(saved.taskView)) ? saved.taskView! : 'list',
-    boardGroup: ['prio', 'proj', 'tag'].includes(String(saved.boardGroup)) ? saved.boardGroup! : 'prio',
-    taskSort: ['def', 'prio', 'due', 'new', 'title'].includes(String(saved.taskSort)) ? saved.taskSort! : 'def',
-    navCollapsed: !!saved.navCollapsed,
-    qaOpen: !!saved.qaOpen,
-    nudgeHidden: !!saved.nudgeHidden,
-    pomoMin: Number(saved.pomoMin) >= 1 && Number(saved.pomoMin) <= 180 ? Number(saved.pomoMin) : 25,
-    pomoBreak: Number(saved.pomoBreak) >= 1 && Number(saved.pomoBreak) <= 60 ? Number(saved.pomoBreak) : 5,
-  };
-}
 function Navigation({ view, navigate, search }: { view: string; navigate: (view: string) => void; search: () => void }) {
   const { setOpenMobile } = useSidebar(),
     { connection } = useSyncExternalStore(store.subscribe, store.getSnapshot);
@@ -160,8 +144,8 @@ interface Clock {
 export default function Workbench() {
   const { data: storedData, connection } = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const data = { ...storedData, tasks: storedData.tasks.filter((task) => task.lifecycle !== 'archived') };
-  const [view, setView] = useState('focus'),
-    [prefs, setPreferences] = useState(readPreferences);
+  const [view, setView] = useState('focus');
+  const { prefs, setPrefs } = useWorkbenchPrefs();
   const [editor, setEditor] = useState<Editor | null>(null),
     [search, setSearch] = useState(false),
     [help, setHelp] = useState(false),
@@ -173,16 +157,6 @@ export default function Workbench() {
     [pomoTask, setPomoTask] = useState('');
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
-  const setPrefs = (patch: Partial<Preferences>) =>
-    setPreferences((current) => {
-      const next = { ...current, ...patch };
-      try {
-        localStorage.setItem('pd_wb_uipref', JSON.stringify(next));
-      } catch (error) {
-        toast.error(String(error));
-      }
-      return next;
-    });
   const setClock = (next: Clock | null) => {
     clockRef.current = next;
     setClockState(next);
