@@ -15,7 +15,8 @@ import { makeBasePrompt } from './prompt';
 import { createProvider, discoverProviders, setupEmbedding, type ProviderConfig } from './provider';
 import { createResultTool } from './result-tool';
 import { createPresentViewTool } from '../present';
-import { isPersonaActive, type PersonaActivationContext } from './persona-activation';
+import { personaContextMessages } from './persona-context';
+import type { PersonaActivationContext } from './persona-activation';
 // 审批共享板：挂起清单要能经服务接口暴露（刷新页面后审批卡原位复原，不再"卡没了但服务端还在等"）
 import { globalApprovalBoard, type PendingApproval } from './approvals';
 
@@ -71,37 +72,12 @@ export default {
         ctx.logger.info(`人设已热更新: ${list.map((p) => p.name).join(', ') || '无'}`);
       },
       getRuntimePrompt: makeBasePrompt,
-      getUserContext: (activation?: PersonaActivationContext) => {
-        const configured = service.userPersonas.map((persona, index) => ({
-          id: `user-persona:${index}`,
-          ...persona,
-          source: `user-persistent:${persona.name}`,
-          trust: 'user' as const,
-        }));
-        const plugins = ctx.kernel.plugins
-          .capabilities('persona')
-          .map((cap) => cap.persona)
-          .filter((persona) => persona.id !== 'user-rules' && isPersonaActive(persona, activation))
-          .sort((left, right) => (right.priority ?? 0) - (left.priority ?? 0) || left.id.localeCompare(right.id))
-          .map((persona) => ({
-            id: persona.id,
-            name: persona.name,
-            content: persona.content,
-            source: `${persona.id === 'skills-rules' ? 'skill-guidance' : 'plugin-persona'}:${persona.name}`,
-            trust: 'reference' as const,
-          }));
-        return [...configured, ...plugins].map((persona) => ({
-          role: 'user' as const,
-          content: persona.content,
-          context: {
-            id: persona.id,
-            source: persona.source,
-            scope: 'workspace' as const,
-            trust: persona.trust,
-            retention: 'required' as const,
-          },
-        }));
-      },
+      getUserContext: (activation?: PersonaActivationContext) =>
+        personaContextMessages(
+          service.userPersonas,
+          ctx.kernel.plugins.capabilities('persona').map((cap) => cap.persona),
+          activation,
+        ),
       /** 挂起审批清单（可按会话过滤）：前端首屏/刷新后据此恢复审批卡 */
       listApprovals: (sessionId?: string): PendingApproval[] =>
         globalApprovalBoard.listPending(sessionId).map((a) => ({ ...a, args: redactTraceValue(a.args) })),

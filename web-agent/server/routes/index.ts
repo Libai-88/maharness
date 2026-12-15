@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import type { Express } from 'express';
 import type { Kernel } from '../../kernel';
 import type { RunRecord } from '../../kernel/run';
-import type { ProviderDef, ToolDef } from '../../kernel/types';
+import type { LLMMessage, ProviderDef, ToolDef } from '../../kernel/types';
 import type { Store } from '../db';
 import type { ClientTracker } from '../client-tracker';
 import { registerHealthRoutes } from './health';
@@ -67,6 +67,20 @@ export { STORAGE_CAPACITY_THRESHOLDS } from './health';
 /** 运行上下文窗口取配置上限与模型声明中较小者。 */
 function resolveContextWindow(models: ProviderDef['models'], model: string, configuredMax: number): number {
   return Math.min(configuredMax, models?.find((item) => item.modelId === model)?.contextWindow ?? Number.POSITIVE_INFINITY);
+}
+
+/** 空文本上下文不发模型：严格 provider 会拒绝空 user 消息；图片-only 上下文保留。 */
+function hasContextContent(message: { content: string | null; images?: string[] }): boolean {
+  return Boolean(message.images?.length) || Boolean(message.content?.trim());
+}
+
+type PersonaContextSource = {
+  getUserContext?: (activation?: { objective?: string; activeTools?: readonly string[] }) => LLMMessage[];
+};
+
+/** persona 上下文是系统注入的旁路信息；空白文本在这里统一丢弃，避免进入模型请求。 */
+function readPersonaContext(chat: PersonaContextSource, objective: string, activeTools: readonly string[]): LLMMessage[] {
+  return (chat.getUserContext?.({ objective, activeTools }) ?? []).filter(hasContextContent);
 }
 
 /** 首轮工具目录与按 run 授权的工具集；persona 激活只认这一份快照。 */
@@ -155,7 +169,7 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
             })
           : { text: '', segments: [], sources: [], resolution: { schemaVersion: 1 as const, applied: [], ignored: [], conflicts: [] } };
       const activationToolNames = activationTools(initialTools, roleSurface.tools);
-      const userContext = freehand ? [] : (chat.getUserContext?.({ objective: record.objective, activeTools: activationToolNames }) ?? []);
+      const userContext = freehand ? [] : readPersonaContext(chat, record.objective, activationToolNames);
       const instructionDescriptor = {
         id: `user-instruction:${record.id}`,
         label: '当前用户指令',
@@ -209,7 +223,7 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
               })),
               authorizationContext,
             ],
-        toolContext: freehand ? undefined : (tools) => chat.getUserContext?.({ objective: record.objective, activeTools: tools }) ?? [],
+        toolContext: freehand ? undefined : (tools) => readPersonaContext(chat, record.objective, tools),
         maxTurns: record.maxTurns ?? (freehand ? HARNESS_PROFILES.freehand.maxTurns : kernel.config.get<number>('agent.maxTurns', 30)),
         ...fileUndoHooks(kernel, workspaceSnapshots, record),
         fallbackProviders: kernel.config

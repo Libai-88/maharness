@@ -135,6 +135,22 @@ test('persona 按任务目标与首轮工具目录过滤', () => {
   assert.equal(byTool.has('document-rules'), true);
 });
 
+test('空白默认人设不会生成空 user 消息', () => {
+  type ContextMessage = { content: string | null; context?: { id?: string } };
+  const chat = started?.kernel.plugins.resolveService('service:chat') as {
+    getUserContext?: () => ContextMessage[];
+  };
+  const messages = chat.getUserContext?.() ?? [];
+  assert.equal(
+    messages.some((message) => message.context?.id === 'user-persona:0'),
+    false,
+  );
+  assert.equal(
+    messages.every((message) => Boolean(message.content?.trim())),
+    true,
+  );
+});
+
 test('/api/rules/effective 支持 activation 查询，未传时保持全量', async () => {
   type Effective = { applied: { id: string }[] };
   const view = async (query = ''): Promise<Effective> => {
