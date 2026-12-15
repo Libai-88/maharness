@@ -52,6 +52,21 @@ export function setTenantId(tenantId: string): void {
  *  GET 401 时会触发 401 分支的重试逻辑（补带头重放一次）。 */
 const MUTATING_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 const TOKEN_HEADER = 'x-maharness-token';
+const DEFAULT_GET_TIMEOUT_MS = 15_000;
+const DEFAULT_MUTATION_TIMEOUT_MS = 60_000;
+
+export type ApiOptions = RequestInit & { timeoutMs?: number };
+
+/** 超时文案要区分“没提交”和“可能已提交”：变更请求不能鼓励用户直接重复点 */
+function timeoutMessage(limit: number, read: boolean): string {
+  const seconds = Math.round(limit / 1000);
+  if (read) return `请求超时（${seconds} 秒）：服务可能正忙，请稍后重试`;
+  return `请求超时（${seconds} 秒）：这次操作可能已经提交，请先刷新确认，再决定是否重试`;
+}
+
+function readMethod(method: string): boolean {
+  return method === 'GET' || method === 'HEAD';
+}
 export function authHeaders(method?: string): Record<string, string> {
   const t = getMutationToken();
   const headers: Record<string, string> = {};
@@ -64,26 +79,59 @@ export function authHeaders(method?: string): Record<string, string> {
   return headers;
 }
 
-export async function api<T>(url: string, opts?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...opts,
-    headers: {
-      'Content-Type': 'application/json',
-      ...authHeaders(opts?.method),
-      ...(opts?.headers as Record<string, string> | undefined),
-    },
-  });
-  if (res.status === 401 && !getMutationToken()) {
-    throw new Error('本部署模式要求 API 凭据：请在 设置 → 高级 → 安全 录入服务端 MAHARNESS_API_TOKEN 的值');
-  }
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    const msg: string = body?.error ?? `HTTP ${res.status}`;
-    // 401 要说清下一步做什么：不是"再试一次"，而是"把服务端设的那个值录进来"
-    if (res.status === 401 && !/设置/.test(msg)) {
-      throw new Error(`${msg}（若服务端已启用 MAHARNESS_API_TOKEN，请在 设置 → 高级 里录入同一个 token）`);
+export async function api<T>(url: string, opts?: ApiOptions): Promise<T> {
+  const { timeoutMs, signal, ...init } = opts ?? {};
+  const method = String(init.method ?? 'GET').toUpperCase();
+  const read = readMethod(method);
+  const limit = timeoutMs ?? (read ? DEFAULT_GET_TIMEOUT_MS : DEFAULT_MUTATION_TIMEOUT_MS);
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer =
+    limit > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, limit)
+      : undefined;
+  const forwardAbort = () => controller.abort();
+  signal?.addEventListener('abort', forwardAbort, { once: true });
+  try {
+    const res = await fetch(url, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders(init.method),
+        ...(init.headers as Record<string, string> | undefined),
+      },
+    });
+    if (res.status === 401 && !getMutationToken()) {
+      throw new Error('本部署模式要求 API 凭据：请在 设置 → 高级 → 安全 录入服务端 MAHARNESS_API_TOKEN 的值');
     }
-    throw Object.assign(new Error(msg), { code: body?.code, detail: body });
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      const msg: string = body?.error ?? `HTTP ${res.status}`;
+      // 401 要说清下一步做什么：不是"再试一次"，而是"把服务端设的那个值录进来"
+      if (res.status === 401 && !/设置/.test(msg)) {
+        throw new Error(`${msg}（若服务端已启用 MAHARNESS_API_TOKEN，请在 设置 → 高级 里录入同一个 token）`);
+      }
+      throw Object.assign(new Error(msg), { code: body?.code, detail: body });
+    }
+    return res.json() as Promise<T>;
+  } catch (error) {
+    if (timedOut) {
+      throw Object.assign(new Error(timeoutMessage(limit, read)), {
+        code: 'REQUEST_TIMEOUT',
+        detail: { timeoutMs: limit, method },
+      });
+    }
+    throw error;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    signal?.removeEventListener('abort', forwardAbort);
   }
-  return res.json() as Promise<T>;
 }
+
+/** 明确知道会慢的接口（模型探测、技能导入等）：统一给 120 秒，避免默认 15/60 秒误杀。 */
+export const apiLong = <T>(url: string, opts: Omit<ApiOptions, 'timeoutMs'> = {}): Promise<T> =>
+  api<T>(url, { ...opts, timeoutMs: 120_000 });

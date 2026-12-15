@@ -31,7 +31,7 @@ import type {
 } from './types';
 
 // ---- 变更类端点的显式授权凭据（A6-b 的前端侧）----
-import { api } from './http';
+import { api, apiLong } from './http';
 import { fetchSession, fetchSessionPage } from './session-page-api';
 
 export { api, authHeaders, getMutationToken, getTenantId, setMutationToken, setTenantId } from './http';
@@ -240,7 +240,7 @@ export interface CommandResult {
 
 export const commandsApi = {
   exec: (input: string, sessionId: string) =>
-    api<CommandResult>('/api/commands', { method: 'POST', body: JSON.stringify({ input, sessionId }) }),
+    apiLong<CommandResult>('/api/commands', { method: 'POST', body: JSON.stringify({ input, sessionId }) }),
   list: () => api<{ commands: CommandInfo[] }>('/api/commands/list'),
 };
 
@@ -250,9 +250,9 @@ export const statsApi = {
 
 export const skillsApi = {
   importFolder: (path: string) =>
-    api<{ ok: boolean; name: string }>('/api/skills/import', { method: 'POST', body: JSON.stringify({ path }) }),
+    apiLong<{ ok: boolean; name: string }>('/api/skills/import', { method: 'POST', body: JSON.stringify({ path }) }),
   list: (workspaceId?: string) =>
-    api<{ installed: SkillInfo[]; market: { name: string; description: string }[] }>(
+    apiLong<{ installed: SkillInfo[]; market: { name: string; description: string }[] }>(
       `/api/skills${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''}`,
     ),
   install: (name: string) => api<{ ok: boolean }>('/api/skills/install', { method: 'POST', body: JSON.stringify({ name }) }),
@@ -479,24 +479,24 @@ export const modelsApi = { list: () => api<ModelInfo[]>('/api/models') };
 export const providersApi = {
   list: () => api<ProviderInfo[]>('/api/providers'),
   checkTools: (id: string, model?: string) =>
-    api<{ status: 'confirmed' | 'not_confirmed' | 'unknown'; checkedAt?: number; reason?: string }>(
+    apiLong<{ status: 'confirmed' | 'not_confirmed' | 'unknown'; checkedAt?: number; reason?: string }>(
       `/api/providers/${encodeURIComponent(id)}/tool-check`,
       { method: 'POST', body: JSON.stringify({ model }) },
     ),
-  diagnose: (id: string) => api<ProviderDiagnostic>(`/api/providers/${encodeURIComponent(id)}/diagnose`),
+  diagnose: (id: string) => apiLong<ProviderDiagnostic>(`/api/providers/${encodeURIComponent(id)}/diagnose`),
   create: (form: ProviderForm) => api<ProviderInfo>('/api/providers', { method: 'POST', body: JSON.stringify(form) }),
   update: (id: string, form: Partial<ProviderForm> & { enabled?: boolean; expectedUpdatedAt?: number }) =>
     api<ProviderInfo>(`/api/providers/${id}`, { method: 'PATCH', body: JSON.stringify(form) }),
   remove: (id: string, expectedUpdatedAt: number) =>
     api<{ ok: boolean }>(`/api/providers/${id}`, { method: 'DELETE', body: JSON.stringify({ expectedUpdatedAt }) }),
   test: (body: { baseUrl: string; apiKey: string; model: string; protocol?: string; providerId?: string }) =>
-    api<{ ok: boolean; latencyMs?: number; message?: string; error?: string; authFailed?: boolean }>('/api/providers/test', {
+    apiLong<{ ok: boolean; latencyMs?: number; message?: string; error?: string; authFailed?: boolean }>('/api/providers/test', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
   /** 拉取供应商模型与能力（openai / anthropic / ollama 三协议）；编辑已保存供应商时 Key 可留空 */
   fetchModels: (body: { baseUrl: string; apiKey: string; protocol?: string; providerId?: string; persist?: boolean }) =>
-    api<{ ok: boolean; protocol?: string; count?: number; models: PulledModel[] }>('/api/providers/models', {
+    apiLong<{ ok: boolean; protocol?: string; count?: number; models: PulledModel[] }>('/api/providers/models', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
