@@ -2,17 +2,8 @@ import Database from 'better-sqlite3';
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  blank,
-  mergeState,
-  normalize,
-  nextDue,
-  taskDefaults,
-  type Note,
-  type Project,
-  type Task,
-  type WorkbenchState,
-} from '../../plugins/workbench/model';
+import { blank, mergeState, normalize, nextDue, taskDefaults } from '../../plugins/workbench/model';
+import type { Note, Project, Task, WorkbenchState } from '../../plugins/workbench/model';
 import type { MaterialRef } from '../../kernel/core-sdk/content';
 
 export class ItemError extends Error {
@@ -158,24 +149,25 @@ export class PersonalItems {
           } catch {
             fail('MIGRATION_FAILED', '旧工作台数据无法读取，原文件保留', 503);
           }
+          const record = input as Record<string, unknown>;
+          const keys = ['tasks', 'notes', 'projects'] as const;
           if (
-            !input ||
-            typeof input !== 'object' ||
-            !['tasks', 'notes', 'projects'].some((key) => Array.isArray((input as any)[key])) ||
-            ['tasks', 'notes', 'projects'].some((key) => (input as any)[key] !== undefined && !Array.isArray((input as any)[key]))
-          )
+            !keys.some((key) => Array.isArray(record[key])) ||
+            keys.some((key) => record[key] !== undefined && !Array.isArray(record[key]))
+          ) {
             fail('MIGRATION_FAILED', '旧工作台格式无效，原文件保留', 503);
+          }
           if (!existsSync(file + '.before-items')) copyFileSync(file, file + '.before-items', 1);
-          const legacy = input as any;
+          const legacy = record as Record<string, unknown> & { tasks?: Record<string, unknown>[]; projects?: Record<string, unknown>[] };
           if (file.endsWith('workbench.json')) {
-            legacy.tasks = (legacy.tasks ?? []).map((task: any) => ({
+            legacy.tasks = (legacy.tasks ?? []).map((task) => ({
               ...task,
               due: task.due ?? task.date ?? '',
               dueTime: task.dueTime ?? task.time,
               note: task.note ?? task.notes ?? '',
               pid: task.pid ?? task.projectId ?? '',
             }));
-            legacy.projects = (legacy.projects ?? []).map((project: any) => ({
+            legacy.projects = (legacy.projects ?? []).map((project) => ({
               ...project,
               stage: project.stage ?? project.desc ?? '',
               status: project.status === 'paused' ? 'blocked' : project.status,
@@ -216,7 +208,11 @@ export class PersonalItems {
     return result;
   }
   saveWorkspace(tenant: string, input: unknown, revision: number, importing = false) {
-    if (!input || typeof input !== 'object' || !['tasks', 'notes', 'projects'].every((key) => Array.isArray((input as any)[key])))
+    if (
+      !input ||
+      typeof input !== 'object' ||
+      !['tasks', 'notes', 'projects'].every((key) => Array.isArray((input as Record<string, unknown>)[key]))
+    )
       fail('INVALID_WORKBENCH', '工作台格式无效');
     this.migrate(tenant);
     this.db((db) =>
@@ -324,7 +320,7 @@ export class PersonalItems {
       if (typeof value !== 'string' || value.length > 1000) fail('INVALID_WORKBENCH', `${key}格式或长度无效`);
     if (!['active', 'blocked', 'done'].includes(project.status)) fail('INVALID_WORKBENCH', '项目状态无效');
   }
-  createNote(tenant: string, args: Record<string, any>) {
+  createNote(tenant: string, args: Record<string, unknown>) {
     const now = Date.now();
     return this.mutate(tenant, (state) => {
       const note: Note = {
@@ -372,7 +368,7 @@ export class PersonalItems {
       return note;
     });
   }
-  createProject(tenant: string, args: Record<string, any>) {
+  createProject(tenant: string, args: Record<string, unknown>) {
     const now = Date.now();
     return this.mutate(tenant, (state) => {
       const project: Project = {
@@ -412,7 +408,7 @@ export class PersonalItems {
       return project;
     });
   }
-  create(tenant: string, args: Record<string, any>, sourceSessionId?: string) {
+  create(tenant: string, args: Record<string, unknown>, sourceSessionId?: string) {
     if (!args || typeof args !== 'object' || Array.isArray(args)) fail('INVALID_ITEM', '事项格式无效');
     return this.mutate(tenant, (state, db) => {
       const fingerprint = createHash('sha256')
@@ -450,13 +446,13 @@ export class PersonalItems {
       const item = this.decorate(
         taskDefaults({
           id: randomUUID(),
-          title: args.title,
-          note: args.note ?? '',
-          due: args.due ?? '',
-          prio: args.prio ?? 3,
-          pid: args.projectId ?? '',
-          repeat: args.repeat ?? '',
-          status: args.status ?? 'todo',
+          title: args.title as string,
+          note: (args.note as string | undefined) ?? '',
+          due: (args.due as string | undefined) ?? '',
+          prio: (args.prio as number | undefined) ?? 3,
+          pid: (args.projectId as string | undefined) ?? '',
+          repeat: (args.repeat as string | undefined) ?? '',
+          status: (args.status as string | undefined) ?? 'todo',
         }),
       );
       Object.assign(item, {
@@ -474,7 +470,7 @@ export class PersonalItems {
       return item;
     });
   }
-  update(tenant: string, id: string, revision: number, patch: Record<string, any>) {
+  update(tenant: string, id: string, revision: number, patch: Record<string, unknown>) {
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) fail('INVALID_ITEM', '修改格式无效');
     return this.mutate(tenant, (state) => {
       const index = state.tasks.findIndex((task) => task.id === id);
@@ -504,7 +500,7 @@ export class PersonalItems {
         updatedAt: Date.now(),
       } as PersonalItem;
       if (item.lifecycle === 'archived') item.status = 'cancel';
-      else if (old.lifecycle === 'archived') item.status = patch.status ?? 'todo';
+      else if (old.lifecycle === 'archived') item.status = String(patch.status ?? 'todo');
       this.validate(item);
       item.done = item.lifecycle === 'done';
       item.doneAt = item.done ? Date.now() : null;

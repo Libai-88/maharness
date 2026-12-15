@@ -102,7 +102,7 @@ export function registerItemRoutes(app: Express, deps: RouteDeps, runs: RunServi
         file = deps.kernel.paths.data + '/todo.json';
       const cards = JSON.parse(requireRead(file)).cards;
       const card = Array.isArray(cards)
-        ? cards.find((card: any) => card.id === req.params.id && (card.tenantId ?? 'default') === tenant)
+        ? cards.find((card: Record<string, unknown>) => card.id === req.params.id && (card.tenantId ?? 'default') === tenant)
         : undefined;
       if (!card) throw new ItemError(404, 'LEGACY_NOT_FOUND', '历史卡片不存在');
       res.json({ item: service().importLegacy(tenant, card) });
@@ -137,7 +137,7 @@ export function registerItemRoutes(app: Express, deps: RouteDeps, runs: RunServi
       const latest = items.attempts(tenant, id)[0];
       const previous = latest ? deps.store.runs.get(latest.runId, tenant) : undefined;
       if (previous?.status === 'interrupted' && !req.body?.newAttempt) {
-        const resumed = runs.resume(previous.id, tenant, (req as any).apiRole);
+        const resumed = runs.resume(previous.id, tenant, (req as Request & { apiRole?: 'admin' | 'member' | 'readonly' }).apiRole);
         watchReview(tenant, id, resumed.id, item.revision);
         res.status(202).json({ run: resumed, sessionId: resumed.sessionId });
         return;
@@ -163,7 +163,7 @@ export function registerItemRoutes(app: Express, deps: RouteDeps, runs: RunServi
         provider: provider.id,
         model: session.model || provider.defaultModel,
         requestKey: `item:${id}:${key}`,
-        principalRole: (req as any).apiRole,
+        principalRole: (req as Request & { apiRole?: 'admin' | 'member' | 'readonly' }).apiRole,
         projectId: item.pid || undefined,
         origin: { kind: 'item', itemId: id, revision: item.revision },
       });

@@ -3,6 +3,41 @@ import type { PersonalItems } from '../../core/todo/items';
 import { ItemError, isItemError } from '../../core/todo/items';
 import { day } from './model';
 
+interface WorkbenchArgs {
+  title?: string;
+  due?: string;
+  prio?: number;
+  project?: string;
+  repeat?: string;
+  note?: string;
+  status?: string;
+  id?: string;
+  revision?: number;
+  done?: boolean;
+  text?: string;
+  tags?: string[];
+  updatedAt?: number;
+  name?: string;
+  stage?: string;
+  next?: string;
+  blocker?: string;
+  date?: string;
+}
+
+interface WorkbenchRequest {
+  tenantId?: string;
+  path?: string;
+  method?: string;
+  body?: { data?: unknown; revision?: number };
+}
+
+interface WorkbenchResponse {
+  writeHead(code: number, headers?: Record<string, string>): void;
+  end(body?: string): void;
+  json(body: unknown): void;
+  status(code: number): WorkbenchResponse;
+}
+
 export default {
   id: 'workbench',
   name: '办公工作台',
@@ -32,7 +67,7 @@ export default {
       properties: Record<string, unknown>,
       required: string[],
       write: boolean,
-      handler: (args: any, items: PersonalItems, sessionId?: string, tenantId?: string) => unknown,
+      handler: (args: WorkbenchArgs, items: PersonalItems, sessionId?: string, tenantId?: string) => unknown,
     ) {
       ctx.register({
         kind: 'tool',
@@ -48,7 +83,7 @@ export default {
           parameters: { type: 'object', properties, required, additionalProperties: false },
           async handler(args, tctx) {
             try {
-              return { ok: true, data: handler(args, service(), tctx.sessionId, tctx.tenantId ?? 'default') };
+              return { ok: true, data: handler(args as WorkbenchArgs, service(), tctx.sessionId, tctx.tenantId ?? 'default') };
             } catch (error) {
               const code = isItemError(error) ? error.code : 'WORKBENCH_ERROR';
               const retryable = ['VERSION_CONFLICT', 'ITEM_NOT_FOUND', 'INVALID_WORKBENCH'].includes(code);
@@ -128,8 +163,8 @@ export default {
       ['id'],
       true,
       (args, items, _sessionId, tenantId = 'default') => {
-        const item = items.get(tenantId, args.id),
-          patch = {
+        const item = items.get(tenantId, String(args.id ?? '')),
+          patch: Record<string, unknown> = {
             ...args,
             ...(args.done !== undefined ? { lifecycle: args.done ? 'done' : 'todo' } : {}),
             ...(args.status === 'cancel' ? { lifecycle: 'archived' } : {}),
@@ -138,7 +173,7 @@ export default {
           patch.pid =
             items.workspace(tenantId).data.projects.find((project) => project.id === args.project || project.name === args.project)?.id ??
             '';
-        return items.update(tenantId, args.id, args.revision ?? item.revision, patch);
+        return items.update(tenantId, String(args.id ?? ''), Number(args.revision ?? item.revision), patch);
       },
     );
     tool(
@@ -148,7 +183,7 @@ export default {
       ['text'],
       true,
       (args, items, _sessionId, tenantId = 'default') => {
-        return items.createNote(tenantId, args);
+        return items.createNote(tenantId, { ...args });
       },
     );
     tool(
@@ -158,7 +193,7 @@ export default {
       ['id', 'updatedAt'],
       true,
       (args, items, _sessionId, tenantId = 'default') => {
-        return items.updateNote(tenantId, args.id, args.updatedAt, args);
+        return items.updateNote(tenantId, String(args.id ?? ''), Number(args.updatedAt), { ...args });
       },
     );
     tool(
@@ -168,7 +203,7 @@ export default {
       ['name'],
       true,
       (args, items, _sessionId, tenantId = 'default') => {
-        return items.createProject(tenantId, args);
+        return items.createProject(tenantId, { ...args });
       },
     );
     tool(
@@ -186,7 +221,7 @@ export default {
       ['id', 'updatedAt'],
       true,
       (args, items, _sessionId, tenantId = 'default') => {
-        return items.updateProject(tenantId, args.id, args.updatedAt, args);
+        return items.updateProject(tenantId, String(args.id ?? ''), Number(args.updatedAt), { ...args });
       },
     );
     tool(
@@ -217,7 +252,7 @@ export default {
           'GET /status': { type: 'object' },
           'GET /panel': { type: 'object' },
         },
-        router: ((req: any, res: any) => {
+        router: ((req: WorkbenchRequest, res: WorkbenchResponse) => {
           try {
             const tenantId = String(req.tenantId ?? 'default');
             const path = (req.path ?? '/').replace(/^\/wb(?=\/|$)/, '').replace(/\/+$/, '') || '/';
@@ -231,7 +266,7 @@ export default {
               return;
             }
             if ((req.method === 'PUT' && path === '/data') || (req.method === 'POST' && path === '/import')) {
-              res.json(service().saveWorkspace(tenantId, req.body?.data, req.body?.revision, path === '/import'));
+              res.json(service().saveWorkspace(tenantId, req.body?.data, Number(req.body?.revision), path === '/import'));
               return;
             }
             if (req.method === 'GET' && (path === '/status' || path === '/bridge')) {
