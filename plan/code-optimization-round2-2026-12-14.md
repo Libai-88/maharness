@@ -513,3 +513,43 @@
 - `npm test`：1,800 用例 / 1,798 通过 / 2 跳过 / 0 失败（约 111 秒）。
 - `npm run typecheck`、`npm run check:complexity`、`npm run check:framework` 通过；生产断言（kernel/core/server/ui/src，排除 spec）0 条。
 - 待收尾项：`check:quality`、`ui test`、`ui:build`、`probe:surface`、推送。
+## 第十轮（2026-12-15）：技能入口、App hooks、对话主循环
+
+### P1 `core/skills/index.ts` 714 → 232 行（`d070d70`）
+
+- 按“纯函数提取 → 状态收进小对象 → 外壳编排”拆成五个模块：
+  - `usage.ts`：`createUsageLedger(dataDir, usageFile)`，保留 15s 定时 flush + `unref`，写盘失败静默。
+  - `service.ts`：`publicInfo` / `createSkillService(scan)` / `registerSkillService`，`PRECEDENCE` 顺序与依赖缺失告警文案原样。
+  - `indexer.ts`：`createSkillIndexer(opts)`，内部再拆 `ensureVectors` / `scoreEntries` / `buildIndex`；top-K 预算与 `estimateTokens` 通过 opts 注入。
+  - `hooks.ts`：`lastUserText` + 四个 `register*` 注册函数 + `registerSkillHooks` 编排，`maxTokens` 由 deps 传入。
+  - `tools.ts`：`safeResolve` / `grepText` / `availableFiles` / `readSkillFile` 四个纯函数 + 五个单工具注册函数。
+- `index.ts` 只留 frontmatter 解析、`createRuntime` / `wireSkills` / `onLoad` / `onStop`；`activeKey`、`readOptions`、`logReady` 收进入口。
+- 坑 1：新模块直接 `import ... from '../../kernel/core-sdk/*'` 会把 `coreSdkImporters` 顶到 38（基线 36）→ 全部改成 deps 注入，新模块不再 import core-sdk。
+- 坑 2：`rollbackSkill` 依赖类型不能带索引签名（`SyncResult` 不满足），收敛为 `{ ok: boolean; error?: string }`。
+- 坑 3：首版 `registerSkillHooks` 77 行、`createSkillIndexer` 85 行、`registerSkillTools` 246 行/复杂度 21，全部再拆后才落进 60/15 阈值。
+- 基线条目 `core/skills/index.ts`（714/530/21/4）手动删除，`complexity.baselineFiles` 159 → 158，未整表重排。
+
+### P3 App 系 hook 去 `any`（`dd1e9f1`）
+
+- `use-chat-send.ts`：`ChatSendDeps` 全部字段换显式类型；`pendingStreamRef` 用 `PendingStream`，状态 setter 统一取 `StreamHandlerContext[...]`，`handlers` 参数改为 `(id: string) => ChatHandlers`。
+- `use-run-control.ts`：`currentRun/currentRunRef` 用 `RunInfo`，`makeStreamHandlers` 用 `(id) => ChatHandlers`，三个 setter 取 `StreamHandlerContext`。
+- `use-session-load.ts`：`paging` 改为 `ReturnType<typeof useMessagePage>`，`setPlan` 用 `PlanState | null`，`handlerRef` 用 `ChatHandlers`。
+- `use-app-handlers.ts`：`deps: any` 换成 7 字段 `AppHandlersDeps`。
+- 顺带修 `app-commands.ts`：`CommandDeps.setSessions` 从 `never` 改为 `Deps['setSessions']`（`Session[]`），`use-chat-send` 里的 `as never` 一并删除；这正是之前类型对不上的根因。
+- 验证：`ui:typecheck`、`ui:build`、UI 60 用例全过。
+
+### P2 `core/chat/agent.ts` 1243 → 1172 行（`40bf9a8` + `e464d39`）
+
+- 先补 4 条回归用例 `core/chat/tests/agent-loop-regression.spec.ts`：工具循环回填后出最终答复、预中止不调模型、额度 0 发 `budget_hit`、流式分片按序拼成 `assistant_done`。
+- 第一刀只搬控制流、不改语义：
+  - `agent-turn-guard.ts`：`guardTurn` 收拢每轮入口三道硬边界（截止时间 / 中止 / 成本熔断），yield 事件、返回 `true` 表示终止。
+  - `agent-no-tool.ts`：`finishWithoutTools` 收拢无工具调用时的判决（截止 / 补充消息 / 空答复重试 / `finishAnswer`），内部再拆 `deadlineStop` / `emptyStop` 压到 60 行内。
+- `emptyResponses` 从 `let` 计数改为 `{ count }` 小对象，跨阶段传递；`run` 现在 363 行。
+- 基线只收紧行数：`core/chat/agent.ts` 1243 → 1172；`functionLines` 489、复杂度 96 仍由 `callModelTurn` 占据，本轮未拆，留作下一刀。
+- 坑：PowerShell 单引号字符串不解释 `` `n ``，改基线 JSON 时必须用双引号拼 `"`n"`，或直接用 here-string；否则 `Contains` 永远为 false。
+
+### 验证（第十轮）
+
+- `npm test`：1,804 用例 / 1,802 通过 / 2 跳过 / 0 失败（约 92 秒）。
+- `typecheck`、`check:complexity`（158 个基线文件）、`check:framework`、`probe:surface`（88 / 10 / 2,193）通过。
+- 收尾：`check:quality`、`ui test`、`ui:build`、`git push`。
