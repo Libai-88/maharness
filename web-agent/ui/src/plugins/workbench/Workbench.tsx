@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useEffect, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import {
   BriefcaseBusiness,
   CalendarCheck,
@@ -14,10 +14,11 @@ import {
   Undo2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { day, live, removeRecords, type Kind } from '../../../../plugins/workbench/model';
+import { live, removeRecords, type Kind } from '../../../../plugins/workbench/model';
 import { WorkbenchStore } from './store';
 import { useWorkbenchShortcuts } from './use-workbench-shortcuts';
 import { useWorkbenchPrefs } from './use-workbench-prefs';
+import { useWorkbenchClock } from './use-workbench-clock';
 import { Choice, WorkbenchContext, type Editor } from './shared';
 import Tasks from './Tasks';
 import { Focus, Notes, Projects } from './Views';
@@ -136,11 +137,6 @@ function Navigation({ view, navigate, search }: { view: string; navigate: (view:
     </Sidebar>
   );
 }
-interface Clock {
-  end: number;
-  phase: 'work' | 'break';
-  task: string;
-}
 export default function Workbench() {
   const { data: storedData, connection } = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const data = { ...storedData, tasks: storedData.tasks.filter((task) => task.lifecycle !== 'archived') };
@@ -151,20 +147,9 @@ export default function Workbench() {
     [help, setHelp] = useState(false),
     [pomoOpen, setPomoOpen] = useState(false);
   const [confirmation, setConfirmation] = useState<{ title: string; description: string; action: () => void } | null>(null);
-  const [clock, setClockState] = useState<Clock | null>(null),
-    clockRef = useRef<Clock | null>(null),
-    [now, setNow] = useState(Date.now()),
-    [pomoTask, setPomoTask] = useState('');
-  const prefsRef = useRef(prefs);
-  prefsRef.current = prefs;
-  const setClock = (next: Clock | null) => {
-    clockRef.current = next;
-    setClockState(next);
-    setNow(Date.now());
-  };
+  const { clock, time, pomoTask, setPomoTask, setClock, startPomo: startFocus } = useWorkbenchClock({ store, prefs, L });
   const startPomo = (id: string) => {
-    setPomoTask(id);
-    if (!clockRef.current) setClock({ end: Date.now() + prefs.pomoMin * 60000, phase: 'work', task: id });
+    startFocus(id);
     setPomoOpen(true);
   };
   const remove = (kind: Kind, ids: string[]) => {
@@ -184,35 +169,6 @@ export default function Workbench() {
       if (connection.name && !connection.active) setView('backup');
     });
   }, []);
-  useEffect(() => {
-    const tick = window.setInterval(() => {
-      const stamp = Date.now(),
-        current = clockRef.current;
-      setNow(stamp);
-      if (!current || stamp < current.end) return;
-      if (current.phase === 'work') {
-        setClock({ end: stamp + prefsRef.current.pomoBreak * 60000, phase: 'break', task: current.task });
-        store.commit((draft) => {
-          const task = draft.tasks.find((item) => item.id === current.task);
-          if (task) {
-            task.pomo++;
-            task.updatedAt = stamp;
-          }
-          draft.meta.pomoLog[day()] = (Number(draft.meta.pomoLog[day()]) || 0) + 1;
-        }, false);
-        toast.success(L('专注完成，休息一下。', 'Focus complete. Time for a break.'));
-      } else {
-        setClock(null);
-        toast.success(L('休息结束', 'Break complete'));
-      }
-    }, 1000);
-    return () => window.clearInterval(tick);
-  }, []);
-  const seconds = clock ? Math.max(0, Math.ceil((clock.end - now) / 1000)) : prefs.pomoMin * 60;
-  const time = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
-  useEffect(() => {
-    document.title = clock ? `${time} · ${L('办公工作台', 'Workbench')}` : L('办公工作台', 'Workbench');
-  }, [time, clock]);
   useWorkbenchShortcuts({
     store,
     viewIds: navigation.map((item) => item.id),
