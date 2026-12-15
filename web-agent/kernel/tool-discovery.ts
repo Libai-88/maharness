@@ -69,6 +69,13 @@ export function firstTurnToolNames(authorized: ToolDef[], tokenBudget = 4096): s
   return names.sort((a, b) => a.localeCompare(b));
 }
 
+/** enable() 的候选名已按 byName.has 过滤；查找收成一处，缺名按内部错误处理。 */
+function toolNamed(byName: Map<string, ToolDef>, name: string): ToolDef {
+  const tool = byName.get(name);
+  if (!tool) throw new Error(`TOOL_NOT_FOUND: ${name}`);
+  return tool;
+}
+
 /** The catalog only contains capabilities already authorized for this run. */
 export function createToolCatalog(
   authorized: ToolDef[],
@@ -93,7 +100,8 @@ export function createToolCatalog(
   const restored = new Set(restoredEnabled);
   const released = new Set(restoredReleased.filter((name) => !REQUIRED_TOOLS.has(name) && !MANAGERS.has(name)));
   const { small, active } = selectInitial(authorized, tokenBudget, restored, released);
-  states.set(active, { released, selectedCapabilities: new Set(), conflicts: [] });
+  const state: CatalogState = { released, selectedCapabilities: new Set(), conflicts: [] };
+  states.set(active, state);
   if (small && active.length === authorized.length) return active;
   // Reserve space for the manager schema; required/restored tools are never silently dropped.
   const capabilityIndex = (() => {
@@ -119,7 +127,6 @@ export function createToolCatalog(
       )
         conflicts.push({ capabilityId: item.key, shadowedBy: current.owner });
     }
-    const state = states.get(active)!;
     state.conflicts = conflicts;
     return { entries: [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key)), conflicts };
   })();
@@ -227,9 +234,9 @@ export function createToolCatalog(
     const names = [...new Set([...requested, ...capabilities.flatMap((item) => item.descriptor.tools)])].filter((name) => byName.has(name));
     for (const name of names) {
       released.delete(name);
-      if (!active.some((tool) => tool.name === name)) active.push(byName.get(name)!);
+      if (!active.some((tool) => tool.name === name)) active.push(toolNamed(byName, name));
     }
-    for (const item of capabilities) states.get(active)!.selectedCapabilities.add(item.key);
+    for (const item of capabilities) state.selectedCapabilities.add(item.key);
     active.sort((a, b) => a.name.localeCompare(b.name));
     return { ok: true, data: { enabled: names, capabilities: capabilities.map((item) => item.key) } };
   };
@@ -296,7 +303,8 @@ export function refreshToolCatalog(active: ToolDef[], authorized: ToolDef[], bud
       return result;
     };
   }
-  const nextState = states.get(next)!;
+  const nextState = states.get(next);
+  if (!nextState) throw new Error('TOOL_CATALOG_STATE_MISSING');
   for (const capability of previous?.selectedCapabilities ?? []) nextState.selectedCapabilities.add(capability);
   states.set(active, nextState);
   active.splice(0, active.length, ...next);

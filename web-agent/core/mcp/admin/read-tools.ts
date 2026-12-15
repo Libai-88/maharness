@@ -69,12 +69,13 @@ function registerResourcesListTool(ctx: McpAdminContext, host: McpRuntimeHost): 
             errors.push({ server: name, error: '连接不支持 resources 或尚未连接' });
             continue;
           }
+          const listResources = conn.resourcesList.bind(conn);
           if (!allowed.size) {
             errors.push({ server: name, error: '未配置 resources allowlist' });
             continue;
           }
           try {
-            for (const item of await host.guarded(name, cfg, () => conn.resourcesList!())) {
+            for (const item of await host.guarded(name, cfg, () => listResources())) {
               if (allowed.has(item.uri)) resources.push({ server: name, ...item });
             }
           } catch (err) {
@@ -122,11 +123,12 @@ function registerResourceReadTool(ctx: McpAdminContext, host: McpRuntimeHost): v
         const cfg = host.servers?.[name];
         const conn = host.connection(name);
         if (!cfg || !conn?.resourcesRead) return { ok: false, error: `MCP server 不可用或未连接: ${name}` };
+        const readResource = conn.resourcesRead.bind(conn);
         if (!new Set(Array.isArray(cfg.resources) ? cfg.resources : []).has(uri)) {
           return { ok: false, error: `资源未在 allowlist 中: ${uri}` };
         }
         try {
-          const contents = await host.guarded(name, cfg, () => conn.resourcesRead!(uri));
+          const contents = await host.guarded(name, cfg, () => readResource(uri));
           return { ok: true, data: { server: name, uri, contents }, evidence: [{ kind: 'url', label: `MCP resource ${uri}`, ref: uri }] };
         } catch (err) {
           return { ok: false, error: `读取 MCP 资源失败: ${err instanceof Error ? err.message : String(err)}` };
@@ -169,12 +171,13 @@ function registerPromptsListTool(ctx: McpAdminContext, host: McpRuntimeHost): vo
             errors.push({ server: name, error: '连接不支持 prompts 或尚未连接' });
             continue;
           }
+          const listPrompts = conn.promptsList.bind(conn);
           if (!allowed.size) {
             errors.push({ server: name, error: '未配置 prompts allowlist' });
             continue;
           }
           try {
-            for (const item of await host.guarded(name, cfg, () => conn.promptsList!())) {
+            for (const item of await host.guarded(name, cfg, () => listPrompts())) {
               if (allowed.has(item.name)) prompts.push({ server: name, ...item });
             }
           } catch (err) {
@@ -228,11 +231,12 @@ function registerPromptGetTool(ctx: McpAdminContext, host: McpRuntimeHost): void
         const cfg = host.servers?.[server];
         const conn = host.connection(server);
         if (!cfg || !conn?.promptsGet) return { ok: false, error: `MCP server 不可用或未连接: ${server}` };
+        const readPrompt = conn.promptsGet.bind(conn);
         if (!new Set(Array.isArray(cfg.prompts) ? cfg.prompts : []).has(name)) {
           return { ok: false, error: `prompt 未在 allowlist 中: ${name}` };
         }
         try {
-          const result = await host.guarded(server, cfg, () => conn.promptsGet!(name, args.args ?? {}));
+          const result = await host.guarded(server, cfg, () => readPrompt(name, args.args ?? {}));
           return { ok: true, data: { server, name, ...result } };
         } catch (err) {
           return { ok: false, error: `读取 MCP prompt 失败: ${err instanceof Error ? err.message : String(err)}` };

@@ -68,6 +68,11 @@ const navigation = [
   { id: 'review', title: L('复盘', 'Review'), icon: BriefcaseBusiness },
   { id: 'backup', title: L('数据与备份', 'Data and backups'), icon: Database },
 ];
+function pageOf(view: string) {
+  const page = navigation.find((item) => item.id === view);
+  if (!page) throw new Error(`UNKNOWN_VIEW: ${view}`);
+  return page;
+}
 function Navigation({ view, navigate, search }: { view: string; navigate: (view: string) => void; search: () => void }) {
   const { setOpenMobile } = useSidebar(),
     { connection } = useSyncExternalStore(store.subscribe, store.getSnapshot);
@@ -177,7 +182,7 @@ export default function Workbench() {
     setSearch(false);
     setEditor(next);
   };
-  const page = navigation.find((item) => item.id === view)!;
+  const page = pageOf(view);
   return (
     <WorkbenchContext.Provider
       value={{

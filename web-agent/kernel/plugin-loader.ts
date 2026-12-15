@@ -405,8 +405,7 @@ export class PluginLoader {
     }
     const queue = insts.filter((i) => (indeg.get(i.manifest.id) ?? 0) === 0).map((i) => i.manifest.id);
     const out: PluginInstance[] = [];
-    while (queue.length) {
-      const id = queue.shift()!;
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
       const inst = byId.get(id);
       if (inst) out.push(inst);
       for (const next of dependents.get(id) ?? []) {
@@ -1612,15 +1611,15 @@ export class PluginLoader {
         throw new Error(`新版本 plugin.json 的 id "${fresh.manifest.id}" 与已注册 id "${registryId}" 不一致（热重载不支持变更插件 id）`);
       }
       validatePluginManifest(fresh.manifest);
-      const oldPermissions = oldManifest.permissions!;
-      for (const [kind, names] of Object.entries(fresh.manifest.permissions!.capabilities)) {
+      const oldPermissions = oldManifest.permissions;
+      for (const [kind, names] of Object.entries(fresh.manifest.permissions.capabilities)) {
         const allowed = oldPermissions.capabilities[kind as Capability['kind']] ?? [];
         if (!allowed.includes('*') && names?.some((name) => !allowed.includes(name)))
           throw new Error('热加载不能扩大插件权限，请由用户重新安装并授权');
       }
       if (
-        JSON.stringify(fresh.manifest.permissions!.runtime ?? {}) !== JSON.stringify(oldPermissions.runtime ?? {}) ||
-        JSON.stringify(fresh.manifest.permissions!.dependencies ?? []) !== JSON.stringify(oldPermissions.dependencies ?? [])
+        JSON.stringify(fresh.manifest.permissions.runtime ?? {}) !== JSON.stringify(oldPermissions.runtime ?? {}) ||
+        JSON.stringify(fresh.manifest.permissions.dependencies ?? []) !== JSON.stringify(oldPermissions.dependencies ?? [])
       )
         throw new Error('热加载不能更改插件运行时权限或依赖，请由用户重新安装并授权');
       const mod = await import(this.entryUrl(fresh.loadDir, fresh.manifest.entry, fresh.loadHash, forceFresh));
