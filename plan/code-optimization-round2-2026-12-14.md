@@ -719,6 +719,41 @@
   - 本地 server + 真实 provider、`freehand`、同一 `Idempotency-Key` 连发两次：返回同一个 `runId`，任务完成并返回 `IDEM-OK`。
 - **本轮发现但未修的 P0**：本地 server 默认 `guided` + 真实 provider（Spark / MAGPIE）创建任务返回 400；同一 server 改 `freehand` 可完成。直连 AgentRunner 的 `guided` 正常，说明问题在 server 侧任务请求组装，不在 core 循环；需下一轮单独定位。
 
+## 第十五轮（2026-12-15）：server guided 400 根因与修复
+
+第十四轮留下的 P0 已定位：不是 `guided` 工具面，也不是 server 任务请求整体组装，而是**默认空人设被当成一条空 user 消息**发给模型。
+
+### 证据
+
+- 用 `TRACE_LLM_BODY=on` 捕获 server 实际请求：`guided` 的 `messages[2]` 是 `{ role: "user", content: "" }`；`freehand` 没有这条消息。
+- 把捕获的 `guided` 请求原样回放给 Spark：400，错误码 `10005 invalid request`。
+- 只删除这条空 user 消息，其他不变：200。
+- 删除全部工具、删除后面的 system 消息、只保留 shell 工具：仍然 400；说明不是工具 schema 或 system 顺序。
+- 最小复现：`system + 正常 user` → 200；`system + 空 user` → 400；`system + 空 user + 正常 user` → 400。
+
+### 根因链
+
+1. `server/db-schema.ts` 的 `DEFAULT_PERSONA.content` 是空字符串，默认人设本身合法。
+2. `core/chat/index.ts` 的 `getUserContext` 把所有已启用人设都映射成 `role: "user"`，没有过滤空内容。
+3. `server/routes/index.ts` 的 `guided` 分支把 `userContext` 放进 `contextMessages`；`freehand` 分支直接设为 `[]`。
+4. `AgentRunner` 原样序列化，严格 provider（Spark / Loomy）拒绝空 user content；MAGPIE 网关有时路由到宽松上游，表现为间歇成功。
+
+### 修复
+
+- 新增 `core/chat/persona-context.ts`：`personaContextMessages` 统一生成人设上下文，配置人设与插件人设都先过 `hasPersonaContent`；保留配置人设原始索引，避免过滤后 `user-persona:N` 漂移。
+- `core/chat/index.ts` 的 `getUserContext` 改为调用该函数，`onLoad` 同步缩短。
+- `server/routes/index.ts` 增加 `readPersonaContext` 防线：`contextMessages` 与 `toolContext` 都过滤空白文本，图片-only 上下文保留。
+- 测试：`core/chat/tests/persona-context.spec.ts` 覆盖空/空白/正常；`server/tests/run-harness-profile.spec.ts` 断言空白默认人设不生成 `user-persona:0` 消息。
+
+### 验证（第十五轮）
+
+- targeted：persona-context + run-harness-profile 6/6。
+- 全量 `npm test`：1,809 用例 / 1,807 通过 / 2 跳过 / 0 失败。
+- `npm run check:quality` 全绿；`check:complexity` 通过，未上调基线。
+- 真实模型（server + Spark X2.6）：
+  - `guided`：`completed`，返回 `GUIDED-FIX-OK`；捕获请求中空 user 消息为 0。
+  - `freehand`：`completed`，返回 `FREEHAND-FIX-OK`。
+
 ### 提交
 
-`7da091d` → `96926ec` → `81a945a` → `7de78d7`。
+`3438787`。
