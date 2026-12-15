@@ -4,25 +4,15 @@
  * 每一步发 Trace 事件（llm_call / tool_call），全程可观测；支持预算与中断。
  */
 import {
-  ContextCapacityError,
-  callModel,
   capabilityConflicts,
-  classifyError,
   classifyTask,
-  countMessageTokens,
   createToolCatalog,
   DEFAULT_CONTEXT_TOKENS,
-  describeModelInput,
-  estimateTokens,
-  isContextOverflowError,
-  modelOutputBudget,
   redactTraceValue,
   refreshToolCatalog,
   releasedToolNames,
   selectedCapabilityNames,
   setModelCallTurn,
-  sharedPrefixTokens,
-  shouldRetry,
   toolCatalogBudget,
   toolSideEffectLabel,
 } from './agent-runtime';
@@ -31,12 +21,19 @@ import { prepareTurnContext } from './agent-context';
 import { resolveHarnessProfile } from './profile';
 import { runToolTurn } from './agent-tool-turn';
 import { guardTurn } from './agent-turn-guard';
+import { ModelStream } from './agent-model-stream';
+import { continueIfTruncated, settleModelUsage } from './agent-model-settle';
+import { runModelAttempt } from './agent-model-attempt';
+import { handleModelFailure } from './agent-model-failure';
+import { compactBeforeCall } from './agent-model-budget';
+import { circuitOpen, noteProviderHealthy, reportProviderFailure } from './agent-provider-outcome';
+import { createSendHistoryBuilder, modelBudgetHit, recordPrefixReuse, resolveToolPlan, startLlmStep } from './agent-model-plan';
+import type { ModelChainState } from './agent-model-attempt';
 import type {
   AgentEvent,
   AgentHookCtx,
   AgentRunSummary,
   KernelLike,
-  LLMChunk,
   LLMMessage,
   PluginBus,
   ProviderDef,
@@ -47,24 +44,13 @@ import type {
   TraceLike,
   TraceStepInit,
 } from '../../kernel/plugin-api';
-import { withMeter } from './meter';
-import {
-  resolveFallbackModel,
-  stripThinking,
-  ThinkTagStreamSplitter,
-  buildInitialHistory,
-  type RunMeter,
-  type RunStats,
-} from './agent-support';
+import { resolveFallbackModel, stripThinking, buildInitialHistory, type RunMeter, type RunStats } from './agent-support';
 import { withHistoryEdit } from './history-edit';
-import { isFinalTurn } from './final-turn';
-import { estimateCost, pricesFor } from './provider';
 import { profileSettings } from './profile';
 import { ToolLoopBreaker } from './repeat-breaker';
-import { noteProviderFailure, noteProviderSuccess, isAbortError, TaskStoppedError, isProviderCircuitOpen } from './provider-health';
+import { isProviderCircuitOpen } from './provider-health';
 import { type ApprovalBoard, globalApprovalBoard } from './approvals';
 import { historyTools } from './history-tools';
-import { abortableDelay } from './tool-executor';
 import { createResultTool, isResultTool } from './result-tool';
 import { makeBasePrompt } from './prompt';
 
@@ -309,7 +295,6 @@ export class AgentRunner {
       provider,
       model,
       traceId,
-      signal,
       history,
       llmCtx,
       systemPrompt,
@@ -331,39 +316,16 @@ export class AgentRunner {
       turn,
     } = input;
     // ---- 决策：LLM 调用（流式） ----
-    const issuedTools = [...llmCtx.tools];
-    const issuedAuthorizedTools = [...(opts.resolveTools?.() ?? opts.tools ?? issuedTools)];
-    const schemas = issuedTools.map((tool) => ({ name: tool.name, description: tool.description, parameters: tool.parameters }));
-    // 最后一次可用调用不再给工具：终态由结构保证（必须给答复），不靠模型看见轮次数字自觉。
-    // 预算只有一次调用时除外——没有「前面的机会」，禁工具等于让这个 run 必然空转。
-    const finalTurn = isFinalTurn(turn, maxTurns, opts.resumeRemaining);
-    const schemasForCall = finalTurn ? [] : schemas;
-    const toolsForCall = finalTurn ? [] : llmCtx.tools;
-    if (opts.runId) {
-      const window = this.contextWindow(opts);
-      const toolTokens = estimateTokens(JSON.stringify(schemas));
-      const inputBudget = Math.max(0, window - modelOutputBudget(provider, model, window).limit);
-      // freehand 只在硬窗口（含工具面）放不下时做一次 last-resort；预算内交给模型，
-      // provider 报 overflow 再由下面的 catch 压缩重试。
-      const modelPolicy = resolveHarnessProfile(opts.harnessProfile).contextPolicy === 'model';
-      const compactAt = modelPolicy ? window : inputBudget;
-      if (countMessageTokens(llmCtx.history, provider.tokenizer) + toolTokens > compactAt && opts.compactFn) {
-        const compacted = await opts.compactFn(llmCtx.history, Math.max(0, window - Math.ceil(toolTokens / 0.85)), signal, (usage) => {
-          meter.input += usage.input;
-          meter.output += usage.output;
-          meter.cost += usage.cost;
-          opts.onUsage?.({ input: meter.input, output: meter.output, cost: meter.cost });
-        });
-        llmCtx.history.splice(0, llmCtx.history.length, ...compacted);
-      }
-      const actual = countMessageTokens(llmCtx.history, provider.tokenizer) + toolTokens;
-      if (actual > (modelPolicy ? window : inputBudget)) throw new ContextCapacityError(actual, modelPolicy ? window : inputBudget);
-    }
-    if ((costBudget !== undefined && meter.cost >= costBudget) || opts.availableBudget?.() === 0) {
-      yield { type: 'budget_hit', cost: meter.cost, budget: costBudget ?? meter.cost };
-      yield { type: 'error', error: '成本预算已耗尽', kind: 'budget' };
-      return { kind: 'terminated' };
-    }
+    const { issuedTools, issuedAuthorizedTools, schemas, schemasForCall, toolsForCall, finalTurn } = resolveToolPlan(
+      llmCtx,
+      opts,
+      turn,
+      maxTurns,
+    );
+    await compactBeforeCall({ opts, provider, model, history: llmCtx.history, schemas, meter, contextWindow: this.contextWindow(opts) });
+
+    if (yield* modelBudgetHit(opts, costBudget, meter)) return { kind: 'terminated' };
+
     // 失败恢复（内核拯救 LLM）：provider 链 = 主 provider + 备用 providers。
     // 每个 provider 瞬态失败自动重试 1 次，仍失败则换下一个备用（如主服务宕机/限流）。
     // LLM 作为用户只需要知道"系统换了备用路径"，不需要面对 error 500 胡乱思考。
@@ -372,95 +334,29 @@ export class AgentRunner {
     // D2：本轮**实际调用**的模型（failover 会经 resolveFallbackModel 换模型名，路由也可能
     // 已把 model 指到别处）——计价与节省成本核算都以它为准，而不是 provider 默认模型。
     let activeModel = model;
-    const step = trace.startStep({
-      traceId,
-      sessionId: opts.sessionId,
-      turn,
-      type: 'llm_call',
-      name: `${provider.id}/${model}`,
-      parentId: opts.parentStepId,
-    });
-    let text = '';
-    let reasoning = '';
-    let usage:
-      | { input: number; output: number; cachedInput?: number; missInput?: number; estimated?: boolean; incomplete?: boolean }
-      | undefined;
-    let collected: ToolCall[] = [];
+    const step = startLlmStep(trace, opts, provider, model, traceId, turn);
+
     let overflowCompacted = false;
-    let ending: Extract<LLMChunk, { type: 'done' }> | undefined;
-    let pendingStream: { type: 'delta' | 'reasoning'; text: string }[] = [];
-    // 流式思考标签分流：`think 类标签（think/thinking/thought/reasoning）` 等块内文本实时走 reasoning 通道（UI 思考卡即时可见，
-    // 正文不再先漏屏再收敛）；跨 chunk 的标签碎片由状态机缓冲
-    let splitter = new ThinkTagStreamSplitter();
-    const wireSplitter = () => {
-      splitter.onOut = (t) => {
-        if (t) {
-          text += t;
-          pendingStream.push({ type: 'delta', text: t });
-        }
-      };
-      splitter.onThink = (t) => {
-        if (t) {
-          reasoning += t;
-          pendingStream.push({ type: 'reasoning', text: t });
-        }
-      };
-    };
-    wireSplitter();
-    const resetStreamState = () => {
-      splitter = new ThinkTagStreamSplitter();
-      wireSplitter();
-      pendingStream = [];
-    };
-    const handleChunk = (chunk: LLMChunk): { type: 'delta' | 'reasoning'; text: string }[] => {
-      pendingStream = [];
-      if (chunk.type === 'delta') {
-        splitter.push(chunk.text);
-      } else if (chunk.type === 'reasoning') {
-        reasoning += chunk.text;
-        pendingStream.push({ type: 'reasoning', text: chunk.text });
-      } else if (chunk.type === 'tool_call') collected.push(chunk.toolCall);
-      else if (chunk.type === 'done') ending = chunk;
-      else if (chunk.type === 'usage') {
-        usage = {
-          input: chunk.input,
-          output: chunk.output,
-          cachedInput: chunk.cachedInput,
-          missInput: chunk.missInput,
-          estimated: chunk.estimated,
-          incomplete: chunk.incomplete,
-        };
-      }
-      return pendingStream;
-    };
+    const stream = new ModelStream();
     try {
       // 发送序列保留 OpenAI 工具协议：assistant.tool_calls 与 tool.tool_call_id 原样传递，
       // 让模型能看见真实工具结果；跨 run 组装侧同样不做二次转换。
-      const buildSendHistory = () =>
-        withMeter(
-          llmCtx.history,
-          {
-            turn: turn + 1,
-            turnOffset: opts.turnOffset,
-            maxTurns,
-            history: llmCtx.history,
-            schemas: schemasForCall,
-            provider,
-            costUsd: restoredCost + meter.cost,
-            budgetUsd: costBudget,
-            toolCalls: runStats.toolResults.length,
-            startedAt: opts.startedAt,
-          },
-          this.kernel,
-          meterForce,
-        );
+      const buildSendHistory = createSendHistoryBuilder({
+        kernel: this.kernel,
+        opts,
+        history: llmCtx.history,
+        provider,
+        turn,
+        maxTurns,
+        schemasForCall,
+        meter,
+        meterForce,
+        restoredCost,
+        costBudget,
+        runStats,
+      });
       let sendHistory = buildSendHistory();
-      // L3 前缀复用统计：与上一轮调用共享的公共前缀 token（provider KV cache 直接命中）
-      if (progress.lastHistory) {
-        const shared = sharedPrefixTokens(progress.lastHistory, sendHistory);
-        if (shared > 0) this.kernel.cache.recordPrefixRepeat(shared);
-      }
-      progress.lastHistory = sendHistory.map((m) => ({ role: m.role, content: m.content }));
+      recordPrefixReuse(this.kernel.cache, progress, sendHistory);
       let lastErr: unknown;
       for (let pi = 0; pi < providerChain.length; pi++) {
         activeProvider = providerChain[pi];
@@ -470,323 +366,123 @@ export class AgentRunner {
         const chainModel = pi === 0 ? model : resolveFallbackModel(activeProvider, model);
         activeModel = chainModel;
         if (isProviderCircuitOpen(activeProvider.id)) {
-          lastErr = new Error(`Provider ${activeProvider.id} 熔断冷却中`);
-          trace
-            .startStep({ traceId, turn, parentId: opts.parentStepId, type: 'system', name: 'provider-circuit-open' })
-            .finish({ outputSummary: `${activeProvider.id} 连续瞬时失败，冷却中，跳过本次请求` });
-          if (pi < providerChain.length - 1) {
-            const nextProvider = providerChain[pi + 1];
-            yield {
-              type: 'retry',
-              reason: 'failover',
-              detail: `${activeProvider.label || activeProvider.id} 暂时熔断，换 ${nextProvider.label || nextProvider.id}`,
-            };
-            continue;
-          }
-          throw lastErr;
+          if (yield* circuitOpen({ opts, traceId, turn, providerChain, pi, activeProvider, trace })) continue;
         }
+        const state: ModelChainState = { sendHistory, activeProvider, activeModel, lastErr: undefined, overflowCompacted };
         let ok = false;
         for (let attempts = 0; attempts < 2 && !ok; attempts++) {
           if ((costBudget !== undefined && meter.cost >= costBudget) || opts.availableBudget?.() === 0) throw new Error('成本预算已耗尽');
           if (attempts > 0) {
-            // C1 重试状态残留：进入新 attempt 前清空上次失败流的半截状态
-            // （text/reasoning/usage/collected 残留会导致残段拼进新回复、
-            //  半截 tool_calls 被误执行、usage 计量错乱），并发 retry 事件
-            // 告知前端作废当前渲染、重新累积
-            text = '';
-            reasoning = '';
-            usage = undefined;
-            collected = [];
-            ending = undefined;
-            resetStreamState();
+            // C1 重试状态残留：进入新 attempt 前清空上次失败流的半截状态，并告知前端重新累积。
+            stream.resetAll();
             yield { type: 'retry', reason: 'attempt', detail: '这条线路刚才没接上，再试一次' };
           }
-          try {
-            const release = opts.modelCallsManaged ? undefined : await opts.acquireExecution?.(signal);
-            try {
-              const window = this.contextWindow(opts);
-              const outputBudget = modelOutputBudget(activeProvider, chainModel, window);
-              opts.onModelInput?.({
-                diagnostics: {
-                  ...describeModelInput(sendHistory, schemasForCall, activeProvider.tokenizer),
-                  capabilityRevision: opts.capabilityRevision?.(),
-                },
-                usage: {
-                  inputTokens: countMessageTokens(sendHistory, activeProvider.tokenizer) + estimateTokens(JSON.stringify(schemasForCall)),
-                  window,
-                  outputReserve: outputBudget.limit,
-                  outputLimitSource: outputBudget.source,
-                },
-                turn: (opts.turnOffset ?? 0) + turn,
-                providerId: activeProvider.id,
-                model: chainModel,
-                messages: sendHistory,
-                tools: schemasForCall,
-              });
-              for await (const chunk of callModel(activeProvider, sendHistory, {
-                model: chainModel,
-                tools: toolsForCall,
-                signal,
-                responseFormat: opts.responseFormat,
-                maxTokens: outputBudget.limit,
-              })) {
-                for (const ev of handleChunk(chunk)) yield ev;
-              }
-            } finally {
-              release?.();
-            }
-            splitter.end();
-            for (const ev of pendingStream) yield ev;
-            pendingStream = [];
-            ok = true; // 成功结束
-          } catch (err) {
-            reportUsageStatus(usage && !usage.incomplete ? (usage.estimated ? 'estimated' : 'reported') : 'unknown');
-            // A failed stream can still be billed. Settle before resetting its response.
-            if (usage) {
-              const billed = usage as { input: number; output: number };
-              meter.input += billed.input;
-              meter.output += billed.output;
-              meter.cost += estimateCost(activeProvider, billed.input, billed.output, activeModel);
-              opts.onUsage?.({ input: meter.input, output: meter.output, cost: meter.cost });
-              usage = undefined;
-            }
-            lastErr = err;
-            // ---- 停止即真停止：用户按了「停止」（或 signal 已 abort）时立刻上抛取消 ----
-            // 旧行为是"照样重试 + 记 provider 故障 + failover 换线路"，后果三连：
-            //   1) 前端被弹出「「deepseek」密钥失效（401/403）请更新密钥」——误归因；
-            //   2) 备用 provider 被真实调用一次，用户已取消的任务继续烧 token 计费；
-            //   3) 白等 1.2s 重试间隔，锁不释放，紧接着发消息撞 409。
-            if (signal?.aborted || isAbortError(err)) throw err instanceof TaskStoppedError ? err : new TaskStoppedError('已停止');
-            // freehand：provider 报上下文溢出时只做一次 last-resort 摘要，然后重试同一线路；
-            // 压缩失败时保留原始错误为 cause，对外报“上下文已满”，不静默丢消息。
-            if (!overflowCompacted && isContextOverflowError(err) && opts.compactFn) {
-              overflowCompacted = true;
-              try {
-                const window = this.contextWindow(opts);
-                const compacted = await opts.compactFn(llmCtx.history, window, signal, (billed) => {
-                  meter.input += billed.input;
-                  meter.output += billed.output;
-                  meter.cost += billed.cost;
-                  opts.onUsage?.({ input: meter.input, output: meter.output, cost: meter.cost });
-                });
-                if (!compacted.length) throw new Error('压缩结果为空');
-                llmCtx.history.splice(0, llmCtx.history.length, ...compacted);
-                sync.count = llmCtx.history.length;
-                sendHistory = buildSendHistory();
-                progress.lastHistory = sendHistory.map((message) => ({ role: message.role, content: message.content }));
-                text = '';
-                reasoning = '';
-                usage = undefined;
-                collected = [];
-                ending = undefined;
-                resetStreamState();
-                trace
-                  .startStep({ traceId, turn, parentId: opts.parentStepId, type: 'system', name: 'context-fallback' })
-                  .finish({ outputSummary: `provider overflow；压缩后重试（${llmCtx.history.length} 条）` });
-                yield { type: 'retry', reason: 'attempt', detail: '上下文已满，压缩后重试' };
-                continue;
-              } catch (compactError) {
-                if (signal?.aborted || isAbortError(compactError)) throw new TaskStoppedError('已停止');
-                const capacity = new ContextCapacityError(countMessageTokens(llmCtx.history, provider.tokenizer), this.contextWindow(opts));
-                (capacity as Error & { cause?: unknown }).cause = err;
-                throw capacity;
-              }
-            }
-            const classified = classifyError(err);
-            const retry =
-              shouldRetry(err, attempts) && !(costBudget !== undefined && meter.cost >= costBudget) && opts.availableBudget?.() !== 0;
-            trace
-              .startStep({ traceId, turn, attempt: attempts + 1, parentId: opts.parentStepId, type: 'system', name: 'retry-policy' })
-              .finish({
-                outputSummary: `${classified.code}: ${retry ? 'retry' : 'stop'}${retry ? ` after ${classified.retryDelayMs}ms` : ''}`,
-                errorCategory: classified.category,
-                errorCode: classified.code,
-                retryable: retry,
-                retryDelayMs: classified.retryDelayMs,
-              });
-            if (retry) await abortableDelay(classified.retryDelayMs, signal);
-            else break;
-          }
+          const outcome = yield* runModelAttempt({
+            ctx: {
+              opts,
+              traceId,
+              turn,
+              llmCtx,
+              runStats,
+              meter,
+              progress,
+              trace,
+              sync,
+              reportUsageStatus,
+              costBudget,
+              stream,
+              contextWindow: () => this.contextWindow(opts),
+              buildSendHistory,
+            },
+            state,
+            chainModel,
+            attempts,
+            toolsForCall,
+            schemasForCall,
+          });
+          // 溢出压缩会换掉发送序列；失败结算会写 lastErr 与溢出标记。
+          sendHistory = state.sendHistory;
+          lastErr = state.lastErr;
+          overflowCompacted = state.overflowCompacted;
+          if (outcome === 'ok') ok = true;
+          else if (outcome === 'fail') break;
         }
         if (ok) {
-          // 健康回报：成功清除该 provider 的异常状态（key 换好后自动恢复）；
-          // 若确实清除了已有故障则广播，前端刷新 provider 健康标记
-          if (noteProviderSuccess(activeProvider.id)) {
-            this.bus.emit({ type: 'provider.ok', data: { providerId: activeProvider.id }, ts: Date.now() });
-          }
+          noteProviderHealthy(this.bus, activeProvider.id);
           break;
         }
-        // 健康回报：该 provider 重试耗尽——记录失败（401/403 归类为密钥失效）并广播，
-        // 前端即时提示，不等整条 failover 链耗尽才被发现
-        if (signal?.aborted || isAbortError(lastErr)) throw new TaskStoppedError('已停止');
-        const health = noteProviderFailure(activeProvider.id, lastErr, {
-          threshold: this.kernel.config.get<number>('provider.circuitBreakerThreshold', 3),
-          resetMs: this.kernel.config.get<number>('provider.circuitBreakerResetMs', 60_000),
+        yield* reportProviderFailure({
+          kernel: this.kernel,
+          bus: this.bus,
+          opts,
+          traceId,
+          turn,
+          providerChain,
+          pi,
+          activeProvider,
+          model,
+          lastErr,
+          stream,
+          trace,
         });
-        if (health)
-          this.bus.emit({
-            type: 'provider.error',
-            data: {
-              providerId: activeProvider.id,
-              providerLabel: activeProvider.label,
-              authFailed: health.authFailed,
-              error: health.lastError,
-            },
-            ts: Date.now(),
-          });
-        if (pi < providerChain.length - 1) {
-          // 备用路径：同样先重置状态（换 provider 从头开始）+ retry 事件，
-          // 再记录切换（可观察），继续下一个 provider
-          text = '';
-          reasoning = '';
-          usage = undefined;
-          collected = [];
-          resetStreamState();
-          const nextProvider = providerChain[pi + 1];
-          const nextModel = resolveFallbackModel(nextProvider, model);
-          yield {
-            type: 'retry',
-            reason: 'failover',
-            detail: `${activeProvider.label || activeProvider.id} 这条路走不通，换 ${nextProvider.label || nextProvider.id} 再说一遍`,
-          };
-          trace
-            .startStep({ traceId, turn, attempt: pi + 1, parentId: opts.parentStepId, type: 'system', name: 'failover' })
-            .finish({ outputSummary: `${activeProvider.id} 连续失败，切换备用 ${nextProvider.id}（模型 → ${nextModel}）` });
-        } else {
-          throw lastErr; // 全部 provider 失败：抛给外层终止本轮
-        }
       }
     } catch (err) {
-      // 取消（用户点「停止」/客户端断线）与真故障分道扬镳：
-      // 「已停止」不是错误，不该在温馨的聊天窗口里画成一条红字报错。
-      const aborted = signal?.aborted === true || err instanceof TaskStoppedError || isAbortError(err);
-      const classified = classifyError(err);
-      const errMsg = aborted ? '已停止' : err instanceof Error ? err.message : String(err);
-      await emitHook('agent.on_error', {
+      return yield* handleModelFailure({
+        opts,
         traceId,
         turn,
         model,
         history,
         systemPrompt,
-        tools: toolDefs,
+        toolDefs,
         scratchpad,
-        error: errMsg,
-        ...hookMeta,
+        hookMeta,
+        emitHook,
+        step,
+        activeProvider,
+        activeModel,
+        syncHistory,
+        runStats,
+        restoredCost,
+        meter,
+        error: err,
       });
-      if (aborted) step.cancel();
-      else
-        step.fail(errMsg, {
-          name: `${activeProvider.id}/${activeModel}`,
-          errorCategory: classified.category,
-          errorCode: classified.code,
-          retryable: classified.retryable,
-          retryDelayMs: classified.retryDelayMs,
-        });
-      // 已发送序列仍同步入库（失败中断也不丢已观察的上下文；下 run 从这里继续能命中前缀）
-      syncHistory();
-      const errorKind = aborted
-        ? 'aborted'
-        : classified.category === 'auth' ||
-            classified.category === 'parameter' ||
-            classified.category === 'business' ||
-            classified.category === 'transient'
-          ? classified.category
-          : 'upstream';
-      await opts.onCheckpoint?.((opts.turnOffset ?? 0) + turn, history, {
-        toolResults: runStats.toolResults,
-        costUsd: restoredCost + meter.cost,
-        enabledTools: toolDefs.map((tool) => tool.name),
-        releasedTools: releasedToolNames(toolDefs),
-        selectedCapabilities: selectedCapabilityNames(toolDefs),
-        capabilityConflicts: capabilityConflicts(toolDefs),
-      });
-      yield { type: 'error', error: errMsg, kind: errorKind, code: aborted ? 'ABORTED' : classified.code, stage: 'model' };
-      return { kind: 'terminated' };
     }
-    const tIn = usage?.input ?? 0;
-    reportUsageStatus(usage && !usage.incomplete ? (usage.estimated ? 'estimated' : 'reported') : 'unknown');
-    const tOut = usage?.output ?? 0;
-    meter.input += tIn;
-    meter.output += tOut;
-    const cost = estimateCost(activeProvider, tIn, tOut, activeModel);
-    meter.cost += cost;
-    opts.onUsage?.({ input: meter.input, output: meter.output, cost: meter.cost });
-    // L3 真实命中核算：provider usage 确认的缓存命中 token——前缀缓存命中省的是
-    // prefill 输入的钱（DeepSeek 50~120 倍价差 / OpenAI 最高省 90% / Anthropic 1/10 价），
-    // 真实命中率 = cachedInput/(cachedInput+missInput)，本地估算不可替代。
-    if (usage?.cachedInput != null && usage.cachedInput > 0) {
-      this.kernel.cache.recordProviderCacheHit(usage.cachedInput, usage.missInput ?? 0);
-      const saved = (usage.cachedInput / 1_000_000) * (pricesFor(activeProvider, activeModel).in ?? 0);
-      this.kernel.cache.recordSavedCost(saved);
-    }
-    // 思考预算统计：记录本轮 reasoning 长度并累计（下一轮 LLM 调用前消费）
-    progress.runReasoning += reasoning;
-    step.finish({
-      // failover 可能已切换 Provider/model；Trace 必须反映最终实际调用线路，
-      // 否则成本、错误与结果无法和真实上游请求对账。
-      name: `${activeProvider.id}/${activeModel}`,
-      outputSummary: text.slice(0, 200),
-      tokensIn: tIn,
-      tokensOut: tOut,
-      tokensCached: usage?.cachedInput,
-      cost,
-      ...(usage?.cachedInput != null ? { cacheLayer: 'L3' as const } : {}),
+    settleModelUsage({
+      kernel: this.kernel,
+      opts,
+      traceId,
+      turn,
+      activeProvider,
+      activeModel,
+      stream,
+      meter,
+      progress,
+      step,
+      reportUsageStatus,
     });
-
-    if (ending?.reason === 'length') {
-      progress.truncationsWithoutSave++;
-      if (!ending.toolCallsTruncated && text) {
-        progress.continuedAnswer += text;
-        history.push({
-          role: 'assistant',
-          content: text,
-          context: {
-            id: `fragment:${traceId}:${(opts.turnOffset ?? 0) + turn}`,
-            source: 'response-fragment',
-            scope: 'run',
-            trust: 'reference',
-            retention: 'required',
-          },
-        });
-      }
-      history.push({
-        role: 'user',
-        content: ending.toolCallsTruncated
-          ? '上次工具参数达到输出上限，未执行任何工具。请提交更小的完整调用；长文档可分段保存草稿，勿重发整篇大参数。'
-          : '上次正文达到输出上限，内容尚未完成。请从断点继续，不重复已有内容；长文档可先分段保存草稿。',
-        context: {
-          id: `integrity:${traceId}:${(opts.turnOffset ?? 0) + turn}`,
-          source: 'response-integrity',
-          scope: 'run',
-          trust: 'core',
-          retention: 'required',
-        },
-      });
-      syncHistory();
-      await opts.onCheckpoint?.((opts.turnOffset ?? 0) + turn, history, {
-        ...runStats,
-        costUsd: restoredCost + meter.cost,
-        selectedCapabilities: selectedCapabilityNames(toolDefs),
-        capabilityConflicts: capabilityConflicts(toolDefs),
-      });
-      if (progress.truncationsWithoutSave >= 2) {
-        yield {
-          type: 'error',
-          error: '连续两次输出达到上限且未保存新内容，任务已中断。已保存的草稿可检查和下载。',
-          kind: 'upstream',
-          code: 'OUTPUT_TRUNCATED',
-          stage: 'model',
-        };
-        return { kind: 'terminated' };
-      }
-      yield { type: 'retry', reason: 'attempt', detail: '内容尚未完成，正在接续；工具参数将拆小后重新提交' };
-      return { kind: 'continue' };
-    }
+    const truncated = yield* continueIfTruncated({
+      kernel: this.kernel,
+      opts,
+      traceId,
+      turn,
+      activeProvider,
+      activeModel,
+      stream,
+      meter,
+      progress,
+      history,
+      runStats,
+      toolDefs,
+      restoredCost,
+      syncHistory,
+    });
+    if (truncated !== null) return truncated === 'continue' ? { kind: 'continue' } : { kind: 'terminated' };
     return {
       kind: 'assistant',
-      text,
-      reasoning,
-      collected,
+      text: stream.text,
+      reasoning: stream.reasoning,
+      collected: stream.collected,
       finalTurn,
       issuedTools,
       issuedAuthorizedTools,

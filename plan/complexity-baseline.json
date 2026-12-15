@@ -144,9 +144,9 @@
     "exports": 6
   },
   "core/chat/agent.ts": {
-    "lines": 1172,
-    "functionLines": 489,
-    "complexity": 96,
+    "lines": 868,
+    "functionLines": 363,
+    "complexity": 50,
     "exports": 7
   },
   "core/chat/anthropic.ts": {
