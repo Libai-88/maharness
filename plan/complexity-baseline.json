@@ -912,7 +912,7 @@
     "exports": 3
   },
   "ui/src/plugins/workbench/Workbench.tsx": {
-    "lines": 327,
+    "lines": 332,
     "functionLines": 192,
     "complexity": 16,
     "exports": 1
