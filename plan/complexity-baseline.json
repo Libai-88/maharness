@@ -269,12 +269,6 @@
     "complexity": 19,
     "exports": 10
   },
-  "core/self-extend/index.ts": {
-    "lines": 503,
-    "functionLines": 422,
-    "complexity": 33,
-    "exports": 1
-  },
   "core/self-extend/runtime.ts": {
     "lines": 631,
     "functionLines": 289,
