@@ -20,6 +20,7 @@ import SessionHeader from './SessionHeader';
 import ChatView from './ChatView';
 import TracePanel from './TracePanel';
 import PluginTabView from './PluginTabView';
+import { ViewBoundary } from './ViewBoundary';
 
 const TAB_TITLES: Record<string, string> = {
   runs: '运行记录',
@@ -239,8 +240,7 @@ export default function AppView(props: Props) {
               )}
             </div>
           </header>
-
-          <Suspense fallback={viewFallback}>
+          <ViewBoundary fallback={viewFallback} activeTab={activeTab} settingsOpen={settingsOpen} onBack={() => props.onTab('chat')}>
             <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden" key={settingsOpen ? 'settings' : activeTab}>
               {settingsOpen ? (
                 <SettingsView
@@ -388,7 +388,7 @@ export default function AppView(props: Props) {
                 <StatsView />
               )}
             </div>
-          </Suspense>
+          </ViewBoundary>
         </SidebarInset>
 
         <Dialog

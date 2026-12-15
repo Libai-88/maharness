@@ -2,6 +2,7 @@ import React from 'react';
 import { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
 import './index.css';
 
 // P0 验收台：只在 dev + ?view=ui-lab 时加载，不进生产首屏。
@@ -36,7 +37,9 @@ createRoot(root).render(
         <ViewLab />
       </Suspense>
     ) : (
-      <App />
+      <AppErrorBoundary>
+        <App />
+      </AppErrorBoundary>
     )}
   </React.StrictMode>,
 );
