@@ -43,7 +43,8 @@ export async function startExecution(
   if (abort.signal.aborted) return undefined;
   const runner = runtime.env.runner();
   if (!runner) throw new Error('执行循环服务未加载');
-  const cp = repo.checkpoint(record.id)!;
+  const cp = repo.checkpoint(record.id);
+  if (!cp) throw new Error('RUN_CHECKPOINT_MISSING');
   const attemptId = randomUUID();
   const options = runtime.env.prepare(record);
   const children = resumed ? repo.children(record.id, record.tenantId) : [];
@@ -55,9 +56,9 @@ export async function startExecution(
   const plugins = record.harnessProfile === 'freehand' ? undefined : await runtime.env.plugins?.open(record);
   attachInstructions(options, record);
   if (plugins) overlayPluginSession(runtime, repo, record, options, plugins);
-  if (record.maxTurns === undefined)
-    runtime.publish(repo.update(record, { maxTurns: options.maxTurns ?? resolveHarnessProfile(record.harnessProfile).maxTurns }));
-  options.maxTurns = Math.max(0, record.maxTurns! - (cp.turn + 1));
+  const maxTurns = record.maxTurns ?? options.maxTurns ?? resolveHarnessProfile(record.harnessProfile).maxTurns;
+  if (record.maxTurns === undefined) runtime.publish(repo.update(record, { maxTurns }));
+  options.maxTurns = Math.max(0, maxTurns - (cp.turn + 1));
   if (resumed) options.resumeRemaining = true;
   const modelHistory = modelHistoryOf(options);
   const account = openAccount(runtime, repo, record, cp, attemptId, plugins, abort.signal);

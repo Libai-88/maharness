@@ -246,14 +246,9 @@ function draftReferences(host: Host, record: RunRecord, materials: Materials) {
       (item) =>
         item.ref === material.path && item.metadata?.version === material.version && item.metadata.draftId && item.metadata.draftVersion,
     );
-    return artifact
-      ? [
-          {
-            path: material.path,
-            fromDraft: { runId: artifact.runId, draftId: artifact.metadata!.draftId, version: artifact.metadata!.draftVersion },
-          },
-        ]
-      : [];
+    const draft = artifact?.metadata;
+    if (!artifact || !draft?.draftId || draft.draftVersion === undefined) return [];
+    return [{ path: material.path, fromDraft: { runId: artifact.runId, draftId: draft.draftId, version: draft.draftVersion } }];
   });
 }
 

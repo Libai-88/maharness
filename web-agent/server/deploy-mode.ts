@@ -74,7 +74,7 @@ export function resolveDeployMode(env: NodeJS.ProcessEnv = process.env): DeployR
       bindHost: env.MAHARNESS_BIND?.trim() || '0.0.0.0',
       authRequired: true,
       approvalEnforced: true,
-      tls: { cert: tls.cert!, key: tls.key! },
+      tls: { cert: tls.cert as string, key: tls.key as string },
     },
   };
 }

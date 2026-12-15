@@ -44,11 +44,11 @@ function policyTarget(s: RulesService, scope: 'project' | 'global'): { file: str
 
 function handleDryRun(s: RulesService, req: Request, res: Response): void {
   const normalized = normalizeRules(req.body?.rules, false);
-  if (normalized.error) {
-    res.status(400).json({ error: normalized.error });
+  if (normalized.error || !normalized.rules) {
+    res.status(400).json({ error: normalized.error ?? 'rules 缺失' });
     return;
   }
-  const candidate = normalized.rules!;
+  const candidate = normalized.rules;
   const probes = Array.isArray(req.body?.probes) ? (req.body.probes as { tool?: unknown; args?: unknown }[]) : [];
   if (probes.length > 50) {
     res.status(400).json({ error: 'probes 最多 50 条' });
@@ -152,11 +152,11 @@ interface PutPlan {
 function planPut(deps: RouteDeps, s: RulesService, req: Request, res: Response): PutPlan | undefined {
   const scope = String(req.body?.scope ?? 'global') === 'project' ? 'project' : 'global';
   const normalized = normalizeRules(req.body?.rules, true);
-  if (normalized.error) {
-    res.status(400).json({ error: normalized.error });
+  if (normalized.error || !normalized.rules) {
+    res.status(400).json({ error: normalized.error ?? 'rules 缺失' });
     return undefined;
   }
-  const rules = normalized.rules!;
+  const rules = normalized.rules;
   const fatal = validatePolicyRules(rules).filter((issue) => issue.level === 'error');
   if (fatal.length) {
     res.status(400).json({ error: '策略规则非法', issues: fatal });

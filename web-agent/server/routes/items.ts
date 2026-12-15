@@ -155,8 +155,8 @@ export function registerItemRoutes(app: Express, deps: RouteDeps, runs: RunServi
         item = items.update(tenant, id, item.revision, { executionSessionId: session.id });
       }
       const message = `${item.title}\n\n${item.note}\n\n事项版本：${item.revision}。按本次请求交付结果，完成后由用户检查。安排：${item.due || '未排期'} ${item.dueTime || ''} ${item.timeZone}。此安排不构成运行强制截止时间。`;
-      const intentRevision = items.executionIntent(tenant, id, key, item.revision)!;
-      if (intentRevision !== item.revision) throw new ItemError(409, 'VERSION_CONFLICT', '请为更新后的事项重新发起执行');
+      if (item.revision !== items.executionIntent(tenant, id, key, item.revision))
+        throw new ItemError(409, 'VERSION_CONFLICT', '请为更新后的事项重新发起执行');
       const run = runs.create(session, {
         message,
         materials: item.materials,

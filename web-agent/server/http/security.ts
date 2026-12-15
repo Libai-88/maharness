@@ -132,9 +132,9 @@ export async function fetchWithPublicRedirects(url: string, init: RequestInit = 
             callback(new Error('连接主机与已校验主机不一致'), '', 0);
             return;
           }
-          const addresses = target.addresses;
+          const addresses = target.addresses as [ResolvedAddress, ...ResolvedAddress[]];
           if (options.all) callback(null, addresses);
-          else callback(null, addresses[0]!.address, addresses[0]!.family);
+          else callback(null, addresses[0].address, addresses[0].family);
         },
       },
     });

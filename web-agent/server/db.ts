@@ -79,9 +79,8 @@ export class Store {
   ) {
     this.secretKey = opts.secretKey;
     this.masterKey = opts.masterKey;
-    this.checkpointRetentionMs = Number.isFinite(opts.checkpointRetentionMs)
-      ? Math.max(60_000, Math.floor(opts.checkpointRetentionMs!))
-      : Store.CHECKPOINT_RETENTION_MS;
+    const retention = opts.checkpointRetentionMs ?? Store.CHECKPOINT_RETENTION_MS;
+    this.checkpointRetentionMs = Number.isFinite(retention) ? Math.max(60_000, Math.floor(retention)) : Store.CHECKPOINT_RETENTION_MS;
     this.db = openStoreDatabase(dbFile);
     try {
       migrateDatabase(this.db, dbFile, {
@@ -738,7 +737,7 @@ export class Store {
     const existing = this.listWorkspaces().find((workspace) => workspacePathKey(workspace.path) === key);
     if (existing) {
       if (name) this.db.prepare('UPDATE workspaces SET name = ? WHERE id = ?').run(name, existing.id);
-      return this.listWorkspaces().find((w) => w.id === existing.id)!;
+      return this.listWorkspaces().find((w) => w.id === existing.id) ?? existing;
     }
     const id = randomUUID();
     const createdAt = Date.now();

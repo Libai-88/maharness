@@ -1,7 +1,5 @@
 // server/run/recovery.ts —— 断点核对与分支恢复（ADR 0008）
-//
-// 恢复的硬规则：只有"可证明没有产生副作用"的调用才补结果；pending 的副作用一律拒绝自动重放，
-// 因为重放等于替用户决定外部世界发生过什么。
+// 恢复的硬规则：只有"可证明没有产生副作用"的调用才补结果；pending 的副作用一律拒绝自动重放，因为重放等于替用户决定外部世界发生过什么。
 import { randomUUID } from 'node:crypto';
 import type { RunCheckpoint, RunEvent, RunRecord } from '../../kernel/run';
 import type { ToolCall, ToolResult } from '../../kernel/types';
@@ -115,7 +113,7 @@ export async function resumeChildren(runtime: RecoveryRuntime, parent: RunRecord
         return;
       }
       runtime.launch(child, true);
-      const execution = runtime.execution(child.id)!;
+      const execution = runtime.execution(child.id) as { abort: AbortController; promise: Promise<void> };
       const stopChild = () => execution.abort.abort(signal.reason);
       signal.addEventListener('abort', stopChild, { once: true });
       if (signal.aborted) stopChild();

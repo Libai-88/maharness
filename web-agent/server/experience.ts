@@ -636,9 +636,9 @@ export class ExperienceService {
     if (runIds.length !== request.runIds.length) throw new ExperienceError(400, 'INVALID_REVIEW_SCOPE', '复盘运行不能重复');
     const runs = runIds.map((id) => this.deps.store.runs.get(id, tenantId));
     if (runs.some((run) => !run)) throw new ExperienceError(404, 'RUN_NOT_FOUND', '所选运行不存在或不属于当前租户');
-    const selected = runs as RunRecord[];
+    const selected = runs as [RunRecord, ...RunRecord[]];
     if (selected.some((run) => !terminal(run))) throw new ExperienceError(409, 'RUN_ACTIVE', '只能复盘已结束的运行');
-    const first = selected[0]!;
+    const first = selected[0];
     if (selected.some((run) => run.providerId !== first.providerId || run.model !== first.model)) {
       throw new ExperienceError(400, 'MIXED_MODELS', '多运行复盘必须使用同一原始模型');
     }
@@ -1145,7 +1145,7 @@ export class ExperienceService {
       tokens: provider?.tokenizer?.countText ? provider.tokenizer.countText(text) : estimateTokens(text),
     };
     this.evidenceCache.set(cacheKey, slice);
-    if (this.evidenceCache.size > 256) this.evidenceCache.delete(this.evidenceCache.keys().next().value!);
+    if (this.evidenceCache.size > 256) this.evidenceCache.delete(String(this.evidenceCache.keys().next().value));
     return slice;
   }
 

@@ -50,16 +50,11 @@ export function modelPrice(
       : model === provider.defaultModel && provider.prices
         ? { input: provider.prices.in, output: provider.prices.out }
         : undefined;
-  if (
-    !candidate ||
-    !Number.isFinite(candidate.input) ||
-    !Number.isFinite(candidate.output) ||
-    (candidate.input ?? -1) < 0 ||
-    (candidate.output ?? -1) < 0
-  )
+  if (!candidate || typeof candidate.input !== 'number' || typeof candidate.output !== 'number') return undefined;
+  if (!Number.isFinite(candidate.input) || !Number.isFinite(candidate.output) || candidate.input < 0 || candidate.output < 0)
     return undefined;
-  const input = candidate.input!;
-  const output = candidate.output!;
+  const input = candidate.input;
+  const output = candidate.output;
   const source: ReviewBudget['costSource'] =
     input === 0 && output === 0
       ? 'free'
@@ -361,7 +356,10 @@ export function buildCachedFactLedger(
   }
   const ledger = buildFactLedgerFromSources(tenantId, sources, now, rubric.version);
   cache.set(key, ledger);
-  if (cache.size > 32) cache.delete(cache.keys().next().value!);
+  if (cache.size > 32) {
+    const oldest = cache.keys().next();
+    if (!oldest.done) cache.delete(oldest.value);
+  }
   return ledger;
 }
 

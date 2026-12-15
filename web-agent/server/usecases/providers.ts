@@ -15,6 +15,7 @@ import { assertProviderBaseUrl, fetchWithPublicRedirects, maskKey } from '../htt
 import { getChatRuntime, refreshChatProviders } from '../http/chat-service';
 import { UsecaseError } from './error';
 import { priceOf } from './provider-price';
+import { providerId, readProvider } from './provider-write';
 import { buildPing, buildProviderDiagnostics, buildProviderGatewaySnapshot, isConcurrentStoreWrite, protocolOf } from './provider-support';
 import type { ProviderProtocol } from './provider-support';
 
@@ -98,13 +99,7 @@ export async function createProvider(deps: ProviderDeps, body: Record<string, un
   } catch (err) {
     throw new UsecaseError(400, err instanceof Error ? err.message : String(err));
   }
-  const id = `${
-    label
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 20) || 'provider'
-  }-${Math.random().toString(36).slice(2, 6)}`;
+  const id = providerId(label);
   store.upsertProvider({
     id,
     label: label.trim(),
@@ -116,7 +111,7 @@ export async function createProvider(deps: ProviderDeps, body: Record<string, un
     priceOut: priceOf(priceOut, '输出价格'),
   });
   refreshChatProviders(kernel, store);
-  return summarize(store.getProvider(id)!);
+  return summarize(readProvider(store, id));
 }
 
 export async function updateProvider(deps: ProviderDeps, id: string, body: Record<string, unknown>) {
@@ -153,7 +148,7 @@ export async function updateProvider(deps: ProviderDeps, id: string, body: Recor
     throw error;
   }
   refreshChatProviders(kernel, store);
-  const row = store.getProvider(existing.id)!;
+  const row = readProvider(store, existing.id);
   return { ...summarize(row), updatedAt: row.updatedAt };
 }
 
@@ -196,7 +191,7 @@ export async function testProvider(deps: ProviderDeps, body: Record<string, unkn
     const r = await observeModelRequest(String(providerId ?? 'draft'), String(model), 1, async (signal) => {
       const value = await fetchWithPublicRedirects(pingUrl, {
         ...pingInit,
-        signal: signal ? AbortSignal.any([signal, pingInit.signal!]) : pingInit.signal,
+        signal: signal ? AbortSignal.any([signal, pingInit.signal]) : pingInit.signal,
       });
       const parsed = (await value
         .clone()
@@ -255,7 +250,7 @@ export async function checkToolCall(deps: ProviderDeps, id: string, body: Record
     const response = await observeModelRequest(provider.id, model, 256, async (signal) => {
       const value = await fetchWithPublicRedirects(probe.url, {
         ...probe.init,
-        signal: signal ? AbortSignal.any([signal, probe.init.signal!]) : probe.init.signal,
+        signal: signal ? AbortSignal.any([signal, probe.init.signal]) : probe.init.signal,
       });
       const parsed = (await value
         .clone()

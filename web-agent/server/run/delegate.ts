@@ -135,7 +135,9 @@ async function awaitChild(
   signal?.addEventListener('abort', abort, { once: true });
   if (execution.abort.signal.aborted || signal?.aborted) abort();
   try {
-    await host.active.get(child.id)!.promise;
+    const active = host.active.get(child.id);
+    if (!active) throw new Error('CHILD_EXECUTION_MISSING');
+    await active.promise;
   } finally {
     execution.abort.signal.removeEventListener('abort', abort);
     signal?.removeEventListener('abort', abort);

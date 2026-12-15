@@ -53,7 +53,7 @@ export function registerTraceRoutes(app: Express, deps: RouteDeps): void {
     // query/queryArchive 已按同一过滤器执行；保留统一分页出口。
     const pageLimit = includeParents ? Math.min(500, Math.max(limit, steps.length)) : limit;
     const page = steps.slice(-pageLimit);
-    const nextCursor = page.length === limit && page.length > 0 ? String(page[0]!.ts) : undefined;
+    const nextCursor = page.length === limit && page.length > 0 ? String(page.map((row) => row.ts)[0]) : undefined;
     res.json({
       steps: page,
       source,

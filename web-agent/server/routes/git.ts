@@ -13,7 +13,7 @@ export function registerGitRoutes(app: Express, deps: RouteDeps): void {
       const out = await gitIn(sandbox, ['status', '--porcelain=v1', '-b']);
       if (out === null) return res.json({ repo: false, branch: '', ahead: 0, staged: [], changes: [] });
       const lines = out.split('\n').filter(Boolean);
-      const head = lines[0]?.startsWith('## ') ? lines.shift()! : '';
+      const head = lines[0]?.startsWith('## ') ? lines.splice(0, 1).join('') : '';
       const branch = head.replace('## ', '').split('...')[0] || '';
       const ahead = Number(/ahead (\d+)/.exec(head)?.[1] ?? 0);
       const staged: { path: string; status: string }[] = [];

@@ -2,8 +2,10 @@ import { startServer } from '../../index';
 
 const mode = process.argv[2];
 const sessionId = process.env.RECOVERY_SESSION_ID;
+const sandboxRoot = process.env.SANDBOX_ROOT;
 
 if (!mode) throw new Error('mode is required');
+if (!sandboxRoot) throw new Error('SANDBOX_ROOT is required');
 
 const runtime = await startServer();
 try {
@@ -27,7 +29,7 @@ try {
       model: 'recovery-model',
       providerId: 'recovery-provider',
       status: 'running',
-      authorization: { workspace: process.env.SANDBOX_ROOT!, profile: 'standard', readOnly: false, revision: 0 },
+      authorization: { workspace: sandboxRoot, profile: 'standard', readOnly: false, revision: 0 },
       createdAt: Date.now(),
       updatedAt: Date.now(),
       cost: 0,

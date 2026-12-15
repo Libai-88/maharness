@@ -79,7 +79,7 @@ export function buildProviderDiagnostics(
     issues.push('默认模型未登记或未完成能力探测');
   }
   if (health?.authFailed) issues.push('最近请求认证失败，请检查 API Key 或权限');
-  else if ((health?.failures ?? 0) > 0) issues.push(`最近请求失败 ${health!.failures} 次`);
+  else if (health?.failures) issues.push(`最近请求失败 ${health.failures} 次`);
   return {
     schemaVersion: MODEL_SCHEMA_VERSION,
     providerId: input.id,
@@ -113,7 +113,7 @@ export function buildProviderGatewaySnapshot(gateway: ProviderGateway): {
 }
 
 /** 各协议的最小可用探测请求（URL + 头 + 体） */
-export function buildPing(base: string, protocol: string, key: string, model: string): [string, RequestInit] {
+export function buildPing(base: string, protocol: string, key: string, model: string): [string, RequestInit & { signal: AbortSignal }] {
   if (protocol === 'anthropic') {
     return [
       `${base}/v1/messages`,
@@ -160,7 +160,8 @@ export async function fetchProviderModels(base: string, protocol: ProviderProtoc
     if (Array.isArray(j)) return j;
     const o = j as Record<string, unknown> | null;
     for (const k of ['data', 'models', 'body']) {
-      if (Array.isArray(o?.[k])) return o![k] as unknown[];
+      const value = o?.[k];
+      if (Array.isArray(value)) return value as unknown[];
     }
     return [];
   };

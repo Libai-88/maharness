@@ -349,7 +349,8 @@ export class AutomationRepository {
   /** Claim a due schedule and advance it atomically so a restart cannot leave the same due time stuck. */
   claimDue(item: AutomationDefinition, nextDueAt: number | undefined, now: number): AutomationOccurrence | undefined {
     return this.db.transaction(() => {
-      const dueAt = item.nextDueAt!;
+      const dueAt = item.nextDueAt;
+      if (dueAt === undefined) return undefined;
       const latest = this.get(item.tenantId, item.id);
       if (
         !latest ||
@@ -360,10 +361,8 @@ export class AutomationRepository {
       )
         return undefined;
       const occurrenceKey = triggerOccurrenceKey(item.trigger, dueAt);
-      const existed = !!this.db
-        .prepare(`SELECT 1 FROM automation_occurrences_v3
-        WHERE tenant_id=? AND automation_id=? AND occurrence_key=?`)
-        .get(item.tenantId, item.id, occurrenceKey);
+      const sql = 'SELECT 1 FROM automation_occurrences_v3 WHERE tenant_id=? AND automation_id=? AND occurrence_key=?';
+      const existed = !!this.db.prepare(sql).get(item.tenantId, item.id, occurrenceKey);
       const occurrence = existed
         ? undefined
         : this.beginOccurrence({
@@ -1368,8 +1367,8 @@ export class AutomationService {
     }
     this.store.automations.finishOccurrence(occurrence.id, 'running', run.id, occurrence.reason, now);
     const stop = this.runs.subscribe(run.id, (_event) => {
-      const current = this.runs!.get(run.id, item.tenantId);
-      if (!RUN_TERMINAL.has(current.status)) return;
+      const current = this.runs?.get(run.id, item.tenantId);
+      if (!current || !RUN_TERMINAL.has(current.status)) return;
       const state: AutomationOccurrenceState =
         current.status === 'completed' ? 'completed' : current.status === 'cancelled' ? 'cancelled' : 'failed';
       this.store.automations.finishOccurrence(occurrence.id, state, run.id, current.error, this.now());
