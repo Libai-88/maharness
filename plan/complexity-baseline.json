@@ -119,12 +119,6 @@
     "complexity": 0,
     "exports": 60
   },
-  "kernel/validate.ts": {
-    "lines": 219,
-    "functionLines": 136,
-    "complexity": 89,
-    "exports": 3
-  },
   "core/academic/references.ts": {
     "lines": 212,
     "functionLines": 73,
