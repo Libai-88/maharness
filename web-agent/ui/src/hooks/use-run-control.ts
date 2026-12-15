@@ -1,20 +1,23 @@
 import { useCallback } from 'react';
 import { activeRun, runsApi, streamChat, subscribeRun } from '../run-api';
+import type { RunInfo } from '../run-api';
 import { toast } from 'sonner';
+import type { ChatHandlers } from '../api';
+import type { StreamHandlerContext } from '../chat/stream-handlers';
 import type { ChatMessage } from '../types';
 
 interface Deps {
-  currentRun: any;
+  currentRun: RunInfo | null;
   streaming: boolean;
   activeIdRef: { current: string | null };
   messagesRef: { current: ChatMessage[] };
   abortRef: { current: AbortController | null };
-  currentRunRef: { current: any };
-  sel: any;
-  makeStreamHandlers: any;
-  setMessages: any;
-  setCurrentRun: any;
-  setStreaming: any;
+  currentRunRef: { current: RunInfo | null };
+  sel: { provider: string; model: string } | null;
+  makeStreamHandlers: (assistantId: string) => ChatHandlers;
+  setMessages: StreamHandlerContext['setMessages'];
+  setCurrentRun: StreamHandlerContext['setCurrentRun'];
+  setStreaming: StreamHandlerContext['setStreaming'];
 }
 
 async function resumeTask(deps: Deps) {

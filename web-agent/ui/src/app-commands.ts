@@ -1,15 +1,14 @@
 import { commandsApi } from './api';
 import { roleResetOf } from './session-helpers';
 import { sys } from './voice';
-import type { ChatMessage } from './types';
+import type { ChatMessage, Session } from './types';
 
-type SessionRow = { id: string };
 type ActionData = { text?: string; action?: string; mode?: string; roleReset?: unknown; provider?: string; model?: string };
 
 interface Deps {
   activeId: string | null;
   systemMsg: (content: string) => void;
-  setSessions: (update: (prev: SessionRow[]) => SessionRow[]) => void;
+  setSessions: (update: (prev: Session[]) => Session[]) => void;
   setSel: (next: { provider: string; model: string } | null) => void;
   createSession: () => Promise<unknown>;
   resetSessionView: () => void;
@@ -44,7 +43,7 @@ const handlers: Record<string, (data: ActionData, deps: Deps) => void | Promise<
 export interface CommandDeps {
   activeId: string | null;
   setMessages: (update: (prev: ChatMessage[]) => ChatMessage[]) => void;
-  setSessions: never;
+  setSessions: Deps['setSessions'];
   setSel: Deps['setSel'];
   createSession: () => Promise<unknown>;
   resetSessionView: () => void;

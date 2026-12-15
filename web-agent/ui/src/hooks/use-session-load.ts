@@ -1,22 +1,27 @@
 import { useEffect } from 'react';
 import { planApi } from '../api';
+import type { ChatHandlers } from '../api';
 import { runsApi } from '../run-api';
+import type { RunInfo } from '../run-api';
 import { activeRun, subscribeRun } from '../run-api';
 import { replayMessages } from '../replay';
 import { toast } from 'sonner';
-import type { ChatMessage } from '../types';
+import type { ChatMessage, PlanState } from '../types';
+import type { useMessagePage } from './use-message-page';
+
+type Paging = ReturnType<typeof useMessagePage>;
 
 interface SessionLoadDeps {
   activeId: string | null;
   focusMessageId: string | null;
   activeIdRef: { current: string | null };
   abortRef: { current: AbortController | null };
-  handlerRef: { current: (assistantId: string) => any };
-  paging: { reset(): void; loadInitial(id: string, focus: string | null): Promise<any>; apply(page: any): void };
-  setCurrentRun: (run: any) => void;
+  handlerRef: { current: (assistantId: string) => ChatHandlers };
+  paging: Paging;
+  setCurrentRun: (run: RunInfo | null) => void;
   setStreaming: (value: boolean) => void;
-  setPlan: (plan: any) => void;
-  setMessages: (update: any) => void;
+  setPlan: (plan: PlanState | null) => void;
+  setMessages: (update: ChatMessage[] | ((previous: ChatMessage[]) => ChatMessage[])) => void;
 }
 
 /* 切会话装载：历史回放 + 计划 + 当前 run 续播。镜像 ref 由 App 注入。 */

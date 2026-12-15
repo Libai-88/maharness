@@ -1,10 +1,14 @@
 import { useCallback } from 'react';
 import type { MaterialRef } from '../material-api';
 import { streamChat } from '../run-api';
+import type { ChatHandlers } from '../api';
 import { createStreamHandlers } from '../chat/stream-handlers';
+import type { PendingStream, StreamHandlerContext } from '../chat/stream-handlers';
 import { sendTarget } from '../session-helpers';
 import { runSlashCommand } from '../app-commands';
-import type { ChatMessage } from '../types';
+import type { ChatMessage, Session } from '../types';
+
+type SetMessages = StreamHandlerContext['setMessages'];
 
 interface ChatSendDeps {
   activeId: string | null;
@@ -12,25 +16,25 @@ interface ChatSendDeps {
   streaming: boolean;
   activeIdRef: { current: string | null };
   messagesRef: { current: ChatMessage[] };
-  pendingStreamRef: any;
+  pendingStreamRef: { current: PendingStream | null };
   traceIdsRef: { current: Set<string> };
   queueStreamText: (id: string, patch: { content?: string; reasoning?: string }) => void;
   flushStreamBuffer: () => void;
   clearTraceSteps: () => void;
-  setMessages: any;
-  setSessions: any;
-  setCurrentRun: any;
-  setSquad: any;
-  setStreamStatus: any;
-  setBudgetHit: any;
-  setSessionCost: any;
-  setStreaming: any;
-  setPendingInference: any;
-  setSel: any;
-  onApprovalFromStream: any;
-  refreshSessionPage: any;
+  setMessages: SetMessages;
+  setSessions: StreamHandlerContext['setSessions'];
+  setCurrentRun: StreamHandlerContext['setCurrentRun'];
+  setSquad: StreamHandlerContext['setSquad'];
+  setStreamStatus: StreamHandlerContext['setStreamStatus'];
+  setBudgetHit: StreamHandlerContext['setBudgetHit'];
+  setSessionCost: StreamHandlerContext['setSessionCost'];
+  setStreaming: StreamHandlerContext['setStreaming'];
+  setPendingInference: (pending: { objective: string; rationale: string; confidence: number } | null) => void;
+  setSel: (next: { provider: string; model: string } | null) => void;
+  onApprovalFromStream: StreamHandlerContext['onApprovalFromStream'];
+  refreshSessionPage: () => Promise<unknown>;
   abortRef: { current: AbortController | null };
-  sessionApi: { list: () => Promise<any> };
+  sessionApi: { list: () => Promise<Session[]> };
   createSession: () => Promise<unknown>;
   resetSessionView: () => void;
 }
@@ -93,7 +97,7 @@ export function useStreamHandlers(deps: ChatSendDeps) {
 
 async function dispatchSend(
   deps: ChatSendDeps,
-  handlers: (id: string) => any,
+  handlers: (id: string) => ChatHandlers,
   text: string,
   frameworkChangeId?: string,
   materials?: MaterialRef[],
@@ -105,7 +109,7 @@ async function dispatchSend(
     await runSlashCommand(text.trim(), sid, {
       activeId: deps.activeId,
       setMessages: deps.setMessages,
-      setSessions: deps.setSessions as never,
+      setSessions: deps.setSessions,
       setSel: deps.setSel,
       createSession: deps.createSession,
       resetSessionView: deps.resetSessionView,

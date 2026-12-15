@@ -1,12 +1,23 @@
 import { useCallback } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import { sessionApi } from '../api';
 import { writeViewLocation } from '../app-shell';
 import { toast } from 'sonner';
 import type { ChatMessage } from '../types';
 import type { MainTab } from '../components/sidebar-tabs';
 
+interface AppHandlersDeps {
+  activeId: string | null;
+  activeIdRef: { current: string | null };
+  settingsOpen: boolean;
+  setSettingsOpen: (open: boolean) => void;
+  setActiveTab: (tab: MainTab) => void;
+  setMessages: Dispatch<SetStateAction<ChatMessage[]>>;
+  refreshSessionPage: () => Promise<unknown>;
+}
+
 /* 应用级小回调：路由写回、设置开关、标签切换、角色移交、系统消息。 */
-export function useAppHandlers(deps: any) {
+export function useAppHandlers(deps: AppHandlersDeps) {
   const { activeId, activeIdRef, settingsOpen, setSettingsOpen, setActiveTab, setMessages, refreshSessionPage } = deps;
 
   const handleRoleReset = useCallback(async () => {
