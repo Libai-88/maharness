@@ -911,12 +911,6 @@
     "complexity": 9,
     "exports": 3
   },
-  "ui/src/plugins/workbench/Workbench.tsx": {
-    "lines": 332,
-    "functionLines": 192,
-    "complexity": 16,
-    "exports": 1
-  },
   "ui/src/replay.ts": {
     "lines": 199,
     "functionLines": 74,
