@@ -676,3 +676,49 @@
   - parallel 两例：无依赖 a/b 分别返回「并行甲」「并行乙」，父代理 `PARALLEL-OK`，两条 `ok:true`；`b.dependsOn=["a"]` 时 a 返回「上游结论」、b 返回「下游收到」，父代理 `DEP-OK`。
   - evolve 两例：模型真实调用 `propose_skill` 生成 `smoke-proposal`，服务列表可见 pending；普通输入「以后都先给方案，再执行。」触发 `agent.run.finished`，自动生成 `rule-以后都先给方案-再执行`，`signals:["用户强调"]`。
 - 提交：`85fee90`（parallel）→ `c91146b`（evolve）→ `2c8c57b`（工具契约修正）。
+
+## 第十四轮（2026-12-15）：故障路径加固
+
+本轮不做结构拆分，只补“出错时用户会看到什么、系统能不能恢复”的四条路径。
+
+### 1. 发送失败重试复用幂等键
+
+- 现状：`runsApi.create` 每次调用现场生成 `Idempotency-Key`；用户点“再试一次”会重新生成 key，服务端已接单但响应丢失时会重复建 Run。
+- 改法：`ChatMessage.requestKey` 跟随消息；发送时生成，失败气泡保留，`FailurePart` 重试时回传；`streamChat` 把它作为 `Idempotency-Key` 传给 `runsApi.create`。普通新消息仍生成新 key。
+- 测试：`run-api.spec.ts` 增加“显式 key 原样透传 / 缺省生成不同 key”；`chat-model.spec.ts` 断言失败气泡保留 key。
+- 提交：`7da091d`。
+
+### 2. API 请求超时与长请求豁免
+
+- 现状：`ui/src/http.ts` 的 `api()` 直接 `fetch`，没有超时；后端半开连接会让按钮一直转。
+- 改法：GET/HEAD 默认 15 秒，变更默认 60 秒；`timeoutMs: 0` 可关闭；`apiLong` 为模型探测、技能导入、命令执行等明确慢接口统一给 120 秒。超时错误带 `code: REQUEST_TIMEOUT`，变更请求文案明确“可能已经提交”。
+- 测试：`http.spec.ts` 3 例（GET 超时、变更超时文案、`timeoutMs=0` 不超时）。
+- 提交：`96926ec`。
+
+### 3. 应用与页面错误边界
+
+- 现状：`main.tsx` 直接渲染 `<App />`；`AppView` 只有 `Suspense`，没有错误边界。渲染异常或构建后旧 chunk 加载失败会白屏。
+- 改法：`AppErrorBoundary` 提供整页恢复（重新加载 / 再试一次 / 复制诊断信息）；`ViewBoundary` 包住每个懒加载页面，保留侧栏与对话，提供“回到对话”。`resetKey` 在切换页面时清掉旧错误。
+- 测试：`app-error-boundary.spec.tsx` 3 例（整页兜底、页面级回到对话、resetKey 恢复）。
+- 提交：`81a945a`。
+
+### 4. 工具元数据运行时契约
+
+- 现状：`plugin-tool-contract.spec.ts` 用正则扫源码，元数据搬进工厂函数会误判；第十三轮 `run_parallel` 已踩过一次。
+- 改法：新增 `tool-metadata-runtime.spec.ts`，启动真实 core 插件栈，直接断言 `kernel.plugins.tools()` 的 `sideEffect`、长耗时工具的 `timeoutMs`、`run_parallel` 的输出 schema 与参数必填项。
+- 测试：3/3 通过；删除 `run_parallel.timeoutMs` 会失败。
+- 提交：`7de78d7`。
+
+### 验证（第十四轮）
+
+- UI 测试：18 文件 / 69 用例通过。
+- 全量 `npm test`：1,807 用例 / 1,805 通过 / 2 跳过 / 0 失败。
+- `npm run check:quality` 全绿（lint / typecheck / boundaries / complexity / framework / contracts / coverage）。
+- 真实模型：
+  - Spark X2.6 直连完整工具面、`guided`：返回 `LINK-OK`。
+  - 本地 server + 真实 provider、`freehand`、同一 `Idempotency-Key` 连发两次：返回同一个 `runId`，任务完成并返回 `IDEM-OK`。
+- **本轮发现但未修的 P0**：本地 server 默认 `guided` + 真实 provider（Spark / MAGPIE）创建任务返回 400；同一 server 改 `freehand` 可完成。直连 AgentRunner 的 `guided` 正常，说明问题在 server 侧任务请求组装，不在 core 循环；需下一轮单独定位。
+
+### 提交
+
+`7da091d` → `96926ec` → `81a945a` → `7de78d7`。
