@@ -7,7 +7,9 @@ import '@/index.css';
 
 initializePluginTheme();
 document.documentElement.lang = new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'zh-CN';
-createRoot(document.getElementById('root')!).render(
+const root = document.getElementById('root');
+if (!root) throw new Error('ROOT_ELEMENT_MISSING');
+createRoot(root).render(
   <StrictMode>
     <Workbench />
     <Toaster />

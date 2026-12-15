@@ -8,7 +8,9 @@ import '@/index.css';
 
 initializePluginTheme();
 
-createRoot(document.getElementById('root')!).render(
+const root = document.getElementById('root');
+if (!root) throw new Error('ROOT_ELEMENT_MISSING');
+createRoot(root).render(
   <StrictMode>
     {new URLSearchParams(location.search).has('history') ? (
       <TodoBoard />

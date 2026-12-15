@@ -27,7 +27,9 @@ try {
 }
 
 // Toaster 在 App 内挂载（theme 随主题切换，不再硬编码 dark）
-createRoot(document.getElementById('root')!).render(
+const root = document.getElementById('root');
+if (!root) throw new Error('ROOT_ELEMENT_MISSING');
+createRoot(root).render(
   <React.StrictMode>
     {isViewLab && ViewLab ? (
       <Suspense fallback={null}>

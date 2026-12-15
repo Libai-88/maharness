@@ -95,23 +95,7 @@ export default function GettingStarted({
               variant="outline"
               className="self-start"
               disabled={!provider || busy}
-              onClick={() =>
-                void perform(async () => {
-                  const result = await providersApi.test({
-                    providerId: provider!.id,
-                    baseUrl: provider!.baseUrl,
-                    apiKey: '',
-                    model: provider!.model,
-                    protocol: provider!.protocol,
-                  });
-                  if (!result.ok) throw new Error(result.error ?? '连接失败');
-                  const check = await providersApi.checkTools(provider!.id);
-                  setConnection(provider!.id);
-                  if (check.status !== 'confirmed')
-                    toast.warning(check.reason ?? '工具能力未知，可继续配置；执行前请确认模型支持原生工具调用');
-                  onChanged();
-                })
-              }
+              onClick={() => void runConnectionTest(provider, perform, setConnection, onChanged)}
             >
               检测连接与工具调用（模型请求可能计费）
             </Button>
@@ -208,4 +192,28 @@ export default function GettingStarted({
       </CardContent>
     </Card>
   );
+}
+
+/** 检测连接与工具调用：provider 可能尚未就绪，未就绪时直接跳过。 */
+async function runConnectionTest(
+  provider: ProviderInfo | undefined,
+  perform: (action: () => Promise<void>) => Promise<void>,
+  onConnected: (id: string) => void,
+  onChanged: () => void,
+) {
+  if (!provider) return;
+  await perform(async () => {
+    const result = await providersApi.test({
+      providerId: provider.id,
+      baseUrl: provider.baseUrl,
+      apiKey: '',
+      model: provider.model,
+      protocol: provider.protocol,
+    });
+    if (!result.ok) throw new Error(result.error ?? '连接失败');
+    const check = await providersApi.checkTools(provider.id);
+    onConnected(provider.id);
+    if (check.status !== 'confirmed') toast.warning(check.reason ?? '工具能力未知，可继续配置；执行前请确认模型支持原生工具调用');
+    onChanged();
+  });
 }

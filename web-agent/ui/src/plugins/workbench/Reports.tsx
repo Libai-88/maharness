@@ -39,7 +39,7 @@ export function Review() {
   for (let date = start; date <= end; date = shift(date, 1))
     points.push({
       date: date.slice(5),
-      done: done.filter((task) => day(new Date(task.doneAt!)) === date).length,
+      done: done.filter((task) => day(new Date(task.doneAt ?? 0)) === date).length,
       pomo: Number(data.meta.pomoLog[date]) || 0,
     });
   const report = markdown(data, english, { start, end });

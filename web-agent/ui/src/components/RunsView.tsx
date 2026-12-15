@@ -176,19 +176,7 @@ export default function RunsView({ onSession }: { onSession: (id: string) => voi
                 <CardDescription>{new Date(run.createdAt).toLocaleString()}</CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-3">
-                {items.find((item) => item.executionSessionId === run.sessionId) && (
-                  <p className="text-sm">
-                    关联事项：
-                    <a
-                      className="underline"
-                      href={`/todo.html?item=${encodeURIComponent(items.find((item) => item.executionSessionId === run.sessionId)!.id)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      {items.find((item) => item.executionSessionId === run.sessionId)!.title}
-                    </a>
-                  </p>
-                )}
+                <LinkedTodo items={items} sessionId={run.sessionId} />
                 {run.answer && <RunAnswer text={run.answer} />}
                 {run.error && (
                   <p role="alert" className="text-sm">
@@ -229,5 +217,18 @@ export default function RunsView({ onSession }: { onSession: (id: string) => voi
         )}
       </div>
     </ScrollArea>
+  );
+}
+
+function LinkedTodo({ items, sessionId }: { items: { id: string; title: string; executionSessionId?: string }[]; sessionId: string }) {
+  const item = items.find((entry) => entry.executionSessionId === sessionId);
+  if (!item) return null;
+  return (
+    <p className="text-sm">
+      关联事项：
+      <a className="underline" href={`/todo.html?item=${encodeURIComponent(item.id)}`} target="_blank" rel="noopener noreferrer">
+        {item.title}
+      </a>
+    </p>
   );
 }

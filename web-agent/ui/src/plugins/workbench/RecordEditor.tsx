@@ -323,14 +323,7 @@ export default function RecordEditor({ editor, close }: { editor: Editor; close:
           </div>
           <SheetFooter>
             {editor.id && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  remove(editor.kind, [editor.id!]);
-                  close();
-                }}
-              >
+              <Button type="button" variant="outline" onClick={() => deleteRecord(editor, remove, close)}>
                 <Trash2 data-icon="inline-start" />
                 {L('删除', 'Delete')}
               </Button>
@@ -341,4 +334,9 @@ export default function RecordEditor({ editor, close }: { editor: Editor; close:
       </SheetContent>
     </Sheet>
   );
+}
+/** 删除当前记录并关闭编辑器；无 id（新建）时只关闭。 */
+function deleteRecord(editor: Editor, remove: (kind: Editor['kind'], ids: string[]) => void, close: () => void) {
+  if (editor.id) remove(editor.kind, [editor.id]);
+  close();
 }

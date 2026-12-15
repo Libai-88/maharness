@@ -415,7 +415,7 @@ function VerificationPart({ part }: { part: Extract<ChatPart, { kind: 'verificat
                 <TraceTitle>{check.reason ?? '验收条件'}</TraceTitle>
                 {verification.evidence[index]?.traceStepId && (
                   <TraceDescription className="font-mono">
-                    <code title="对应 Trace 步骤">#{verification.evidence[index]!.traceStepId!.slice(0, 8)}</code>
+                    <code title="对应 Trace 步骤">#{verification.evidence[index]?.traceStepId?.slice(0, 8)}</code>
                   </TraceDescription>
                 )}
               </TraceLine>

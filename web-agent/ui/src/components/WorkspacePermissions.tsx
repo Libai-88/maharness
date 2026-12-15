@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { runsApi, type WorkspacePermission } from '../run-api';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { PluginDevSection } from './PluginDevSection';
 import { Switch } from '@/components/ui/switch';
 import { Field, FieldLabel, FieldDescription, FieldGroup } from '@/components/ui/field';
 import {
@@ -96,56 +97,7 @@ export default function WorkspacePermissions() {
               onCheckedChange={(checked) => (checked ? setPluginConfirm(true) : void changePlugins(false))}
             />
           </Field>
-          {permission?.pluginDevelopment?.enabled && (
-            <>
-              <FieldDescription>
-                有效工具权限：{permission.pluginDevelopment.permissions.join('、') || '无'}。外部依赖：
-                {permission.pluginDevelopment.dependencies.join('、') || '无'}。
-              </FieldDescription>
-              {[
-                ['network', '网络工具'],
-                ['process', '进程工具'],
-                ['delegate', '委派工具'],
-              ].map(([name, label]) => (
-                <Field key={name} orientation="horizontal">
-                  <FieldLabel htmlFor={`plugin-${name}`}>{label}</FieldLabel>
-                  <Switch
-                    id={`plugin-${name}`}
-                    disabled={busy}
-                    checked={permission.pluginDevelopment!.permissions.includes(name)}
-                    onCheckedChange={(checked) =>
-                      void changePlugins(
-                        true,
-                        checked
-                          ? [...permission.pluginDevelopment!.permissions, name]
-                          : permission.pluginDevelopment!.permissions.filter((item) => item !== name),
-                      )
-                    }
-                  />
-                </Field>
-              ))}
-            </>
-          )}
-          {permission?.pluginDevelopment?.enabled &&
-            permission.allowedPluginDependencies?.map((name) => (
-              <Field key={name} orientation="horizontal">
-                <FieldLabel htmlFor={`dependency-${name}`}>依赖 {name}</FieldLabel>
-                <Switch
-                  id={`dependency-${name}`}
-                  disabled={busy}
-                  checked={permission.pluginDevelopment!.dependencies.includes(name)}
-                  onCheckedChange={(checked) =>
-                    void changePlugins(
-                      true,
-                      permission.pluginDevelopment!.permissions,
-                      checked
-                        ? [...permission.pluginDevelopment!.dependencies, name]
-                        : permission.pluginDevelopment!.dependencies.filter((item) => item !== name),
-                    )
-                  }
-                />
-              </Field>
-            ))}
+          {permission?.pluginDevelopment?.enabled && <PluginDevSection permission={permission} busy={busy} onChange={changePlugins} />}
         </FieldGroup>
         <AlertDialog open={confirm} onOpenChange={setConfirm}>
           <AlertDialogContent>

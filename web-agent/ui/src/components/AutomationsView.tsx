@@ -528,13 +528,7 @@ export default function AutomationsView({ onSession }: { onSession: (id: string)
                                 size="sm"
                                 variant="ghost"
                                 disabled={busy === `${item.id}:${occurrence.runId}`}
-                                onClick={() =>
-                                  void action(
-                                    `${item.id}:${occurrence.runId}`,
-                                    () => automationApi.cancelRun(item.id, occurrence.runId!),
-                                    '已请求停止本次运行',
-                                  )
-                                }
+                                onClick={() => stopRun(item.id, occurrence, action)}
                               >
                                 <Square data-icon="inline-start" />
                                 停止本次
@@ -553,4 +547,10 @@ export default function AutomationsView({ onSession }: { onSession: (id: string)
       </main>
     </ScrollArea>
   );
+}
+type Action = (id: string, run: () => Promise<unknown>, message: string) => Promise<void>;
+function stopRun(itemId: string, occurrence: AutomationOccurrence, action: Action) {
+  const runId = occurrence.runId;
+  if (!runId) return;
+  void action(`${itemId}:${runId}`, () => automationApi.cancelRun(itemId, runId), '已请求停止本次运行');
 }
