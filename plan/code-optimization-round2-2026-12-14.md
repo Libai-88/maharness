@@ -640,3 +640,39 @@
   - self-extend：模型真实调用 `plugin_status`，`tool_result.ok=true`，最终回复 `PLUGIN-OK`。
   - subagent：父代理真实调用 `run_subagent`，子代理独立调用模型并返回「子代理正常」，父代理原样回传。
 - 提交：`aaa45e8`（memory）→ `94c02f0`（self-extend）→ `5f53640`（subagent）→ `0a98539`（core-sdk 导入收敛）。
+
+## 第十三轮（2026-12-15）：parallel / evolve 最后两个高风险插件
+
+### 范围
+
+- 本轮只拆 `core/parallel` → `core/evolve`，只做结构搬迁，不改参数、文案、事件名、预算和审批语义。
+- `parallel` 原 `index.ts` 646 行，`onLoad` 464 行，`run_parallel` handler 349 行，内部 `runOne` 150 行；`evolve` 原 493 行，`onLoad` 448 行。
+
+### parallel：646 行 / onLoad 464 行 → 39 行入口
+
+- 拆为：`types.ts`（常量与任务/聚合类型）、`sdk.ts`（本地转发 `makeRunner` / `reserveBudget` / 工具名集合）、`tasks.ts`（`normalizeParallelTasks`、`planParallelWaves`、`composeDependencyContext`、`aggregateParallelResults`、`splitBudget`、`parallelToolSucceeded`、`skippedResult`）、`prompt.ts`、`runtime.ts`（chat/rules 反应性注入与 `parallel.progress`）、`delegate.ts`、`publish.ts`、`task-runner.ts`（原生 `runOne`）、`native.ts`（配额/槽位/工具/黑板/预算/wave 调度/聚合）、`tools.ts`、`hooks.ts`。
+- `index.ts` 只做组装，并从 `./tasks` / `./types` re-export 原公共函数与类型，`parallel.spec.ts` 导入路径未变。
+- 行为保护点：delegate 分支不扣配额；原生分支先校验 chat/runner，再扣配额、再占槽位，占槽失败退款；`releaseSlots` 只在 `finally` 调用一次；预算按 `task.index` 均分且只 `settle` 一次；进度事件 `start/done/fail` 保留 `sessionId/total/index`；审批事件与黑板发布条件原样。
+- 两次撞函数阈值：`runOne` 首版 65 行，抽出 `missingRunnerResult` / `successResult` 后达标；`registerParallelTool` 首版 63 行，把工具元数据移到 `parallelToolDef` 工厂后正好 60 行。
+
+### evolve：493 行 / onLoad 448 行 → 43 行入口
+
+- 拆为：`types.ts`、`sdk.ts`、`state.ts`（状态文件、20 秒定时保存并 `unref`、slug/newId/proposalFile 安全校验）、`proposals.ts`（load/write/body/upsert/draftBody）、`signals.ts`（强调词、停用词、失败统计、重复问题判定与信号分类）、`finding.ts`、`acceptance.ts`、`tools.ts`（`propose_skill`）、`service.ts`、`hooks.ts`（`agent.run.finished` + persona）。
+- `createProposalRepo` 首版 135 行，改为独立函数 + 3 行工厂；`classifyRun` 首版复杂度 16，把“重复问题记录/历史高失败”抽成 `seenRepeatedQuestion` / `addHistoricalFailureSignal` 后达标。
+- 行为保护点：待确认上限 12；同名或同 signals 去重并累加 `seen`，保留已有正文；分类优先级“用户强调 > 高失败 > 重复任务”；问题历史只在无强调/无失败时追加且上限 200；提案 id 路径安全；accept/reject/remove 的租户校验、同名技能冲突、skills 缓存失效与 `evolve.accepted` 事件原样。
+
+### 纠错：工具契约失败与修正
+
+- 全量测试稳定失败 1 条：`内置工具副作用契约 > 长耗时工具声明独立 timeoutMs`，实际多出 `run_parallel`。
+- 根因：`run_parallel` 的元数据被移到 `parallelToolDef` 工厂后，契约测试源码解析器只识别行内 `ctx.register({ kind: 'tool', tool: { ... } })` 的对象块；它从注册点向后找 `{`，抽到的块不含工厂里的 `timeoutMs`。运行时工具本身带 `timeoutMs`，`tool_start` 正常，属于测试源码扫描口径问题。
+- 修正：`registerParallelTool` 恢复行内 `tool: { ... }` 字面量，把 `parameters` 抽成 `TASK_PARAMETERS` 常量，函数仍 ≤60 行；`kernel/tests/plugin-tool-contract.spec.ts` 4/4。
+
+### 验证（第十三轮）
+
+- targeted：`parallel.spec.ts` 4/4、`runner-seam.spec.ts` 10/10、`parallel-subagent-cancellation.spec.ts` 3/3、`evolve.spec.ts` 2/2。
+- 全量 `npm test`：1,804 用例 / 1,802 通过 / 2 跳过 / 0 失败。
+- `npm run check:quality` 全绿；`check:complexity` 通过，`complexity.baselineFiles` 154 → 152；`check:framework` 未超基线。
+- 真实模型（Spark X2.6）：
+  - parallel 两例：无依赖 a/b 分别返回「并行甲」「并行乙」，父代理 `PARALLEL-OK`，两条 `ok:true`；`b.dependsOn=["a"]` 时 a 返回「上游结论」、b 返回「下游收到」，父代理 `DEP-OK`。
+  - evolve 两例：模型真实调用 `propose_skill` 生成 `smoke-proposal`，服务列表可见 pending；普通输入「以后都先给方案，再执行。」触发 `agent.run.finished`，自动生成 `rule-以后都先给方案-再执行`，`signals:["用户强调"]`。
+- 提交：`85fee90`（parallel）→ `c91146b`（evolve）→ `2c8c57b`（工具契约修正）。
