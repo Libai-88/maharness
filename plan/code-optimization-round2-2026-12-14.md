@@ -553,3 +553,10 @@
 - `npm test`：1,804 用例 / 1,802 通过 / 2 跳过 / 0 失败（约 92 秒）。
 - `typecheck`、`check:complexity`（158 个基线文件）、`check:framework`、`probe:surface`（88 / 10 / 2,193）通过。
 - 收尾：`check:quality`、`ui test`、`ui:build`、`git push`。
+### 真实模型检验（Spark X2.6，2026-12-15）
+
+- 直连 `https://maas-api.cn-huabei-1.xf-yun.com/v2/chat/completions`（`spark-x2.6`，非流式）：HTTP 200，返回正文与 `reasoning_content`，用量 198 tokens。
+- 用 `createProvider` + `AgentRunner` 跑两例真实链路（临时脚本跑完即删，不入库）：
+  - 普通对话：`deltas=1`、无 error、`assistant_done` 正文「链路正常」。
+  - 工具循环：模型真实发起 `get_weather` 调用，`tool_start` 出现、handler 执行 1 次、回填后产出「武汉当前天气为晴，气温 25℃」。
+- 结论：`agent.ts` 拆分后的决策→动作→观察链路、流式收尾与工具回填均未被破坏。
