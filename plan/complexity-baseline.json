@@ -239,12 +239,6 @@
     "complexity": 22,
     "exports": 3
   },
-  "core/memory/index.ts": {
-    "lines": 589,
-    "functionLines": 463,
-    "complexity": 18,
-    "exports": 3
-  },
   "core/parallel/index.ts": {
     "lines": 646,
     "functionLines": 464,

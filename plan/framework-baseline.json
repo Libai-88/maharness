@@ -20,7 +20,7 @@
   "hostPorts.max": 7,
   "staleDomain.total": 0,
   "schema.organizationTables": 17,
-  "complexity.baselineFiles": 157,
+  "complexity.baselineFiles": 156,
   "aiNative.routeIntentHeuristics": 0,
   "docs.overclaims": 0
 }
