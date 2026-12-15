@@ -293,12 +293,6 @@
     "complexity": 26,
     "exports": 1
   },
-  "core/skills/index.ts": {
-    "lines": 714,
-    "functionLines": 530,
-    "complexity": 21,
-    "exports": 4
-  },
   "core/skills/router.ts": {
     "lines": 61,
     "functionLines": 37,
