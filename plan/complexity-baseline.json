@@ -215,12 +215,6 @@
     "complexity": 10,
     "exports": 1
   },
-  "core/evolve/index.ts": {
-    "lines": 493,
-    "functionLines": 448,
-    "complexity": 19,
-    "exports": 2
-  },
   "core/goal-plan/index.ts": {
     "lines": 342,
     "functionLines": 282,
