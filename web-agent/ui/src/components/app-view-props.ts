@@ -30,6 +30,7 @@ export interface AppViewProps {
   onFrameworkTask: (id: string, message: string) => void;
   onNewTask: (message: string) => Promise<void>;
   onRunChanged: () => void;
+  onQueueSupplement: (text: string) => Promise<unknown>;
   sessions: Session[];
   hasMoreSessions: boolean;
   loadingMoreSessions: boolean;

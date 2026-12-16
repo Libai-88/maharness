@@ -1,9 +1,11 @@
-import { materialApi, type Material, type MaterialRef } from '../material-api';
+import type { MaterialRef } from '../material-api';
 import { toast } from 'sonner';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { commandsApi } from '../api';
 import type { ChatMessage, CommandInfo } from '../types';
 import { AGENT_NAME } from '../voice';
+import { useComposerUpload } from './useComposerUpload';
+import { useQueueSupplement } from './useQueueSupplement';
 
 interface Options {
   onSend: (text: string, materials?: MaterialRef[]) => void;
@@ -11,57 +13,16 @@ interface Options {
   streaming: boolean;
   sessionKey?: string;
   pendingInference?: { objective: string; rationale: string; confidence: number } | null;
+  activeRunId?: string;
+  onQueueSupplement?: (text: string) => Promise<unknown>;
 }
 
 export type ChatComposerController = ReturnType<typeof useChatComposer>;
 
-async function uploadMaterials(files: File[], sessionKey: string, isCurrent: () => boolean, addMaterial: (material: Material) => void) {
-  for (const file of files) {
-    if (!isCurrent()) break;
-    try {
-      const material = await materialApi.upload(file, sessionKey);
-      if (isCurrent()) addMaterial(material);
-    } catch (error) {
-      if (isCurrent()) toast.error(`${file.name} 上传失败`, { description: error instanceof Error ? error.message : String(error) });
-    }
-  }
-}
-
-export function useChatComposer({ onSend, onStop, streaming, sessionKey, pendingInference }: Options) {
+export function useChatComposer({ onSend, onStop, streaming, sessionKey, pendingInference, activeRunId, onQueueSupplement }: Options) {
   const [input, setInput] = useState('');
-  const [materials, setMaterials] = useState<Material[]>([]);
-  const [uploading, setUploading] = useState(false);
-  const uploadLock = useRef(false);
-  const generation = useRef(0);
-  useEffect(() => {
-    generation.current++;
-    setMaterials([]);
-  }, [sessionKey]);
-  const addMaterial = useCallback((material: Material, quote?: string) => {
-    setMaterials((previous) =>
-      previous.some((item) => item.id === material.id) ? previous : previous.length < 10 ? [...previous, material] : previous,
-    );
-    if (quote) setInput((previous) => `${previous}${previous ? '\n\n' : ''}引用资料：\n${quote}`);
-  }, []);
-  const uploadFiles = useCallback(
-    async (files: File[]) => {
-      if (uploadLock.current || !sessionKey) return;
-      if (files.length + materials.length > 10) {
-        toast.error('单次任务最多附加 10 个文件');
-        return;
-      }
-      uploadLock.current = true;
-      setUploading(true);
-      const current = generation.current;
-      try {
-        await uploadMaterials(files, sessionKey, () => generation.current === current, addMaterial);
-      } finally {
-        uploadLock.current = false;
-        setUploading(false);
-      }
-    },
-    [sessionKey, materials.length, addMaterial],
-  );
+  const { materials, setMaterials, addMaterial, uploadFiles, uploading } = useComposerUpload(sessionKey, setInput);
+  const { queueMode, queueing, queuedNotice, enqueue } = useQueueSupplement({ streaming, activeRunId, onQueueSupplement });
   const [inferenceAcceptance, setInferenceAcceptance] = useState('');
   const [commands, setCommands] = useState<CommandInfo[]>([]);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -99,9 +60,32 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
   );
 
   const submit = useCallback(
-    (textOverride?: string) => {
+    async (textOverride?: string) => {
       const text = (textOverride ?? input).trim();
-      if (!text || streaming || uploading || (!sessionKey && !text.startsWith('/'))) return;
+      if (!text || uploading) return;
+      if (streaming) {
+        if (text.startsWith('/')) {
+          toast.info('运行中不能执行斜杠命令，请等本轮结束后发送');
+          return;
+        }
+        if (!queueMode) return;
+        if (materials.length > 0) {
+          toast.info('本轮运行中仅支持文字补充，附件会保留到下一轮');
+          return;
+        }
+        const queued = !quote ? text : `【引用 ${quote.author}】\n${quote.text}\n\n${text}`;
+        if (!(await enqueue(queued))) return;
+        if (textOverride === undefined) {
+          setInputHist((previous) => [text, ...previous].slice(0, 30));
+          histIdxRef.current = -1;
+        }
+        setInput('');
+        setQuote(null);
+        setCmdOpen(false);
+        setEmojiOpen(false);
+        return;
+      }
+      if (!text || (!sessionKey && !text.startsWith('/'))) return;
       const full = text.startsWith('/') || !quote ? text : `【引用 ${quote.author}】\n${quote.text}\n\n${text}`; // 命令不带引用
       if (textOverride === undefined && text) {
         setInputHist((previous) => [text, ...previous].slice(0, 30));
@@ -114,7 +98,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
       onSend(full, text.startsWith('/') ? undefined : materials.map(({ id, version }) => ({ id, version })));
       setMaterials([]);
     },
-    [input, onSend, quote, streaming, sessionKey, materials, uploading],
+    [enqueue, input, onSend, queueMode, quote, streaming, sessionKey, materials, uploading],
   );
 
   const quoteMessage = useCallback((message: ChatMessage) => {
@@ -204,9 +188,15 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
   );
 
   const text = input.trim();
+  const canSubmit = queueMode
+    ? !!text && !text.startsWith('/') && !queueing && !uploading && materials.length === 0
+    : (!!sessionKey || text.startsWith('/')) && !!text && !streaming && !uploading;
   return {
     sessionKey,
-    canSubmit: (!!sessionKey || text.startsWith('/')) && !!text && !streaming && !uploading,
+    canSubmit,
+    queueMode,
+    queueing,
+    queuedNotice,
     materials,
     setMaterials,
     addMaterial,

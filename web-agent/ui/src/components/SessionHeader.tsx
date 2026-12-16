@@ -16,6 +16,7 @@ export default function SessionHeader({
   activity,
   streamStatus,
   groupMemberCount,
+  outlineSlotRef,
 }: {
   title?: string;
   workspace?: string;
@@ -25,10 +26,14 @@ export default function SessionHeader({
   activity: string | null;
   streamStatus: string | null;
   groupMemberCount: number;
+  outlineSlotRef?: (node: HTMLDivElement | null) => void;
 }) {
   return (
     <div className="min-w-0">
-      <div className="truncate text-[15px] leading-tight font-medium tracking-[-0.01em]">{title ?? '新会话'}</div>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <div className="truncate text-[15px] leading-tight font-medium tracking-[-0.01em]">{title ?? '新会话'}</div>
+        <div ref={outlineSlotRef} className="flex shrink-0 items-center" />
+      </div>
       {workspace && (
         <div className="truncate text-xs text-muted-foreground" title={workspace}>
           {projectName ?? workspace}

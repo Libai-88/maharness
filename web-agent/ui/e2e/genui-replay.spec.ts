@@ -121,7 +121,13 @@ for (const action of ['pause', 'cancel'] as const) {
       await expect(page.getByText(preview, { exact: true })).toHaveCount(1);
       await expect(page.getByTestId('tool-step')).toHaveCount(1);
       const runUrl = `/api/v2/runs/${runId}`;
-      await page.getByRole('button', { name: action === 'pause' ? '暂停任务' : '取消任务', exact: true }).click();
+      if (action === 'pause') {
+        await page.getByTestId('stop-run-btn').click();
+        await page.getByTestId('stop-run-menu').getByRole('button', { name: '暂停任务', exact: true }).click();
+      } else {
+        await page.getByTestId('stop-run-btn').click();
+        await page.getByTestId('stop-run-menu').getByRole('button', { name: '取消任务', exact: true }).click();
+      }
       await expect
         .poll(async () => (await (await request.get(runUrl)).json()).status)
         .toBe(action === 'pause' ? 'interrupted' : 'cancelled');

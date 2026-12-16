@@ -1,47 +1,41 @@
 import type { ChatComposerController } from '../../hooks/useChatComposer';
 import AttachmentControls from './AttachmentControls';
+import ComposerQuoteBar from './ComposerQuoteBar';
+import ComposerTray from './ComposerTray';
+import QueueHint from './QueueHint';
 import ShortcutHints from './ShortcutHints';
-import { Children, useId, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { money } from '../../voice';
 import {
   Brain as IconBrain,
   Check as IconCheck,
   ChevronDown as IconChevronDown,
-  X as IconClose,
   Coins as IconCoin,
   Blocks as IconPlugin,
-  CornerUpLeft as IconReturn,
   ArrowUp as IconSend,
   Settings2 as IconSettings,
-  Square as IconStop,
 } from 'lucide-react';
-import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from '@/components/ui/input-group';
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Questionnaire } from '@shadcn/react/questionnaire';
 import { cn } from '@/lib/utils';
 import { AgentModeControl } from './AgentModeControl';
+import StopRunMenu from './StopRunMenu';
+import type { RunInfo } from '../../run-api';
 
 const EMOJI = ['😊', '😂', '🥳', '👍', '🙏', '🤝', '🎉', '🔥', '💪', '🤔', '😴', '✅', '❤️', '🐑', '✨', '📌', '☕', '🌙', '👋', '🫡'];
 
-function CancelTaskButton({ onClick }: { onClick: () => void }) {
-  return (
-    <InputGroupButton type="button" variant="destructive" size="icon-sm" onClick={onClick} aria-label="取消任务" title="取消任务">
-      <IconStop />
-    </InputGroupButton>
-  );
-}
-
 interface Props {
-  children?: ReactNode;
+  top?: ReactNode;
+  blocking?: ReactNode;
+  details?: ReactNode;
+  sessionKey?: string;
   composer: ChatComposerController;
   streaming: boolean;
+  run?: RunInfo | null;
+  onRunChanged: () => void;
   hasModels: boolean;
   sessionCost: number;
   models: { id: string; label: string; model: string }[];
@@ -54,9 +48,14 @@ interface Props {
 }
 
 export default function ChatComposer({
-  children,
+  top,
+  blocking,
+  details,
+  sessionKey,
   composer,
   streaming,
+  run,
+  onRunChanged,
   hasModels,
   sessionCost,
   models,
@@ -70,100 +69,23 @@ export default function ChatComposer({
   const commandListId = useId();
   const [modelOpen, setModelOpen] = useState(false);
   const commandsVisible = composer.cmdOpen && composer.matched.length > 0;
-  const context = Children.toArray(children);
+  const modelName = modelLabel || '未选择模型';
   return (
     <div
       data-testid="chat-composer"
       className="mx-auto flex w-full max-w-3xl min-w-0 shrink-0 flex-col gap-2.5 px-3 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8"
     >
-      {(context.length > 0 || pendingInference) && (
-        <ScrollArea
-          data-testid="chat-context"
-          role="region"
-          aria-label="任务状态与审批"
-          className="max-h-[min(22dvh,10rem)] [&_[data-slot=scroll-area-viewport]]:max-h-[min(22dvh,10rem)] [&_[data-slot=scroll-area-viewport]]:overscroll-contain"
-        >
-          <div className="flex min-w-0 flex-col gap-2 pr-3">
-            {pendingInference && (
-              <Sheet key={pendingInference.objective}>
-                <Item variant="outline" data-testid="task-confirm-card">
-                  <ItemContent className="min-w-0">
-                    <ItemTitle>待补充验收条件</ItemTitle>
-                    <ItemDescription>{pendingInference.objective}</ItemDescription>
-                  </ItemContent>
-                  <ItemActions>
-                    <SheetTrigger asChild>
-                      <Button variant="secondary" size="sm">
-                        补充验收条件
-                      </Button>
-                    </SheetTrigger>
-                  </ItemActions>
-                </Item>
-                <SheetContent data-testid="task-confirm-sheet" className="gap-0 sm:max-w-md">
-                  <SheetHeader className="pr-12">
-                    <SheetTitle>补充任务验收条件</SheetTitle>
-                    <SheetDescription>{pendingInference.objective}</SheetDescription>
-                  </SheetHeader>
-                  <Questionnaire.Root
-                    items={[{ name: 'acceptance', required: true }]}
-                    defaultItem="acceptance"
-                    className="flex min-h-0 flex-1 flex-col"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      if (!streaming && composer.inferenceAcceptance.trim())
-                        onConfirmInference?.(pendingInference.objective, composer.inferenceAcceptance);
-                    }}
-                  >
-                    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-4">
-                      <Questionnaire.Progress className="sr-only" />
-                      <p className="text-sm text-muted-foreground">
-                        {pendingInference.rationale} · 置信度 {Math.round(pendingInference.confidence * 100)}%
-                      </p>
-                      <Questionnaire.Item name="acceptance" required className="flex flex-col gap-2">
-                        <Questionnaire.Title className="text-sm font-medium">验收条件</Questionnaire.Title>
-                        <Questionnaire.Description className="text-sm text-muted-foreground">
-                          写清产物、必须包含的内容或其他可检查的完成标准。
-                        </Questionnaire.Description>
-                        <Questionnaire.Input
-                          aria-label="验收条件"
-                          value={composer.inferenceAcceptance}
-                          onChange={(event) => composer.setInferenceAcceptance(event.target.value)}
-                          placeholder="例如：生成 report.md，并在文件中包含结论"
-                          disabled={streaming}
-                          className="h-10 w-full rounded-md border border-input bg-transparent px-3 text-sm"
-                        />
-                        <Questionnaire.Error className="text-xs text-destructive" />
-                      </Questionnaire.Item>
-                    </div>
-                    <SheetFooter>
-                      <Questionnaire.Submit
-                        data-testid="task-confirm-submit"
-                        disabled={!composer.inferenceAcceptance.trim() || streaming}
-                        render={<Button />}
-                      >
-                        确认并执行
-                      </Questionnaire.Submit>
-                    </SheetFooter>
-                  </Questionnaire.Root>
-                </SheetContent>
-              </Sheet>
-            )}
-            {context}
-          </div>
-        </ScrollArea>
-      )}
-      {composer.quote && (
-        <Alert data-testid="quote-bar">
-          <IconReturn />
-          <AlertTitle>引用 {composer.quote.author}</AlertTitle>
-          <AlertDescription className="line-clamp-2">{composer.quote.text}</AlertDescription>
-          <AlertAction>
-            <Button data-testid="quote-cancel" variant="ghost" size="icon-xs" aria-label="取消引用" onClick={() => composer.setQuote(null)}>
-              <IconClose />
-            </Button>
-          </AlertAction>
-        </Alert>
-      )}
+      <ComposerTray
+        top={top}
+        blocking={blocking}
+        details={details}
+        sessionKey={sessionKey}
+        streaming={streaming}
+        composer={composer}
+        pendingInference={pendingInference}
+        onConfirmInference={onConfirmInference}
+      />
+      <ComposerQuoteBar composer={composer} />
       <div className="min-w-0">
         <Popover open={commandsVisible} onOpenChange={composer.setCmdOpen}>
           <PopoverAnchor asChild>
@@ -188,19 +110,25 @@ export default function ChatComposer({
                 <InputGroupTextarea
                   ref={composer.inputRef}
                   value={composer.input}
-                  placeholder={hasModels ? '跟 maharness 说点什么…（按 / 看命令）' : '先去左下角「设置」里配一个模型吧'}
+                  placeholder={
+                    hasModels
+                      ? streaming
+                        ? '运行中，输入要补充的要求…（Enter 排队）'
+                        : '跟 maharness 说点什么…（按 / 看命令）'
+                      : '先去左下角「设置」里配一个模型吧'
+                  }
                   rows={2}
                   aria-label="消息"
                   aria-controls={commandsVisible ? commandListId : undefined}
                   aria-activedescendant={commandsVisible ? `${commandListId}-${composer.matched[composer.cmdIdx]?.name}` : undefined}
                   onChange={(event) => {
                     composer.setInput(event.target.value);
-                    composer.setCmdOpen(event.target.value.startsWith('/'));
+                    composer.setCmdOpen(!streaming && event.target.value.startsWith('/'));
                     composer.setCmdIdx(0);
                   }}
                   onKeyDown={composer.onKeyDown}
                   disabled={!hasModels}
-                  className="max-h-[min(14dvh,7rem)] min-h-14"
+                  className="max-h-[min(12dvh,7rem)] min-h-14"
                 />
                 <InputGroupAddon align="block-end" className="justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
@@ -213,13 +141,13 @@ export default function ChatComposer({
                           size="sm"
                           role="combobox"
                           aria-expanded={modelOpen}
-                          aria-label={`切换模型，当前${modelLabel || '未选择模型'}`}
+                          aria-label={`切换模型，当前${modelName}`}
                           title="切换模型"
                           disabled={!hasModels || models.length === 0}
                           className="max-w-[min(50vw,16rem)] rounded-md px-2.5 text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground data-[state=open]:bg-secondary data-[state=open]:text-foreground"
                         >
                           <IconBrain data-icon="inline-start" />
-                          <span className="truncate">{modelLabel || '未选择模型'}</span>
+                          <span className="truncate">{modelName}</span>
                           <IconChevronDown data-icon="inline-end" />
                         </Button>
                       </PopoverTrigger>
@@ -299,20 +227,18 @@ export default function ChatComposer({
                         </div>
                       </PopoverContent>
                     </Popover>
-                    {streaming ? (
-                      <CancelTaskButton onClick={onStop} />
-                    ) : (
-                      <InputGroupButton
-                        type="submit"
-                        variant="default"
-                        data-testid="send-btn"
-                        size="icon-sm"
-                        disabled={!composer.canSubmit || !hasModels}
-                        aria-label="发送"
-                      >
-                        <IconSend />
-                      </InputGroupButton>
-                    )}
+                    <InputGroupButton
+                      type="submit"
+                      variant={streaming ? 'secondary' : 'default'}
+                      data-testid={streaming ? 'queue-btn' : 'send-btn'}
+                      size="icon-sm"
+                      disabled={!composer.canSubmit || !hasModels}
+                      aria-label={streaming ? '排队补充' : '发送'}
+                      title={streaming ? '排队补充，下一次模型调用前送达' : '发送'}
+                    >
+                      <IconSend />
+                    </InputGroupButton>
+                    {streaming && <StopRunMenu run={run} onChanged={onRunChanged} onStop={onStop} />}
                   </div>
                 </InputGroupAddon>
               </InputGroup>
@@ -364,6 +290,7 @@ export default function ChatComposer({
           </PopoverContent>
         </Popover>
       </div>
+      <QueueHint composer={composer} streaming={streaming} />
       <ShortcutHints />
     </div>
   );

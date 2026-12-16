@@ -88,7 +88,7 @@ test('文件任务的工具观察和最终答案可见', async ({ page }) => {
   await expect(page.getByTestId('tool-step').first()).toBeVisible();
 });
 
-test('补充要求不会创建第二任务，取消后进入终态', async ({ page }) => {
+test('补充要求通过输入框排队，取消后进入终态', async ({ page }) => {
   const fixture = await setupTaskPage(page);
   await mockTaskEvents(page, (route) =>
     route.fulfill({
@@ -100,13 +100,15 @@ test('补充要求不会创建第二任务，取消后进入终态', async ({ pa
   );
   await sendTask(page, '执行长任务');
   await expect(page.getByTestId('run-controls')).toContainText('执行中');
-  await page.getByRole('button', { name: '补充或新建任务', exact: true }).click();
-  await page.getByLabel('当前任务要求').fill('同时检查类型');
+  const input = page.getByRole('textbox', { name: '消息', exact: true });
+  await input.fill('同时检查类型');
   const supplement = page.waitForRequest((request) => request.url().endsWith('/messages') && request.method() === 'POST');
-  await page.getByRole('button', { name: '补充当前任务', exact: true }).click();
+  await page.getByTestId('queue-btn').click();
   expect((await supplement).postDataJSON()).toEqual({ message: '同时检查类型' });
+  await expect(input).toHaveValue('');
   expect(fixture.creates).toBe(1);
-  await page.getByRole('button', { name: '取消任务', exact: true }).click();
+  await page.getByTestId('stop-run-btn').click();
+  await page.getByTestId('stop-run-menu').getByRole('button', { name: '取消任务', exact: true }).click();
   await expect(page.getByTestId('run-controls')).toContainText('已取消');
   await expect(page.locator('.stream-cursor')).toHaveCount(0);
 });
@@ -154,6 +156,7 @@ test('事件连接失败重试使用已有任务；重载也不会再次创建�
   await page.reload();
   await expect(page.getByTestId('msg-bubble-assistant').last()).toContainText('持续执行中');
   expect(fixture.creates).toBe(1);
-  await page.getByRole('button', { name: '取消任务', exact: true }).click();
+  await page.getByTestId('stop-run-btn').click();
+  await page.getByTestId('stop-run-menu').getByRole('button', { name: '取消任务', exact: true }).click();
   await expect(page.getByTestId('run-controls')).toContainText('已取消');
 });

@@ -1,4 +1,4 @@
-import { runsApi, type RunInfo } from './run-api';
+import type { RunInfo } from './run-api';
 // ui/src/App.tsx —— 应用状态协调器
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sessionApi } from './api';
@@ -35,6 +35,7 @@ export type { Brand, Theme } from './app-shell';
 
 import { toast } from 'sonner';
 import AppView from './components/AppView';
+import { queueSupplement, refreshRun } from './run-actions';
 
 export default function App() {
   const initialView = viewFromLocation();
@@ -343,15 +344,8 @@ export default function App() {
         writeViewLocation('chat', activeIdRef.current);
         void send(message, id);
       }}
-      onRunChanged={() => {
-        if (!currentRun) return;
-        void runsApi
-          .get(currentRun.id)
-          .then((run) => {
-            if (run.id === currentRunRef.current?.id) setCurrentRun(run);
-          })
-          .catch((error) => toast.error(String(error)));
-      }}
+      onRunChanged={() => refreshRun(currentRunRef, setCurrentRun)}
+      onQueueSupplement={(text) => queueSupplement(currentRunRef, text, setCurrentRun)}
       budgetHit={budgetHit}
       sessionCost={sessionCost}
       streamStatus={streamStatus}

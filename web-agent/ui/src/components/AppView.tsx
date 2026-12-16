@@ -1,9 +1,9 @@
 import { materialApi } from '../material-api';
 import { toast } from 'sonner';
-import RunFiles from './RunFiles';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import RunControls from './RunControls';
+import RunDetails from './RunDetails';
 import { APP_VERSION, sys } from '../voice';
 import { useMaterialAttach } from '../hooks/use-material-attach';
 import { Toaster } from '@/components/ui/sonner';
@@ -105,6 +105,7 @@ export default function AppView(props: Props) {
     return () => window.removeEventListener('hashchange', openSource);
   }, []);
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 1100px)').matches);
+  const [outlineSlot, setOutlineSlot] = useState<HTMLDivElement | null>(null);
   const traceToggleRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1100px)');
@@ -170,6 +171,7 @@ export default function AppView(props: Props) {
                   activity={activity}
                   streamStatus={streamStatus}
                   groupMemberCount={groupMembers.length}
+                  outlineSlotRef={setOutlineSlot}
                 />
               ) : (
                 <span className="truncate text-[15px] font-medium tracking-[-0.01em]">{tabTitle}</span>
@@ -267,34 +269,31 @@ export default function AppView(props: Props) {
                     <ChatView
                       initialMaterial={pendingFile}
                       onMaterialAttached={() => setPendingFile(undefined)}
+                      outlineSlot={outlineSlot}
                       focusMessageId={props.focusMessageId}
+                      activeRun={props.currentRun}
+                      onQueueSupplement={props.onQueueSupplement}
+                      onRunChanged={props.onRunChanged}
                       runControls={
-                        <>
-                          {props.currentRun && (
-                            <RunControls
-                              key={props.currentRun.id}
-                              run={props.currentRun}
-                              onChanged={props.onRunChanged}
-                              onResume={props.onResume}
-                              onNew={props.onNewTask}
-                            />
-                          )}
-                          <RunFiles
+                        props.currentRun && (
+                          <RunControls
+                            key={props.currentRun.id}
+                            run={props.currentRun}
+                            onChanged={props.onRunChanged}
+                            onResume={props.onResume}
+                            onNew={props.onNewTask}
+                          />
+                        )
+                      }
+                      runDetails={
+                        props.currentRun ? (
+                          <RunDetails
+                            run={props.currentRun}
                             sessionId={activeId ?? undefined}
-                            revision={props.currentRun?.updatedAt}
                             onOpen={(material) => setViewing({ material })}
                             onUse={handleUseMaterial}
                           />
-                          {props.currentRun?.materials?.length ? (
-                            <div className="flex flex-wrap gap-2 px-4 py-2">
-                              {props.currentRun.materials.map((material) => (
-                                <Button key={material.id} variant="ghost" size="sm" onClick={() => setViewing({ material })}>
-                                  {material.name}
-                                </Button>
-                              ))}
-                            </div>
-                          ) : null}
-                        </>
+                        ) : undefined
                       }
                       messages={messages}
                       hasEarlierMessages={props.hasEarlierMessages}

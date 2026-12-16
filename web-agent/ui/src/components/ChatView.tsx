@@ -1,43 +1,31 @@
 import type { Material, MaterialRef } from '../material-api';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import type { RunInfo } from '../run-api';
 import type { ApprovalItem, ChatMessage, PlanState, TodoCard } from '../types';
 import { buildChatTimeline } from '../chat/model';
+import { buildSessionOutline } from '../chat/outline';
+import SessionOutline from './chat/SessionOutline';
+import ApprovalList from './chat/ApprovalList';
+import GoalPlanTrace from './chat/GoalPlanTrace';
 import { useChatComposer } from '../hooks/useChatComposer';
-import { approvalOwnerLabel } from '../approval-owner';
-import { AGENT_NAME, approvalHead, money, tidySentence } from '../voice';
+import { AGENT_NAME, money } from '../voice';
 import ChatThread from './chat/ChatThread';
 import LegacyCheckpoint from './LegacyCheckpoint';
 import ChatComposer from './chat/ChatComposer';
-import {
-  Ban as IconBlock,
-  Check as IconCheck,
-  Circle as IconCircle,
-  Coins as IconCoin,
-  LockKeyhole as IconLock,
-  ListChecks as IconPlan,
-  Play as IconPlay,
-  ArrowLeftRight as IconSwitch,
-} from 'lucide-react';
+import { Coins as IconCoin, LockKeyhole as IconLock, ArrowLeftRight as IconSwitch } from 'lucide-react';
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item';
-import { Spinner } from '@/components/ui/spinner';
-import {
-  Trace,
-  TraceCollapsible,
-  TraceCollapsibleContent,
-  TraceCollapsibleTrigger,
-  TraceDescription,
-  TraceIcon,
-  TraceLine,
-  TraceTitle,
-} from '@/components/ui/trace';
 
 interface Props {
   initialMaterial?: { material: Material; quote?: string };
   onMaterialAttached?: () => void;
   runControls?: import('react').ReactNode;
+  runDetails?: import('react').ReactNode;
+  outlineSlot?: HTMLDivElement | null;
+  activeRun?: RunInfo | null;
+  onQueueSupplement?: (text: string) => Promise<unknown>;
+  onRunChanged?: () => void;
   messages: ChatMessage[];
   hasEarlierMessages?: boolean;
   loadingEarlierMessages?: boolean;
@@ -76,6 +64,11 @@ export default function ChatView({
   initialMaterial,
   onMaterialAttached,
   runControls,
+  runDetails,
+  outlineSlot,
+  activeRun,
+  onQueueSupplement,
+  onRunChanged,
   messages,
   hasEarlierMessages = false,
   loadingEarlierMessages = false,
@@ -108,7 +101,6 @@ export default function ChatView({
   onConfirmInference,
   focusMessageId,
 }: Props) {
-  const [pendingApprovals, setPendingApprovals] = useState<Record<string, 'approve' | 'reject'>>({});
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [patId, setPatId] = useState<string | null>(null);
   const patTimerRef = useRef(0);
@@ -119,6 +111,8 @@ export default function ChatView({
     streaming,
     sessionKey,
     pendingInference,
+    activeRunId: activeRun?.id,
+    onQueueSupplement,
   });
   useEffect(() => {
     if (initialMaterial) {
@@ -158,6 +152,37 @@ export default function ChatView({
   );
 
   const timeline = useMemo(() => buildChatTimeline(messages, streamStatus), [messages, streamStatus]);
+  const outline = useMemo(
+    () => buildSessionOutline(timeline, { activeRunId: activeRun?.id, waitingApproval: approvals.length > 0 }),
+    [timeline, activeRun?.id, approvals.length],
+  );
+  const [outlineActiveId, setOutlineActiveId] = useState<string | null>(null);
+  const [jumpRequest, setJumpRequest] = useState<{ anchorId: string; nonce: number } | null>(null);
+  const jumpNonce = useRef(0);
+  const jumpFromOutline = useCallback((anchorId: string) => {
+    setJumpRequest({ anchorId, nonce: ++jumpNonce.current });
+  }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换会话时清掉上一会话的目录选中态与跳转请求
+  useEffect(() => {
+    setJumpRequest(null);
+    setOutlineActiveId(null);
+  }, [sessionKey]);
+  useEffect(() => {
+    if (focusMessageId) setJumpRequest(null);
+  }, [focusMessageId]);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+      if (!outline.length) return;
+      event.preventDefault();
+      const current = outline.findIndex((entry) => entry.anchorId === outlineActiveId);
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const next = current < 0 ? (step > 0 ? 0 : outline.length - 1) : Math.max(0, Math.min(outline.length - 1, current + step));
+      jumpFromOutline(outline[next].anchorId);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [outline, outlineActiveId, jumpFromOutline]);
 
   const hour = new Date().getHours();
   const greet =
@@ -175,15 +200,10 @@ export default function ChatView({
                 ? '晚上好'
                 : '夜深了';
 
-  const planLineStatus = (status: string): 'running' | 'error' | 'pending' | undefined => {
-    if (status === 'in_progress' || status === 'doing') return 'running';
-    if (status === 'blocked') return 'error';
-    if (status === 'todo') return 'pending';
-    return undefined;
-  };
-
   return (
     <section aria-label="聊天" className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      {outlineSlot &&
+        createPortal(<SessionOutline entries={outline} activeAnchorId={outlineActiveId} onJump={jumpFromOutline} />, outlineSlot)}
       {(providerAuthFailed || role || budgetHit) && (
         <div className="mx-auto flex w-full max-w-3xl min-w-0 max-h-[min(18dvh,10rem)] shrink-0 flex-col gap-2 overflow-y-auto px-5 pt-3 sm:px-8">
           {providerAuthFailed && (
@@ -250,11 +270,17 @@ export default function ChatView({
         streaming={streaming}
         onOpenSettings={onOpenSettings}
         focusMessageId={focusMessageId}
+        jumpRequest={jumpRequest}
+        outlineEntries={outline}
+        onOutlineActiveChange={setOutlineActiveId}
       />
 
       <ChatComposer
+        sessionKey={sessionKey}
         composer={composer}
         streaming={streaming}
+        run={activeRun}
+        onRunChanged={onRunChanged ?? (() => undefined)}
         hasModels={hasModels}
         sessionCost={sessionCost}
         models={models}
@@ -264,128 +290,22 @@ export default function ChatView({
         onStop={onStop}
         pendingInference={pendingInference}
         onConfirmInference={onConfirmInference}
-      >
-        <LegacyCheckpoint sessionId={sessionKey} disabled={streaming} onSend={onSend} />
-        {runControls}
-        {approvals.length > 0 && (
-          <ItemGroup className="gap-2">
-            {approvals.map((approval) => (
-              <Item key={approval.id} variant="outline" data-testid="approval-card">
-                <ItemMedia variant="icon">
-                  <IconLock />
-                </ItemMedia>
-                <ItemContent className="min-w-0">
-                  <ItemTitle className="flex-wrap">
-                    {approvalHead(approval.name).title} · {approvalHead(approval.name).sub}
-                    {(approvalOwnerLabel(approval) || typeof approval.createdAt === 'number') && (
-                      <Badge variant="secondary" className="font-normal">
-                        {approvalOwnerLabel(approval)}
-                        {typeof approval.createdAt === 'number' &&
-                          (nowTick - approval.createdAt < 60_000
-                            ? `等了 ${Math.max(1, Math.round((nowTick - approval.createdAt) / 1000))} 秒`
-                            : `等了 ${Math.floor((nowTick - approval.createdAt) / 60_000)} 分钟`)}
-                        {typeof approval.expiresAt === 'number' && approval.expiresAt > nowTick
-                          ? ` · 还剩 ${Math.max(1, Math.ceil((approval.expiresAt - nowTick) / 60_000))} 分钟`
-                          : ''}
-                      </Badge>
-                    )}
-                  </ItemTitle>
-                  <ItemDescription className="line-clamp-none whitespace-pre-wrap break-all text-xs">{approval.summary}</ItemDescription>
-                </ItemContent>
-                <ItemActions className="ml-auto">
-                  <Button
-                    size="sm"
-                    disabled={!!pendingApprovals[approval.id]}
-                    onClick={() => {
-                      setPendingApprovals((current) => ({ ...current, [approval.id]: 'approve' }));
-                      onApproval(approval.id, true);
-                    }}
-                  >
-                    {pendingApprovals[approval.id] === 'approve' && <Spinner data-icon="inline-start" />}
-                    允许本次
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={!!pendingApprovals[approval.id]}
-                    onClick={() => {
-                      setPendingApprovals((current) => ({ ...current, [approval.id]: 'reject' }));
-                      onApproval(approval.id, false);
-                    }}
-                  >
-                    {pendingApprovals[approval.id] === 'reject' && <Spinner data-icon="inline-start" />}
-                    拒绝
-                  </Button>
-                </ItemActions>
-              </Item>
-            ))}
-          </ItemGroup>
-        )}
-        {(plan || todos.length > 0) && (
-          <div className="min-w-0">
-            <Trace data-testid="goal-plan">
-              <TraceCollapsible>
-                <TraceCollapsibleTrigger className="py-2">
-                  <TraceLine status={plan && !plan.completed ? 'running' : undefined}>
-                    <TraceIcon>
-                      <IconPlan size={13} />
-                    </TraceIcon>
-                    <TraceTitle>
-                      {plan
-                        ? `${plan.completed ? '目标已完成' : '目标进行中'}：${tidySentence(plan.objective, 40)}`
-                        : `待办 ${todos.filter((todo) => todo.status === 'done').length}/${todos.length}`}
-                    </TraceTitle>
-                    <TraceDescription>
-                      {plan
-                        ? `${plan.steps.filter((step) => step.status === 'done').length}/${plan.steps.length}`
-                        : `${todos.filter((todo) => todo.status === 'done').length}/${todos.length}`}
-                    </TraceDescription>
-                  </TraceLine>
-                </TraceCollapsibleTrigger>
-                <TraceCollapsibleContent className="pb-2">
-                  <Trace>
-                    {plan?.steps.map((step, index) => (
-                      <TraceLine key={`${step.title}|${step.status}`} status={planLineStatus(step.status)}>
-                        <TraceIcon>
-                          {step.status === 'done' ? (
-                            <IconCheck size={13} />
-                          ) : step.status === 'in_progress' ? (
-                            <IconPlay size={13} />
-                          ) : step.status === 'blocked' ? (
-                            <IconBlock size={13} />
-                          ) : (
-                            <IconCircle size={13} />
-                          )}
-                        </TraceIcon>
-                        <TraceTitle>
-                          {index + 1}. {step.title}
-                        </TraceTitle>
-                      </TraceLine>
-                    ))}
-                    {todos.map((todo) => (
-                      <TraceLine key={todo.id} status={planLineStatus(todo.status)}>
-                        <TraceIcon>
-                          {todo.status === 'done' ? (
-                            <IconCheck size={13} />
-                          ) : todo.status === 'doing' ? (
-                            <IconPlay size={13} />
-                          ) : todo.status === 'blocked' ? (
-                            <IconBlock size={13} />
-                          ) : (
-                            <IconCircle size={13} />
-                          )}
-                        </TraceIcon>
-                        <TraceTitle>{todo.title}</TraceTitle>
-                        {todo.desc && <TraceDescription className="max-w-[280px] truncate">{todo.desc}</TraceDescription>}
-                      </TraceLine>
-                    ))}
-                  </Trace>
-                </TraceCollapsibleContent>
-              </TraceCollapsible>
-            </Trace>
-          </div>
-        )}
-      </ChatComposer>
+        top={
+          <>
+            <LegacyCheckpoint sessionId={sessionKey} disabled={streaming} onSend={onSend} />
+            {runControls}
+          </>
+        }
+        blocking={approvals.length > 0 ? <ApprovalList approvals={approvals} nowTick={nowTick} onApproval={onApproval} /> : undefined}
+        details={
+          runDetails || plan || todos.length > 0 ? (
+            <>
+              {runDetails}
+              {(plan || todos.length > 0) && <GoalPlanTrace plan={plan} todos={todos} />}
+            </>
+          ) : undefined
+        }
+      />
     </section>
   );
 }

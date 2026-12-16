@@ -333,7 +333,7 @@ test('流式活动共用 Trace，滚动阅读历史后可回到最新', async ({
     (window as unknown as { emitChat: (event: string, data: unknown) => void }).emitChat('delta', { text: '额外内容。\n\n'.repeat(10) }),
   );
   await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBeLessThan(top + 50);
-  const latest = page.getByRole('button', { name: '回到底部' });
+  const latest = page.getByRole('button', { name: '有新内容 · 回到运行中' });
   await expect(latest).toHaveAttribute('data-active', 'true');
   await latest.click();
   await expect(latest).toHaveAttribute('data-active', 'false');
@@ -479,6 +479,10 @@ for (const viewport of [
     await input.press('Enter');
     await expect(page.getByTestId('run-controls')).toBeVisible();
     releaseEvents();
+    const detailsToggle = page.getByTestId('task-details-toggle');
+    await expect(detailsToggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTestId('goal-plan')).toHaveCount(0);
+    await detailsToggle.click();
     const goal = page.getByTestId('goal-plan');
     await expect(goal).toContainText('整理季度报告');
     await expect(goal.getByRole('button').first()).toHaveAttribute('aria-expanded', 'false');
@@ -497,8 +501,17 @@ for (const viewport of [
       const content = document.querySelector('[data-slot="message-scroller-content"]')!;
       const composer = document.querySelector('[data-testid="chat-composer"]')!;
       const context = document.querySelector('[data-testid="chat-context"] [data-slot="scroll-area-viewport"]')!;
+      const rect = (selector: string) => document.querySelector(selector)?.getBoundingClientRect().height ?? -1;
       return {
         threadHeight: thread.getBoundingClientRect().height,
+        composerHeight: composer.getBoundingClientRect().height,
+        topHeight: rect('[data-testid="task-top"]'),
+        blockingHeight: rect('[data-testid="chat-context"]'),
+        toggleHeight: rect('[data-testid="task-details-toggle"]'),
+        detailsHeight: rect('[data-testid="task-details"]'),
+        attachHeight: rect('[aria-label="任务附件"]'),
+        inputHeight: rect('[data-testid="chat-composer"] form'),
+        hintHeight: rect('[data-testid="chat-composer"] p'),
         composerBottom: composer.getBoundingClientRect().bottom,
         contextHeight: context.getBoundingClientRect().height,
         contextOverflow: context.scrollHeight > context.clientHeight,
@@ -506,7 +519,9 @@ for (const viewport of [
         overflow: document.documentElement.scrollWidth > innerWidth,
       };
     });
-    expect(measurements.threadHeight).toBeGreaterThan(160);
+    console.log(viewport, measurements);
+    // 640px 矮屏在同时展开 8 项审批、30 步目标与 60 行草稿时仍保留至少两行阅读空间
+    expect(measurements.threadHeight).toBeGreaterThan(viewport.height < 700 ? 120 : 160);
     expect(measurements.composerBottom).toBeLessThanOrEqual(viewport.height);
     expect(measurements.contextHeight).toBeLessThanOrEqual(Math.min(viewport.height * 0.3, 256) + 1);
     expect(measurements.contextOverflow).toBe(true);

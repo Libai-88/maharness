@@ -91,7 +91,7 @@ test('搜索结果落到首屏外会话时保留标题/摘要/项目，并定位
   await expect(page.locator('header')).toContainText('旧项目');
   await expect(page.locator('button[title="旧项目会话"][data-active="true"]')).toBeVisible();
   await expect(page.locator('[data-message-id="m-old"]')).toBeInViewport();
-  await expect(page.locator('[data-message-id="m-old"]')).toHaveAttribute('data-search-hit', 'true');
+  await expect(page.locator('[data-message-id="m-old"]')).toHaveAttribute('data-landed', 'true');
 });
 
 test('搜索默认跟随当前项目，可切到全部项目并标记归档结果', async ({ page }) => {

@@ -2,7 +2,6 @@ import { verificationLabel } from '../run-status';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { activeRun, runLabels, runsApi, type RunInfo } from '../run-api';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Field, FieldLabel } from '@/components/ui/field';
@@ -21,12 +20,12 @@ export function RunMeta({ run }: { run: RunInfo }) {
   const verdict = verificationLabel(run.verification);
   const tone =
     verificationLabel(run.verification).includes('通过') && !verdict.includes('未通过')
-      ? 'bg-brand-highlight text-foreground'
+      ? 'bg-state-success/15 text-state-success'
       : verdict === '尚未验证'
         ? 'bg-muted/60 text-muted-foreground'
-        : 'bg-destructive/10 text-destructive';
+        : 'bg-state-danger/10 text-state-danger';
   return (
-    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+    <span className="flex flex-wrap items-center gap-1.5 text-[11px]">
       <span className="inline-flex items-center gap-1 rounded-full bg-muted/60 px-2 py-0.5">
         <span className="text-muted-foreground">费用</span>
         <span className="font-medium text-foreground/85 tabular-nums">{cost}</span>
@@ -36,11 +35,11 @@ export function RunMeta({ run }: { run: RunInfo }) {
         <span className="font-medium text-foreground/85 tabular-nums">{run.tokensIn + run.tokensOut}</span>
       </span>
       <span className={cn('inline-flex items-center rounded-full px-2 py-0.5', tone)}>{verdict}</span>
-    </div>
+    </span>
   );
 }
 
-function RunExecution({ run, onChanged, onResume }: Pick<RunControlsProps, 'run' | 'onChanged' | 'onResume'>) {
+function RunExecution({ run, onResume }: Pick<RunControlsProps, 'run' | 'onResume'>) {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<{ message: string; code?: string }>();
   const expired = run.deadlineAt !== undefined && run.deadlineAt <= Date.now();
@@ -75,17 +74,6 @@ function RunExecution({ run, onChanged, onResume }: Pick<RunControlsProps, 'run'
   return (
     <>
       {actionError && <p role="alert">{actionError.message}</p>}
-      {(run.status === 'running' || run.status === 'waiting_approval') && (
-        <Button
-          size="sm"
-          variant="outline"
-          className="self-start"
-          disabled={busy}
-          onClick={() => void changeExecution(() => runsApi.pause(run.id).then(onChanged))}
-        >
-          暂停任务
-        </Button>
-      )}
       {run.status === 'interrupted' && !run.parentId && (
         <>
           {resumeBlocked && <p>{expired ? '任务截止时间已过。' : exhausted ? '任务剩余额度不足。' : ''}可在下方查看已保存的文件。</p>}
@@ -105,20 +93,26 @@ interface RunControlsProps {
   onNew: (message: string) => Promise<void>;
 }
 
+function statusDot(status: RunInfo['status']): string {
+  if (status === 'running' || status === 'queued') return 'bg-state-success';
+  if (status === 'waiting_approval') return 'bg-state-warning';
+  if (status === 'failed') return 'bg-state-danger';
+  if (status === 'interrupted') return 'bg-muted-foreground';
+  return 'bg-muted-foreground/60';
+}
+
 export default function RunControls({ run, onChanged, onResume, onNew }: RunControlsProps) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const canRework = !activeRun(run) && !run.parentId;
-  const submit = async (replace: boolean) => {
+  const submitRework = async () => {
     if (!message.trim()) return;
     setBusy(true);
     try {
-      if (replace) await onNew(message.trim());
-      else await runsApi.supplement(run.id, message.trim());
+      await onNew(message.trim());
       setMessage('');
       onChanged();
-      if (!replace) toast.success('补充要求已保存，将在下一次模型调用前送达');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {
@@ -126,91 +120,66 @@ export default function RunControls({ run, onChanged, onResume, onNew }: RunCont
     }
   };
   return (
-    <Alert className="mx-auto max-w-3xl" data-testid="run-controls">
-      <AlertTitle>
-        {runLabels[run.status]} · {run.model}
-      </AlertTitle>
-      <AlertDescription className="flex flex-col gap-2 [&_[data-slot=button]]:rounded-full">
+    <div
+      data-testid="run-controls"
+      data-status={run.status}
+      className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border/70 bg-card/85 px-3 py-2 shadow-2xs"
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <span className={cn('size-1.5 shrink-0 rounded-full', statusDot(run.status))} aria-hidden="true" />
+        <span className="text-[13px] font-medium">
+          {runLabels[run.status]} · {run.model}
+        </span>
         <RunMeta run={run} />
-        {run.billingNotice && <p role="status">{run.billingNotice}</p>}
-        {run.billingNotice && !activeRun(run) && (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              void runsApi
-                .acknowledgeBilling(run.id)
-                .then(onChanged)
-                .catch((error) => toast.error(String(error)))
-                .finally(() => setBusy(false));
-            }}
-          >
-            已核对，本次无需处理
-          </Button>
+      </div>
+      {run.billingNotice && <p role="status">{run.billingNotice}</p>}
+      {run.billingNotice && !activeRun(run) && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="self-start"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void runsApi
+              .acknowledgeBilling(run.id)
+              .then(onChanged)
+              .catch((error) => toast.error(String(error)))
+              .finally(() => setBusy(false));
+          }}
+        >
+          已核对，本次无需处理
+        </Button>
+      )}
+      {run.error && <p className="text-xs text-state-danger">{run.error}</p>}
+      {run.problem && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {run.problem.hint}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2 [&_[data-slot=button]]:rounded-full">
+        <RunExecution run={run} onResume={onResume} />
+        {!!run.supplements?.delivered && (
+          <span className="text-[11px] text-muted-foreground">补充要求已送达 · {run.supplements.delivered} 条</span>
         )}
-        {run.error && <p>{run.error}</p>}
-        {run.problem && <p role="status">{run.problem.hint}</p>}
-        <RunExecution run={run} onChanged={onChanged} onResume={onResume} />
-        {!!run.supplements?.delivered && <p role="status">补充要求已送达 · {run.supplements.delivered} 条</p>}
-        {!!run.supplements?.queued && <p role="status">补充要求待送达 · {run.supplements.queued} 条</p>}
-        {activeRun(run) && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="self-start"
-            aria-expanded={expanded}
-            aria-controls="run-message-editor"
-            onClick={() => setExpanded((value) => !value)}
-          >
-            补充或新建任务
-          </Button>
-        )}
-        {activeRun(run) && expanded && (
-          <div id="run-message-editor" className="flex flex-col gap-2">
-            <Field>
-              <FieldLabel htmlFor="run-supplement">当前任务要求</FieldLabel>
-              <Textarea
-                id="run-supplement"
-                value={message}
-                onChange={(event) => setMessage(event.target.value)}
-                placeholder="补充目标或输入新任务"
-                disabled={busy}
-              />
-            </Field>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={busy || !message.trim() || run.status === 'stopping'}
-                onClick={() => void submit(false)}
-              >
-                补充当前任务
-              </Button>
-              <Button size="sm" variant="outline" disabled={busy || !message.trim()} onClick={() => void submit(true)}>
-                停止并发起新任务
-              </Button>
-            </div>
-          </div>
-        )}
+        {!!run.supplements?.queued && <span className="text-[11px] text-state-warning">补充要求待送达 · {run.supplements.queued} 条</span>}
         {canRework && (
           <Button size="sm" variant="outline" className="self-start" onClick={() => setExpanded((value) => !value)}>
             返工
           </Button>
         )}
-        {canRework && expanded && (
-          <div className="flex flex-col gap-2">
-            <Field>
-              <FieldLabel htmlFor="run-rework">返工要求</FieldLabel>
-              <Textarea id="run-rework" value={message} onChange={(event) => setMessage(event.target.value)} disabled={busy} />
-            </Field>
-            <Button size="sm" className="self-start" disabled={busy || !message.trim()} onClick={() => void submit(true)}>
-              提交返工
-            </Button>
-          </div>
-        )}
-      </AlertDescription>
-    </Alert>
+      </div>
+      {canRework && expanded && (
+        <div className="flex flex-col gap-2 pt-1">
+          <Field>
+            <FieldLabel htmlFor="run-rework">返工要求</FieldLabel>
+            <Textarea id="run-rework" value={message} onChange={(event) => setMessage(event.target.value)} disabled={busy} />
+          </Field>
+          <Button size="sm" className="self-start" disabled={busy || !message.trim()} onClick={() => void submitRework()}>
+            提交返工
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }

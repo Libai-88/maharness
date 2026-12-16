@@ -112,6 +112,7 @@ test('Upload, task references, source preview, download and page refresh work to
   await page.screenshot({ path: resolve(folder, 'document-preview.png') });
   await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
   await page.reload();
+  await page.getByTestId('task-details-toggle').click();
   await expect(page.getByRole('button', { name: material.name, exact: true })).toBeVisible();
   expect(fixture.creates).toBe(1);
 });
@@ -181,6 +182,7 @@ test('Task artifacts open directly and can become the next task input', async ({
   );
   await page.getByRole('textbox', { name: '消息', exact: true }).fill('创建文档');
   await page.getByTestId('send-btn').click();
+  await page.getByTestId('task-details-toggle').click();
   await page.getByRole('button', { name: '预览' }).click();
   await expect(page.getByTestId('material-viewer')).toBeVisible();
   await page.getByRole('button', { name: '用此文件提问 / 引用选中文字' }).click();
@@ -331,6 +333,7 @@ for (const scenario of [
     });
     await page.getByRole('textbox', { name: '消息', exact: true }).fill(scenario.name);
     await page.getByTestId('send-btn').click();
+    await page.getByTestId('task-details-toggle').click();
     await page.getByRole('button', { name: '预览', exact: true }).click();
     await expect(page.getByTestId('material-viewer')).toContainText(scenario.text);
     if (scenario.rows) await expect(page.getByTestId('material-viewer').getByRole('table')).toBeVisible();
@@ -361,6 +364,7 @@ test('Draft cards collapse saved revisions, survive refresh and retain downloada
   }));
   await page.route('**/api/v2/runs/*/artifacts', (route) => route.fulfill({ json: artifacts }));
   await page.reload();
+  await page.getByTestId('task-details-toggle').click();
   const card = page.getByTestId('run-file');
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('草稿');
@@ -374,6 +378,7 @@ test('Draft cards collapse saved revisions, survive refresh and retain downloada
   await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
   artifacts.push({ ...artifacts[1], id: 'final', label: '最终笔记.docx', metadata: { ...artifacts[1].metadata, status: 'final' } });
   await page.reload();
+  await page.getByTestId('task-details-toggle').click();
   await expect(page.getByTestId('run-file')).toHaveCount(2);
   await expect(page.getByTestId('run-file').first()).toContainText('最终笔记.docx');
 });
@@ -383,7 +388,8 @@ test('Pause and resume preserves the run and allows retry after a temporary conf
   await mockTaskEvents(page, (route) => route.fulfill({ body: '' }));
   await page.getByRole('textbox', { name: '消息', exact: true }).fill('核对 PDF 并保存草稿');
   await page.getByTestId('send-btn').click();
-  await page.getByRole('button', { name: '暂停任务', exact: true }).click();
+  await page.getByTestId('stop-run-btn').click();
+  await page.getByTestId('stop-run-menu').getByRole('button', { name: '暂停任务', exact: true }).click();
   await page.reload();
   const resume = page.getByRole('button', { name: '继续任务', exact: true });
   await expect(resume).toBeEnabled();
@@ -407,7 +413,8 @@ test('An altered source blocks resume without hiding the saved draft', async ({ 
   await mockTaskEvents(page, (route) => route.fulfill({ body: '' }));
   await page.getByRole('textbox', { name: '消息', exact: true }).fill('核对 PDF 并保存草稿');
   await page.getByTestId('send-btn').click();
-  await page.getByRole('button', { name: '暂停任务', exact: true }).click();
+  await page.getByTestId('stop-run-btn').click();
+  await page.getByTestId('stop-run-menu').getByRole('button', { name: '暂停任务', exact: true }).click();
   const [id] = fixture.runs.keys();
   await page.route(`**/api/v2/runs/${id}/artifacts`, (route) =>
     route.fulfill({
@@ -424,6 +431,7 @@ test('An altered source blocks resume without hiding the saved draft', async ({ 
   await resume.click();
   await expect(page.getByTestId('run-controls').getByRole('alert')).toHaveText('文件版本已变化，请重新选择文件');
   await expect(resume).toBeDisabled();
+  await page.getByTestId('task-details-toggle').click();
   await expect(page.getByTestId('run-file')).toContainText('核对草稿.docx');
   expect(fixture.creates).toBe(1);
 });

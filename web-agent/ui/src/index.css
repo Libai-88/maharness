@@ -44,6 +44,11 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-state-success: var(--state-success);
+  --color-state-warning: var(--state-warning);
+  --color-state-danger: var(--state-danger);
+  --color-state-landed: var(--state-landed);
+  --color-state-attention: var(--state-attention-bg);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -121,6 +126,18 @@
   --paper-texture: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.035'/%3E%3C/svg%3E");
   /* 计划模式的状态色：低饱和蓝灰，保持区分度但不抢正文。 */
   --mode-plan: #5f7d8a;
+  /* 状态语义色：组件只引用语义词，不直接写 amber/red。 */
+  --state-success: var(--brand-secondary);
+  --state-warning: var(--brand-accent);
+  --state-danger: var(--destructive);
+  --state-landed: var(--brand-gold);
+  --state-attention-bg: color-mix(in oklab, var(--brand-gold) 12%, transparent);
+  /* 动效令牌：短、轻、可预期；只服务于状态变化。 */
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-slow: 260ms;
+  --ease-snappy: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-glide: cubic-bezier(0.32, 0.72, 0, 1);
 
   --elev-2xs: 0 1px 1px rgb(20 20 18 / 0.02);
   --elev-xs: 0 1px 2px rgb(20 20 18 / 0.03);
@@ -342,4 +359,67 @@
   box-shadow:
     0 1px 0 rgb(255 255 255 / 0.035) inset,
     0 16px 40px -34px rgb(0 0 0 / 0.9);
+}
+
+/* 跳转落点：左侧品牌金墨线 + 极淡晕染，1.8s 后由组件移除 data-landed。 */
+[data-message-id][data-landed="true"] {
+  position: relative;
+  border-radius: 1rem;
+  animation: message-landed-glow var(--motion-slow) var(--ease-snappy) both;
+}
+[data-message-id][data-landed="true"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0.25rem;
+  inset-inline-start: -0.5rem;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--state-landed);
+  animation: message-landed-line var(--motion-slow) var(--ease-snappy) both;
+  pointer-events: none;
+}
+@keyframes message-landed-glow {
+  from {
+    background-color: color-mix(in oklab, var(--state-landed) 16%, transparent);
+  }
+  to {
+    background-color: color-mix(in oklab, var(--state-landed) 7%, transparent);
+  }
+}
+@keyframes message-landed-line {
+  from {
+    opacity: 0;
+    transform: scaleY(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+/* 审批与详情同时展开时让出阅读空间；详情收起时审批区可占更大高度。 */
+[data-testid="chat-composer"]:not(:has([data-testid="task-details"])) [data-testid="chat-context"],
+[data-testid="chat-composer"]:not(:has([data-testid="task-details"])) [data-testid="chat-context"] [data-slot="scroll-area-viewport"] {
+  max-height: min(30dvh, 13rem);
+}
+
+/* 减少动效：落点只保留静态淡染，弹层与折叠动画即时完成。 */
+@media (prefers-reduced-motion: reduce) {
+  [data-message-id][data-landed="true"] {
+    animation: none;
+    background-color: color-mix(in oklab, var(--state-landed) 8%, transparent);
+  }
+  [data-message-id][data-landed="true"]::before {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
