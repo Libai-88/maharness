@@ -14,8 +14,8 @@ import {
   selectedCapabilityNames,
   shouldJournalToolEffect,
   toolSideEffectLabel,
-  validateToolArguments,
 } from './agent-runtime';
+import { invalidArgumentMessage, normalizeToolArgs } from './agent-tool-args';
 import type { RunMeter, RunStats } from './agent-support';
 import type { ApprovalBoard } from './approvals';
 import type { ToolExecutor } from './tool-executor';
@@ -146,23 +146,17 @@ function permissionDenied(input: ToolCallSlot, tool: ToolDef, effect: ToolSideEf
   );
 }
 
-function invalidArgumentMessage(tool: ToolDef, toolArgs: unknown, argsError: string | null): string | null {
-  if (argsError) return argsError;
-  const issues = validateToolArguments(tool, toolArgs);
-  return issues.length
-    ? `工具参数不符合 schema：${issues.slice(0, 8).join('；')}${issues.length > 8 ? `；另有 ${issues.length - 8} 项` : ''}`
-    : null;
-}
-
 async function* announceTool(input: ToolCallSlot, resolved: ReturnType<typeof resolveTool>): AsyncGenerator<AgentEvent, BaseOutcome> {
   const { opts, history, noteToolCall, tc } = input;
-  const { tool, args, resultId } = resolved;
+  const { tool, resultId } = resolved;
+  const args = normalizeToolArgs(tool, resolved.args);
   opts.toolJournal?.start(
     resultId,
     tc.function.name,
     summarize(redactTraceValue(args)),
     tool ? { version: tool.version, sideEffect: toolSideEffectLabel(tool, args) } : undefined,
   );
+  if (tc.id && tc.id !== resultId) opts.toolJournal?.alias?.(tc.id, resultId);
   if (!tool) {
     const missMsg = `工具不存在: ${tc.function.name}`;
     opts.toolJournal?.finish(resultId, {

@@ -517,13 +517,13 @@ export default {
         ].join('\n'),
       },
     });
-
     ctx.register({
       kind: 'tool',
       tool: {
         version: '2.0.0',
         permissions: ['workspace.read'],
         name: 'web_search',
+        usage: 'web_search {"query":"关键词","max_results":5}',
         risk: 'low',
         costHint: 'medium',
         sideEffect: 'read',
@@ -585,13 +585,13 @@ export default {
         },
       },
     });
-
     ctx.register({
       kind: 'tool',
       tool: {
         version: '2.0.0',
         permissions: ['workspace.read'],
         name: 'web_fetch',
+        usage: 'web_fetch {"url":"https://example.com"}',
         risk: 'medium',
         costHint: 'medium',
         timeoutMs: 60_000,
@@ -668,7 +668,6 @@ export default {
         },
       },
     });
-
     ctx.register({
       kind: 'tool',
       tool: {

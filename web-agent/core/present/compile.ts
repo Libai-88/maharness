@@ -7,8 +7,24 @@
 import type { ViewPayload, ViewSpec, ViewValue } from '../../contracts/ui';
 import { VIEW_SCHEMA_VERSION } from '../../contracts/ui';
 import { fieldValue, has, RECIPE_IDS, recordOf, type RecipeId } from './recipes';
+import { isRecord } from './validate';
 
 type Data = Record<string, unknown>;
+
+/** progress 兼容单个对象与数组：数组时每个进度条一个元素。 */
+function addProgress(value: unknown, add: AddElement, body: string[]): void {
+  const items = (Array.isArray(value) ? value : [value]).filter(isRecord);
+  items.forEach((item, index) => {
+    const id = items.length > 1 ? `progress-${index}` : 'progress';
+    body.push(
+      add(id, 'Progress', {
+        ...item,
+        label: fieldValue(item, 'label', ''),
+        value: fieldValue(item, 'value', 0),
+      }),
+    );
+  });
+}
 
 function propsOf(props: Record<string, unknown>): Record<string, ViewValue> {
   return Object.fromEntries(Object.entries(props).filter(([, value]) => value !== undefined)) as Record<string, ViewValue>;
@@ -20,7 +36,7 @@ type RecipeBody = (data: Data, add: AddElement, body: string[]) => void;
 const recipeBodies: Record<RecipeId, RecipeBody> = {
   dashboard(data, add, body) {
     if (has(data, 'metrics')) body.push(add('metrics', 'KeyValue', { items: fieldValue(data, 'metrics', []), columns: 2 }));
-    if (has(data, 'progress')) body.push(add('progress', 'Progress', recordOf(data, 'progress')));
+    if (has(data, 'progress')) addProgress(data.progress, add, body);
     if (has(data, 'items')) body.push(add('items', 'List', { items: fieldValue(data, 'items', []) }));
   },
   compare(data, add, body) {
@@ -59,7 +75,7 @@ const recipeBodies: Record<RecipeId, RecipeBody> = {
   },
   plan(data, add, body) {
     body.push(add('plan', 'List', { items: fieldValue(data, 'items', []), ordered: true, checkable: true }));
-    if (has(data, 'progress')) body.push(add('progress', 'Progress', recordOf(data, 'progress')));
+    if (has(data, 'progress')) addProgress(data.progress, add, body);
   },
   form(data, add, body) {
     body.push(

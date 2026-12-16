@@ -210,7 +210,7 @@ try {
       }),
     });
     let pending: { id: string; tool?: string }[] = [];
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 160; i++) {
       pending = (await json<{ pending: { id: string; tool?: string }[] }>(`/api/approvals?sessionId=${session.id}`)).pending;
       if (pending.length) break;
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -242,7 +242,7 @@ try {
       }),
     });
     let pending: { id: string }[] = [];
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 160; i++) {
       pending = (await json<{ pending: { id: string }[] }>(`/api/approvals?sessionId=${session.id}`)).pending;
       if (pending.length) break;
       await new Promise((resolve) => setTimeout(resolve, 500));

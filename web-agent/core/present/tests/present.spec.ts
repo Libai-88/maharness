@@ -171,30 +171,53 @@ test('prompt 动作超过 2000 字会被服务端拦下', async () => {
   assert.match(String(result.error), /prompt_too_long/);
 });
 
-test('form 的 action 引用必须在 actions 里', async () => {
-  const missing = await render({
+test('form 不传 actions 时自动补 prompt 提交动作', async () => {
+  const auto = await render({
     action: 'render',
     recipe: 'form',
     data: { fields: [{ name: 'scope', label: '范围', type: 'text' }], actionId: 'submit' },
   });
-  assert.equal(missing.ok, false);
-  assert.match(String(missing.error), /unknown_action_ref/);
+  assert.equal(auto.ok, true, String(auto.error));
+  const view = auto.view as {
+    actions?: { id: string; kind: string; label: string; text: string }[];
+    spec: { elements: Record<string, { props?: { action?: string } }> };
+  };
+  const action = view.actions?.find((item) => item.id === 'submit');
+  assert.equal(action?.kind, 'prompt');
+  assert.equal(action?.label, '提交');
+  assert.ok(action?.text);
+  assert.equal(view.spec.elements.form?.props?.action, 'submit');
 
-  const ok = await render({
+  const custom = await render({
     action: 'render',
     recipe: 'form',
     data: { fields: [{ name: 'scope', label: '范围', type: 'text' }], actionId: 'submit' },
     actions: [{ id: 'submit', kind: 'prompt', label: '提交', text: '按这个范围继续' }],
   });
-  assert.equal(ok.ok, true);
+  assert.equal(custom.ok, true);
+  assert.equal((custom.view as { actions?: unknown[] }).actions?.length, 1);
+
+  const renamed = await render({
+    action: 'render',
+    recipe: 'form',
+    data: { fields: [{ name: 'scope', label: '范围', type: 'text' }], actionId: 'go' },
+    actions: [{ id: 'submit', kind: 'prompt', label: '提交', text: '继续' }],
+  });
+  assert.equal(renamed.ok, true, String(renamed.error));
+  assert.ok((renamed.view as { actions?: { id: string }[] }).actions?.some((item) => item.id === 'go'));
 });
 
-test('绑定字段的表单必须引用 prompt，正文组件不能承载子节点', async () => {
+test('绑定字段的表单自动补 prompt 动作，正文组件不能承载子节点', async () => {
   const ctx = context({ read: (id) => page(id, { fields: [{ name: 'scope', type: 'text' }] }) });
-  const form = { action: 'render', recipe: 'form', data: { fields: { $state: '/input/fields' } }, sources: { input: 'receipt' } };
-  const missing = await render(form, ctx);
-  assert.equal(missing.ok, false);
-  assert.match(String(missing.error), /form_requires_action/);
+  const form = {
+    action: 'render' as const,
+    recipe: 'form' as const,
+    data: { fields: { $state: '/input/fields' } },
+    sources: { input: 'receipt' },
+  };
+  const auto = await render(form, ctx);
+  assert.equal(auto.ok, true, String(auto.error));
+  assert.ok((auto.view as { actions?: { kind: string }[] }).actions?.some((item) => item.kind === 'prompt'));
   const valid = await render(
     {
       ...form,
@@ -210,4 +233,113 @@ test('绑定字段的表单必须引用 prompt，正文组件不能承载子节�
     spec: { root: 'text', elements: { text: { type: 'Text', children: ['child'] }, child: { type: 'Text' } } },
   });
   assert.match(String(leaf.error), /unexpected_children/);
+});
+
+test('sources 字符串直接写工具名时回退到最近一次成功结果', async () => {
+  const ctx = {
+    results: {
+      read: () => undefined,
+      latest: (name: string) => (name === 'list_dir' ? page('call-7', { items: [{ title: 'a.ts' }] }) : undefined),
+      recent: () => [{ id: 'call-7', name: 'list_dir' }],
+    },
+  } as unknown as ToolContext;
+  const result = await render(
+    { action: 'render', recipe: 'plan', sources: { files: 'list_dir' }, data: { items: { $state: '/files/items' } } },
+    ctx,
+  );
+  assert.equal(result.ok, true, String(result.error));
+  assert.equal((result.view as { meta: { sourceToolCallId?: string } }).meta.sourceToolCallId, 'call-7');
+});
+
+test('找不到 source 时错误给出可用调用与 {name} 写法', async () => {
+  const ctx = {
+    results: {
+      read: () => undefined,
+      latest: () => undefined,
+      recent: () => [{ id: 'call_abc', name: 'web_search' }],
+    },
+  } as unknown as ToolContext;
+  const missing = await render(
+    { action: 'render', recipe: 'plan', sources: { s: 'call_x' }, data: { items: { $state: '/s/items' } } },
+    ctx,
+  );
+  assert.equal(missing.ok, false);
+  const error = String(missing.error);
+  assert.match(error, /\{"name":"工具名"\}/);
+  assert.match(error, /call_abc（web_search）/);
+});
+
+test('归一化：metrics/progress 的常见变体被修正并返回 notes', async () => {
+  const result = await render({
+    action: 'render',
+    recipe: 'dashboard',
+    data: {
+      title: '总览',
+      metrics: {
+        items: [
+          { name: '文件数', count: 12 },
+          { key: '状态', detail: '正常' },
+        ],
+      },
+      progress: [
+        { title: '任务 A', percent: 60 },
+        { label: '任务 B', value: 1, total: 2 },
+      ],
+    },
+  });
+  assert.equal(result.ok, true, String(result.error));
+  const data = result.data as { notes?: string[] };
+  assert.ok(data.notes?.some((note) => note.includes('metrics')));
+  const spec = result.view as { spec: { elements: Record<string, { type: string; props?: Record<string, unknown> }> } };
+  assert.deepEqual(spec.spec.elements.metrics?.props?.items, [
+    { label: '文件数', value: 12 },
+    { label: '状态', value: '正常' },
+  ]);
+  assert.equal(spec.spec.elements['progress-0']?.type, 'Progress');
+  assert.equal(spec.spec.elements['progress-0']?.props?.label, '任务 A');
+  assert.equal(spec.spec.elements['progress-0']?.props?.value, 60);
+});
+
+test('语义校验：空 metrics / 列数不齐 / select 缺 options 给出人话错误', async () => {
+  const badMetrics = await render({ action: 'render', recipe: 'dashboard', data: { title: '空', metrics: { a: 1 } } });
+  assert.equal(badMetrics.ok, false);
+  assert.equal(badMetrics.view, undefined);
+  assert.match(String(badMetrics.error), /bad_metrics/);
+  assert.match(String(badMetrics.error), /label/);
+
+  const badRows = await render({ action: 'render', recipe: 'compare', data: { columns: ['A', 'B'], rows: [['1']] } });
+  assert.equal(badRows.ok, false);
+  assert.match(String(badRows.error), /bad_rows/);
+
+  const badField = await render({
+    action: 'render',
+    recipe: 'form',
+    data: { fields: [{ name: 'scope', label: '范围', type: 'select' }] },
+  });
+  assert.equal(badField.ok, false);
+  assert.match(String(badField.error), /bad_field_options/);
+});
+
+test('校验错误保留 code 并补充 state 根键提示', async () => {
+  const ctx = context({ read: (id) => page(id, { results: [] }) });
+  const result = await render(
+    { action: 'render', recipe: 'sources', sources: { search: 'call-1' }, data: { items: { $state: '/serch/results' } } },
+    ctx,
+  );
+  assert.equal(result.ok, false);
+  const error = String(result.error);
+  assert.match(error, /unknown_state_path/);
+  assert.match(error, /当前 sources 键只有 \[search\]/);
+});
+
+test('catalog 支持传 recipe 返回可复制示例（含 form actions）', async () => {
+  const form = await render({ action: 'catalog', recipe: 'form' });
+  assert.equal(form.ok, true);
+  const data = form.data as { examples?: { form?: { data?: Record<string, unknown>; actions?: unknown[] } }; recipes?: unknown[] };
+  assert.ok(data.examples?.form?.data && data.examples.form.actions?.length);
+  assert.equal(data.recipes?.length, 1);
+
+  const bad = await render({ action: 'catalog', recipe: 'nope' as never });
+  assert.equal(bad.ok, false);
+  assert.match(String(bad.error), /dashboard/);
 });

@@ -99,10 +99,25 @@ function checkObject(value: unknown, schema: Record<string, unknown>, path: stri
   for (const [key, valueOfKey] of Object.entries(obj)) {
     if (valueOfKey === undefined || key in props) continue;
     if (applyPatternProperties(key, valueOfKey, patterns, path, issues)) continue;
-    if (schema.additionalProperties === false) issues.push(`${path}.${key}: 不允许的额外属性`);
-    else if (schema.additionalProperties && typeof schema.additionalProperties === 'object') {
-      issues.push(...check(valueOfKey, schema.additionalProperties as Record<string, unknown>, `${path}.${key}`));
-    }
+    checkAdditionalProperty(key, valueOfKey, props, schema.additionalProperties, path, issues);
+  }
+}
+/** additionalProperties=false 时给近似参数建议；对象 schema 时递归校验。 */
+function checkAdditionalProperty(
+  key: string,
+  value: unknown,
+  props: Record<string, Record<string, unknown>>,
+  additional: unknown,
+  path: string,
+  issues: ValidationIssue[],
+): void {
+  if (additional === false) {
+    const guess = suggestProperty(key, props);
+    issues.push(`${path}.${key}: 不允许的额外属性${guess ? `（是否想用 ${path}.${guess}？）` : ''}`);
+    return;
+  }
+  if (additional && typeof additional === 'object') {
+    issues.push(...check(value, additional as Record<string, unknown>, `${path}.${key}`));
   }
 }
 /** patternProperties 优先于 additionalProperties；返回是否被任一 pattern 接管。 */
@@ -178,6 +193,37 @@ function sameJsonValue(a: unknown, b: unknown): boolean {
     return false;
   }
 }
+function normalizeKey(key: string): string {
+  return key.toLowerCase().replace(/[_\-\s]/g, '');
+}
+
+function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      current[j] = Math.min((previous[j] ?? 0) + 1, (current[j - 1] ?? 0) + 1, (previous[j - 1] ?? 0) + cost);
+    }
+    previous = current;
+  }
+  return previous[b.length] ?? Math.max(a.length, b.length);
+}
+
+/** 未知参数找最相近的已声明属性（忽略下划线/大小写差异，编辑距离 ≤ 长度一半）。 */
+function suggestProperty(key: string, props: Record<string, unknown>): string | undefined {
+  const norm = normalizeKey(key);
+  let best: { key: string; distance: number } | undefined;
+  for (const candidate of Object.keys(props)) {
+    const target = normalizeKey(candidate);
+    if (target.length < 2 || norm.length < 2) continue;
+    const distance = target.includes(norm) || norm.includes(target) ? 0 : editDistance(norm, target);
+    const limit = Math.max(2, Math.floor(Math.max(norm.length, target.length) / 2));
+    if (distance <= limit && (!best || distance < best.distance)) best = { key: candidate, distance };
+  }
+  return best?.key;
+}
+
 /** 支持的类型子集（与文件头声明一致）。 */
 const SUPPORTED_TYPES = ['object', 'array', 'string', 'number', 'integer', 'boolean', 'null'] as const;
 function isSupportedType(type: unknown): boolean {

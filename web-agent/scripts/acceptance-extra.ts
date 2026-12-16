@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import type { Run } from './acceptance-client';
+import { runGenuiAcceptance } from './acceptance-genui';
 
 type JsonFn = <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
 type ChatFn = (prompt: string, options?: Record<string, unknown>) => Promise<{ sessionId: string; run: Run; answer: string }>;
@@ -313,6 +314,7 @@ export async function runExtraAcceptance(
     await guarded('browser-snapshot', () => browserCase(deps, probe.base));
     await guarded('rules-policy', () => rulesPolicyCase(deps));
     await guarded('rules-inject', () => rulesInjectCase(deps));
+    await runGenuiAcceptance(deps);
   } finally {
     await probe.close();
   }

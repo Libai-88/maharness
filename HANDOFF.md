@@ -1,6 +1,6 @@
 # maharness 开发交接
 
-更新日期：2026-12-16（三档模式完成 21 例真实模型/HTTP/文件/审批/搜索抓取/技能/规则/MCP/浏览器验收 + 162 例 UI E2E）；2026-12-15（Agent 三档模式 minimal / standard / full 已完成并通过真实 Spark 冒烟）；2026-12-12（P2 会话全文搜索 + P1 稳定游标分页 + P4.5 项目分页索引；本批已推送到 `408e173`）；2026-12-10 追加生成式 UI P2.1 注记。
+更新日期：2026-12-16（内置工具 AI 易用性与稳定性优化完成，方案与实测见 [AI 易用性方案](plan/ai-usability-2026-12-16.md)；三档模式完成 21 例真实模型/HTTP/文件/审批/搜索抓取/技能/规则/MCP/浏览器验收 + 162 例 UI E2E）；2026-12-15（Agent 三档模式 minimal / standard / full 已完成并通过真实 Spark 冒烟）；2026-12-12（P2 会话全文搜索 + P1 稳定游标分页 + P4.5 项目分页索引；本批已推送到 `408e173`）；2026-12-10 追加生成式 UI P2.1 注记。
 
 > **2026-12-05 架构审计注记**：AI 劳动组织层与 AI 社会运行层已下线，`?view=society` 入口与 `server/services/society|organization` 已移除；数据库中的 `organization_*` 表仅作为已发布迁移的兼容层保留，领域代码已无读写者，经审计决定不执行 drop（见 `plan/agent-os-reset-v1.md`）。本文件 2026-11-23 的验收数字是历史快照，不代表当前全量状态。当前框架边界、预算与整改顺序见 [框架宪章](web-agent/docs/FRAMEWORK-CHARTER.md) 与 [框架审计](plan/framework-audit-2026-12.md)。
 
@@ -34,6 +34,8 @@
 清理文件前按明确路径核对 ignored 文件及本地运行数据，避免宽泛的 `git clean`。数据库、WAL、密钥与配置的恢复步骤见 [Windows 运维手册](plan/windows-ops-runbook.md)。
 
 ## 已完成的关键改动
+
+- 内置工具 AI 易用性与稳定性优化（2026-12-16）：`present_view` 的 sources 支持模型可见 `tool_call_id`/`{name}`/字符串工具名回退并登记真实 run 双向别名；form 版式自动补 submit 动作、catalog 支持按 recipe 返回完整示例；新增 recipe 数据归一化、语义校验与错误人话化；`standard`/`full` 默认常驻 `present_view`（`PRESENT_VIEW_RESIDENT=0` 可回退）；`ToolDef` 增加 `usage`/`normalizeArgs`，`manage_tools search` 返回最小调用示例，`read_file` 兼容 `target_file/file_path/filePath/file`，grep 非法正则提示 `literal:true`，路径不存在给沙箱根与候选条目。同步修正 `stripToolRuntime` 防止钩子快照克隆函数字段回归；新增 `scripts/acceptance-genui.ts` 4 例，最终真实模型全量验收与门禁结果见 [AI 易用性方案](plan/ai-usability-2026-12-16.md) 第 7 节；内核预算按流程登记于 [ADR 0013](plan/adr/0013-kernel-tool-usability-budget.md)。
 
 - 真实任务验收（2026-12-16）：`web-agent/scripts/acceptance-live.ts` 起真实 server + 真实 Spark，覆盖 21 条用户路径：第一轮 14 条（三档模式、文件/文档、审批批准/拒绝、越界写入、会话持久化、并行、记忆、工作项、自动化），第二轮 7 条（`scripts/acceptance-extra.ts`：web_search 走真实 Tavily、web_fetch 抓本地 HTTP 页、项目技能 `get_skill`→`write_file`、stdio MCP `echo` 真实往返、Playwright 浏览器打开并快照 JS 渲染页、`rules.json` 策略 deny 命中 `TOOL_PERMISSION` 且文件未生成、`AGENTS.md` 提示规则注入），21/21 通过。审批历史改为事件总线审计（不再扩大对话端口）；越界写入改为直接拒绝并明确回答；`ui/src/workspace-api.ts` 改从 `./http` 导入修掉 `workspacesApi` 循环 chunk 警告。质量门禁、单测、UI 构建与 162 条 UI E2E 全过；尚未覆盖视觉、租户、远程/信任部署与 MCP OAuth/HTTP。详见 [Agent 模式方案第 17 节](plan/agent-modes-2026-12-15.md)。
 

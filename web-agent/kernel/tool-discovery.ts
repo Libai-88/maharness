@@ -1,5 +1,6 @@
 import type { CapabilityDescriptor, ToolDef } from './types';
 import { estimateTokens } from './tokens';
+import { usageOf } from './tool-usage';
 
 /**
  * 默认模型面（surface）：一个 shell 原语 + 七个文件原语。
@@ -120,7 +121,6 @@ export function createToolCatalog(
     state.conflicts = conflicts;
     return { entries: [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key)), conflicts };
   })();
-
   type ManagerArgs = {
     action?: 'search' | 'enable' | 'release';
     query?: string;
@@ -168,6 +168,7 @@ export function createToolCatalog(
           name: tool.name,
           version: tool.version,
           description: tool.description,
+          usage: usageOf(tool),
           ...(tool.discovery ? { discovery: tool.discovery } : {}),
           ...(args.details ? { parameters: tool.parameters, outputSchema: tool.outputSchema, permissions: tool.permissions } : {}),
           sideEffect: tool.sideEffect,

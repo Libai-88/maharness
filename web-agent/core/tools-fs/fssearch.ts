@@ -262,7 +262,7 @@ export function grepFiles(root: string, opts: GrepOptions & { limit?: number }):
   const limit = opts.limit ?? 200;
   if (!opts.pattern) return { matches: [], files: [], totalFiles: 0, scannedFiles: 0, truncated: false, error: 'pattern 不能为空' };
   if (!opts.literal && !isValidRegex(opts.pattern)) {
-    return { matches: [], files: [], totalFiles: 0, scannedFiles: 0, truncated: false, error: `非法正则: ${opts.pattern}` };
+    return { matches: [], files: [], totalFiles: 0, scannedFiles: 0, truncated: false, error: `非法正则 ${opts.pattern}: 用 literal:true` };
   }
   const matcher = buildMatcher(opts);
   const rootAbs = resolve(join(resolve(root), opts.path ?? '.'));

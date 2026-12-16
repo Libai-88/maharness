@@ -53,5 +53,7 @@ export {
   shouldJournalToolEffect,
   toolCatalogBudget,
   toolSideEffectLabel,
+  usageExample,
+  usageOf,
   verifyTaskContract,
 } from '../../kernel/core-sdk/tools';

@@ -28,6 +28,7 @@ export function registerSubagentTool(ctx: PluginContext, runtime: SubagentRuntim
       version: '2.0.0',
       permissions: ['network', 'delegate'],
       name: 'run_subagent',
+      usage: 'run_subagent {"objective":"一句话目标","tools":"read"}',
       delegates: true,
       risk: 'low',
       costHint: 'high',

@@ -31,6 +31,30 @@ export interface RunLoopState {
   view?: unknown;
 }
 
+/** 模型只见过 provider 的 tool_call_id，真实 run 的记录主键是随机 UUID；这里做双向映射供读回与提示。 */
+export function createToolJournal(repo: RunsRepo, record: RunRecord): NonNullable<RunOptions['toolJournal']> {
+  const externalByResult = new Map<string, string>();
+  const resultByExternal = new Map<string, string>();
+  return {
+    start: (id, name, args, meta) => repo.startTool(record.id, id, name, args, meta),
+    finish: (id, result) => repo.finishTool(record.id, id, result),
+    alias: (externalId, id) => {
+      if (!externalId || externalId === id || resultByExternal.has(externalId)) return;
+      resultByExternal.set(externalId, id);
+      externalByResult.set(id, externalId);
+    },
+    read: (id, offset, limit) => repo.readTool(record.id, resultByExternal.get(id) ?? id, offset, limit),
+    latest: (name) => repo.latestTool(record.id, name),
+    recent: (limit = 5) =>
+      repo
+        .toolCalls(record.id)
+        .filter((call) => call.status === 'succeeded')
+        .slice(-Math.max(1, limit))
+        .reverse()
+        .map((call) => ({ id: externalByResult.get(call.id) ?? call.id, name: call.name })),
+  };
+}
+
 export function buildRunnerInput(
   runtime: ExecutorRuntime,
   repo: RunsRepo,
@@ -71,12 +95,7 @@ export function buildRunnerInput(
     ...(record.harnessProfile === 'freehand' || runtime.env.historyArchive === false
       ? {}
       : { historyArchive: historyArchiveOf(repo, record, modelHistory) }),
-    toolJournal: {
-      start: (id, name, args, meta) => repo.startTool(record.id, id, name, args, meta),
-      finish: (id, result) => repo.finishTool(record.id, id, result),
-      read: (id, offset, limit) => repo.readTool(record.id, id, offset, limit),
-      latest: (name) => repo.latestTool(record.id, name),
-    },
+    toolJournal: createToolJournal(repo, record),
     task: taskOf(record),
     effectJournal: {
       peek: (key) => runtime.env.store.peekToolEffect(record.id, key),

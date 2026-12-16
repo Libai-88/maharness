@@ -64,7 +64,7 @@ export const RECIPES: readonly RecipeDoc[] = [
     name: '澄清表单',
     useWhen: '需要用户补一个或几个字段才能继续',
     fields:
-      'title?, subtitle?, fields({name,label,type,options,value,placeholder,min,max,step}[]), actionId(对应 actions 中的 prompt), submitLabel?, hint?, note?',
+      'title?, subtitle?, fields({name,label,type,options,value,placeholder,min,max,step}[]), actionId?(省略时自动补 prompt 提交动作；自定义时对应 actions 中的 prompt), submitLabel?, hint?, note?',
   },
 ];
 
@@ -74,10 +74,11 @@ export const CATALOG_PROMPT = [
   '',
   '规则：',
   '1. 只在“视图比纯文字明显更清楚”时使用；每条消息最多一个视图。',
-  '2. 工具结果里的数据不要重抄。先给 sources 里的每个 key 传 tool_call_id（或 {name} 取最近一次同名成功结果），再在 data 里用 {"$state":"/<key>/<path>"} 引用；该 key 会成为 state 根。',
+  '2. 工具结果里的数据不要重抄：sources 每个 key 传 tool_call_id（模型可见的 call_… id）或 {name:"工具名"}（取当前 run 最近一次成功结果）；data 里用 {"$state":"/<key>/<path>"} 引用，该 key 成为 state 根。',
   '3. 没有来源数据时才用字面量；字面量只放标题、结论、列名这类短文本。',
-  '4. action=catalog 只返回本清单；action=render 才产出视图。',
+  '4. action=catalog 只返回说明；传 recipe 可看该版式的完整示例；action=render 才产出视图。传了 spec 且校验失败时会按 recipe 自动回退。',
   '5. 组件限制在 20 个白名单内；单视图 ≤80 元素、spec/state 各 ≤24KB、嵌套 ≤6 层。',
+  '6. form 不写 actionId/actions 时服务端会自动补 prompt 提交动作；metrics/progress/items 等列表字段也接受 {items:[...]} 包装并会归一化。',
 ].join('\n');
 
 /** `$state` / `$item` / `$index` / `$literal` / `$format` 都是合法绑定；这里只做透传。 */

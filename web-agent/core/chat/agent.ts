@@ -17,6 +17,7 @@ import {
   toolSideEffectLabel,
 } from './agent-runtime';
 import { finishWithoutTools } from './agent-no-tool';
+import { stripToolRuntime } from './agent-tool-args';
 import { prepareTurnContext } from './agent-context';
 import { resolveHarnessProfile } from './profile';
 import { runToolTurn } from './agent-tool-turn';
@@ -204,12 +205,10 @@ export class AgentRunner {
       };
       const scoped: AgentHookCtx = {
         ...data,
-        tools: data.tools.map(
-          ({ handler: _handler, assessApproval: _assess, executionTimeoutMs: _timeout, classifySideEffect: _classify, ...tool }) => ({
-            ...structuredClone(tool),
-            handler: async () => ({ ok: false, error: '使用 ToolContext.invoke 调用宿主工具' }),
-          }),
-        ),
+        tools: data.tools.map((tool) => ({
+          ...structuredClone(stripToolRuntime(tool)),
+          handler: async () => ({ ok: false, error: '使用 ToolContext.invoke 调用宿主工具' }),
+        })),
       };
       await opts.scopedBus.waterfall(type, scoped, async () => {});
       Object.assign(data, {

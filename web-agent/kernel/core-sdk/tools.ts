@@ -6,6 +6,7 @@ export * from '../tool-contract';
 export * from '../tool-privilege';
 export * from '../tool-journal';
 export * from '../tool-discovery';
+export * from '../tool-usage';
 export * from '../task-verifier';
 export * from '../task-plugins';
 export * from '../skillsSync';

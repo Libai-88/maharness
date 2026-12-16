@@ -8,7 +8,11 @@ import type { ToolContext, ToolDef, ToolResult } from '../../kernel/plugin-api';
 import type { ViewAction, ViewPayload, ViewSpec } from '../../contracts/ui';
 import { VIEW_SCHEMA_VERSION } from '../../contracts/ui';
 import { compilePayload, isRecipeId } from './compile';
-import { CATALOG_PROMPT, RECIPES, type RecipeId } from './recipes';
+import { catalogResult } from './catalog';
+import { explainIssues, type ExplainContext } from './explain';
+import { ensureFormAction, normalizeData } from './normalize';
+import { RECIPES, type RecipeId } from './recipes';
+import { validateRecipeData } from './semantics';
 import { resolveSources, type ResolvedSources, type SourcesArg } from './sources';
 import { isRecord, validateViewPayload } from './validate';
 
@@ -21,55 +25,80 @@ export interface PresentViewArgs {
   actions?: ViewAction[];
 }
 
-function buildPayload(
+interface BuiltPayload {
+  ok: true;
+  payload: ViewPayload;
+  recipe?: RecipeId;
+  data?: Record<string, unknown>;
+  notes: string[];
+}
+
+function buildSpecPayload(args: PresentViewArgs, resolved: ResolvedSources): BuiltPayload | { ok: false; error: string } {
+  const state = resolved.state;
+  if (!isRecord(args.spec) || typeof args.spec.root !== 'string' || !isRecord(args.spec.elements)) {
+    return { ok: false, error: 'spec 必须是 {root,elements} 的 ViewSpec v1' };
+  }
+  const payload: ViewPayload = {
+    v: VIEW_SCHEMA_VERSION,
+    spec: args.spec,
+    ...(Object.keys(state).length ? { state } : {}),
+    ...(Array.isArray(args.actions) && args.actions.length ? { actions: args.actions.slice(0, 12) } : {}),
+    meta: {
+      generatedBy: 'tool',
+      createdAt: Date.now(),
+      ...(resolved.firstId ? { sourceToolCallId: resolved.firstId } : {}),
+      ...(resolved.firstKey ? { sourceName: resolved.firstKey } : {}),
+    },
+  };
+  return { ok: true, payload, notes: [] };
+}
+
+function buildRecipePayload(
   args: PresentViewArgs,
   resolved: ResolvedSources,
-): { ok: true; payload: ViewPayload; recipe?: RecipeId } | { ok: false; error: string } {
-  const state = resolved.state;
-  if (args.spec !== undefined) {
-    if (!isRecord(args.spec) || typeof args.spec.root !== 'string' || !isRecord(args.spec.elements)) {
-      return { ok: false, error: 'spec 必须是 {root,elements} 的 ViewSpec v1' };
-    }
-    const payload: ViewPayload = {
-      v: VIEW_SCHEMA_VERSION,
-      spec: args.spec,
-      ...(Object.keys(state).length ? { state } : {}),
-      ...(Array.isArray(args.actions) && args.actions.length ? { actions: args.actions.slice(0, 12) } : {}),
-      meta: {
-        generatedBy: 'tool',
-        createdAt: Date.now(),
-        ...(resolved.firstId ? { sourceToolCallId: resolved.firstId } : {}),
-        ...(resolved.firstKey ? { sourceName: resolved.firstKey } : {}),
-      },
-    };
-    return { ok: true, payload };
-  }
-  if (!isRecipeId(args.recipe)) {
-    return { ok: false, error: '缺少 recipe（或传 spec）；先用 action=catalog 查看版式' };
-  }
-  const recipe = args.recipe;
+  recipe: RecipeId,
+): BuiltPayload | { ok: false; error: string } {
   if (!isRecord(args.data)) {
     return { ok: false, error: 'render 需要 data 对象（没有来源时也要给标题/结论等字面量）' };
   }
-  const payload = compilePayload(recipe, args.data, state, {
+  const normalized = normalizeData(recipe, args.data);
+  let data = normalized.data;
+  let actions: unknown[] = Array.isArray(args.actions) ? [...args.actions] : [];
+  const notes = [...normalized.notes];
+  if (recipe === 'form') {
+    const form = ensureFormAction(data, args.actions);
+    data = form.data;
+    actions = form.actions ?? actions;
+    notes.push(...form.notes);
+  }
+  const payload = compilePayload(recipe, data, resolved.state, {
     sourceToolCallId: resolved.firstId,
     sourceName: resolved.firstKey,
   });
-  if (Array.isArray(args.actions) && args.actions.length) payload.actions = args.actions.slice(0, 12);
-  return { ok: true, payload, recipe };
+  if (actions.length) payload.actions = actions.slice(0, 12) as ViewAction[];
+  return { ok: true, payload, recipe, data, notes };
+}
+
+function buildPayload(args: PresentViewArgs, resolved: ResolvedSources): BuiltPayload | { ok: false; error: string } {
+  if (args.spec !== undefined) return buildSpecPayload(args, resolved);
+  if (!isRecipeId(args.recipe)) {
+    return { ok: false, error: '缺少 recipe（或传 spec）；先用 action=catalog 查看版式' };
+  }
+  return buildRecipePayload(args, resolved, args.recipe);
 }
 
 function renderPayload(args: PresentViewArgs, resolved: ResolvedSources): ToolResult {
   const built = buildPayload(args, resolved);
   if (!built.ok) return built;
-  const { payload, recipe } = built;
-
-  const issues = validateViewPayload(payload);
-  if (issues.length) {
+  const { payload, recipe, data, notes } = built;
+  const ctx: ExplainContext = { stateKeys: Object.keys(resolved.state) };
+  const raw = [...(recipe && data ? validateRecipeData(recipe, data) : []), ...validateViewPayload(payload)];
+  if (raw.length) {
+    const explained = explainIssues(raw, ctx);
     return {
       ok: false,
-      error: `视图未通过校验：${issues.slice(0, 3).join('；')}`,
-      data: { issues: issues.slice(0, 8) },
+      error: `视图未通过校验：${explained.slice(0, 3).join('；')}`,
+      data: { issues: raw.slice(0, 8), hints: explained.slice(0, 8) },
     };
   }
 
@@ -79,6 +108,8 @@ function renderPayload(args: PresentViewArgs, resolved: ResolvedSources): ToolRe
       recipe: recipe ?? 'custom',
       elements: Object.keys(payload.spec.elements).length,
       sources: Object.keys(resolved.state),
+      ...(resolved.refs.length ? { sourceRefs: resolved.refs } : {}),
+      ...(notes.length ? { notes: notes.slice(0, 6) } : {}),
     },
     view: payload,
   };
@@ -87,9 +118,10 @@ function renderPayload(args: PresentViewArgs, resolved: ResolvedSources): ToolRe
 async function handlePresentView(args: PresentViewArgs, ctx: ToolContext): Promise<ToolResult> {
   const action = args?.action ?? 'render';
   if (action === 'catalog') {
-    return { ok: true, data: { catalog: CATALOG_PROMPT, recipes: RECIPES, elements: 0, sources: [] } };
+    const catalog = catalogResult(args.recipe);
+    return catalog.ok ? { ok: true, data: { ...catalog.data } } : catalog;
   }
-  if (action !== 'render') return { ok: false, error: `未知 action: ${String(action)}` };
+  if (action !== 'render') return { ok: false, error: `未知 action: ${String(action)}；可用 render 或 catalog` };
 
   const resolved = resolveSources(ctx, args.sources);
   if (!resolved.ok) return { ok: false, error: resolved.error };
@@ -105,8 +137,9 @@ async function handlePresentView(args: PresentViewArgs, ctx: ToolContext): Promi
 const presentViewDefinition: Omit<ToolDef, 'handler'> = {
   version: '1.0.0',
   name: 'present_view',
+  usage: 'present_view {"action":"render","recipe":"dashboard","data":{"title":"总览"}}',
   description:
-    '把结构化结果呈现为视图；比较/进度/时间线/文件改动/来源/表单优先；catalog 看 recipe，render 出视图；sources 传 tool_call_id，data 用 $state；每条消息≤1 个',
+    '把结构化结果呈现为视图；对比/进度/时间线/文件改动/来源/表单优先；catalog 看 recipe 与示例；sources 传 tool_call_id 或 {name}，data 用 $state；每条消息≤1 个',
   parameters: {
     type: 'object',
     properties: {

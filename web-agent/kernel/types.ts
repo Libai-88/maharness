@@ -560,6 +560,10 @@ export interface ToolDef {
   delegates?: boolean;
   name: string;
   description: string; // 给 LLM 看的能力说明
+  /** 给模型看的最小调用示例（建议 ≤40 字，含必填参数）；manage_tools search 默认返回，缺省由必填参数生成。 */
+  usage?: string;
+  /** 归一化模型常见的参数别名（如 target_file→path）；只改请求参数，不放宽 schema/权限校验。 */
+  normalizeArgs?(args: Record<string, unknown>): Record<string, unknown>;
   parameters: Record<string, unknown>; // JSONSchema
   /** 风险等级：high 的工具默认需要审批（harness 可在审批策略中自动挂起） */
   risk?: 'low' | 'medium' | 'high';
@@ -670,7 +674,7 @@ export interface ToolContext {
   invoke?: (name: string, args: unknown, signal?: AbortSignal) => Promise<ToolResult>;
   runSignal?: AbortSignal;
   delegate?: (request: import('./run').ChildRunRequest, signal?: AbortSignal) => Promise<import('./run').ChildRunResult>;
-  results?: Pick<import('./tool-journal').ToolExecutionJournal, 'read' | 'latest'>;
+  results?: Pick<import('./tool-journal').ToolExecutionJournal, 'read' | 'latest' | 'recent'>;
   runId?: string;
   parentRunId?: string;
   authorization?: import('./run').RunAuthorization;

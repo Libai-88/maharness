@@ -7,6 +7,7 @@ const LIST_DIR: ToolSpec = {
   version: '2.0.0',
   permissions: ['workspace.read'],
   name: 'list_dir',
+  usage: 'list_dir {"path":"."}',
   risk: 'low',
   costHint: 'low',
   sideEffect: 'read',
@@ -24,10 +25,30 @@ const LIST_DIR: ToolSpec = {
   },
 };
 
+/** 兼容 Cursor 风格参数：target_file/file_path/filePath → path；非布尔的 lineNumbers 忽略。 */
+function normalizeReadFileArgs(args: Record<string, unknown>): Record<string, unknown> {
+  const next = { ...args };
+  if (typeof next.path !== 'string' || !next.path) {
+    for (const alias of ['target_file', 'file_path', 'filePath', 'file']) {
+      if (typeof next[alias] === 'string' && next[alias]) {
+        next.path = next[alias];
+        break;
+      }
+    }
+  }
+  for (const alias of ['target_file', 'file_path', 'filePath', 'file']) delete next[alias];
+  if (typeof next.line_numbers === 'boolean' && typeof next.lineNumbers !== 'boolean') next.lineNumbers = next.line_numbers;
+  delete next.line_numbers;
+  if (next.lineNumbers !== undefined && typeof next.lineNumbers !== 'boolean') delete next.lineNumbers;
+  return next;
+}
+
 const READ_FILE: ToolSpec = {
   version: '2.0.0',
+  normalizeArgs: normalizeReadFileArgs,
   permissions: ['workspace.read'],
   name: 'read_file',
+  usage: 'read_file {"path":"src/index.ts","offset":1,"limit":200}',
   risk: 'low',
   costHint: 'low',
   sideEffect: 'read',
@@ -68,6 +89,7 @@ const GLOB: ToolSpec = {
   version: '2.0.0',
   permissions: ['workspace.read'],
   name: 'glob',
+  usage: 'glob {"pattern":"**/*.ts","path":"."}',
   risk: 'low',
   costHint: 'low',
   sideEffect: 'read',
@@ -94,6 +116,7 @@ const GREP: ToolSpec = {
   version: '2.0.0',
   permissions: ['workspace.read'],
   name: 'grep',
+  usage: 'grep {"pattern":"TODO","path":"src","literal":true}',
   risk: 'low',
   costHint: 'medium',
   sideEffect: 'read',

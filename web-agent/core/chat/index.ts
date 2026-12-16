@@ -182,8 +182,10 @@ export default {
       embedding: () => embeddingService ?? undefined,
     };
     ctx.register({ kind: 'service', service: { id: 'provider-gateway', instance: providerGateway } });
-    // C-lite 常驻实验：默认仍走 P0 的发现式（0 常驻）；显式打开才把 present_view 放进首轮工具面。
-    const presentResident = ctx.kernel.config.get<boolean>('present_view.resident', process.env.PRESENT_VIEW_RESIDENT === '1') === true;
+    // standard/full 默认常驻 present_view（schema ≤250 token，省掉每会话 manage_tools 往返）；
+    // minimal 由模式授权过滤掉该工具；config 或 PRESENT_VIEW_RESIDENT=0 可回退到发现式。
+    const envResident = process.env.PRESENT_VIEW_RESIDENT === '1' ? true : process.env.PRESENT_VIEW_RESIDENT === '0' ? false : true;
+    const presentResident = ctx.kernel.config.get<boolean>('present_view.resident', envResident) === true;
     for (const tool of [createResultTool(), createPresentViewTool(presentResident)]) ctx.register({ kind: 'tool', tool });
     ctx.logger.info(
       providers.length
