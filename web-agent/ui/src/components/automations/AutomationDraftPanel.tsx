@@ -1,0 +1,171 @@
+import type { ReactNode } from 'react';
+import { Check, Plus, RefreshCw, X } from 'lucide-react';
+import type { Automation } from '../../automation-api';
+import { type AutomationDraft, triggerPreview } from '../../automation-form';
+import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Label } from '../ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
+import { Textarea } from '../ui/textarea';
+import TriggerFields from './TriggerFields';
+
+export interface DraftPanelProps {
+  form: AutomationDraft;
+  editing: Automation | null;
+  saving: boolean;
+  missing: string[];
+  onChange: (next: AutomationDraft) => void;
+  onSave: () => void;
+  onCancelEdit: () => void;
+}
+
+function SectionTitle({ index, children }: { index: string; children: ReactNode }) {
+  return (
+    <legend className="mb-2 flex items-center gap-2 p-0 text-xs font-medium text-muted-foreground">
+      <span className="font-mono text-[10px] tabular-nums text-muted-foreground">{index}</span>
+      {children}
+    </legend>
+  );
+}
+
+function BasicsFields({ form, onChange }: { form: AutomationDraft; onChange: (next: AutomationDraft) => void }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="automation-name">名称</Label>
+        <Input
+          id="automation-name"
+          value={form.name}
+          onChange={(event) => onChange({ ...form, name: event.target.value })}
+          placeholder="每周整理项目进展"
+        />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="automation-prompt">要执行的任务</Label>
+        <Textarea
+          id="automation-prompt"
+          rows={5}
+          value={form.prompt}
+          onChange={(event) => onChange({ ...form, prompt: event.target.value })}
+          placeholder="阅读本周新增文件，整理进展、风险和下周计划，并生成一份 DOCX。"
+        />
+      </div>
+    </div>
+  );
+}
+
+function TriggerSection({ form, onChange }: { form: AutomationDraft; onChange: (next: AutomationDraft) => void }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1.5">
+        <Label>触发方式</Label>
+        <Select value={form.kind} onValueChange={(value) => onChange({ ...form, kind: value as AutomationDraft['kind'] })}>
+          <SelectTrigger aria-label="触发方式">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="manual">手动运行</SelectItem>
+            <SelectItem value="once">单次时间</SelectItem>
+            <SelectItem value="schedule">周期时间</SelectItem>
+            <SelectItem value="file">工作区文件变化</SelectItem>
+            <SelectItem value="url">公开网址变化</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <TriggerFields form={form} onChange={onChange} />
+    </div>
+  );
+}
+
+function DraftPreview({ form }: { form: AutomationDraft }) {
+  const preview = triggerPreview(form);
+  return (
+    <div
+      data-testid="automation-draft-preview"
+      className={`rounded-xl border px-3.5 py-3 text-xs leading-relaxed ${
+        preview.ready ? 'border-border/70 bg-muted/40 text-foreground/80' : 'border-dashed border-border text-muted-foreground'
+      }`}
+    >
+      <p className="text-[10px] font-medium tracking-[0.16em] text-muted-foreground">值守单预览</p>
+      <p className="mt-1">{preview.text}</p>
+    </div>
+  );
+}
+
+function DraftFooter({
+  editing,
+  saving,
+  missing,
+  onCancelEdit,
+}: {
+  editing: Automation | null;
+  saving: boolean;
+  missing: string[];
+  onCancelEdit: () => void;
+}) {
+  return (
+    <div className="border-t border-border/60 pt-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" disabled={saving || missing.length > 0}>
+          {saving ? <RefreshCw className="animate-spin" /> : editing ? <Check /> : <Plus />}
+          {editing ? '保存修改' : '创建自动化'}
+        </Button>
+        {editing && (
+          <Button type="button" variant="ghost" onClick={onCancelEdit} disabled={saving}>
+            <X data-icon="inline-start" />
+            取消修改
+          </Button>
+        )}
+      </div>
+      {missing.length > 0 && <p className="mt-2 text-xs text-muted-foreground">还差：{missing.join('、')}</p>}
+    </div>
+  );
+}
+
+export default function AutomationDraftPanel({ form, editing, saving, missing, onChange, onSave, onCancelEdit }: DraftPanelProps) {
+  return (
+    <section
+      id="automation-draft"
+      data-testid="automation-draft"
+      aria-labelledby="automation-draft-title"
+      className="min-w-0 self-start rounded-2xl border border-border/70 bg-card p-5 shadow-[var(--shadow-2xs)] sm:p-6 xl:sticky xl:top-6"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-[10px] font-medium tracking-[0.18em] text-muted-foreground">起草台</p>
+          <h2 id="automation-draft-title" data-testid="automation-draft-title" className="mt-1 text-lg font-semibold tracking-[-0.02em]">
+            {editing ? '修改自动化' : '新建自动化'}
+          </h2>
+        </div>
+        {editing && (
+          <span className="rounded-full bg-state-attention px-2 py-0.5 text-[11px] font-medium text-foreground/85">正在修改</span>
+        )}
+      </div>
+      <p className="mt-2 text-xs leading-relaxed text-muted-foreground">用自然语言说明任务，再选一个简单触发方式。无需编写 cron 或脚本。</p>
+      <form
+        className="mt-4 flex flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSave();
+        }}
+      >
+        <fieldset className="min-w-0 border-0 p-0">
+          <SectionTitle index="01">做什么</SectionTitle>
+          <BasicsFields form={form} onChange={onChange} />
+        </fieldset>
+        <fieldset className="min-w-0 border-0 p-0">
+          <SectionTitle index="02">何时开工</SectionTitle>
+          <TriggerSection form={form} onChange={onChange} />
+        </fieldset>
+        <DraftPreview form={form} />
+        <fieldset className="min-w-0 border-0 p-0">
+          <SectionTitle index="03">边界提示</SectionTitle>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            周期、文件和网址监控会在任务真正启用前要求确认。每次运行沿用当前模型、任务权限与审批边界。
+          </p>
+        </fieldset>
+        <DraftFooter editing={editing} saving={saving} missing={missing} onCancelEdit={onCancelEdit} />
+      </form>
+    </section>
+  );
+}
