@@ -1,5 +1,5 @@
 import { discoverProviders as discoverEnvProviders } from '../../../core/chat/provider';
-import { globalApprovalBoard, APPROVAL_TIMEOUT } from '../../../core/chat/approvals';
+import { APPROVAL_TIMEOUT } from '../../../core/chat/approvals';
 import {
   getProviderHealth as coreGetProviderHealth,
   noteProviderFailure as coreNoteProviderFailure,
@@ -27,10 +27,6 @@ export {
 /** Server's single explicit adapter to the chat plugin's implementation. */
 export function discoverProviders(): ReturnType<typeof discoverEnvProviders> {
   return discoverEnvProviders();
-}
-
-export function approvalBoard(): typeof globalApprovalBoard {
-  return globalApprovalBoard;
 }
 
 export { APPROVAL_TIMEOUT };

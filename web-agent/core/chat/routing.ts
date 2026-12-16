@@ -36,7 +36,7 @@ export function routeForTask(taskText: string, routing: Record<string, string>, 
   const keys = Object.keys(routing);
   if (!keys.length || !providers.length) return undefined;
   const taskType = classifyTask(taskText || '');
-  const target = routing[taskType] ?? routing['默认'];
+  const target = routing[taskType] ?? routing.默认;
   if (!target) return undefined;
   const [pid, model] = target.split('@');
   const provider = providers.find((p) => p.id === pid);

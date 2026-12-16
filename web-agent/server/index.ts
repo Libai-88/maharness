@@ -21,11 +21,11 @@ import { registerRoutes, refreshChatProviders, refreshChatPersonas } from './rou
 import { isSafeWorkspaceRoot } from './routes/workspaces';
 import { policyPosture } from './routes/rules';
 import { approvalTokenRequired } from './routes/approvals';
-import { approvalBoard, discoverProviders } from './host/adapters/chat';
+import { discoverProviders } from './host/adapters/chat';
 import { ClientTracker } from './client-tracker';
 import { Scheduler } from './scheduler';
 import { mountUi } from './ui-static';
-import { recoverOrphanedApprovals } from './approval-recovery';
+import { installApprovalAudit, recoverOrphanedApprovals } from './approval-recovery';
 import {
   auditAuthorizationDenial,
   auditAuthorizationGrant,
@@ -371,26 +371,7 @@ export async function startServer(): Promise<{
     store.close();
     throw error;
   }
-  const approvals = approvalBoard();
-  approvals.onRegister = (approval) => {
-    const session = approval.sessionId ? store.getSession(approval.sessionId) : undefined;
-    store.saveApprovalRequest({
-      id: approval.id,
-      ...(approval.sessionId ? { sessionId: approval.sessionId } : {}),
-      tenantId: session?.tenantId ?? 'default',
-      name: approval.name,
-      summary: approval.summary,
-      args: approval.args,
-      createdAt: approval.createdAt,
-      expiresAt: approval.expiresAt,
-    });
-  };
-  approvals.onResolve = (id, approved, reason) => {
-    store.decideApprovalRequest(id, approved ? 'approved' : 'rejected', reason);
-  };
-  approvals.onWithdraw = (id) => {
-    store.decideApprovalRequest(id, 'withdrawn', 'withdrawn');
-  };
+  installApprovalAudit(kernel.bus, store);
   kernel.tenantQuota = {
     assertWritable(tenantId: string, additionalBytes: number): void {
       assertTenantStorage({

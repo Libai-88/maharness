@@ -29,7 +29,7 @@ test('actual default core tool inventory has executable contracts and PowerShell
       assert.ok(tool.parameters && tool.outputSchema, tool.name);
       assert.equal(validateToolArguments(tool, null).length > 0, true, tool.name);
     }
-    const powershell = tools.find((tool) => tool.name === 'powershell_execute')!;
+    const powershell = tools.find((tool) => tool.name === 'powershell_execute');
     assert.ok(powershell);
     assert.doesNotMatch(annotateToolDef(powershell).description, /\{stdout, stderr/);
     if (process.platform === 'win32') {

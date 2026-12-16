@@ -19,6 +19,76 @@ export interface ApprovalRecoveryScheduler {
   schedule(input: { sessionId: string; tenantId: string; dueAt: number }): unknown;
 }
 
+type ApprovalDecision = 'approved' | 'rejected' | 'expired' | 'withdrawn';
+
+export interface ApprovalAuditApproval {
+  id: string;
+  name: string;
+  summary: string;
+  args?: unknown;
+  sessionId?: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface ApprovalAuditStore {
+  getSession(id: string): { tenantId?: string } | undefined;
+  saveApprovalRequest(input: {
+    id: string;
+    sessionId?: string;
+    tenantId: string;
+    name: string;
+    summary: string;
+    args?: unknown;
+    createdAt: number;
+    expiresAt: number;
+  }): void;
+  decideApprovalRequest(id: string, decision: ApprovalDecision, reason?: string): void;
+}
+
+interface ApprovalAuditBus {
+  on(pattern: string, listener: (event: { data?: unknown }) => void): () => void;
+}
+
+function recordApproval(store: ApprovalAuditStore, approval: ApprovalAuditApproval): void {
+  const session = approval.sessionId ? store.getSession(approval.sessionId) : undefined;
+  store.saveApprovalRequest({
+    id: approval.id,
+    ...(approval.sessionId ? { sessionId: approval.sessionId } : {}),
+    tenantId: session?.tenantId ?? 'default',
+    name: approval.name,
+    summary: approval.summary,
+    args: approval.args,
+    createdAt: approval.createdAt,
+    expiresAt: approval.expiresAt,
+  });
+}
+
+function decideApproval(store: ApprovalAuditStore, id: string, approved: boolean, reason: 'user' | 'timeout' | 'withdrawn'): void {
+  const decision = reason === 'withdrawn' ? 'withdrawn' : reason === 'timeout' ? 'expired' : approved ? 'approved' : 'rejected';
+  store.decideApprovalRequest(id, decision, reason);
+}
+
+/**
+ * 审批审计走事件总线：对话插件把钩子挂在自己的审批板上并发事件，宿主只订阅总线。
+ * 不把审计方法塞进 ChatAdminPort，也不直接 import core/chat（会拿到源码目录另一份模块）。
+ */
+export function installApprovalAudit(bus: ApprovalAuditBus, store: ApprovalAuditStore): () => void {
+  const offs = [
+    bus.on('chat.approval.register', (event) => recordApproval(store, event.data as ApprovalAuditApproval)),
+    bus.on('chat.approval.resolve', (event) => {
+      const data = event.data as { id: string; approved: boolean; reason: 'user' | 'timeout' | 'withdrawn' };
+      decideApproval(store, data.id, data.approved, data.reason);
+    }),
+    bus.on('chat.approval.withdraw', (event) => {
+      store.decideApprovalRequest((event.data as { id: string }).id, 'withdrawn', 'withdrawn');
+    }),
+  ];
+  return () => {
+    for (const off of offs) off();
+  };
+}
+
 export function recoverOrphanedApprovals(
   store: ApprovalRecoveryStore,
   scheduler: ApprovalRecoveryScheduler | undefined,

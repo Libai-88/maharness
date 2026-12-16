@@ -29,6 +29,12 @@ export default {
   async onLoad(ctx) {
     const providers = discoverProviders().map(createProvider);
     const embeddingService = setupEmbedding(ctx); // 配置了 EMBEDDING_* 则激活 L1 语义缓存
+    // 审批审计走事件总线：审计钩子必须挂在**当前插件实例**的审批板上（内容快照是另一份模块），
+    // 宿主持久化订阅总线即可，不必把审计方法塞进对话端口。
+    globalApprovalBoard.onRegister = (approval) => ctx.bus.emit({ type: 'chat.approval.register', data: approval, ts: Date.now() });
+    globalApprovalBoard.onResolve = (id, approved, reason) =>
+      ctx.bus.emit({ type: 'chat.approval.resolve', data: { id, approved, reason }, ts: Date.now() });
+    globalApprovalBoard.onWithdraw = (id) => ctx.bus.emit({ type: 'chat.approval.withdraw', data: { id }, ts: Date.now() });
     if (embeddingService) {
       ctx.register({ kind: 'service', service: { id: 'embedding', instance: embeddingService } });
     }

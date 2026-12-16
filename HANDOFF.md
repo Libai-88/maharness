@@ -1,6 +1,6 @@
 # maharness 开发交接
 
-更新日期：2026-12-15（Agent 三档模式 minimal / standard / full 已完成并通过真实 Spark 冒烟）；2026-12-12（P2 会话全文搜索 + P1 稳定游标分页 + P4.5 项目分页索引；本批已推送到 `408e173`）；2026-12-10 追加生成式 UI P2.1 注记。
+更新日期：2026-12-16（三档模式完成 21 例真实模型/HTTP/文件/审批/搜索抓取/技能/规则/MCP/浏览器验收 + 162 例 UI E2E）；2026-12-15（Agent 三档模式 minimal / standard / full 已完成并通过真实 Spark 冒烟）；2026-12-12（P2 会话全文搜索 + P1 稳定游标分页 + P4.5 项目分页索引；本批已推送到 `408e173`）；2026-12-10 追加生成式 UI P2.1 注记。
 
 > **2026-12-05 架构审计注记**：AI 劳动组织层与 AI 社会运行层已下线，`?view=society` 入口与 `server/services/society|organization` 已移除；数据库中的 `organization_*` 表仅作为已发布迁移的兼容层保留，领域代码已无读写者，经审计决定不执行 drop（见 `plan/agent-os-reset-v1.md`）。本文件 2026-11-23 的验收数字是历史快照，不代表当前全量状态。当前框架边界、预算与整改顺序见 [框架宪章](web-agent/docs/FRAMEWORK-CHARTER.md) 与 [框架审计](plan/framework-audit-2026-12.md)。
 
@@ -34,6 +34,8 @@
 清理文件前按明确路径核对 ignored 文件及本地运行数据，避免宽泛的 `git clean`。数据库、WAL、密钥与配置的恢复步骤见 [Windows 运维手册](plan/windows-ops-runbook.md)。
 
 ## 已完成的关键改动
+
+- 真实任务验收（2026-12-16）：`web-agent/scripts/acceptance-live.ts` 起真实 server + 真实 Spark，覆盖 21 条用户路径：第一轮 14 条（三档模式、文件/文档、审批批准/拒绝、越界写入、会话持久化、并行、记忆、工作项、自动化），第二轮 7 条（`scripts/acceptance-extra.ts`：web_search 走真实 Tavily、web_fetch 抓本地 HTTP 页、项目技能 `get_skill`→`write_file`、stdio MCP `echo` 真实往返、Playwright 浏览器打开并快照 JS 渲染页、`rules.json` 策略 deny 命中 `TOOL_PERMISSION` 且文件未生成、`AGENTS.md` 提示规则注入），21/21 通过。审批历史改为事件总线审计（不再扩大对话端口）；越界写入改为直接拒绝并明确回答；`ui/src/workspace-api.ts` 改从 `./http` 导入修掉 `workspacesApi` 循环 chunk 警告。质量门禁、单测、UI 构建与 162 条 UI E2E 全过；尚未覆盖视觉、租户、远程/信任部署与 MCP OAuth/HTTP。详见 [Agent 模式方案第 17 节](plan/agent-modes-2026-12-15.md)。
 
 - Agent 三档模式（2026-12-15）：`minimal` / `standard` / `full` 预设与 `ResolvedAgentMode` 快照落地，`freehand`→`minimal`、`guided`→`standard` 保留兼容；Session 持久化 `agent_mode`，Run 记录 `agentMode` / `modeSnapshot` / `fullAccessAudit`。minimal 只暴露 shell，standard 保持现默认面，full 关闭 harness 层审批/只读/sandbox/敏感路径/插件开发/子代理只读限制，保留 OS/租户/远端鉴权。UI 增加输入框模式选择器与 full 风险面板，`eval:loop` 支持 `--mode` 并报告轮数、审批与首轮 token。方案与实施记录见 [Agent 模式方案](plan/agent-modes-2026-12-15.md)。
 

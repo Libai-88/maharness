@@ -74,7 +74,7 @@ export default function ChatComposer({
   return (
     <div
       data-testid="chat-composer"
-      className="mx-auto flex w-full max-w-3xl min-w-0 shrink-0 flex-col gap-2.5 px-5 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8"
+      className="mx-auto flex w-full max-w-3xl min-w-0 shrink-0 flex-col gap-2.5 px-3 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8"
     >
       {(context.length > 0 || pendingInference) && (
         <ScrollArea

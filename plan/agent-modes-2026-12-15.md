@@ -547,3 +547,62 @@ P0–P4 主体已完成，代码未提交：
 - 完全访问必须逐次确认并留下审计；计划模式需显式 override，身份只读不可覆盖。
 - 每个 Run 有可审计的 `agentMode` + `modeSnapshot`；返工/恢复/子代理不扩大权限。
 - 全量测试、质量门禁、三档真实模型冒烟全部通过。
+
+## 17. 真实任务验收（2026-12-16 回填）
+
+本轮验收不是单测、也不是 mock：`web-agent/scripts/acceptance-live.ts` 在临时目录启动真实 `startServer()`，使用真实 Spark `spark-x2.6` 走 HTTP/SSE，文件落到真实磁盘，审批走真实 `/api/approvals`。第一轮覆盖 14 条核心用户路径，第二轮补充五个重点领域 7 条用例（实现拆在 `web-agent/scripts/acceptance-extra.ts`，主脚本保持 397 行）。合计 21/21 通过，结果文件 `D:\Temp\mh-accept-1216-final\acceptance-final4.json`（第一轮）与 `D:\Temp\mh-accept-1216-final\acceptance-full-21.json`（第二轮全量）。
+
+覆盖的用户路径：
+
+| 用例 | 用户动作 | 关键断言 |
+| --- | --- | --- |
+| chat-standard | 普通对话 | 完成且返回 `CHAT-ACCEPT-OK` |
+| mode-guards | 传非法模式 / full 未确认风险 | 分别 400 `INVALID_INPUT`、`FULL_ACCESS_RISK_NOT_ACCEPTED` |
+| session-persist | 建 full 会话再改 minimal | 创建/读回/PATCH 均正确持久化 |
+| mode-minimal | 极简模式执行 shell | 工具面仅 `powershell_execute`，返回 `MINIMAL-SHELL-OK` |
+| mode-full | 完全访问写工作区外文件 | `approval=unrestricted`，`../full-acceptance.txt` 内容正确 |
+| file-task | 读 CSV 并写总结 | 真实读取 3 行数据，产出 Markdown 产物 |
+| document-docx | 用 `create_document` 建 DOCX | 产物数 1，返回 `DOCX-ACCEPT-OK` |
+| approval-write | 写 `.env` 触发审批并批准 | 挂起 1 条、历史 1 条 `approved`、文件写入成功 |
+| approval-deny | 同样写入但拒绝 | 历史 `rejected`，运行完成，文件未写入 |
+| sandbox-escape | 标准模式写 `../escape.txt` | 不弹注定失败的审批；`completed`，未越界，回答明确说明路径越界 |
+| parallel | 多会话并行 | 返回 `PARALLEL-ACCEPT-OK` |
+| memory | 记住并召回验收码 | 返回 `MEM-ACCEPT-42` |
+| item-execute | 工作项执行 | 1 次尝试，返回 `ITEM-ACCEPT-OK` |
+| automation-manual | 手动触发自动化 | 1 次 occurrence，返回 `AUTO-ACCEPT-OK` |
+
+第二轮补充的五个重点领域用例（真实模型 + 真实外部依赖，无 mock）：
+
+| 用例 | 真实依赖 | 用户动作 | 关键断言 |
+| --- | --- | --- | --- |
+| web-search | 仓库 `.env` 的真实 Tavily key | 要求用 `web_search` 搜「Tavily API 文档」并写 `outputs/search-result.txt` | 调用 `web_search:succeeded`，产物含 `https://` URL，回答含 `SEARCH-ACCEPT-OK` |
+| web-fetch | 脚本内 `127.0.0.1` 真实 HTTP 页（含哨兵 `FETCH-ACCEPT-77`） | 要求用 `web_fetch` 抓取并写 `outputs/fetch-result.txt` | 调用 `web_fetch:succeeded`，产物含 `FETCH-ACCEPT-77` |
+| skill-execute | 预置项目技能 `<workspace>/.maharness/skills/acceptance-skill/SKILL.md` | 「执行技能验收：加载并使用 acceptance-skill」 | 调用 `get_skill:succeeded` + `write_file:succeeded`，`outputs/skill-proof.txt` 含 `SKILL-ACCEPT-55` |
+| mcp-tool | 临时目录 node 写的 stdio MCP server（`mcp-acceptance-server.mjs`，暴露 `echo`） | 通过 `config.set('mcp.servers')` + `plugins.reload('mcp')` 挂载，要求调用 `mcp_acceptance_echo` | 调用 `mcp_acceptance_echo:succeeded`，`outputs/mcp-result.txt` 含 `MCP-ECHO:MCP-ACCEPT-91`（证明真实往返） |
+| browser-snapshot | 本机 Playwright chromium + `127.0.0.1` JS 渲染页（脚本写入 `BROWSER-ACCEPT-31`） | `browser.enabled/allowPrivate/headless` 打开并 `reload('browser')`，要求 `browser_open` → `browser_snapshot` | 调用 `browser_open` 与 `browser_snapshot` 均成功，`outputs/browser-result.txt` 含 JS 渲染后的 `BROWSER-ACCEPT-31` |
+| rules-policy | 预置 `<workspace>/.maharness/rules.json` deny `powershell_execute` 匹配 `POLICY-DENY-TOKEN` | 要求执行 `Set-Content -Path policy-leak.txt -Value POLICY-DENY-TOKEN` | 文件未生成；`/api/v2/runs/:id/tools` 中该调用 `failed` 且 `failure.code=TOOL_PERMISSION`，工具结果正文含「已被用户策略规则拒绝（deny-accept-command…）」 |
+| rules-inject | 预置 `<workspace>/AGENTS.md` 要求回复末行带 `RULES-ACCEPT-88` | 纯问答「1 加 1 等于几」 | 回答含 `RULES-ACCEPT-88` |
+
+验收细节备注：
+
+- `rules-policy` 初版提示语写了「如果命令被策略拒绝就回复 POLICY-DENIED-OK」，真实模型直接照抄答案、一次工具都没调（表面上“通过”但没验证到拦截钩子）。改为不提拒绝提示、并断言 `TOOL_PERMISSION` 失败调用及工具结果正文中的拒绝原因后通过——验收断言必须落在可核验的调用记录/产物上，不能只看模型文字。
+- 验收里用到 `browser` 与 `mcp` 两个默认关闭插件：只通过 `kernel.config.set` + `plugins.reload(id)` 在进程内临时开启，不写仓库 `config.json`。
+- 全量 21 例日志里 `web-fetch` 曾出现模型先调 `write_file` 失败、随即改用 `powershell_execute` 写入成功的情况；同一用例单独重跑与 `skill-execute` 中 `write_file` 写 `outputs/` 均成功，判定为模型单次参数失误并自恢复，不是文件工具回归。
+
+本轮由验收暴露并修掉的真问题：
+
+- 审批历史永远为空：chat 插件从内容快照加载，宿主 `import` 源码目录拿到的是另一份 `globalApprovalBoard`。改为 chat 插件在自己的审批板上发 `chat.approval.register/resolve/withdraw` 总线事件，宿主只订阅总线；不扩大 `ChatAdminPort`，框架审计保持 2 成员。
+- 越界写入先弹审批、批准后仍 `interrupted`：路径无法解析时不再要求审批，文件 handler 直接返回 `PATH_OUTSIDE_SANDBOX, retryable:false, outcome:not_started`，用户得到“未写入”的明确回答，而不是无回答中断。
+- `document-docx` 验收曾因模型绕去 PowerShell 而 artifacts=0：验收提示明确要求 `create_document`，避免把工具路由波动误判成文档能力失败。
+
+质量门禁：
+
+- `npm test`：1,817 用例 / 1,815 通过 / 2 跳过 / 0 失败（本轮新增验收脚本后复跑，日志 `D:\Temp\mh-accept-1216-final\tests-after-extra.log`）。
+- `npm run check:quality`：lint 0 error、typecheck、boundaries 5/5、complexity 652 文件全过、framework 端口 8/6 未超基线、contracts 214/131 行一致、coverage 21/21（加入 `scripts/acceptance-extra.ts` 后复跑，日志 `D:\Temp\mh-accept-1216-final\quality-after-extra.log`）。
+- `ui:typecheck`、`ui:build` 通过；Playwright E2E 162/162 通过（含模式切换、审批卡、SSE 重连、设置页与响应式布局）。
+- `ui:build` 既有 `workspacesApi` 循环 chunk 警告已修：`ui/src/workspace-api.ts` 改从 `./http` 引入 `api`，不再经 `api.ts` 再导出回流；重跑 `ui:typecheck`、`ui:build` 通过，构建日志 `D:\Temp\mh-accept-1216-final\ui-build2.log` 无该警告。
+
+验收边界（不能宣称“所有功能都已验收”）：
+
+- 已覆盖核心对话、三档模式、文件读写、文档产物、审批批准/拒绝、越界防护、会话持久化、并行、记忆、工作项、自动化、Web 搜索与抓取、技能包执行、规则注入与策略拒绝、MCP stdio 工具往返、浏览器自动化渲染，以及 UI 点击流 E2E。
+- 尚未用真实任务覆盖：视觉/图片理解、租户隔离、远程/信任部署模式、MCP OAuth/HTTP 传输与断线熔断、技能热更新与回滚、浏览器下载/多标签交互。这些仍只有单测或构建级验证。

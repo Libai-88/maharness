@@ -1,7 +1,6 @@
 /** core/browser/index.ts —— 浏览器自动化插件（Playwright，默认关闭；仅 http/https，默认拒绝私网）。 */
 import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
-import { connect as netConnect, type AddressInfo, type Socket } from 'node:net';
+import { connect as netConnect, isIP, type AddressInfo, type Socket } from 'node:net';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { mkdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -265,6 +264,7 @@ function registerBrowserSnapshot(ctx: PluginContext, deps: BrowserDeps): void {
         if (!page) return { ok: false, error: '浏览器未打开，请先 browser_open' };
         const limit = Math.min(MAX_CHARS, Math.max(500, Math.floor(Number(args.maxChars) || deps.maxChars)));
         try {
+          // biome-ignore lint/performance/useDomNodeTextContent: 需要可见文本；textContent 会把隐藏节点也拼进来
           const text = (await page.locator('body').innerText({ timeout: 10_000 })).trim();
           const truncated = text.length > limit;
           const url = page.url();

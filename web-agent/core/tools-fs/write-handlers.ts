@@ -22,26 +22,49 @@ function deleteNeedsApproval(tctx: ToolContext): boolean {
   return tctx.authorization?.approval !== 'unrestricted' && !tctx.approved && !tctx.policyApproved;
 }
 
-export async function writeFileHandler(
+type PreparedWrite = { ok: true; file: string } | { ok: false; result: ToolResult };
+
+function resolveWriteFile(path: string | undefined, tctx: ToolContext): PreparedWrite {
+  try {
+    return { ok: true, file: resolveToolPath(tctx, path ?? '') };
+  } catch (error) {
+    return {
+      ok: false,
+      result: {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+        failure: { code: 'PATH_OUTSIDE_SANDBOX', retryable: false, outcome: 'not_started' },
+      },
+    };
+  }
+}
+
+/** 写盘前的全部拒绝条件集中在这里；handler 只负责真正的写与证据。 */
+function prepareWrite(
   args: { path?: string; content?: string; expectedVersion?: string | null },
   tctx: ToolContext,
   projectRoot: string,
   policy: Policy,
-): Promise<ToolResult> {
+): PreparedWrite {
   const scopeError = artifactScopeError(args, tctx, (path) => contractArtifactPath(tctx.sandboxRoot, path));
-  if (scopeError) return { ok: false, error: scopeError };
-  const file = resolveToolPath(tctx, args.path ?? '');
+  if (scopeError) return { ok: false, result: { ok: false, error: scopeError } };
+  const resolved = resolveWriteFile(args.path, tctx);
+  if (!resolved.ok) return resolved;
+  const file = resolved.file;
   if (isProtectedWrite(file, tctx, projectRoot)) {
     return {
       ok: false,
-      error: `拒绝写入内核保护区（kernel/、core/chat/）: ${relative(tctx.sandboxRoot, file)}。如确需修改 agent 运行时核心，请在开发者权限下创建隔离框架副本。`,
+      result: {
+        ok: false,
+        error: `拒绝写入内核保护区（kernel/、core/chat/）: ${relative(tctx.sandboxRoot, file)}。如确需修改 agent 运行时核心，请在开发者权限下创建隔离框架副本。`,
+      },
     };
   }
-  if (args.content === undefined) return { ok: false, error: '缺少 content' };
+  if (args.content === undefined) return { ok: false, result: { ok: false, error: '缺少 content' } };
   const conflict = versionConflict(file, args.expectedVersion);
-  if (conflict) return conflict;
+  if (conflict) return { ok: false, result: conflict };
   const gate = policy.sensitiveBypass(file, tctx);
-  if (gate) return gate;
+  if (gate) return { ok: false, result: gate };
   const review =
     tctx.authorization?.approval === 'unrestricted'
       ? undefined
@@ -49,11 +72,27 @@ export async function writeFileHandler(
   if (review && !review.ok) {
     return {
       ok: false,
-      error: `插件源码未通过静态安全审查：${review.issues.map((issue) => issue.message).join('；')}`,
-      data: { path: relative(tctx.sandboxRoot, file), issues: review.issues },
+      result: {
+        ok: false,
+        error: `插件源码未通过静态安全审查：${review.issues.map((issue) => issue.message).join('；')}`,
+        data: { path: relative(tctx.sandboxRoot, file), issues: review.issues },
+      },
     };
   }
-  const nextBytes = Buffer.byteLength(args.content, 'utf8');
+  return { ok: true, file };
+}
+
+export async function writeFileHandler(
+  args: { path?: string; content?: string; expectedVersion?: string | null },
+  tctx: ToolContext,
+  projectRoot: string,
+  policy: Policy,
+): Promise<ToolResult> {
+  const prepared = prepareWrite(args, tctx, projectRoot, policy);
+  if (!prepared.ok) return prepared.result;
+  const file = prepared.file;
+  const content = args.content ?? '';
+  const nextBytes = Buffer.byteLength(content, 'utf8');
   try {
     tctx.quota?.assertWritable(Math.max(0, nextBytes - fileSize(file)));
   } catch (error) {
@@ -61,7 +100,7 @@ export async function writeFileHandler(
   }
   try {
     mkdirSync(resolve(file, '..'), { recursive: true });
-    atomicWrite(file, args.content);
+    atomicWrite(file, content);
   } catch (error) {
     return {
       ok: false,
@@ -119,7 +158,9 @@ export async function editFileHandler(
 ): Promise<ToolResult> {
   const scopeError = artifactScopeError(args, tctx, (path) => contractArtifactPath(tctx.sandboxRoot, path));
   if (scopeError) return { ok: false, error: scopeError };
-  const file = resolveToolPath(tctx, args.path ?? '');
+  const resolved = resolveWriteFile(args.path, tctx);
+  if (!resolved.ok) return resolved.result;
+  const file = resolved.file;
   const guard = editGuard(file, args, tctx, projectRoot);
   if (!guard.ok) return guard;
   const conflict = versionConflict(file, args.expectedVersion);
@@ -164,7 +205,16 @@ export async function editFileHandler(
 }
 
 export async function deleteFileHandler(args: { path?: string }, tctx: ToolContext, projectRoot: string): Promise<ToolResult> {
-  const target = resolveToolPath(tctx, args.path ?? '');
+  let target: string;
+  try {
+    target = resolveToolPath(tctx, args.path ?? '');
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+      failure: { code: 'PATH_OUTSIDE_SANDBOX', retryable: false, outcome: 'not_started' },
+    };
+  }
   if (!existsSync(target)) return { ok: false, error: `目标不存在: ${relative(tctx.sandboxRoot, target) || '.'}` };
   const rel = relative(tctx.sandboxRoot, target) || '.';
   if (rel === '.') return { ok: false, error: '不能删除沙箱根目录' };

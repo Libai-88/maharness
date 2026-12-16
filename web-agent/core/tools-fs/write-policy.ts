@@ -22,7 +22,9 @@ export function createWritePolicy(ctx: WritePolicyContext) {
     try {
       file = resolveToolPath(tctx, String((args as { path?: string })?.path ?? ''));
     } catch {
-      return { needsApproval: true, reason: '路径无法解析（越界或非法），按高危处理' };
+      // 越界/非法路径在 handler 里必然被同一套解析拒绝；不要用一个注定失败的
+      // 操作去打扰用户点「批准」（旧行为会让沙箱逃逸尝试看起来像可授权的写）。
+      return { needsApproval: false, reason: '路径无法解析（越界或非法），交给 handler 拒绝' };
     }
     const policy = classifyPath(file, bases(tctx.sandboxRoot));
     if (policy.write === 'approval') {

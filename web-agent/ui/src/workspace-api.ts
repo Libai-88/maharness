@@ -4,7 +4,7 @@
  * 项目选择是独立的一小块契约；拆开后 api.ts 不必为格式化后的长行继续膨胀。
  * 运行时通过 api() 的具名导出调用，不存在初始化顺序问题。
  */
-import { api } from './api';
+import { api } from './http';
 import type { WorkspaceInfo } from './workspace-types';
 
 export const workspacesApi = {
