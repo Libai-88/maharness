@@ -6,32 +6,10 @@ import { Camera, RotateCcw } from 'lucide-react';
 import { BRAND_MARK_SRC } from '@/brand/BrandMark';
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
+import { setStickerSrc, useStickerSrc } from '@/sticker';
 
-const STORAGE_KEY = 'maharness-sticker';
 const DEFAULT_SRC = BRAND_MARK_SRC;
 const MAX_EDGE = 640;
-
-function readStored(): string | null {
-  try {
-    return localStorage.getItem(STORAGE_KEY) || null;
-  } catch {
-    return null;
-  }
-}
-function writeStored(v: string) {
-  try {
-    localStorage.setItem(STORAGE_KEY, v);
-  } catch {
-    /* 忽略写满等异常 */
-  }
-}
-function clearStored() {
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    /* 忽略 */
-  }
-}
 
 /** 等比缩小并压缩图片（避免 localStorage 超限），返回 dataURL */
 async function shrink(file: File, max = MAX_EDGE): Promise<string> {
@@ -122,7 +100,7 @@ function StickerPhoto({
 }
 
 export default function HeroSticker() {
-  const [src, setSrc] = useState<string | null>(readStored);
+  const src = useStickerSrc();
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const custom = !!src && src !== DEFAULT_SRC;
@@ -134,8 +112,7 @@ export default function HeroSticker() {
     setBusy(true);
     try {
       const small = await shrink(f);
-      setSrc(small);
-      writeStored(small);
+      setStickerSrc(small);
     } catch {
       /* 读取失败静默 */
     }
@@ -144,16 +121,7 @@ export default function HeroSticker() {
 
   return (
     <>
-      <StickerPhoto
-        src={src}
-        busy={busy}
-        custom={custom}
-        onPick={() => fileRef.current?.click()}
-        onReset={() => {
-          setSrc(null);
-          clearStored();
-        }}
-      >
+      <StickerPhoto src={src} busy={busy} custom={custom} onPick={() => fileRef.current?.click()} onReset={() => setStickerSrc(null)}>
         <input ref={fileRef} type="file" accept="image/*" onChange={onFile} hidden />
       </StickerPhoto>
     </>

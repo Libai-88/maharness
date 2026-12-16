@@ -19,7 +19,7 @@ export default function ThreadEndButton({ streaming }: { streaming: boolean }) {
       tabIndex={end ? 0 : -1}
       onClick={() => scrollToEnd({ behavior: 'smooth' })}
       className={cn(
-        'absolute bottom-4 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border/70 bg-background/95 px-3.5 py-1.5 text-xs text-foreground shadow-sm backdrop-blur-sm',
+        'chat-scroll-end absolute bottom-4 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-border/70 bg-card/95 px-3.5 py-1.5 text-xs text-foreground shadow-[0_14px_32px_-22px_rgb(30_28_24_/_0.45)] backdrop-blur-md',
         'transition-[translate,scale,opacity,background-color] duration-[var(--motion-base)] ease-[var(--ease-snappy)] hover:bg-muted',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
         end ? 'translate-y-0 scale-100 opacity-100' : 'pointer-events-none translate-y-2 scale-95 opacity-0',

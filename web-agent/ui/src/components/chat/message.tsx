@@ -5,7 +5,6 @@ import { MessageView, StoppedMarker, type MessageViewProps } from './MessageView
 import { AGENT_NAME, money } from '../../voice';
 import type { ChatPart, ChatRun } from '../../chat/model';
 import Markdown from '../Markdown';
-import BrandMark, { BRAND_MARK_SRC } from '@/brand/BrandMark';
 import {
   Zap as IconBolt,
   Check as IconCheck,
@@ -17,9 +16,8 @@ import {
   TriangleAlert as IconWarn,
 } from 'lucide-react';
 import { Alert, AlertAction, AlertTitle } from '@/components/ui/alert';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
-import { Message, MessageAvatar, MessageContent, MessageFooter, MessageHeader } from '@/components/ui/message';
+import { Message, MessageContent, MessageFooter, MessageHeader } from '@/components/ui/message';
 import { Button } from '@/components/ui/button';
 import {
   ContextMenu,
@@ -42,6 +40,7 @@ import {
 } from '@/components/ui/trace';
 import { cn } from '@/lib/utils';
 import { ActivityLog } from './ActivityLog';
+import AssistantAvatar from './AssistantAvatar';
 
 function MessageMenu({
   message,
@@ -152,7 +151,7 @@ function MessageContentText({ text }: { text: string }) {
 function VerificationPart({ part }: { part: Extract<ChatPart, { kind: 'verification' }> }) {
   const verification = part.verification;
   return (
-    <Trace data-testid="verification">
+    <Trace data-testid="verification" data-state={verification.status} className="chat-verify">
       <TraceCollapsible defaultOpen={verification.status !== 'verified'}>
         <TraceCollapsibleTrigger>
           <TraceLine status={verification.status === 'verified' ? undefined : 'error'}>
@@ -226,9 +225,9 @@ export function UserMessage({
   onRemove?: (id: string) => void;
 }) {
   return (
-    <Message align="end">
+    <Message align="end" className="chat-user-turn">
       <MessageContent className="min-w-0 items-end">
-        <Bubble align="end" variant="secondary" className="max-w-[82%]">
+        <Bubble align="end" variant="secondary" className="chat-user-bubble max-w-[86%] sm:max-w-[82%]">
           <MessageMenu message={message} canResend={canResend} onResend={onResend} onQuote={onQuote} onRemove={onRemove}>
             <BubbleContent data-testid="msg-bubble-user" tabIndex={0} aria-label="你发送的消息，按 Enter 打开操作菜单">
               <span className="whitespace-pre-wrap">{message.content}</span>
@@ -297,26 +296,14 @@ export const AssistantRun = memo(function AssistantRun({
   const verification = run.parts.find((part): part is Extract<ChatPart, { kind: 'verification' }> => part.kind === 'verification');
 
   return (
-    <Message align="start" className={cn('min-w-0')}>
-      <MessageAvatar
-        className={cn(
-          'mt-0.5 size-6 min-w-6 self-start rounded-full transition-transform group-has-data-[slot=message-footer]/message:translate-y-0',
-          patted && 'animate-bounce',
-        )}
-        onDoubleClick={onPat}
-        title="双击拍一拍"
-      >
-        <Avatar size="sm">
-          <AvatarImage src={BRAND_MARK_SRC} alt="" className="bg-transparent p-0" />
-          <AvatarFallback>
-            <BrandMark size={14} />
-          </AvatarFallback>
-        </Avatar>
-      </MessageAvatar>
+    <Message align="start" className={cn('chat-assistant-turn min-w-0')}>
+      <AssistantAvatar patted={patted} onPat={onPat} />
       <MessageContent className="min-w-0">
-        <MessageHeader className="gap-2">
-          <span className="text-[13px] font-medium text-foreground">{AGENT_NAME}</span>
-          <span className="font-mono text-[11px] font-normal text-muted-foreground">{modelTag || 'AI'}</span>
+        <MessageHeader className="chat-assistant-head gap-2">
+          <span className="chat-assistant-name text-[13px] font-medium text-foreground">{AGENT_NAME}</span>
+          <span className="chat-model-tag inline-flex items-center rounded-md px-1.5 py-0.5 font-mono text-[11px] font-normal text-muted-foreground">
+            {modelTag || 'AI'}
+          </span>
           {!run.streaming && run.cached && (
             <span className="inline-flex items-center gap-0.5 text-[11px] font-normal text-muted-foreground">
               <IconBolt size={11} />
@@ -342,7 +329,7 @@ export const AssistantRun = memo(function AssistantRun({
                 data-testid="msg-bubble-assistant"
                 tabIndex={0}
                 aria-label={`${AGENT_NAME}的消息，按 Enter 打开操作菜单`}
-                className="w-full outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+                className="chat-assistant-body w-full outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
               >
                 <MessageContentText text={text.text} />
               </BubbleContent>

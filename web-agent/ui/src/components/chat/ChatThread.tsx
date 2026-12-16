@@ -70,7 +70,7 @@ function TimelineMarker({ item }: { item: ChatMarkerItem }) {
     <MessageScrollerItem messageId={item.id}>
       <Marker
         variant={item.marker === 'time' ? 'separator' : 'default'}
-        className={cn(item.marker === 'time' && 'my-1')}
+        className={cn('chat-marker', item.marker === 'time' && 'my-1')}
         data-testid={item.marker === 'system' ? 'system-message' : undefined}
         role={item.marker === 'join' ? 'status' : undefined}
       >
@@ -129,7 +129,7 @@ export default function ChatThread({
         <MessageScrollerViewport ref={viewportRef} aria-label="对话消息" preserveScrollOnPrepend>
           <MessageScrollerContent
             aria-busy={streaming}
-            className="mx-auto w-full max-w-3xl min-w-0 gap-8 px-5 pt-5 pb-40 sm:px-8 sm:pt-9 sm:pb-44"
+            className="chat-thread-content mx-auto w-full max-w-3xl min-w-0 gap-6 px-4 pt-5 pb-40 sm:gap-[22px] sm:px-8 sm:pt-7 sm:pb-44"
           >
             {hasEarlierMessages && (
               <MessageScrollerItem messageId="load-earlier">

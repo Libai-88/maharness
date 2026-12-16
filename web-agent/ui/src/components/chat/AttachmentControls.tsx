@@ -136,7 +136,7 @@ export default function AttachmentControls({ composer }: { composer: ChatCompose
   const [viewing, setViewing] = useState<Material>();
   const full = composer.materials.length >= 10;
   return (
-    <section className="flex flex-col gap-2" aria-label="任务附件">
+    <section className="chat-attach-bar flex flex-col gap-2" aria-label="任务附件">
       <input
         ref={upload}
         type="file"
@@ -148,7 +148,7 @@ export default function AttachmentControls({ composer }: { composer: ChatCompose
           event.target.value = '';
         }}
       />
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="chat-attach-row flex flex-wrap items-center gap-1.5">
         <Button
           type="button"
           variant="ghost"
@@ -166,7 +166,7 @@ export default function AttachmentControls({ composer }: { composer: ChatCompose
           disabled={full || !composer.sessionKey}
           onPick={composer.addMaterial}
         />
-        <span className="pl-1.5 text-[12px] text-muted-foreground">可拖入文件 · 单个 ≤20 MB · 最多 10 个</span>
+        <span className="chat-attach-hint pl-1.5 text-[11px] text-muted-foreground/80">可拖入文件 · 单个 ≤20 MB · 最多 10 个</span>
       </div>
       {composer.materials.length > 0 && (
         <div className="flex flex-wrap gap-1.5">

@@ -73,7 +73,7 @@ export default function ChatComposer({
   return (
     <div
       data-testid="chat-composer"
-      className="mx-auto flex w-full max-w-3xl min-w-0 shrink-0 flex-col gap-2.5 px-3 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8"
+      className="chat-composer-dock mx-auto flex w-full max-w-3xl min-w-0 shrink-0 flex-col gap-2.5 px-3 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8"
     >
       <ComposerTray
         top={top}
@@ -90,7 +90,7 @@ export default function ChatComposer({
         <Popover open={commandsVisible} onOpenChange={composer.setCmdOpen}>
           <PopoverAnchor asChild>
             <form
-              className="w-full"
+              className="chat-composer-form w-full min-w-0"
               onDragOver={(event) => {
                 if (event.dataTransfer.types.includes('Files')) event.preventDefault();
               }}
@@ -106,7 +106,7 @@ export default function ChatComposer({
               }}
             >
               <AttachmentControls composer={composer} />
-              <InputGroup className="surface-sheet rounded-2xl border-border/70">
+              <InputGroup className="surface-sheet chat-composer-card rounded-2xl border-border/70">
                 <InputGroupTextarea
                   ref={composer.inputRef}
                   value={composer.input}
@@ -128,9 +128,9 @@ export default function ChatComposer({
                   }}
                   onKeyDown={composer.onKeyDown}
                   disabled={!hasModels}
-                  className="max-h-[min(12dvh,7rem)] min-h-14"
+                  className="chat-composer-input max-h-[min(12dvh,7rem)] min-h-14"
                 />
-                <InputGroupAddon align="block-end" className="justify-between gap-2">
+                <InputGroupAddon align="block-end" className="chat-composer-bar justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <AgentModeControl />
                     <Popover open={modelOpen} onOpenChange={setModelOpen}>
@@ -144,7 +144,7 @@ export default function ChatComposer({
                           aria-label={`切换模型，当前${modelName}`}
                           title="切换模型"
                           disabled={!hasModels || models.length === 0}
-                          className="max-w-[min(50vw,16rem)] rounded-md px-2.5 text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground data-[state=open]:bg-secondary data-[state=open]:text-foreground"
+                          className="chat-model-chip max-w-[min(50vw,16rem)] rounded-md px-2.5 text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground data-[state=open]:bg-secondary data-[state=open]:text-foreground"
                         >
                           <IconBrain data-icon="inline-start" />
                           <span className="truncate">{modelName}</span>
@@ -196,6 +196,7 @@ export default function ChatComposer({
                           data-testid="emoji-btn"
                           variant="ghost"
                           size="icon-sm"
+                          className="chat-emoji-btn"
                           aria-label="表情"
                           title="表情"
                         >
@@ -232,6 +233,7 @@ export default function ChatComposer({
                       variant={streaming ? 'secondary' : 'default'}
                       data-testid={streaming ? 'queue-btn' : 'send-btn'}
                       size="icon-sm"
+                      className="chat-send-btn"
                       disabled={!composer.canSubmit || !hasModels}
                       aria-label={streaming ? '排队补充' : '发送'}
                       title={streaming ? '排队补充，下一次模型调用前送达' : '发送'}

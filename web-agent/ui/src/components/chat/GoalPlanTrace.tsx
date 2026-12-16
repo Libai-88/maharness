@@ -40,17 +40,24 @@ export default function GoalPlanTrace({ plan, todos }: { plan: PlanState | null;
     ? `${plan.completed ? '目标已完成' : '目标进行中'}：${tidySentence(plan.objective, 40)}`
     : `待办 ${doneTodos}/${todos.length}`;
   const description = plan ? `${doneSteps}/${plan.steps.length}` : `${doneTodos}/${todos.length}`;
+  const total = plan ? plan.steps.length : todos.length;
+  const done = plan ? doneSteps : doneTodos;
   return (
-    <div className="min-w-0">
+    <div className="chat-goal-row min-w-0">
       <Trace data-testid="goal-plan">
         <TraceCollapsible>
-          <TraceCollapsibleTrigger className="py-2">
+          <TraceCollapsibleTrigger className="chat-goal-trigger py-2">
             <TraceLine status={plan && !plan.completed ? 'running' : undefined}>
               <TraceIcon>
                 <IconPlan size={13} />
               </TraceIcon>
               <TraceTitle>{title}</TraceTitle>
               <TraceDescription>{description}</TraceDescription>
+              {total > 0 && (
+                <span className="chat-goal-progress" aria-hidden="true">
+                  <span style={{ width: `${Math.round((done / total) * 100)}%` }} />
+                </span>
+              )}
             </TraceLine>
           </TraceCollapsibleTrigger>
           <TraceCollapsibleContent className="pb-2">

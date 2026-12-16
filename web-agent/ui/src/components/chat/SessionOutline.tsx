@@ -38,23 +38,27 @@ const OutlineTrigger = forwardRef<HTMLButtonElement, ComponentProps<typeof Butto
       variant="ghost"
       size="sm"
       data-testid="session-outline-trigger"
-      aria-label="会话目录"
+      aria-label={`会话目录 ${count}`}
       title={`会话目录（Alt+↑ / Alt+↓）· ${count} 轮`}
-      className="h-7 gap-1 rounded-full px-2 text-[12px] text-muted-foreground hover:text-foreground"
+      className="chat-outline-trigger h-7 gap-1 rounded-full px-2 text-[12px] text-muted-foreground hover:text-foreground"
       {...props}
     >
       <IconOutline className="size-3.5" aria-hidden="true" />
-      <span>目录</span>
+      <span>
+        目录 <span className="chat-outline-count font-mono text-[10px] text-muted-foreground/65">{count}</span>
+      </span>
     </Button>
   );
 });
 
 function OutlineItem({
   entry,
+  index,
   activeAnchorId,
   onPick,
 }: {
   entry: OutlineEntry;
+  index: number;
   activeAnchorId?: string | null;
   onPick: (anchorId: string) => void;
 }) {
@@ -68,15 +72,18 @@ function OutlineItem({
         data-active={active ? 'true' : undefined}
         onClick={() => onPick(entry.anchorId)}
         className={cn(
-          'flex w-full min-w-0 items-start gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors duration-150',
+          'chat-outline-item flex w-full min-w-0 items-start gap-2 rounded-[10px] px-2 py-2 text-left text-sm transition-colors duration-150',
           'hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring',
           active && 'bg-state-attention text-foreground',
         )}
       >
+        <span className="chat-outline-num pt-0.5 font-mono text-[10px] tabular-nums text-muted-foreground/60" aria-hidden="true">
+          {String(index + 1).padStart(2, '0')}
+        </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="line-clamp-2 text-[13px] leading-snug">{entry.title}</span>
           {entry.statusLabel && (
-            <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+            <span className="chat-outline-state inline-flex items-center gap-1 text-[10.5px] text-muted-foreground">
               <span className={cn('size-1.5 rounded-full', TONE_DOT[entry.statusTone ?? 'muted'])} aria-hidden="true" />
               {entry.statusLabel}
             </span>
@@ -119,13 +126,58 @@ function OutlineList({
           />
         </div>
       )}
-      <ul className="max-h-[min(58dvh,26rem)] min-h-0 list-none overflow-y-auto overscroll-contain p-1.5" aria-label="会话轮次">
+      <ul
+        className="chat-outline-list max-h-[min(58dvh,26rem)] min-h-0 list-none overflow-y-auto overscroll-contain p-1.5"
+        aria-label="会话轮次"
+      >
         {visible.map((entry) => (
-          <OutlineItem key={entry.id} entry={entry} activeAnchorId={activeAnchorId} onPick={onPick} />
+          <OutlineItem
+            key={entry.id}
+            entry={entry}
+            index={entries.findIndex((item) => item.id === entry.id)}
+            activeAnchorId={activeAnchorId}
+            onPick={onPick}
+          />
         ))}
         {!visible.length && <li className="px-3 py-6 text-center text-xs text-muted-foreground">没有匹配的提问</li>}
       </ul>
     </div>
+  );
+}
+
+function MobileOutlineSheet({
+  entries,
+  activeAnchorId,
+  open,
+  onOpenChange,
+  onPick,
+}: {
+  entries: OutlineEntry[];
+  activeAnchorId?: string | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onPick: (anchorId: string) => void;
+}) {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetTrigger asChild>
+        <OutlineTrigger count={entries.length} />
+      </SheetTrigger>
+      <SheetContent
+        data-testid="session-outline-sheet"
+        side="right"
+        className="chat-outline-sheet w-[min(88vw,22rem)] gap-0 p-0 sm:max-w-sm"
+      >
+        <SheetHeader className="chat-outline-sheet-head border-b border-border/60 px-4 py-3">
+          <SheetTitle className="flex items-center gap-1.5 text-sm">
+            <IconOutline className="size-3.5" aria-hidden="true" />
+            会话目录
+          </SheetTitle>
+          <SheetDescription className="text-xs">共 {entries.length} 轮提问，点击跳转</SheetDescription>
+        </SheetHeader>
+        <OutlineList entries={entries} activeAnchorId={activeAnchorId} onPick={onPick} />
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -145,35 +197,32 @@ export default function SessionOutline({
     onJump(anchorId);
     setOpen(false);
   };
-  const trigger = <OutlineTrigger count={entries.length} />;
   if (mobile) {
-    return (
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger asChild>{trigger}</SheetTrigger>
-        <SheetContent data-testid="session-outline-sheet" side="right" className="w-[min(88vw,22rem)] gap-0 p-0 sm:max-w-sm">
-          <SheetHeader className="border-b border-border/60 px-4 py-3">
-            <SheetTitle className="text-sm">会话目录</SheetTitle>
-            <SheetDescription className="text-xs">共 {entries.length} 轮提问，点击跳转</SheetDescription>
-          </SheetHeader>
-          <OutlineList entries={entries} activeAnchorId={activeAnchorId} onPick={pick} />
-        </SheetContent>
-      </Sheet>
-    );
+    return <MobileOutlineSheet entries={entries} activeAnchorId={activeAnchorId} open={open} onOpenChange={setOpen} onPick={pick} />;
   }
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverTrigger asChild>
+        <OutlineTrigger count={entries.length} />
+      </PopoverTrigger>
       <PopoverContent
         data-testid="session-outline-popover"
         align="start"
         side="bottom"
-        className="w-80 gap-0 p-0 data-open:duration-[160ms]"
+        className="chat-outline-popover w-80 gap-0 p-0 data-open:duration-[160ms]"
       >
-        <div className="flex items-center justify-between border-b border-border/60 px-3 py-2">
-          <span className="text-xs font-medium">会话目录</span>
-          <span className="text-[11px] text-muted-foreground">{entries.length} 轮 · Alt+↑/↓</span>
+        <div className="chat-outline-head flex items-center justify-between border-b border-border/60 px-3 py-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium">
+            <IconOutline className="size-3.5 text-muted-foreground" aria-hidden="true" />
+            会话目录
+          </span>
+          <span className="font-mono text-[10px] text-muted-foreground/70">{entries.length} 轮 · Alt+↑/↓</span>
         </div>
         <OutlineList entries={entries} activeAnchorId={activeAnchorId} onPick={pick} />
+        <div className="chat-outline-foot flex items-center justify-between border-t border-border/60 px-4 py-2 text-[10px] text-muted-foreground/70">
+          <span>Alt + ↑ / ↓ 逐轮跳转</span>
+          <span>共 {entries.length} 轮</span>
+        </div>
       </PopoverContent>
     </Popover>
   );

@@ -24,18 +24,23 @@ function CapabilityStates({ hasModels, capabilities }: { hasModels: boolean; cap
     ['OCR', Boolean(capabilities?.document && capabilities.ocr.image)],
   ];
   return (
-    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 font-mono text-[11px] tracking-[0.02em] text-muted-foreground sm:gap-x-5 sm:gap-y-2">
+    <div className="chat-capabilities flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
       {states.map(([label, available]) => (
-        <span key={label} className="inline-flex items-center gap-2">
+        <span
+          key={label}
+          className="chat-cap-chip inline-flex items-center gap-1.5 rounded-full border border-border/75 bg-card/65 px-2.5 py-1 font-mono text-[10.5px] tracking-[0.02em] text-muted-foreground"
+          data-available={available ? 'true' : 'false'}
+        >
           <span
+            aria-hidden="true"
             className={
               available
-                ? 'size-1.5 rounded-full bg-[var(--brand-secondary)] ring-2 ring-[var(--brand-secondary)]/10'
-                : 'size-1.5 rounded-full bg-border'
+                ? 'size-1.5 rounded-full bg-[var(--brand-secondary)]'
+                : 'size-1.5 rounded-full border border-muted-foreground/50 bg-transparent'
             }
           />
-          {label}
-          <span className="text-muted-foreground">{available ? '可用' : '未配置'}</span>
+          <span>{label}</span>
+          <span className={available ? 'text-foreground/75' : 'text-muted-foreground/65'}>{available ? '可用' : '未配置'}</span>
         </span>
       ))}
     </div>
@@ -44,27 +49,23 @@ function CapabilityStates({ hasModels, capabilities }: { hasModels: boolean; cap
 
 function StarterList({ onPick }: { onPick: (text: string) => void }) {
   return (
-    <div className="grid w-full gap-x-7 gap-y-0.5 sm:grid-cols-2">
+    <div className="chat-starters grid w-full gap-2 sm:grid-cols-2 sm:gap-2.5">
       {SUGGESTIONS.map((text, index) => (
-        <div
+        <button
           key={text}
-          className="group flex w-full items-center rounded-lg transition-colors hover:bg-secondary/65 focus-within:ring-2 focus-within:ring-ring/30"
+          type="button"
+          onClick={() => onPick(text)}
+          className="chat-starter group flex w-full items-center gap-2.5 rounded-[14px] border border-border/75 bg-card/70 px-3 py-2.5 text-left text-[13.5px] leading-snug text-foreground transition-[transform,border-color,background-color,box-shadow] duration-[var(--motion-fast)] ease-[var(--ease-snappy)] hover:-translate-y-px hover:border-border hover:bg-card hover:shadow-[0_10px_26px_-24px_rgb(30_28_24_/_0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 sm:px-3.5 sm:py-3"
         >
-          <span
-            aria-hidden
-            className="w-9 shrink-0 pl-2.5 font-display text-[12px] italic tabular-nums text-muted-foreground transition-colors group-hover:text-foreground/70 sm:w-10 sm:pl-3"
-          >
+          <span aria-hidden="true" className="font-mono text-[10px] tabular-nums text-muted-foreground/65">
             {String(index + 1).padStart(2, '0')}
           </span>
-          <button
-            type="button"
-            onClick={() => onPick(text)}
-            className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pr-3 text-left text-[14px] text-foreground focus:outline-none sm:py-3"
-          >
-            <span className="min-w-0 flex-1 truncate">{text}</span>
-            <ArrowUpRight className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" />
-          </button>
-        </div>
+          <span className="min-w-0 flex-1">{text}</span>
+          <ArrowUpRight
+            aria-hidden="true"
+            className="size-3.5 shrink-0 text-muted-foreground/50 opacity-0 transition-[opacity,transform,color] duration-[var(--motion-fast)] ease-[var(--ease-snappy)] group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-[var(--brand-secondary)] group-hover:opacity-100 group-focus-visible:opacity-100"
+          />
+        </button>
       ))}
     </div>
   );
@@ -72,7 +73,14 @@ function StarterList({ onPick }: { onPick: (text: string) => void }) {
 
 function BrushUnderline() {
   return (
-    <svg width="124" height="10" viewBox="0 0 124 10" fill="none" aria-hidden="true" className="mt-1.5 h-2.5 w-28 sm:w-32">
+    <svg
+      width="124"
+      height="10"
+      viewBox="0 0 124 10"
+      fill="none"
+      aria-hidden="true"
+      className="chat-hero-underline mt-1.5 h-2.5 w-28 sm:w-32"
+    >
       <defs>
         <linearGradient id="hero-brush-underline" x1="3" y1="5" x2="121" y2="5" gradientUnits="userSpaceOnUse">
           <stop stopColor="var(--brand-coral)" />
@@ -101,9 +109,11 @@ function HeroBrand({ hasModels, capabilities }: { hasModels: boolean; capabiliti
           <BrandWordmark className="text-[54px] sm:text-[84px]" />
         </h1>
       </div>
-      <p className="mt-4 font-hand text-[17px] leading-7 text-foreground/75 sm:mt-5 sm:text-[20px]">把事交给我，剩下的时间留给自己。</p>
+      <p className="chat-hero-tagline mt-3 font-hand text-[16px] leading-6 text-muted-foreground sm:mt-4 sm:text-[18px]">
+        把事交给我，剩下的时间留给自己。
+      </p>
       <BrushUnderline />
-      <div className="mt-5 sm:mt-6">
+      <div className="mt-4 sm:mt-5">
         <CapabilityStates hasModels={hasModels} capabilities={capabilities} />
       </div>
     </div>
@@ -126,30 +136,30 @@ export default function WelcomeHero({
   return (
     <section
       data-testid="chat-welcome"
-      className="relative isolate flex min-h-[min(62dvh,36rem)] w-full flex-col justify-center gap-7 overflow-hidden py-7 sm:gap-9 sm:py-10"
+      className="chat-welcome relative isolate flex min-h-[min(60dvh,34rem)] w-full flex-col justify-center gap-6 overflow-hidden py-5 sm:gap-8 sm:py-8"
     >
       <div
         aria-hidden
         className="hero-halo pointer-events-none absolute left-1/2 top-[42%] -z-10 h-80 w-[min(44rem,115%)] -translate-x-1/2 -translate-y-1/2"
       />
 
-      <div className="relative flex items-start justify-between gap-5">
-        <p className="pt-1 font-hand text-[14px] leading-6 text-muted-foreground sm:text-[15px]">{greet}，今天想做点什么？</p>
+      <div className="relative flex items-start justify-between gap-4">
+        <p className="chat-greeting pt-1 font-hand text-[19px] leading-7 text-foreground/90 sm:text-[23px]">{greet}，今天想做点什么？</p>
         <HeroSticker />
       </div>
 
       <HeroBrand hasModels={hasModels} capabilities={capabilities} />
 
       <div className="relative mx-auto w-full max-w-2xl">
-        <div className="mb-1.5 flex items-center gap-3 text-muted-foreground sm:mb-2">
-          <span className="h-px flex-1 bg-border/70" />
-          <p className="font-hand text-[13px] tracking-[0.06em]">从这里开始</p>
-          <span className="h-px flex-1 bg-border/70" />
+        <div className="chat-starter-divider mb-2 flex items-center gap-3 text-muted-foreground sm:mb-2.5">
+          <span aria-hidden="true" className="h-px flex-1 bg-border/65" />
+          <p className="font-hand text-[12px] tracking-[0.1em] text-muted-foreground/85">从这里开始</p>
+          <span aria-hidden="true" className="h-px flex-1 bg-border/65" />
         </div>
         {hasModels ? (
           <StarterList onPick={onPick} />
         ) : (
-          <div className="surface-sheet flex flex-wrap items-center gap-3 rounded-2xl border border-border/70 px-4 py-3.5 text-[14px] text-muted-foreground">
+          <div className="chat-empty-model surface-sheet flex flex-wrap items-center gap-3 rounded-2xl border border-border/70 px-4 py-3.5 text-[13.5px] text-muted-foreground">
             <span>还没给我配模型——在「设置」里加上就能开始。</span>
             <Button size="sm" variant="outline" onClick={onOpenSettings}>
               配置模型

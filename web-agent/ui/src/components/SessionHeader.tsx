@@ -29,19 +29,14 @@ export default function SessionHeader({
   outlineSlotRef?: (node: HTMLDivElement | null) => void;
 }) {
   return (
-    <div className="min-w-0">
+    <div className="chat-session-header min-w-0 flex-1">
       <div className="flex min-w-0 items-center gap-1.5">
-        <div className="truncate text-[15px] leading-tight font-medium tracking-[-0.01em]">{title ?? '新会话'}</div>
+        <div className="chat-session-title truncate text-[14.5px] leading-tight font-semibold tracking-[-0.015em]">{title ?? '新会话'}</div>
         <div ref={outlineSlotRef} className="flex shrink-0 items-center" />
       </div>
-      {workspace && (
-        <div className="truncate text-xs text-muted-foreground" title={workspace}>
-          {projectName ?? workspace}
-        </div>
-      )}
-      <div className="mt-1 flex items-center gap-1.5 text-[12px] leading-4 text-muted-foreground">
-        <span className={cn('size-1.5 rounded-full', liveState === 'down' ? 'bg-destructive' : 'bg-[var(--brand-secondary)]')} />
-        <span className="truncate" data-testid="connection-status" data-state={liveState}>
+      <div className="chat-session-meta mt-1 flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-muted-foreground">
+        <span className={cn('size-1.5 shrink-0 rounded-full', liveState === 'down' ? 'bg-destructive' : 'bg-[var(--brand-secondary)]')} />
+        <span className="chat-session-status shrink-0 truncate" data-testid="connection-status" data-state={liveState}>
           {liveState === 'down'
             ? sys.offline
             : streaming
@@ -50,6 +45,16 @@ export default function SessionHeader({
                 ? `${groupMemberCount} 位帮手协作中`
                 : `${AGENT_NAME} · 在线`}
         </span>
+        {workspace && (
+          <>
+            <span aria-hidden="true" className="text-border">
+              ·
+            </span>
+            <span className="chat-session-workspace min-w-0 truncate" title={workspace}>
+              {projectName ?? workspace}
+            </span>
+          </>
+        )}
       </div>
     </div>
   );

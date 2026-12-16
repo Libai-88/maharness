@@ -430,6 +430,30 @@ test('首页贴纸换图持久化并可恢复默认照片', async ({ page }) => 
   expect(await page.evaluate(() => localStorage.getItem('maharness-sticker'))).toBeNull();
 });
 
+test('换上的值班头像同步成为对话助手头像', async ({ page }) => {
+  await setup(page, []);
+  const sticker = page.getByTestId('hero-sticker').locator('img');
+  await page
+    .getByTestId('hero-sticker')
+    .locator('input[type="file"]')
+    .setInputFiles({
+      name: 'duty.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" rx="18" fill="#f2d9b8"/><circle cx="40" cy="42" r="22" fill="#d89b5b"/></svg>',
+      ),
+    });
+  const custom = await sticker.getAttribute('src');
+  expect(custom).toMatch(/^data:image\/jpeg/);
+  await mockReply(page);
+  const input = page.getByRole('textbox', { name: '消息', exact: true });
+  await input.fill('用新头像打个招呼');
+  await input.press('Enter');
+  const avatar = page.getByTestId('assistant-avatar').last();
+  await expect(avatar).toHaveAttribute('data-sticker', 'custom');
+  await expect(avatar.locator('img')).toHaveAttribute('src', custom!);
+});
+
 for (const viewport of [
   { width: 390, height: 640 },
   { width: 900, height: 720 },

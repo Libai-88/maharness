@@ -21,7 +21,7 @@ function TaskDetailsSection({ id, details }: { id: string; details: ReactNode })
     <div
       id={id}
       data-testid="task-details"
-      className="mt-1.5 flex max-h-[min(8dvh,10rem)] min-w-0 flex-col gap-2 overflow-y-auto overscroll-contain pr-1"
+      className="chat-task-details mt-1.5 flex max-h-[min(8dvh,10rem)] min-w-0 flex-col gap-2 overflow-y-auto overscroll-contain pr-1"
     >
       {details}
     </div>
@@ -40,7 +40,7 @@ function TaskDetailsToggle({ id, details, sessionKey }: { id: string; details: R
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen((value) => !value)}
-        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-muted-foreground transition-colors duration-150 hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="chat-details-toggle inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-muted-foreground transition-colors duration-150 hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <IconChevronDown className={cn('size-3 transition-transform duration-150', open && 'rotate-180')} aria-hidden="true" />
         任务详情
@@ -65,7 +65,7 @@ export default function ComposerTray({
   return (
     <>
       {top && (
-        <div data-testid="task-top" className="flex min-w-0 flex-col gap-2">
+        <div data-testid="task-top" className="chat-task-top flex min-w-0 flex-col gap-2">
           {top}
         </div>
       )}

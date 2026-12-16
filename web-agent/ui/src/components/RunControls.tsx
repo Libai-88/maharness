@@ -25,7 +25,7 @@ export function RunMeta({ run }: { run: RunInfo }) {
         ? 'bg-muted/60 text-muted-foreground'
         : 'bg-state-danger/10 text-state-danger';
   return (
-    <span className="flex flex-wrap items-center gap-1.5 text-[11px]">
+    <span className="chat-run-meta flex flex-wrap items-center gap-1.5 text-[11px]">
       <span className="inline-flex items-center gap-1 rounded-full bg-muted/60 px-2 py-0.5">
         <span className="text-muted-foreground">费用</span>
         <span className="font-medium text-foreground/85 tabular-nums">{cost}</span>
@@ -123,7 +123,7 @@ export default function RunControls({ run, onChanged, onResume, onNew }: RunCont
     <div
       data-testid="run-controls"
       data-status={run.status}
-      className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border/70 bg-card/85 px-3 py-2 shadow-2xs"
+      className="chat-run-strip flex min-w-0 flex-col gap-1.5 rounded-xl border border-border/70 bg-card/85 px-3 py-2 shadow-2xs"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <span className={cn('size-1.5 shrink-0 rounded-full', statusDot(run.status))} aria-hidden="true" />

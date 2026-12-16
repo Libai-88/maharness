@@ -1,6 +1,7 @@
 import type { Material, MaterialRef } from '../material-api';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import './chat/chat-theme.css';
 import type { RunInfo } from '../run-api';
 import type { ApprovalItem, ChatMessage, PlanState, TodoCard } from '../types';
 import { buildChatTimeline } from '../chat/model';
@@ -201,7 +202,7 @@ export default function ChatView({
                 : '夜深了';
 
   return (
-    <section aria-label="聊天" className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+    <section aria-label="聊天" className="chat-clear relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {outlineSlot &&
         createPortal(<SessionOutline entries={outline} activeAnchorId={outlineActiveId} onJump={jumpFromOutline} />, outlineSlot)}
       {(providerAuthFailed || role || budgetHit) && (

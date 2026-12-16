@@ -6,7 +6,6 @@ import { isSubagentTool, subagentLabel, type ToolStep } from '../../types';
 import {
   Brain as IconBrain,
   Check as IconCheck,
-  ChevronRight as IconChevronRight,
   Eye as IconEye,
   Paperclip as IconPaperclip,
   UsersRound as IconParallel,
@@ -28,7 +27,7 @@ import {
   TraceLine,
   TraceTitle,
 } from '@/components/ui/trace';
-import { cn } from '@/lib/utils';
+import ActivitySummaryBar from './ActivitySummary';
 
 function ToolDetails({ tool, output, failed }: { tool: ToolStep; output: string; failed: boolean }) {
   return (
@@ -312,7 +311,7 @@ function ActivityRows({
   squad?: { total: number; done: number; failed: number; running: Record<string, string> };
 }) {
   return (
-    <Trace>
+    <Trace className="chat-process-rows">
       {activities.map((part) => (
         <ActivityRow key={part.id} part={part} squad={squad} />
       ))}
@@ -346,27 +345,21 @@ export function ActivityLog({
   const expanded = manualExpanded ?? summary.defaultExpanded;
   const latest = summary.latest;
   return (
-    <div data-testid="activity-log" data-folded={!expanded} data-steps={summary.steps}>
-      <button
-        type="button"
-        data-testid="activity-summary"
-        aria-expanded={expanded}
-        onClick={() => setManualExpanded(!expanded)}
-        className="group flex w-fit max-w-full min-w-0 cursor-pointer flex-wrap items-center gap-x-2 gap-y-0.5 rounded-full px-2 py-1 text-left text-[13px] text-muted-foreground outline-none transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-      >
-        <IconChevronRight className={cn('size-4 shrink-0 transition-transform duration-200 ease-out', expanded && 'rotate-90')} />
-        <span className="font-medium text-foreground/80">{expanded ? '收起处理过程' : summary.headline}</span>
-        <span className="hidden text-[12px] sm:inline">{summary.detail}</span>
-      </button>
+    <div data-testid="activity-log" data-folded={!expanded} data-steps={summary.steps} className="chat-activity">
+      <ActivitySummaryBar summary={summary} expanded={expanded} onToggle={() => setManualExpanded(!expanded)} />
       {!expanded && streaming && latest && (
-        <Trace className="mt-1">
+        <Trace className="chat-process-latest mt-1">
           <TraceLine status={latest.status === 'error' ? 'error' : 'running'}>
             <TraceIcon>{latest.status === 'error' ? <IconWarn /> : <Spinner />}</TraceIcon>
             <TraceTitle title={latest.title}>{latest.title}</TraceTitle>
           </TraceLine>
         </Trace>
       )}
-      {expanded && <ActivityRows activities={activities} squad={squad} />}
+      {expanded && (
+        <div className="chat-process-panel">
+          <ActivityRows activities={activities} squad={squad} />
+        </div>
+      )}
     </div>
   );
 }

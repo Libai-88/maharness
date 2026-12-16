@@ -45,18 +45,20 @@ function ApprovalRow({
   onDecision: (decision: Decision) => void;
 }) {
   return (
-    <Item variant="outline" data-testid="approval-card">
-      <ItemMedia variant="icon">
+    <Item variant="outline" data-testid="approval-card" className="chat-approval-card">
+      <ItemMedia variant="icon" className="chat-approval-icon">
         <IconLock />
       </ItemMedia>
       <ItemContent className="min-w-0">
-        <ItemTitle className="flex-wrap">
+        <ItemTitle className="chat-approval-title flex-wrap">
           {approvalHead(approval.name).title} · {approvalHead(approval.name).sub}
           <ApprovalWaitBadge approval={approval} nowTick={nowTick} />
         </ItemTitle>
-        <ItemDescription className="line-clamp-none whitespace-pre-wrap break-all text-xs">{approval.summary}</ItemDescription>
+        <ItemDescription className="chat-approval-desc line-clamp-none whitespace-pre-wrap break-all text-xs">
+          {approval.summary}
+        </ItemDescription>
       </ItemContent>
-      <ItemActions className="ml-auto">
+      <ItemActions className="chat-approval-actions ml-auto">
         <Button size="sm" disabled={!!pending} onClick={() => onDecision('approve')}>
           {pending === 'approve' && <Spinner data-icon="inline-start" />}
           允许本次
@@ -86,9 +88,11 @@ export default function ApprovalList({
     onApproval(id, decision === 'approve');
   };
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <p className="text-[11px] font-medium text-state-warning">待处理 {approvals.length} 项</p>
-      <ItemGroup className="gap-2">
+    <div className="chat-approval-group flex min-w-0 flex-col gap-1.5">
+      <p className="chat-approval-head flex items-center gap-1.5 text-[11px] font-medium text-state-warning">
+        待处理 {approvals.length} 项
+      </p>
+      <ItemGroup className="chat-approval-list gap-2">
         {approvals.map((approval) => (
           <ApprovalRow
             key={approval.id}

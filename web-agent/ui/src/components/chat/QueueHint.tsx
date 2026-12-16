@@ -8,7 +8,7 @@ export default function QueueHint({ composer, streaming }: { composer: ChatCompo
   else if (composer.input.trim().startsWith('/')) text = '斜杠命令需等本轮结束后发送';
   else text = '运行中可继续输入并排队补充；附件需等本轮结束后发送';
   return (
-    <p data-testid="queue-hint" className="min-h-4 px-2 text-[11px] leading-relaxed text-muted-foreground">
+    <p data-testid="queue-hint" className="chat-queue-hint min-h-4 px-2 text-[11px] leading-relaxed text-muted-foreground">
       {composer.queuedNotice ? (
         <span role="status" data-testid="queue-notice" className="text-state-success">
           {text}
