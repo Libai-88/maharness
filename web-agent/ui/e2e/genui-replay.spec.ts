@@ -210,7 +210,7 @@ test('工具视图经 SSE 显示并在会话刷新后回放', async ({ page }) =
   );
 
   await sendTask(page, '审阅 review.md');
-  await expect(page.getByText('review.md', { exact: true })).toBeVisible();
+  await expect(page.locator('[data-slot="card-title"]', { hasText: 'review.md' })).toBeVisible();
   await expect(page.getByText('文件预览内容')).toBeVisible();
   savedMessages = [
     {

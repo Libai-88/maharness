@@ -161,6 +161,7 @@ export default function ChatView({
   const [jumpRequest, setJumpRequest] = useState<{ anchorId: string; nonce: number } | null>(null);
   const jumpNonce = useRef(0);
   const jumpFromOutline = useCallback((anchorId: string) => {
+    setOutlineActiveId(anchorId);
     setJumpRequest({ anchorId, nonce: ++jumpNonce.current });
   }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: 切换会话时清掉上一会话的目录选中态与跳转请求
