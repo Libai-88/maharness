@@ -1,6 +1,6 @@
 # maharness 开发交接
 
-更新日期：2026-12-16（内置工具 AI 易用性与稳定性优化完成，方案与实测见 [AI 易用性方案](plan/ai-usability-2026-12-16.md)；三档模式完成 21 例真实模型/HTTP/文件/审批/搜索抓取/技能/规则/MCP/浏览器验收 + 162 例 UI E2E）；2026-12-15（Agent 三档模式 minimal / standard / full 已完成并通过真实 Spark 冒烟）；2026-12-12（P2 会话全文搜索 + P1 稳定游标分页 + P4.5 项目分页索引；本批已推送到 `408e173`）；2026-12-10 追加生成式 UI P2.1 注记。
+更新日期：2026-12-16（前端体验优化完成：运行过程折叠、运行中排队补充与停止菜单、任务托盘重排、会话目录、跳转落点与回到运行中、语义色/动效令牌；方案与实测见 [前端体验优化记录](plan/ui-experience-2026-12-16.md)；UI 单测 77 例、全量 E2E 174 例、真实 Spark 浏览器验收 17/17 通过；同日内置工具 AI 易用性与稳定性优化完成，方案与实测见 [AI 易用性方案](plan/ai-usability-2026-12-16.md)；三档模式完成 21 例真实模型/HTTP/文件/审批/搜索抓取/技能/规则/MCP/浏览器验收 + 162 例 UI E2E）；2026-12-15（Agent 三档模式 minimal / standard / full 已完成并通过真实 Spark 冒烟）；2026-12-12（P2 会话全文搜索 + P1 稳定游标分页 + P4.5 项目分页索引；本批已推送到 `408e173`）；2026-12-10 追加生成式 UI P2.1 注记。
 
 > **2026-12-05 架构审计注记**：AI 劳动组织层与 AI 社会运行层已下线，`?view=society` 入口与 `server/services/society|organization` 已移除；数据库中的 `organization_*` 表仅作为已发布迁移的兼容层保留，领域代码已无读写者，经审计决定不执行 drop（见 `plan/agent-os-reset-v1.md`）。本文件 2026-11-23 的验收数字是历史快照，不代表当前全量状态。当前框架边界、预算与整改顺序见 [框架宪章](web-agent/docs/FRAMEWORK-CHARTER.md) 与 [框架审计](plan/framework-audit-2026-12.md)。
 
@@ -35,6 +35,7 @@
 
 ## 已完成的关键改动
 
+- 前端体验优化（2026-12-16）：借鉴 Kanna 的会话阅读理念但不复制其深色 IDE 外观，完成 P0/P1——助手活动步骤 ≥3 默认折叠（异常/失败/无正文自动展开，手动展开保留）；流式输入改为“排队补充”（沿用 `runsApi.supplement`，成功清空、失败保留草稿），停止按钮弹出“暂停任务 / 取消任务”菜单（Esc 仍立即停止）；任务托盘将运行条压成一行、详情默认收起，审批/确认卡片常驻可滚动区；新增按轮次派生的会话目录（桌面 Popover / 移动 Sheet、筛选、Alt+↑/↓、IntersectionObserver 当前项），统一搜索/目录/快捷键跳转落点（居中 + ResizeObserver 纠正 + 1.8s `data-landed` 金墨线），流式上滑时底部按钮显示“有新内容 · 回到运行中”；补充语义色与动效令牌及 reduced-motion 规则。门禁拆分重构未改复杂度基线；`check:quality` 全链通过（其中 `core/chat/index.ts` 的 `PRESENT_VIEW_RESIDENT` 无效三元 lint 修复单独提交 `b6483bd`），UI 单测 77 例、全量 Playwright E2E **174 passed**、真实 Spark 浏览器验收 `passed:true`（17 项 checks：Case A 多步文件与任务托盘、多轮目录跳转、Case B 排队补充与停止菜单）。证据与偏差见 [前端体验优化记录](plan/ui-experience-2026-12-16.md)。P2 侧栏跨会话注意力为可选批次，尚未启动。
 - 内置工具 AI 易用性与稳定性优化（2026-12-16）：`present_view` 的 sources 支持模型可见 `tool_call_id`/`{name}`/字符串工具名回退并登记真实 run 双向别名；form 版式自动补 submit 动作、catalog 支持按 recipe 返回完整示例；新增 recipe 数据归一化、语义校验与错误人话化；`standard`/`full` 默认常驻 `present_view`（`PRESENT_VIEW_RESIDENT=0` 可回退）；`ToolDef` 增加 `usage`/`normalizeArgs`，`manage_tools search` 返回最小调用示例，`read_file` 兼容 `target_file/file_path/filePath/file`，grep 非法正则提示 `literal:true`，路径不存在给沙箱根与候选条目。同步修正 `stripToolRuntime` 防止钩子快照克隆函数字段回归；新增 `scripts/acceptance-genui.ts` 4 例，最终真实模型全量验收与门禁结果见 [AI 易用性方案](plan/ai-usability-2026-12-16.md) 第 7 节；内核预算按流程登记于 [ADR 0013](plan/adr/0013-kernel-tool-usability-budget.md)。
 
 - 真实任务验收（2026-12-16）：`web-agent/scripts/acceptance-live.ts` 起真实 server + 真实 Spark，覆盖 21 条用户路径：第一轮 14 条（三档模式、文件/文档、审批批准/拒绝、越界写入、会话持久化、并行、记忆、工作项、自动化），第二轮 7 条（`scripts/acceptance-extra.ts`：web_search 走真实 Tavily、web_fetch 抓本地 HTTP 页、项目技能 `get_skill`→`write_file`、stdio MCP `echo` 真实往返、Playwright 浏览器打开并快照 JS 渲染页、`rules.json` 策略 deny 命中 `TOOL_PERMISSION` 且文件未生成、`AGENTS.md` 提示规则注入），21/21 通过。审批历史改为事件总线审计（不再扩大对话端口）；越界写入改为直接拒绝并明确回答；`ui/src/workspace-api.ts` 改从 `./http` 导入修掉 `workspacesApi` 循环 chunk 警告。质量门禁、单测、UI 构建与 162 条 UI E2E 全过；尚未覆盖视觉、租户、远程/信任部署与 MCP OAuth/HTTP。详见 [Agent 模式方案第 17 节](plan/agent-modes-2026-12-15.md)。
@@ -67,6 +68,7 @@
 
 | 验收 | 结果 |
 | --- | --- |
+| 前端体验优化（2026-12-16） | `check:quality` 全链通过（lint / typecheck / boundaries / complexity / framework / contracts / coverage 21/21）；UI 单测 20 文件 / 77 例通过；全量 E2E **174 passed (4.2m)**；真实 Spark + 浏览器验收 `passed:true`（17 checks） |
 | Agent 模式（2026-12-15） | `check:quality` 全链路通过；`npm test` 1,815 通过 / 2 跳过 / 0 失败；真实 Spark：minimal `MODE-MINIMAL-OK`、full `MODE-FULL-OK` 且越界写文件成功 |
 | 双端类型检查与构建 | 通过（`npm run build`：ui:typecheck + ui:build + tsc） |
 | 单测（2026-12-12） | **1637 通过、2 跳过、0 失败**（`npm test`，1639 个用例） |
