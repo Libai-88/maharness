@@ -1,6 +1,6 @@
 # maharness 开发交接
 
-更新日期：2026-12-16（前端体验优化完成：运行过程折叠、运行中排队补充与停止菜单、任务托盘重排、会话目录、跳转落点与回到运行中、语义色/动效令牌；方案与实测见 [前端体验优化记录](plan/ui-experience-2026-12-16.md)；UI 单测 77 例、全量 E2E 174 例、真实 Spark 浏览器验收 17/17 通过；工作台「今日案头」重构完成（UI 单测 85 例、全量 E2E 180 例通过），见 [工作台改造记录](plan/workbench-redesign-2026-12-16.md)；自动化页「值守时刻表」重构完成（UI 单测 93 例、全量 E2E 184 例通过），见 [自动化页改造记录](plan/automations-redesign-2026-12-16.md)；同日内置工具 AI 易用性与稳定性优化完成，方案与实测见 [AI 易用性方案](plan/ai-usability-2026-12-16.md)；三档模式完成 21 例真实模型/HTTP/文件/审批/搜索抓取/技能/规则/MCP/浏览器验收 + 162 例 UI E2E）；2026-12-15（Agent 三档模式 minimal / standard / full 已完成并通过真实 Spark 冒烟）；2026-12-12（P2 会话全文搜索 + P1 稳定游标分页 + P4.5 项目分页索引；本批已推送到 `408e173`）；2026-12-10 追加生成式 UI P2.1 注记。
+更新日期：2026-12-16（前端体验优化完成：运行过程折叠、运行中排队补充与停止菜单、任务托盘重排、会话目录、跳转落点与回到运行中、语义色/动效令牌；方案与实测见 [前端体验优化记录](plan/ui-experience-2026-12-16.md)；UI 单测 77 例、全量 E2E 174 例、真实 Spark 浏览器验收 17/17 通过；工作台「今日案头」重构完成（UI 单测 85 例、全量 E2E 180 例通过），见 [工作台改造记录](plan/workbench-redesign-2026-12-16.md)；自动化页「值守时刻表」重构完成（UI 单测 93 例、全量 E2E 184 例通过），见 [自动化页改造记录](plan/automations-redesign-2026-12-16.md)；文件页「资料阅览台」重构完成（UI 单测 101 例、全量 E2E 188 例通过），见 [文件页改造记录](plan/files-redesign-2026-12-16.md)；同日内置工具 AI 易用性与稳定性优化完成，方案与实测见 [AI 易用性方案](plan/ai-usability-2026-12-16.md)；三档模式完成 21 例真实模型/HTTP/文件/审批/搜索抓取/技能/规则/MCP/浏览器验收 + 162 例 UI E2E）；2026-12-15（Agent 三档模式 minimal / standard / full 已完成并通过真实 Spark 冒烟）；2026-12-12（P2 会话全文搜索 + P1 稳定游标分页 + P4.5 项目分页索引；本批已推送到 `408e173`）；2026-12-10 追加生成式 UI P2.1 注记。
 
 > **2026-12-05 架构审计注记**：AI 劳动组织层与 AI 社会运行层已下线，`?view=society` 入口与 `server/services/society|organization` 已移除；数据库中的 `organization_*` 表仅作为已发布迁移的兼容层保留，领域代码已无读写者，经审计决定不执行 drop（见 `plan/agent-os-reset-v1.md`）。本文件 2026-11-23 的验收数字是历史快照，不代表当前全量状态。当前框架边界、预算与整改顺序见 [框架宪章](web-agent/docs/FRAMEWORK-CHARTER.md) 与 [框架审计](plan/framework-audit-2026-12.md)。
 
@@ -35,6 +35,7 @@
 
 ## 已完成的关键改动
 
+- 文件页「资料阅览台」重构（2026-12-16）：主导航文件从“左栏列表 + 右栏大白框”改为左侧 272px 目录抽屉（卷宗式工作区卡、文件/Git 下划线页签、`/` 聚焦搜索与命中高亮/计数/清空、带导引线/大小/子项计数的文件树、Git「版本便签」）+ 右侧阅览台（文件签与工具托盘、折角稿纸空态、暖纸稿纸阅读、校样编辑、未保存离开保护、阅览脚注、全屏、嵌入模式 `MaterialViewer`），按内容区宽度 `< 900px` 切紧凑单栏/Sheet；新增 `files-view.ts`、`hooks/use-element-width.ts`、`components/files/*`，`FilesView.tsx` 667→342 行，`MaterialViewer` 默认模式与既有契约不变；不改后端 API/依赖/复杂度基线，无紫色/印章/老旧图标。修正拆分复杂度、文件按钮可访问名、E2E strict mode、Sheet 打开时 axe 扫描时机与 Biome 两个无障碍 error；`npm run check:quality` 全链通过，UI 单测 23 文件 / 101 例通过，新增 `files-view.spec.ts` E2E 4 例（连跑 8 例通过），全量 Playwright E2E **188 passed（4.8m；首跑 187/188 为本轮 Sheet 过渡时序，修复后全量复跑全过）**，四档截图见 `D:\Temp\files-acceptance-2026-12-16\`。详见 [文件页改造记录](plan/files-redesign-2026-12-16.md)。
 - 自动化页「值守时刻表」重构（2026-12-16）：主导航自动化从「左栏通用新建 Card + 右栏列表 Card」改为页眉真实统计与「下一班」条 + 左侧值守时刻表（待确认置顶、已启用按 `nextDueAt` 排序，按触发类型显示时间牌，状态点 + 文字，主操作 + 更多菜单）+ 可展开执行履历时间线 + 空态模板签 + 右侧 sticky 起草台（01 做什么 / 02 何时开工 / 03 边界提示、值守单预览、缺失项提示、编辑态与聚焦）；拆出 `automation-view.ts` / `automation-form.ts` 纯函数与 `components/automations/*` 组件，`AutomationsView.tsx` 只做数据编排；不改后端 API/依赖/复杂度基线，无紫色/印章/老旧图标。修正模块拆分后的导入与复杂度、E2E 标题 testid 与 axe 对比度、768px 行内挤压（双栏/sticky 延至 `xl`、行三列延至 `lg`）及既有 E2E 约束；`npm run check:quality` 全链通过，UI 单测 22 文件 / 93 例通过，新增 `automations-view.spec.ts` 4 例，全量 Playwright E2E **184 passed**（首跑 183/184 为既有时序抖动，复跑全过），四档截图见 `D:\\Temp\\automations-acceptance-2026-12-16\\`。详见 [自动化页改造记录](plan/automations-redesign-2026-12-16.md)。
 - 工作台「今日案头」重构（2026-12-16）：主导航工作台从同构卡片仪表盘改为日期刊头 + 焦点条「现在先做这一件」（逾期→今天→即将到来→未排期，支持换一件/执行/完成）+ 手账式待办分组（只显示非空组、逾期淡红边线、圆形完成、桌面 hover/focus 才露编辑、行内展开编辑、弱化新增输入）+ 右栏「等你点头」与「刚才的进展」+ 底栏项目脉搏/最近产物/暖纸金线笔记 + 默认收起的「系统体检」`<details>`；`WorkbenchView.tsx` 415→213 行，拆出 `components/workbench/*` 与纯函数 `workbench.ts`；不改后端 API/依赖/复杂度基线。修正了待办拆分超复杂度、E2E toast strict mode、双请求导致的加载骨架测试误判、axe 对比度与 label-in-name、768px 焦点条挤压、主题切换过渡时序及两处既有 E2E 约束。`npm run check:quality` 全链通过，UI 单测 21 文件 / 85 例通过，全量 Playwright E2E **180 passed**，四档截图见 `D:\\Temp\\workbench-acceptance-2026-12-16\\`。详见 [工作台改造记录](plan/workbench-redesign-2026-12-16.md)。
 - 前端体验优化（2026-12-16）：借鉴 Kanna 的会话阅读理念但不复制其深色 IDE 外观，完成 P0/P1——助手活动步骤 ≥3 默认折叠（异常/失败/无正文自动展开，手动展开保留）；流式输入改为“排队补充”（沿用 `runsApi.supplement`，成功清空、失败保留草稿），停止按钮弹出“暂停任务 / 取消任务”菜单（Esc 仍立即停止）；任务托盘将运行条压成一行、详情默认收起，审批/确认卡片常驻可滚动区；新增按轮次派生的会话目录（桌面 Popover / 移动 Sheet、筛选、Alt+↑/↓、IntersectionObserver 当前项），统一搜索/目录/快捷键跳转落点（居中 + ResizeObserver 纠正 + 1.8s `data-landed` 金墨线），流式上滑时底部按钮显示“有新内容 · 回到运行中”；补充语义色与动效令牌及 reduced-motion 规则。门禁拆分重构未改复杂度基线；`check:quality` 全链通过（其中 `core/chat/index.ts` 的 `PRESENT_VIEW_RESIDENT` 无效三元 lint 修复单独提交 `b6483bd`），UI 单测 77 例、全量 Playwright E2E **174 passed**、真实 Spark 浏览器验收 `passed:true`（17 项 checks：Case A 多步文件与任务托盘、多轮目录跳转、Case B 排队补充与停止菜单）。证据与偏差见 [前端体验优化记录](plan/ui-experience-2026-12-16.md)。P2 侧栏跨会话注意力为可选批次，尚未启动。
@@ -70,6 +71,7 @@
 
 | 验收 | 结果 |
 | --- | --- |
+| 文件页「资料阅览台」重构（2026-12-16） | `check:quality` 全链通过；UI 单测 23 文件 / 101 例通过；全量 E2E **188 passed (4.8m)**；1440 明暗 / 1024 紧凑 / 768 抽屉 / 390 截图与 axe 通过 |
 | 自动化页「值守时刻表」重构（2026-12-16） | `check:quality` 全链通过；UI 单测 22 文件 / 93 例通过；全量 E2E **184 passed (4.6m)**；1440 明暗 / 768 / 390 截图与 axe 通过 |
 | 工作台「今日案头」重构（2026-12-16） | `check:quality` 全链通过；UI 单测 21 文件 / 85 例通过；全量 E2E **180 passed (4.3m)**；1440 明暗 / 768 / 390 截图与 axe 通过 |
 | 前端体验优化（2026-12-16） | `check:quality` 全链通过（lint / typecheck / boundaries / complexity / framework / contracts / coverage 21/21）；UI 单测 20 文件 / 77 例通过；全量 E2E **174 passed (4.2m)**；真实 Spark + 浏览器验收 `passed:true`（17 checks） |
@@ -97,7 +99,7 @@ v0.2.0 已发布并打 tag；发布门禁仍以 [发布清单](plan/release-chec
 
 ## 相关文档
 
-- [自动化页「值守时刻表」改造记录](plan/automations-redesign-2026-12-16.md) · [工作台「今日案头」改造记录](plan/workbench-redesign-2026-12-16.md) · [前端体验优化记录](plan/ui-experience-2026-12-16.md)
+- [文件页「资料阅览台」改造记录](plan/files-redesign-2026-12-16.md) · [自动化页「值守时刻表」改造记录](plan/automations-redesign-2026-12-16.md) · [工作台「今日案头」改造记录](plan/workbench-redesign-2026-12-16.md) · [前端体验优化记录](plan/ui-experience-2026-12-16.md)
 - [四批优化验收汇总](web-agent/evals/acceptance/optimization-closeout/summary.json)
 - [生成式 UI P2.1 进展备忘](plan/genui-p2.1-status-2026-12-10.md) · [路线](plan/generative-ui-v1.md) · [常驻 ADR](plan/genui-tool-surface-adr.md)
 - [AI 社会验收证据](web-agent/docs/AI-SOCIETY-ACCEPTANCE.md)
