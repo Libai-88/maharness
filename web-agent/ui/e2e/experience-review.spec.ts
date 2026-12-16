@@ -466,6 +466,7 @@ test('体验问题池按分诊、复现、修复、真实验证和自进化提�
   await page.getByTestId('experience-review-result').getByRole('button', { name: '加入问题池' }).click();
 
   await page.goto('/?view=workbench');
+  await page.getByTestId('system-checkup').locator('summary').click();
   const findings = page.getByTestId('experience-findings');
   const row = () => findings.getByText('保留证据入口').locator('..').locator('..');
   await expect(row()).toContainText('new');
@@ -500,6 +501,7 @@ test('设置页展示复盘 Rubric、预算与复核入口', async ({ page }) =>
 test('工作台中的复盘可直接返回来源会话', async ({ page }) => {
   await setup(page);
   await page.goto('/?view=workbench');
+  await page.getByTestId('system-checkup').locator('summary').click();
 
   await expect(page.getByTestId('experience-findings')).toContainText('AI 用户整体体验');
   await page.getByRole('button', { name: '打开会话' }).click();

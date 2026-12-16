@@ -437,7 +437,7 @@ test('工作台新增事项后立即刷新聚合结果', async ({ page }) => {
   await page.getByLabel('新增事项').fill('整理明天会议资料');
   await page.getByRole('button', { name: '添加', exact: true }).click();
 
-  await expect(page.getByText('整理明天会议资料', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('workbench-item').getByText('整理明天会议资料', { exact: true })).toBeVisible();
   await expect(page.getByText('模型写入的工作台笔记', { exact: true })).toBeVisible();
   expect(posted).toMatchObject({ title: '整理明天会议资料' });
   expect(posted?.timeZone).toBeTruthy();

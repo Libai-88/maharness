@@ -376,6 +376,7 @@ export default function AppView(props: Props) {
                   onSession={props.onSelectSession}
                   onAutomations={() => props.onTab('automations')}
                   onOpenWorkbench={workbenchTabKey ? () => props.onTab(workbenchTabKey) : undefined}
+                  onChat={() => props.onTab('chat')}
                 />
               ) : activeTab === 'automations' ? (
                 <AutomationsView onSession={props.onSelectSession} />
