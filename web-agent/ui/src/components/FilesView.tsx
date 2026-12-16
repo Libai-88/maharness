@@ -1,250 +1,26 @@
-import { lazy, Suspense } from 'react';
-import { materialApi, type Material } from '../material-api';
-const MaterialViewer = lazy(() => import('./MaterialViewer'));
-import FrameworkChangesPanel from './FrameworkChangesPanel';
-import FilesWorkspaceMenu from './FilesWorkspaceMenu';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, ChevronRight, FileText, Folder, FolderOpen, GitBranch, Maximize2, RefreshCw, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { fileApi, gitApi, workspacesApi, type GitStatus } from '../api';
+import { fileApi, workspacesApi } from '../api';
+import { materialApi, type Material } from '../material-api';
+import { isMaterialPath, type TreeEntry } from '../files-view';
 import type { WorkspaceInfo } from '../workspace-types';
-import { useIsMobile } from '@/hooks/use-mobile';
+import { useElementWidth } from '@/hooks/use-element-width';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import {
-  CodeBlock,
-  CodeBlockActions,
-  CodeBlockContent,
-  CodeBlockCopyButton,
-  CodeBlockHeader,
-  CodeBlockTitle,
-} from '@/components/ui/code-block';
-import { Attachment, AttachmentContent, AttachmentDescription, AttachmentMedia, AttachmentTitle } from '@/components/ui/attachment';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
-import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Spinner } from '@/components/ui/spinner';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Textarea } from '@/components/ui/textarea';
-
-interface TreeEntry {
-  name: string;
-  type: 'dir' | 'file';
-  size: number;
-}
-
-function TreeNode({
-  entry,
-  path,
-  depth,
-  selected,
-  session,
-  workspaceId,
-  onOpen,
-}: {
-  entry: TreeEntry;
-  path: string;
-  depth: number;
-  selected: string;
-  session?: string;
-  workspaceId?: string;
-  onOpen: (path: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [children, setChildren] = useState<TreeEntry[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const rel = path === '.' ? entry.name : `${path}/${entry.name}`;
-  const changeOpen = async (next: boolean) => {
-    setOpen(next);
-    if (next && children === null) {
-      try {
-        const result = await fileApi.tree(rel, session, workspaceId);
-        setChildren(result.entries);
-        setError(null);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-      }
-    }
-  };
-  if (entry.type === 'file') {
-    return (
-      <Button
-        variant={selected === rel ? 'secondary' : 'ghost'}
-        size="sm"
-        className="h-9 w-full justify-start rounded-lg font-normal text-sm"
-        style={{ paddingLeft: depth * 14 + 28 }}
-        aria-pressed={selected === rel}
-        title={rel}
-        onClick={() => onOpen(rel)}
-      >
-        <FileText data-icon="inline-start" />
-        <span className="truncate">{entry.name}</span>
-      </Button>
-    );
-  }
-  return (
-    <Collapsible open={open} onOpenChange={(next) => void changeOpen(next)}>
-      <CollapsibleTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-9 w-full justify-start rounded-lg font-normal text-sm"
-          style={{ paddingLeft: depth * 14 + 12 }}
-        >
-          <ChevronRight data-icon="inline-start" className={open ? 'rotate-90' : undefined} />
-          <Folder data-icon="inline-start" />
-          <span className="truncate">{entry.name}</span>
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        {error ? (
-          <p className="px-3 py-2 text-xs text-destructive">{error}</p>
-        ) : children === null ? (
-          <Skeleton className="m-2 h-6" />
-        ) : children.length === 0 ? (
-          <p className="px-6 py-2 text-xs text-muted-foreground">空目录</p>
-        ) : (
-          children.map((child) => (
-            <TreeNode
-              key={child.name}
-              entry={child}
-              path={rel}
-              depth={depth + 1}
-              selected={selected}
-              session={session}
-              workspaceId={workspaceId}
-              onOpen={onOpen}
-            />
-          ))
-        )}
-      </CollapsibleContent>
-    </Collapsible>
-  );
-}
-
-function GitPanel({ onOpen, session, workspaceId }: { onOpen: (path: string) => void; session?: string; workspaceId?: string }) {
-  const [status, setStatus] = useState<GitStatus | null>(null);
-  const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState<'commit' | 'push' | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const load = useCallback(async () => {
-    try {
-      setStatus(await gitApi.status(session, workspaceId));
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  }, [session, workspaceId]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  const act = async (action: 'commit' | 'push') => {
-    if (busy || !status?.repo || (action === 'commit' && !message.trim())) return;
-    setBusy(action);
-    try {
-      if (action === 'commit') {
-        await gitApi.commit(message.trim(), session, workspaceId);
-        setMessage('');
-      } else await gitApi.push(session, workspaceId);
-      await load();
-      toast.success(action === 'commit' ? '已提交' : '已推送');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(null);
-    }
-  };
-  const changes = [...(status?.staged ?? []), ...(status?.changes ?? [])];
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex items-center gap-2 px-3">
-        <GitBranch className="size-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate text-sm">{status?.repo ? status.branch || '(no branch)' : '非 Git 仓库'}</span>
-        {status?.repo && <Badge variant="secondary">{changes.length}</Badge>}
-        <Button variant="ghost" size="icon-sm" aria-label="刷新 Git 状态" onClick={() => void load()}>
-          <RefreshCw />
-        </Button>
-      </div>
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="flex flex-col gap-1 px-2">
-          {!status && !error && <Skeleton className="h-20" />}
-          {status?.repo && changes.length === 0 && (
-            <Empty>
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <Check />
-                </EmptyMedia>
-                <EmptyTitle>工作区干净</EmptyTitle>
-              </EmptyHeader>
-            </Empty>
-          )}
-          {changes.map((change) => (
-            <Button
-              key={change.path}
-              variant="ghost"
-              size="sm"
-              className="w-full justify-start"
-              title={change.path}
-              onClick={() => onOpen(change.path)}
-            >
-              <Badge variant={change.status === 'D' ? 'destructive' : 'outline'}>{change.status === '??' ? 'U' : change.status}</Badge>
-              <span className="truncate">{change.path}</span>
-            </Button>
-          ))}
-          {error && (
-            <Alert variant="destructive">
-              <AlertTitle>Git 操作失败</AlertTitle>
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-        </div>
-      </ScrollArea>
-      <form
-        className="flex flex-col gap-3 px-3 pb-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void act('commit');
-        }}
-      >
-        <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="commit-message">提交信息</FieldLabel>
-            <Input
-              id="commit-message"
-              placeholder={status?.repo ? '提交信息…' : '沙箱不是 Git 仓库'}
-              value={message}
-              onChange={(event) => setMessage(event.target.value)}
-              disabled={!status?.repo || busy !== null}
-            />
-          </Field>
-        </FieldGroup>
-        <p className="text-xs text-muted-foreground">Enter 提交全部变更（git add -A）</p>
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="flex-1"
-            disabled={!status?.repo || busy !== null || !status.ahead}
-            onClick={() => void act('push')}
-          >
-            {busy === 'push' ? <Spinner data-icon="inline-start" /> : <Upload data-icon="inline-start" />}推送
-            {status?.ahead ? ` ${status.ahead}` : ''}
-          </Button>
-          <Button size="sm" className="flex-1" disabled={!status?.repo || busy !== null || !message.trim()}>
-            {busy === 'commit' && <Spinner data-icon="inline-start" />}提交
-          </Button>
-        </div>
-      </form>
-    </div>
-  );
-}
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import FrameworkChangesPanel from './FrameworkChangesPanel';
+import FilesDrawer from './files/FilesDrawer';
+import FileViewer from './files/FileViewer';
 
 export default function FilesView({
   onFrameworkTask,
@@ -275,9 +51,12 @@ export default function FilesView({
   const [saving, setSaving] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [explorerOpen, setExplorerOpen] = useState(false);
-  const editRef = useRef<HTMLTextAreaElement>(null);
+  const [pendingLeave, setPendingLeave] = useState<{ action: () => void } | null>(null);
   const fileRequest = useRef(0);
-  const mobile = useIsMobile();
+  const { ref: rootRef, width } = useElementWidth<HTMLDivElement>();
+  const compact = width < 900;
+  const dirty = editing && preview !== null && draft !== preview.text;
+
   const loadWorkspaces = useCallback(async () => {
     try {
       const items = await workspacesApi.list();
@@ -302,24 +81,21 @@ export default function FilesView({
       setError(err instanceof Error ? err.message : String(err));
     }
   }, [sessionId, workspaceId]);
+
   useEffect(() => {
     void loadWorkspaces();
   }, [loadWorkspaces]);
   useEffect(() => {
-    if (current) {
-      fileRequest.current++;
-      setMaterial(undefined);
-      setPreview(null);
-      setEditing(false);
-      setSearch('');
-      setResults(null);
-      setRoots(null);
-      void loadRoot();
-    }
+    if (!current) return;
+    fileRequest.current++;
+    setMaterial(undefined);
+    setPreview(null);
+    setEditing(false);
+    setSearch('');
+    setResults(null);
+    setRoots(null);
+    void loadRoot();
   }, [current, loadRoot, sessionId]);
-  useEffect(() => {
-    if (editing) editRef.current?.focus();
-  }, [editing, fullscreen]);
   useEffect(() => {
     if (!search.trim()) {
       setResults(null);
@@ -341,10 +117,11 @@ export default function FilesView({
       clearTimeout(timer);
     };
   }, [search, sessionId, workspaceId]);
+
   const openFile = async (path: string) => {
     const requestId = ++fileRequest.current;
     try {
-      if (/\.(pdf|docx|xlsx|csv|pptx|bib)$/i.test(path)) {
+      if (isMaterialPath(path)) {
         const item = await materialApi.register(path, sessionId, workspaceId);
         if (fileRequest.current !== requestId) return;
         setMaterial(item);
@@ -386,6 +163,17 @@ export default function FilesView({
     setEditing(false);
     setFullscreen(false);
   };
+  const guardLeave = (action: () => void) => {
+    if (editing && preview && draft !== preview.text) {
+      setPendingLeave({ action });
+      return;
+    }
+    action();
+  };
+  const requestOpen = (path: string) => {
+    if (path === preview?.path) return;
+    guardLeave(() => void openFile(path));
+  };
   const handleSelectWorkspace = (workspace: WorkspaceInfo) => {
     if (sessionId || workspaceId) onSelectProject?.(workspace.id);
     else
@@ -393,6 +181,10 @@ export default function FilesView({
         .switchTo(workspace.path)
         .then(loadWorkspaces)
         .catch((err) => setError(String(err)));
+  };
+  const selectWorkspace = (workspace: WorkspaceInfo) => {
+    if (workspace.path === current) return;
+    guardLeave(() => handleSelectWorkspace(workspace));
   };
   const handleAddWorkspace = async (path: string) => {
     try {
@@ -404,257 +196,98 @@ export default function FilesView({
       setError(String(err));
     }
   };
+  const copyPath = () => {
+    const path = material?.path ?? preview?.path;
+    if (!path) return;
+    if (!navigator.clipboard) {
+      toast.error('当前环境不支持复制文件路径');
+      return;
+    }
+    navigator.clipboard
+      .writeText(path)
+      .then(() => toast.success('已复制文件路径'))
+      .catch((err) => toast.error(String(err)));
+  };
+  const openLocation = () => {
+    const path = material?.path ?? preview?.path;
+    if (path) void fileApi.open(path, sessionId, workspaceId).catch((err) => toast.error(String(err)));
+  };
+  const askFile = () => {
+    if (!preview || material) return;
+    void materialApi
+      .register(preview.path, sessionId, workspaceId)
+      .then((item) => onUseMaterial?.(item))
+      .catch((err) => toast.error(String(err)));
+  };
+
   const explorer = (
-    <div className="flex h-full min-h-0 flex-col gap-3">
-      <div className="px-4 pt-4">
-        <FilesWorkspaceMenu
-          current={current}
-          workspaces={workspaces}
-          open={wsOpen}
-          onOpenChange={setWsOpen}
-          onSelect={handleSelectWorkspace}
-          onAdd={handleAddWorkspace}
-        />
-        <p className="mt-2 truncate text-xs text-muted-foreground" title={current}>
-          {current}
-        </p>
-      </div>
-      <Tabs defaultValue="files" className="min-h-0 flex-1 gap-3">
-        <TabsList className="mx-4">
-          <TabsTrigger value="files">
-            <Folder />
-            文件
-          </TabsTrigger>
-          <TabsTrigger value="git">
-            <GitBranch />
-            Git
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="files" className="flex min-h-0 flex-1 flex-col gap-2">
-          <div className="flex items-center gap-1.5 px-4">
-            <Input aria-label="搜索文件" placeholder="搜索文件名…" value={search} onChange={(event) => setSearch(event.target.value)} />
-            <Button variant="ghost" size="icon-sm" aria-label="刷新文件树" onClick={() => void loadRoot()}>
-              <RefreshCw />
-            </Button>
-          </div>
-          <ScrollArea className="min-h-0 flex-1">
-            <div className="px-2.5 pb-4">
-              {search.trim() ? (
-                results === null ? (
-                  <Skeleton className="h-20" />
-                ) : results.length ? (
-                  results.map((result) => (
-                    <Button
-                      key={result.path}
-                      variant="ghost"
-                      size="sm"
-                      className="w-full justify-start"
-                      title={result.path}
-                      onClick={() => void openFile(result.path)}
-                    >
-                      <FileText data-icon="inline-start" />
-                      <span className="truncate">{result.path}</span>
-                    </Button>
-                  ))
-                ) : (
-                  <Empty>
-                    <EmptyHeader>
-                      <EmptyTitle>无匹配文件</EmptyTitle>
-                    </EmptyHeader>
-                  </Empty>
-                )
-              ) : roots === null ? (
-                <Skeleton className="h-28" />
-              ) : roots.length ? (
-                roots.map((entry) => (
-                  <TreeNode
-                    key={`${current}-${entry.name}`}
-                    entry={entry}
-                    path="."
-                    depth={0}
-                    selected={preview?.path ?? ''}
-                    session={sessionId}
-                    workspaceId={workspaceId}
-                    onOpen={(path) => void openFile(path)}
-                  />
-                ))
-              ) : (
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyTitle>空目录</EmptyTitle>
-                  </EmptyHeader>
-                </Empty>
-              )}
-            </div>
-          </ScrollArea>
-        </TabsContent>
-        <TabsContent value="git" className="flex min-h-0 flex-1">
-          <GitPanel
-            key={`${current}-${sessionId ?? ''}-${workspaceId ?? ''}`}
-            session={sessionId}
-            workspaceId={workspaceId}
-            onOpen={(path) => void openFile(path)}
-          />
-        </TabsContent>
-      </Tabs>
-    </div>
+    <FilesDrawer
+      current={current}
+      roots={roots}
+      workspaces={workspaces}
+      wsOpen={wsOpen}
+      search={search}
+      results={results}
+      selected={preview?.path ?? ''}
+      sessionId={sessionId}
+      workspaceId={workspaceId}
+      onWsOpenChange={setWsOpen}
+      onSelectWorkspace={selectWorkspace}
+      onAddWorkspace={handleAddWorkspace}
+      onSearchChange={setSearch}
+      onRefresh={() => void loadRoot()}
+      onOpen={requestOpen}
+      frameworkSlot={<FrameworkChangesPanel onTask={onFrameworkTask} />}
+    />
   );
   const viewer = (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex min-h-12 flex-wrap items-center gap-2 border-b px-4 py-2">
-        {mobile && (
-          <Sheet open={explorerOpen} onOpenChange={setExplorerOpen}>
-            <SheetTrigger asChild>
-              <Button variant="outline" size="icon-sm" aria-label="打开文件目录">
-                <Folder />
-              </Button>
-            </SheetTrigger>
-            <SheetContent side="left" className="w-80">
-              <SheetHeader>
-                <SheetTitle>文件与 Git</SheetTitle>
-                <SheetDescription>工作区文件与版本控制</SheetDescription>
-              </SheetHeader>
-              {explorer}
-            </SheetContent>
-          </Sheet>
-        )}
-        <Attachment size="xs" className="min-w-0 flex-1">
-          <AttachmentMedia>
-            <FileText />
-          </AttachmentMedia>
-          <AttachmentContent>
-            <AttachmentTitle title={preview?.path}>{preview?.path.split('/').pop() ?? '文件预览'}</AttachmentTitle>
-            <AttachmentDescription title={preview?.path}>{preview?.path ?? '从左侧文件树选择文件'}</AttachmentDescription>
-          </AttachmentContent>
-        </Attachment>
-        {preview && (
-          <>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="在资源管理器中打开"
-              onClick={() => {
-                void fileApi.open(preview.path, sessionId, workspaceId).catch((err) => toast.error(String(err)));
-              }}
-            >
-              <FolderOpen />
-            </Button>
-            <Button variant="ghost" size="icon-sm" aria-label={fullscreen ? '退出全屏' : '全屏'} onClick={() => setFullscreen(!fullscreen)}>
-              <Maximize2 />
-            </Button>
-            <Button variant="ghost" size="icon-sm" aria-label="关闭文件" onClick={closeFile}>
-              <X />
-            </Button>
-            {!material && !editing && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  void materialApi
-                    .register(preview.path, sessionId, workspaceId)
-                    .then((item) => onUseMaterial?.(item))
-                    .catch((error) => toast.error(String(error)))
-                }
-              >
-                用此文件提问
-              </Button>
-            )}
-            {material ? null : editing ? (
-              <>
-                <Button size="sm" disabled={saving || draft === preview.text} onClick={() => void save()}>
-                  {saving && <Spinner data-icon="inline-start" />}保存
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => setEditing(false)}>
-                  取消
-                </Button>
-              </>
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setDraft(preview.text);
-                  setEditing(true);
-                }}
-              >
-                编辑
-              </Button>
-            )}
-          </>
-        )}
-      </div>
-      {material ? (
-        <Suspense fallback={<Spinner />}>
-          <MaterialViewer key={material.id} material={material} onUse={onUseMaterial} />
-        </Suspense>
-      ) : preview ? (
-        editing ? (
-          <Textarea
-            ref={editRef}
-            aria-label={`编辑 ${preview.path}`}
-            className="m-4 min-h-0 w-auto flex-1 resize-none font-mono"
-            value={draft}
-            spellCheck={false}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if ((event.ctrlKey || event.metaKey) && event.key === 's') {
-                event.preventDefault();
-                void save();
-              }
-            }}
-          />
-        ) : (
-          <CodeBlock className="m-4 min-h-0 flex-1">
-            <CodeBlockHeader>
-              <CodeBlockTitle>{preview.path.split('/').pop()}</CodeBlockTitle>
-              <CodeBlockActions>
-                <CodeBlockCopyButton value={preview.text} />
-              </CodeBlockActions>
-            </CodeBlockHeader>
-            <CodeBlockContent lineNumbers className="min-h-0 flex-1">
-              {preview.text}
-            </CodeBlockContent>
-          </CodeBlock>
-        )
-      ) : (
-        <Empty className="m-4 flex-1 rounded-2xl bg-card/40">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <FileText />
-            </EmptyMedia>
-            <EmptyTitle>选择文件查看内容</EmptyTitle>
-            <EmptyDescription>{mobile ? '打开文件目录，选择文件进行预览或编辑。' : '在左侧文件树中点击任意文件。'}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      )}
-      <div className="flex flex-wrap items-center gap-3 border-t px-4 py-2 text-xs text-muted-foreground">
-        <span>{material ? '文件版本已记录' : 'UTF-8'}</span>
-        {preview && !material && (
-          <>
-            <span>{preview.path.split('.').pop()?.toUpperCase()}</span>
-            <span>{(editing ? draft : preview.text).split('\n').length} 行</span>
-            {editing && draft !== preview.text && <Badge variant="secondary">未保存</Badge>}
-          </>
-        )}
-      </div>
-    </div>
+    <FileViewer
+      compact={fullscreen ? false : compact}
+      fullscreen={fullscreen}
+      material={material ?? null}
+      preview={preview}
+      editing={editing}
+      draft={draft}
+      dirty={dirty}
+      saving={saving}
+      onOpenExplorer={() => setExplorerOpen(true)}
+      onOpenLocation={openLocation}
+      onToggleFullscreen={() => setFullscreen(!fullscreen)}
+      onCopyPath={copyPath}
+      onClose={() => guardLeave(closeFile)}
+      onAsk={askFile}
+      onStartEdit={() => {
+        if (!preview) return;
+        setDraft(preview.text);
+        setEditing(true);
+      }}
+      onCancelEdit={() => setEditing(false)}
+      onSave={() => void save()}
+      onDraftChange={setDraft}
+      onUseMaterial={onUseMaterial}
+    />
   );
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 justify-end px-4 py-2">
-        <FrameworkChangesPanel onTask={onFrameworkTask} />
-      </div>
+    <div ref={rootRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {error && (
-        <Alert variant="destructive" className="mx-4 mt-4 w-auto">
+        <Alert variant="destructive" className="mx-3 mt-3 w-auto shrink-0">
           <AlertTitle>文件操作失败</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      <div className="flex min-h-0 flex-1">
-        {!mobile && <aside className="w-64 shrink-0 border-r border-border bg-card/40">{explorer}</aside>}
+      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+        {!compact && (
+          <aside className="w-[272px] shrink-0 border-r border-border/70 bg-card/45" data-testid="files-drawer">
+            {explorer}
+          </aside>
+        )}
         {fullscreen ? (
           <Dialog open onOpenChange={setFullscreen}>
-            <DialogContent className="flex h-[90dvh] max-w-[94vw] flex-col sm:max-w-[94vw]" showCloseButton={false}>
+            <DialogContent
+              className="flex h-[90dvh] max-h-[90dvh] w-[94vw] max-w-[94vw] flex-col gap-0 overflow-hidden rounded-2xl border-border/70 bg-background p-0 sm:max-w-[94vw]"
+              showCloseButton={false}
+            >
               <DialogHeader className="sr-only">
                 <DialogTitle>{preview?.path ?? '文件预览'}</DialogTitle>
                 <DialogDescription>文件预览与编辑</DialogDescription>
@@ -666,6 +299,44 @@ export default function FilesView({
           viewer
         )}
       </div>
+      {compact && (
+        <Sheet open={explorerOpen} onOpenChange={setExplorerOpen}>
+          <SheetContent side="left" className="w-[min(20rem,88vw)] gap-0 p-0 sm:max-w-[20rem]">
+            <SheetHeader className="border-b border-border/60 px-4 py-3 pr-10 text-left">
+              <SheetTitle className="text-sm font-medium">目录抽屉</SheetTitle>
+              <SheetDescription className="sr-only">切换工作区、浏览文件与版本状态</SheetDescription>
+            </SheetHeader>
+            <div className="flex min-h-0 flex-1 flex-col">{explorer}</div>
+          </SheetContent>
+        </Sheet>
+      )}
+      <AlertDialog
+        open={pendingLeave !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingLeave(null);
+        }}
+      >
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>放弃未保存的修改？</AlertDialogTitle>
+            <AlertDialogDescription>
+              {preview?.path ? `「${preview.path}」还有改动没有保存。` : '当前文件还有改动没有保存。'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>继续编辑</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const action = pendingLeave?.action;
+                setPendingLeave(null);
+                action?.();
+              }}
+            >
+              放弃修改
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

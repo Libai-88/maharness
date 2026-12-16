@@ -141,10 +141,17 @@ function WorkspacePopover({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
-        <Button variant="outline" className="w-full justify-between" aria-label={`切换工作区，${currentLabel}`} title={current}>
-          <FolderOpen data-icon="inline-start" />
-          <span className="truncate">{currentLabel}</span>
-          <ChevronsUpDown data-icon="inline-end" />
+        <Button
+          variant="outline"
+          className="h-auto w-full justify-start gap-2 rounded-xl border-border/70 bg-card px-3 py-2.5 text-left shadow-[var(--shadow-2xs)] hover:bg-card/85"
+          aria-label={`切换工作区，${currentLabel}`}
+          title={current}
+        >
+          <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-muted/60 text-foreground/75">
+            <FolderOpen className="size-3.5" />
+          </span>
+          <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">{currentLabel}</span>
+          <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
         </Button>
       </PopoverTrigger>
       <WorkspacePopoverContent
