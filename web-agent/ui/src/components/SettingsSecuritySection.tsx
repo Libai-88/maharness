@@ -18,7 +18,9 @@ function SecurityBinding({ posture }: { posture: SecurityPosture }) {
         <FieldTitle>监听地址</FieldTitle>
         <FieldDescription>服务地址及 Host/Origin 访问校验。</FieldDescription>
       </FieldContent>
-      <Badge variant="outline">{posture.bind}</Badge>
+      <Badge variant="outline" className="settings-mono-badge">
+        {posture.bind}
+      </Badge>
     </Field>
   );
 }
@@ -196,9 +198,13 @@ export default function SettingsSecuritySection() {
   }, [load]);
 
   return (
-    <Card>
+    <Card className="settings-card settings-security-card">
       <CardHeader>
-        <CardTitle>安全</CardTitle>
+        <p className="settings-form-kicker">安全姿态</p>
+        <CardTitle className="flex items-center gap-2">
+          <span className="settings-state-dot" data-on={!!posture && !err} aria-hidden="true" />
+          安全
+        </CardTitle>
         <CardDescription>凭据、审批与密钥状态。</CardDescription>
       </CardHeader>
       <CardContent>

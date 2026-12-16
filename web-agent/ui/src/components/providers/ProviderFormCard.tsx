@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from 'react';
+import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useState } from 'react';
 import { Check, ChevronsUpDown } from 'lucide-react';
 import type { ProviderForm, ProviderInfo, PulledModel } from '../../types';
@@ -21,7 +21,7 @@ type FormProps = {
 
 function ProviderPresetButtons({ form, setForm }: FormProps) {
   return (
-    <div className="mb-4 flex flex-wrap gap-2">
+    <div className="provider-presets mb-1 flex flex-wrap gap-2">
       {PROVIDER_PRESETS.map((preset) => (
         <Button
           key={preset.label}
@@ -34,6 +34,20 @@ function ProviderPresetButtons({ form, setForm }: FormProps) {
         </Button>
       ))}
     </div>
+  );
+}
+
+function ProviderFormSection({ index, title, children }: { index: string; title: string; children: ReactNode }) {
+  return (
+    <section className="settings-form-section">
+      <header className="settings-form-section-head">
+        <span className="settings-form-index" aria-hidden="true">
+          {index}
+        </span>
+        <span className="settings-form-section-title">{title}</span>
+      </header>
+      {children}
+    </section>
   );
 }
 
@@ -137,7 +151,7 @@ function ProviderModelPicker({
       <PopoverTrigger asChild>
         <Button
           variant="outline"
-          className="mt-4 w-full justify-between"
+          className="provider-model-picker mt-4 w-full justify-between"
           role="combobox"
           aria-label={`选择已拉取的模型（${models.length}）`}
           aria-expanded={open}
@@ -190,7 +204,7 @@ function ProviderFormFooter({
   onCancel: () => void;
 }) {
   return (
-    <CardFooter className="flex-wrap gap-2">
+    <CardFooter className="provider-form-footer flex-wrap gap-2">
       <Button onClick={onSave} disabled={busy !== null}>
         {busy === 'save' && <Spinner data-icon="inline-start" />}保存
       </Button>
@@ -216,6 +230,20 @@ function applyPickedModel(form: ProviderForm, setForm: Dispatch<SetStateAction<P
   });
 }
 
+interface ProviderFormCardProps {
+  creating: boolean;
+  editing: ProviderInfo | null;
+  form: ProviderForm;
+  setForm: Dispatch<SetStateAction<ProviderForm>>;
+  busy: ProviderBusy;
+  msg: ProviderNotice | null;
+  models: PulledModel[];
+  onSave: () => void;
+  onTest: () => void;
+  onPullModels: () => void;
+  onCancel: () => void;
+}
+
 export function ProviderFormCard({
   creating,
   editing,
@@ -228,34 +256,29 @@ export function ProviderFormCard({
   onTest,
   onPullModels,
   onCancel,
-}: {
-  creating: boolean;
-  editing: ProviderInfo | null;
-  form: ProviderForm;
-  setForm: Dispatch<SetStateAction<ProviderForm>>;
-  busy: ProviderBusy;
-  msg: ProviderNotice | null;
-  models: PulledModel[];
-  onSave: () => void;
-  onTest: () => void;
-  onPullModels: () => void;
-  onCancel: () => void;
-}) {
+}: ProviderFormCardProps) {
   // 本地网关（Ollama 等）无需 API Key——校验与占位提示随协议切换
   const isLocal = (form.protocol ?? 'openai') === 'ollama';
 
   return (
-    <Card>
+    <Card className="settings-card provider-form-card">
       <CardHeader>
+        <p className="settings-form-kicker">Provider 配置单</p>
         <CardTitle>{creating ? '新增 Provider' : `编辑 · ${editing?.label ?? ''}`}</CardTitle>
         <CardDescription>保存后即可在对话中切换模型。</CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="flex flex-col gap-5">
         {creating && <ProviderPresetButtons form={form} setForm={setForm} />}
-        <FieldGroup className="grid grid-cols-1 md:grid-cols-2">
-          <ProviderBasicsFields form={form} setForm={setForm} editing={editing} isLocal={isLocal} />
-          <ProviderModelFields form={form} setForm={setForm} />
-        </FieldGroup>
+        <ProviderFormSection index="01" title="身份与连接">
+          <FieldGroup className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <ProviderBasicsFields form={form} setForm={setForm} editing={editing} isLocal={isLocal} />
+          </FieldGroup>
+        </ProviderFormSection>
+        <ProviderFormSection index="02" title="模型与计费">
+          <FieldGroup className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <ProviderModelFields form={form} setForm={setForm} />
+          </FieldGroup>
+        </ProviderFormSection>
         {msg && !msg.ok && (
           <p className="mt-4 text-sm text-muted-foreground">
             检查 Base URL 与 API Key，再点击“测试连接”。失败时可用“拉取模型列表”确认服务端返回的模型 ID。凭据只保存在本机配置中。

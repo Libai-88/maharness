@@ -41,7 +41,7 @@ function HarnessProfileCard() {
     toast.success(`新任务将使用${MODE_LABEL[next]}模式`);
   };
   return (
-    <Card>
+    <Card className="settings-card settings-mode-card">
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
           Agent 模式
@@ -97,7 +97,7 @@ const statusLabels: Record<string, string> = {
 
 function ReviewBudgetGrid() {
   return (
-    <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+    <div className="settings-review-budget grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
       <div>
         <p className="text-xs text-muted-foreground">Rubric</p>
         <p className="mt-1 font-medium">ai-user-review-v1</p>
@@ -136,7 +136,7 @@ export default function ExperienceSettings({ onOpenRuns }: { onOpenRuns?: () => 
   return (
     <>
       <HarnessProfileCard />
-      <Card>
+      <Card className="settings-card settings-review-card">
         <CardHeader>
           <CardTitle>AI 用户复盘</CardTitle>
           <CardDescription>查看固定评分口径、Token 上限与最近复盘。复盘只由人类在运行诊断或工作台主动触发。</CardDescription>
@@ -154,7 +154,7 @@ export default function ExperienceSettings({ onOpenRuns }: { onOpenRuns?: () => 
           {reviews.length > 0 && (
             <div className="flex flex-col gap-2">
               {reviews.slice(0, 5).map((review) => (
-                <div key={review.id} className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm">
+                <div key={review.id} className="settings-review-row flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm">
                   <Bot className="size-4 text-muted-foreground" />
                   <span className="min-w-0 flex-1 truncate">
                     {review.originalProviderId} / {review.originalModel} · {review.path === 'fast' ? '快速' : '聚焦'}

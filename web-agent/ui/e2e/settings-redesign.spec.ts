@@ -1,0 +1,475 @@
+import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+const TABS = ['通用', '模型与 Provider', '上下文管理', '备用线路', '人设与提示词', '用户规则', '技能系统', '高级'];
+
+const provider = {
+  id: 'design',
+  label: '设计模型',
+  baseUrl: 'https://example.test/v1',
+  model: 'design-model',
+  protocol: 'openai',
+  priceIn: 0,
+  priceOut: 0,
+  enabled: true,
+  hasKey: true,
+  apiKeyMasked: 'sk-***',
+  toolCheck: { status: 'unknown' },
+  createdAt: 1,
+  updatedAt: 8,
+};
+const backupProvider = {
+  ...provider,
+  id: 'backup',
+  label: '备用模型',
+  baseUrl: 'https://backup.example.test/v1',
+  model: 'backup-model',
+  priceIn: 0.2,
+  priceOut: 0.8,
+  updatedAt: 9,
+};
+const initialConfig = {
+  revision: 'config-1',
+  context: { maxTokens: 60000 },
+  cache: { l1Threshold: 0.58, l2TtlMin: 30 },
+  agent: { fallbackProviders: [], maxTurns: 30 },
+  provider: {},
+  taskTypes: ['默认', '代码'],
+  routingTargets: [{ value: 'design@design-model', label: '设计模型', vision: true, contextWindow: 64000 }],
+};
+const stats = {
+  overview: { sessions: 2, messages: 18, tokensIn: 2000, tokensOut: 500, cost: 0.02, truncations: 1 },
+  process: { steps: 10, llmCalls: 5, toolCalls: 5, cost: 0.02 },
+  context: {
+    maxTokens: 60000,
+    quality: { injections: 4, compactions: 1, truncations: 1, modelRoutes: 1, reasoningHints: 0, toolDefinitions: 20, toolDefBytes: 7000 },
+  },
+  cache: {
+    l1Enabled: true,
+    l1Threshold: 0.58,
+    l2TtlMin: 30,
+    l1: { hits: 2, misses: 8, rate: 20 },
+    l2: { hits: 4, misses: 6, rate: 40 },
+    l3: { hits: 1, tokens: 300, realHits: 0, realTokens: 0, realMissTokens: 0, realRate: 0 },
+    overall: { served: 6, rate: 30 },
+    savedCost: 0.01,
+  },
+};
+
+async function setup(page: Page) {
+  let sessions = ['设计检查', '历史会话'].map((title, index) => ({
+    id: `design-${index}`,
+    title,
+    mode: 'normal',
+    provider: 'design',
+    model: 'design-model',
+    pinned: 0,
+    archived: 0,
+    updatedAt: Date.now(),
+    createdAt: Date.now(),
+  }));
+  const models = [
+    { id: 'design@design-model', provider: 'design', model: 'design-model', label: '设计模型' },
+    { id: 'backup@backup-model', provider: 'backup', model: 'backup-model', label: '备用模型' },
+  ];
+  let config = structuredClone(initialConfig);
+  let permission = {
+    workspace: 'D:/workspace',
+    profile: 'standard',
+    revision: 0,
+    pluginDevelopment: { enabled: false, permissions: ['workspace.read', 'workspace.write'], dependencies: [] as string[] },
+    allowedPluginDependencies: [] as string[],
+  };
+  const mutations: { path: string; method: string; body: Record<string, unknown> }[] = [];
+  await page.route('**/api/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const method = request.method();
+    const body = method === 'GET' ? {} : (request.postDataJSON() ?? {});
+    if (method !== 'GET') mutations.push({ path, method, body });
+    let data: unknown = {};
+    if (path === '/api/events') return route.fulfill({ contentType: 'text/event-stream', body: '' });
+    if (path === '/api/commands/list')
+      data = {
+        commands: [
+          { name: 'help', usage: '', description: '列出全部可用命令', source: 'builtin' },
+          { name: 'model', usage: '<名称>', description: '切换模型', source: 'builtin' },
+        ],
+      };
+    else if (path === '/api/sessions') data = sessions;
+    else if (/\/api\/sessions\/design-\d$/.test(path) && method === 'PATCH') {
+      sessions = sessions.map((session) => (session.id === path.split('/').pop() ? { ...session, ...body } : session));
+      data = sessions.find((session) => session.id === path.split('/').pop());
+    } else if (/\/messages$/.test(path)) data = [];
+    else if (/\/checkpoint$/.test(path)) data = { exists: false };
+    else if (path === '/api/models') data = models;
+    else if (path === '/api/providers/models')
+      data = {
+        models: [{ id: 'vision-model', vision: true, tools: true, reasoning: false, contextWindow: 128000, priceIn: 0.2, priceOut: 0.8 }],
+      };
+    else if (path === '/api/providers/test') data = { ok: true, latencyMs: 28 };
+    else if (path === '/api/providers/design/tool-check') data = { status: 'confirmed', checkedAt: Date.now() };
+    else if (path === '/api/providers') data = method === 'GET' ? [provider, backupProvider] : { ...provider, ...body };
+    else if (path === '/api/providers/design' || path === '/api/providers/backup') data = { ...provider, ...body };
+    else if (path === '/api/items') data = { items: [], projects: [] };
+    else if (path === '/api/workbench/summary')
+      data = {
+        schemaVersion: 1,
+        today: new Date().toISOString().slice(0, 10),
+        todayItems: [],
+        overdue: [],
+        upcoming: [],
+        unscheduled: [],
+        pendingAutomations: [],
+        automations: [],
+        recentRuns: [],
+        artifacts: [],
+        projects: [],
+        notes: [],
+        metrics: {
+          schemaVersion: 1,
+          firstTaskSuccessRate: null,
+          takeoverRate: null,
+          recoveredAfterFailureRate: null,
+          automaticRecoveryRate: null,
+          invalidToolCalls: 0,
+          duplicateToolCalls: 0,
+          capabilitySelectionFailures: 0,
+          durationMs: 0,
+          modelCalls: 0,
+          costUsd: 0,
+        },
+      };
+    else if (path === '/api/automations') data = { automations: [], occurrences: [] };
+    else if (path === '/api/v2/runs') data = [];
+    else if (path === '/api/v2/workspace/plugin-development' && method === 'PUT') {
+      permission = {
+        ...permission,
+        revision: permission.revision + 1,
+        pluginDevelopment: {
+          enabled: Boolean(body.enabled),
+          permissions: (body.permissions as string[]) ?? [],
+          dependencies: (body.dependencies as string[]) ?? [],
+        },
+      };
+      data = permission;
+    } else if (path === '/api/v2/workspace/permissions') {
+      if (method === 'PUT') {
+        permission = { ...permission, profile: String(body.profile), revision: permission.revision + 1 };
+      }
+      data = permission;
+    } else if (path === '/api/config') {
+      if (method === 'PATCH') {
+        config = {
+          ...config,
+          ...body,
+          context: { ...config.context, ...(body.context as object) },
+          cache: { ...config.cache, ...(body.cache as object) },
+          agent: { ...config.agent, ...(body.agent as object) },
+        };
+        data = { ok: true, revision: 'config-2' };
+      } else data = config;
+    } else if (path === '/api/stats') data = stats;
+    else if (path === '/api/plugins')
+      data = [
+        {
+          id: 'design-plugin',
+          name: '示例插件',
+          version: '1.0.0',
+          state: 'started',
+          description: '检查插件交互与布局',
+          caps: ['tool'],
+          watched: true,
+        },
+      ];
+    else if (path === '/api/plugins/diagnostics') data = [];
+    else if (path === '/api/nav') data = { items: [] };
+    else if (path === '/api/trace/stats') data = { trace: {}, cache: {}, l1Enabled: true };
+    else if (path === '/api/materials/capabilities')
+      data = {
+        document: true,
+        search: false,
+        ocr: {
+          image: false,
+          pdf: false,
+          config: { command: '', args: ['{file}', 'stdout'], pdfCommand: '', pdfArgs: ['-png', '-r', '150', '{input}', '{outDir}/page'] },
+        },
+      };
+    else if (path === '/api/document/ocr' && method === 'PUT') data = { ok: true };
+    else if (path === '/api/personas')
+      data = [
+        { id: 'design-persona', name: '代码助手', enabled: true, content: '准确、简洁地解释代码。' },
+        { id: 'writing-persona', name: '写作助手', enabled: false, content: '把复杂概念讲得平实。' },
+      ];
+    else if (path === '/api/security')
+      data = {
+        bind: '127.0.0.1:3000',
+        mutationAuthRequired: true,
+        mutationTokenHeader: 'x-maharness-token',
+        approvalTokenRequired: true,
+        masterKey: { state: 'ready', available: true },
+        credentials: { broken: [] },
+        policy: {},
+      };
+    else if (path === '/api/skills')
+      data = { installed: [{ name: 'design-skill', description: '界面设计指南', source: 'user' }], market: [] };
+    else if (path === '/api/skills/user/design-skill/read') data = { content: '# Design\n\n组件规范' };
+    else if (path === '/api/skills/lock') data = { skills: [] };
+    else if (path === '/api/rules')
+      data = {
+        globalFiles: [{ name: 'global.md', content: '全局规则正文' }],
+        projectFiles: [{ name: 'AGENTS.md', content: '项目规则正文' }],
+        policy: [],
+        errors: [],
+        promptChars: 12,
+        policyRevisions: { global: 'global-1', project: 'project-1' },
+        ruleFileRevisions: {
+          global: { 'global.md': 'global-file-1', 'new-rule.md': 'missing' },
+          project: { 'AGENTS.md': 'project-file-1' },
+        },
+      };
+    else if (path === '/api/workspaces') data = [{ id: 'workspace', path: 'D:/workspace', current: true }];
+    else if (path === '/api/files/tree') data = { entries: [{ name: 'README.md', type: 'file', size: 40 }] };
+    else if (path === '/api/git/status') data = { repo: true, branch: 'main', ahead: 0, staged: [], changes: [] };
+    else if (/\/config$/.test(path)) data = { config: {} };
+    else if (/\/panel$/.test(path)) data = { title: '扩展信息', html: '<p>插件配置完整</p>' };
+    return route.fulfill({ json: data });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('textbox', { name: '消息', exact: true })).toBeVisible();
+  return mutations;
+}
+
+async function goTab(page: Page, tab: string) {
+  const trigger = page.getByRole('tab', { name: tab, exact: true });
+  await trigger.scrollIntoViewIfNeeded();
+  await trigger.click();
+}
+
+async function openSettings(page: Page, tab?: string) {
+  if (await page.getByRole('button', { name: '设置', exact: true }).isVisible()) {
+    await page.getByRole('button', { name: '设置', exact: true }).click();
+  } else {
+    await page.getByRole('button', { name: 'Toggle Sidebar' }).click();
+    await page.getByRole('button', { name: '设置', exact: true }).click();
+  }
+  await expect(page.getByRole('tab', { name: '通用', exact: true })).toBeVisible();
+  if (tab) await goTab(page, tab);
+}
+
+async function checkAccessibility(page: Page) {
+  await expect
+    .poll(() =>
+      page
+        .locator('[data-sonner-toast][data-removed="false"]')
+        .evaluateAll((elements) => elements.every((element) => getComputedStyle(element).opacity === '1')),
+    )
+    .toBe(true);
+  await page.addScriptTag({ content: axeSource });
+  const violations = await page.evaluate(async () => {
+    const result = await (
+      window as unknown as {
+        axe: { run(): Promise<{ violations: { id: string; impact: string; nodes: { target: string[]; failureSummary: string }[] }[] }> };
+      }
+    ).axe.run();
+    return result.violations
+      .filter((item) => item.impact === 'serious' || item.impact === 'critical')
+      .map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, failureSummary }) => ({ target, failureSummary })) }));
+  });
+  expect(violations).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+}
+
+test('设置页工作间 1440 明暗视觉、索引切换与总览', async ({ page }, testInfo) => {
+  await setup(page);
+  await openSettings(page);
+  await expect(page.getByRole('navigation', { name: '设置分类' })).toBeVisible();
+  await expect(page.locator('.settings-nav-group')).toHaveText(['基础', '个性', '系统']);
+  await expect(page.getByRole('tab', { name: '通用', exact: true })).toHaveAttribute('data-state', 'active');
+  await expect(page.getByTestId('getting-started')).toBeVisible();
+  await expect(page.locator('.settings-onboarding-rail li')).toHaveCount(4);
+  await expect(page.getByText('1 · 配置模型', { exact: true })).toBeVisible();
+  await expect(page.locator('.settings-capability-tile')).toHaveText([
+    '文档：可用',
+    '联网搜索：未启用',
+    '图片 OCR：未配置',
+    '扫描 PDF：未配置',
+  ]);
+  await expect(page.locator('.settings-brand-dot')).toHaveCount(3);
+  await expect(page.getByRole('radio', { name: '苔绿', exact: true })).toBeVisible();
+  await checkAccessibility(page);
+  await page.screenshot({ path: testInfo.outputPath('settings-1440-light.png') });
+  for (const [index, name] of TABS.entries()) {
+    await goTab(page, name);
+    await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('data-state', 'active');
+    await expect(page.getByRole('tabpanel')).toBeVisible();
+    if (index > 0) {
+      await page.locator('.settings-scroll [data-slot="scroll-area-viewport"]').evaluate((element) => element.scrollTo({ top: 0 }));
+      await page.screenshot({ path: testInfo.outputPath(`settings-tab-${index}.png`) });
+    }
+  }
+  await goTab(page, '通用');
+  await page.getByRole('switch', { name: '切换深色主题' }).check();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect
+    .poll(() =>
+      page
+        .locator('.settings-onboarding-foot button')
+        .last()
+        .evaluate((el) => getComputedStyle(el).backgroundColor),
+    )
+    .toBe('rgb(236, 236, 232)');
+  await checkAccessibility(page);
+  await page.locator('.settings-scroll [data-slot="scroll-area-viewport"]').evaluate((element) => element.scrollTo({ top: 0 }));
+  await page.screenshot({ path: testInfo.outputPath('settings-1440-dark.png') });
+  for (const name of TABS.slice(1)) {
+    await goTab(page, name);
+    await checkAccessibility(page);
+  }
+});
+
+test('通用页启用清单与色点、Provider 线路卡与配置单', async ({ page }, testInfo) => {
+  await setup(page);
+  await openSettings(page);
+  await page.getByRole('button', { name: '下一步' }).click();
+  await expect(page.locator('.settings-onboarding-rail li').nth(1)).toHaveAttribute('aria-current', 'step');
+  await expect(page.getByRole('button', { name: '上一步' })).toBeVisible();
+  await page.getByRole('radio', { name: '墨灰', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-brand', 'ink');
+  await page.getByRole('radio', { name: '苔绿', exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-brand', 'moss');
+
+  await goTab(page, '模型与 Provider');
+  const cards = page.locator('.provider-card');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toHaveAttribute('data-state', 'ready');
+  await expect(cards.first().locator('.provider-param')).toHaveCount(4);
+  await expect(cards.first()).toContainText('API Key');
+  await expect(cards.first()).toContainText('输入价格 / 1M tokens');
+  await expect(cards.first()).toContainText('默认模型工具能力：未验证');
+  await cards.first().getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(page.locator('.provider-form-card')).toBeVisible();
+  await page.locator('.settings-scroll [data-slot="scroll-area-viewport"]').evaluate((element) => element.scrollTo({ top: 0 }));
+  await page.screenshot({ path: testInfo.outputPath('provider-form-1440.png') });
+  await expect(page.locator('.settings-form-section')).toHaveCount(2);
+  await expect(page.locator('.settings-form-section-title')).toHaveText(['身份与连接', '模型与计费']);
+  await expect(page.getByLabel('Provider 名称')).toHaveValue('设计模型');
+  await expect(page.getByLabel('输入价格（USD / 1M tokens）')).toBeVisible();
+  await page.getByRole('button', { name: '取消', exact: true }).click();
+  await page.getByRole('button', { name: '新增 Provider', exact: true }).first().click();
+  await expect(page.locator('.provider-presets')).toBeVisible();
+  await page.getByRole('button', { name: 'DeepSeek', exact: true }).click();
+  await expect(page.getByLabel('Provider 名称')).toHaveValue('DeepSeek');
+  await page.getByRole('button', { name: '取消', exact: true }).click();
+});
+
+test('上下文容量尺与三层缓存显示真实统计', async ({ page }) => {
+  await setup(page);
+  await openSettings(page, '上下文管理');
+  await expect(page.locator('.settings-capacity-cell')).toHaveText([
+    /60,000\s*tokens · 输入容量/,
+    /30\s*轮 · 单次任务/,
+    /1\s*次 · 累计截断/,
+  ]);
+  await expect(page.getByLabel('context.maxTokens', { exact: true })).toHaveValue('60000');
+  await expect(page.getByLabel('agent.maxTurns', { exact: true })).toHaveValue('30');
+  await expect(page.locator('.settings-cache-row')).toHaveCount(3);
+  await expect(page.locator('.settings-cache-rate')).toHaveText(['命中率 20%', '命中率 40%', '命中率 —']);
+  await expect(page.locator('.settings-cache-row').first()).toContainText('可用');
+  await expect(page.locator('.settings-cache-row').last()).toContainText('自动');
+  await expect(page.getByText(/cache\.semanticAnswers 控制是否参与对话（默认关闭，本页不提供开关）/)).toBeVisible();
+  await expect(page.getByLabel('L2 · 工具结果 TTL', { exact: true })).toHaveValue('30');
+});
+
+test('备用线路接替链按开启顺序渲染并持久化', async ({ page }) => {
+  const mutations = await setup(page);
+  await openSettings(page, '备用线路');
+  const chain = page.locator('.settings-routing-chain');
+  await expect(chain).toContainText('尚未启用备用线路');
+  await page.getByRole('switch', { name: '设计模型', exact: true }).click();
+  await expect(chain).toContainText('备用 01');
+  await expect(chain).toContainText('设计模型');
+  await expect(page.locator('.settings-route-row[data-on="true"]')).toContainText('备用顺序 1');
+  await page.getByRole('switch', { name: '备用模型', exact: true }).click();
+  await expect(chain).toContainText('备用 02');
+  await expect(chain).toContainText('备用模型');
+  await expect(page.locator('.settings-route-row[data-on="true"]')).toHaveCount(2);
+  await expect
+    .poll(() => mutations.filter((item) => item.path === '/api/config').at(-1)?.body.agent)
+    .toEqual({ fallbackProviders: ['design', 'backup'] });
+});
+
+test('人设签计数、编辑弹窗字数与规则稿纸', async ({ page }) => {
+  await setup(page);
+  await openSettings(page, '人设与提示词');
+  await expect(page.getByText('共 2 条 · 1 条启用', { exact: true })).toBeVisible();
+  await expect(page.locator('.settings-persona-card')).toHaveCount(2);
+  await expect(page.locator('.settings-persona-card').first()).toHaveAttribute('data-on', 'true');
+  await page.locator('.settings-persona-card').first().getByRole('button', { name: '编辑', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('提示词内容')).toHaveValue('准确、简洁地解释代码。');
+  await expect(dialog.locator('.settings-persona-wordcount')).toHaveText('11 字');
+  await dialog.getByLabel('提示词内容').fill('新的内容');
+  await expect(dialog.locator('.settings-persona-wordcount')).toHaveText('4 字');
+  await dialog.getByRole('button', { name: '取消', exact: true }).click();
+
+  await goTab(page, '用户规则');
+  await expect(page.locator('.settings-rule-sheet')).toHaveCount(2);
+  await expect(page.locator('.settings-rule-inject')).toHaveText('当前注入 12 字符');
+  await expect(page.getByLabel('规则正文')).toHaveValue('项目规则正文');
+  await page.getByRole('radio', { name: '全局', exact: true }).click();
+  await expect(page.getByLabel('规则正文')).toHaveValue('全局规则正文');
+  await expect(page.getByRole('button', { name: '新建 .md', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '保存规则', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '保存策略', exact: true })).toBeVisible();
+});
+
+test('技能页单一标题与高级入口签、权限开关', async ({ page }) => {
+  await setup(page);
+  await openSettings(page, '技能系统');
+  await expect(page.getByRole('heading', { name: '技能系统', level: 1 })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: '导入技能文件夹', exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: '搜索技能' })).toBeVisible();
+
+  await goTab(page, '高级');
+  await expect(page.locator('.settings-segment')).toHaveCount(3);
+  await expect(page.locator('.settings-segment-title')).toHaveText(['运行与诊断', '扩展入口', '审计、存储与权限']);
+  for (const name of ['插件管理', '运行记录', '缓存与成本']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole('button', { name: '打开JSONL 审计日志', exact: true })).toBeVisible();
+  await expect(page.locator('.settings-audit-path').first()).toHaveText('data/traces');
+  const dev = page.getByRole('switch', { name: '任务插件开发', exact: true });
+  await expect(dev).not.toBeChecked();
+  await dev.click();
+  await page.getByRole('button', { name: '授权任务插件开发', exact: true }).click();
+  await expect(dev).toBeChecked();
+  const network = page.getByRole('switch', { name: '网络工具', exact: true });
+  await network.click();
+  await expect(network).toBeChecked();
+  await checkAccessibility(page);
+});
+
+for (const [width, height] of [
+  [768, 900],
+  [390, 844],
+] as const) {
+  test(`设置页 ${width}px 各分类无横向溢出且可访问`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height });
+    await setup(page);
+    await openSettings(page);
+    await checkAccessibility(page);
+    await page.screenshot({ path: testInfo.outputPath(`settings-${width}.png`) });
+    for (const name of TABS) {
+      const tab = page.getByRole('tab', { name, exact: true });
+      await tab.scrollIntoViewIfNeeded();
+      await tab.click();
+      await expect(page.getByRole('tabpanel')).toBeVisible();
+      await checkAccessibility(page);
+    }
+  });
+}

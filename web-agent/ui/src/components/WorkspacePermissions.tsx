@@ -61,9 +61,13 @@ export default function WorkspacePermissions() {
     }
   };
   return (
-    <Card>
+    <Card className="settings-card settings-permissions-card">
       <CardHeader>
-        <CardTitle>工作区权限</CardTitle>
+        <p className="settings-form-kicker">工作区授权</p>
+        <CardTitle className="flex items-center gap-2">
+          <span className="settings-state-dot" data-on={permission?.profile === 'developer'} aria-hidden="true" />
+          工作区权限
+        </CardTitle>
         <CardDescription className="break-all">{permission?.workspace ?? error ?? '正在读取…'}</CardDescription>
       </CardHeader>
       <CardContent>

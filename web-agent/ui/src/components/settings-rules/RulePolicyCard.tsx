@@ -34,7 +34,7 @@ function PolicyRow({
   removePolicy: Props['removePolicy'];
 }) {
   return (
-    <Field orientation="responsive">
+    <Field orientation="responsive" className="settings-policy-row">
       <FieldContent className="min-w-0 break-all">
         <FieldTitle>{rule.tool}</FieldTitle>
         <FieldDescription>
@@ -71,7 +71,7 @@ function PolicyRow({
 function PolicyPreview({ preview }: { preview: PolicyDryRunView }) {
   const count = (change: string) => preview.diff.filter((item) => item.change === change).length;
   return (
-    <div className="flex flex-col gap-2 rounded-md border p-4 text-sm">
+    <div className="settings-policy-preview flex flex-col gap-2 rounded-md border p-4 text-sm">
       <div className="font-medium">
         {preview.changed ? '策略判定将发生变化' : '判定结果不变'}
         {' · '}新增 {count('added')}
@@ -103,7 +103,7 @@ function PolicyFooter({
   savePolicy,
 }: Omit<Props, 'scope' | 'policy' | 'preview' | 'togglePolicy' | 'removePolicy'>) {
   return (
-    <CardFooter className="flex flex-wrap gap-2">
+    <CardFooter className="settings-rule-footer flex flex-wrap gap-2">
       <Button variant="outline" onClick={addPolicy} disabled={busy}>
         <Plus data-icon="inline-start" />
         添加策略（npm run test 免审批）
@@ -131,12 +131,15 @@ export default function RulePolicyCard({
   savePolicy,
 }: Props) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>策略规则</CardTitle>
-        <CardDescription>
-          allow 免审批，deny 拒绝。写入{scope === 'project' ? '项目 .maharness/rules.json' : '全局 data/rules.json'}。
-        </CardDescription>
+    <Card className="settings-card settings-rule-sheet settings-policy-sheet">
+      <CardHeader className="settings-rule-header">
+        <div className="settings-rule-heading">
+          <p className="settings-form-kicker">策略稿纸 · P-01</p>
+          <CardTitle>策略规则</CardTitle>
+          <CardDescription>
+            allow 免审批，deny 拒绝。写入{scope === 'project' ? '项目 .maharness/rules.json' : '全局 data/rules.json'}。
+          </CardDescription>
+        </div>
       </CardHeader>
       <CardContent>
         <FieldGroup>

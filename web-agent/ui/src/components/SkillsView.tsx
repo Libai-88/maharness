@@ -36,11 +36,7 @@ import SkillImportButton from './SkillImportButton';
 
 const SOURCE_LABEL: Record<SkillInfo['source'], string> = { builtin: '内置', pack: '技能包', user: '用户', project: '工作区' };
 
-function descriptionFor(workspaceName?: string): string {
-  return workspaceName ? `工作区 ${workspaceName} 可用的技能，以及全局已安装技能。` : '管理 Agent 可读取的指南、技能包和工作区技能。';
-}
-
-export default function SkillsView({ workspaceId, workspaceName }: { workspaceId?: string; workspaceName?: string }) {
+export default function SkillsView({ workspaceId }: { workspaceId?: string; workspaceName?: string }) {
   const { installed, market, lock, lockValidation, usage, proposals, loading, error, load } = useSkillsCatalog(workspaceId);
   const [selected, setSelected] = useState<SkillInfo | null>(null);
   const [guide, setGuide] = useState<string | null>(null);
@@ -112,26 +108,19 @@ export default function SkillsView({ workspaceId, workspaceName }: { workspaceId
     !keyword || `${item.name} ${item.description ?? ''}`.toLowerCase().includes(keyword);
   const missing = lock.filter((skill) => !skill.installed);
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-[11px] tracking-[0.06em] text-muted-foreground">扩展</p>
-          <h1 className="mt-0.5 text-2xl font-semibold tracking-[-0.02em]">技能系统</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{descriptionFor(workspaceName)}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge variant="secondary">已安装 {installed.length}</Badge>
-          <SkillImportButton
-            disabled={busy !== null}
-            onImport={(path) => {
-              void run('import', async () => {
-                const { name } = await skillsApi.importFolder(path);
-                toast.success(`已导入 ${name}`);
-              });
-            }}
-          />
-        </div>
-      </header>
+    <div className="settings-skills-body flex flex-col gap-6">
+      <div className="settings-skills-toolbar">
+        <Badge variant="secondary">已安装 {installed.length}</Badge>
+        <SkillImportButton
+          disabled={busy !== null}
+          onImport={(path) => {
+            void run('import', async () => {
+              const { name } = await skillsApi.importFolder(path);
+              toast.success(`已导入 ${name}`);
+            });
+          }}
+        />
+      </div>
       <Input
         className="max-w-sm"
         aria-label="搜索技能"

@@ -23,7 +23,7 @@ interface Props {
 
 function RuleScopeField({ scope, busy, onChange }: { scope: Props['scope']; busy: boolean; onChange: Props['onScopeChange'] }) {
   return (
-    <Field orientation="responsive">
+    <Field orientation="responsive" className="settings-rule-scope-field">
       <FieldContent>
         <FieldTitle id="rules-scope-label">作用域</FieldTitle>
         <FieldDescription>选择要编辑的规则来源。</FieldDescription>
@@ -31,6 +31,7 @@ function RuleScopeField({ scope, busy, onChange }: { scope: Props['scope']; busy
       <ToggleGroup
         type="single"
         variant="outline"
+        className="settings-rule-scope"
         value={scope}
         aria-labelledby="rules-scope-label"
         disabled={busy}
@@ -54,7 +55,7 @@ function RuleFileField({
   setDraft,
 }: Pick<Props, 'scope' | 'file' | 'options' | 'busy' | 'pickFile' | 'setDraft'>) {
   return (
-    <Field>
+    <Field className="settings-rule-file-field">
       <FieldLabel htmlFor="rule-file">规则文件</FieldLabel>
       <div className="flex flex-wrap items-center gap-2">
         <Select
@@ -99,11 +100,11 @@ function RuleFileField({
 
 function RuleBodyField({ draft, busy, onChange }: { draft: string; busy: boolean; onChange: (value: string) => void }) {
   return (
-    <Field>
+    <Field className="settings-rule-paper-field">
       <FieldLabel htmlFor="rule-body">规则正文</FieldLabel>
       <Textarea
         id="rule-body"
-        className="min-h-64 font-mono"
+        className="settings-rule-paper min-h-64 font-mono"
         rows={12}
         value={draft}
         disabled={busy}
@@ -119,10 +120,14 @@ function RuleBodyField({ draft, busy, onChange }: { draft: string; busy: boolean
 
 export default function RuleFileCard({ view, scope, file, draft, busy, options, setDraft, pickFile, onScopeChange, save }: Props) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>提示规则</CardTitle>
-        <CardDescription>当前注入 {view.promptChars} 字符 · 全局 data/rules/ 与项目规则文件共同生效。</CardDescription>
+    <Card className="settings-card settings-rule-sheet">
+      <CardHeader className="settings-rule-header">
+        <div className="settings-rule-heading">
+          <p className="settings-form-kicker">规则稿纸 · R-01</p>
+          <CardTitle>提示规则</CardTitle>
+          <CardDescription>全局 data/rules/ 与项目规则文件共同生效。</CardDescription>
+        </div>
+        <span className="settings-rule-inject">当前注入 {view.promptChars} 字符</span>
       </CardHeader>
       <CardContent>
         <FieldGroup>
@@ -131,7 +136,8 @@ export default function RuleFileCard({ view, scope, file, draft, busy, options, 
           <RuleBodyField draft={draft} busy={busy} onChange={setDraft} />
         </FieldGroup>
       </CardContent>
-      <CardFooter>
+      <CardFooter className="settings-rule-footer">
+        <span className="settings-rule-footer-note">修改后保存，下一轮对话即按新规则注入。</span>
         <Button onClick={() => void save()} disabled={busy}>
           {busy && <Spinner data-icon="inline-start" />}保存规则
         </Button>

@@ -13,13 +13,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import PersonaCard from './settings/PersonaCard';
 import { Button } from '@/components/ui/button';
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 
 export default function PersonaPanel() {
@@ -108,47 +107,31 @@ export default function PersonaPanel() {
   };
 
   const showForm = creating || editing;
+  const enabledCount = personas.filter((persona) => persona.enabled).length;
 
   return (
     <div className="flex flex-col gap-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-[15px] font-semibold tracking-[-0.01em]">人设与提示词</h1>
-          <p className="mt-1 text-xs text-muted-foreground">人设按序叠加，即时生效；运行时规则固定，插件规则随插件调整。</p>
-        </div>
+      <header className="settings-persona-toolbar">
+        <p className="settings-persona-count">
+          共 {personas.length} 条 · {enabledCount} 条启用
+        </p>
         <Button onClick={startCreate}>
           <Plus data-icon="inline-start" />
           新建人设
         </Button>
       </header>
-      {personas.map((persona) => (
-        <Card key={persona.id}>
-          <CardHeader>
-            <CardTitle>{persona.name}</CardTitle>
-            <CardDescription>{persona.enabled ? '启用中' : '已停用'}</CardDescription>
-            <CardAction>
-              <Switch
-                checked={!!persona.enabled}
-                aria-label={`${persona.enabled ? '停用' : '启用'}人设 ${persona.name}`}
-                onCheckedChange={() => void toggle(persona)}
-              />
-            </CardAction>
-          </CardHeader>
-          <CardContent>
-            <p className="line-clamp-3 whitespace-pre-wrap text-sm text-muted-foreground">{persona.content}</p>
-          </CardContent>
-          <CardFooter className="justify-end gap-2">
-            <Button variant="outline" size="sm" onClick={() => startEdit(persona)}>
-              编辑
-            </Button>
-            <Button variant="destructive" size="sm" onClick={() => remove(persona)}>
-              删除
-            </Button>
-          </CardFooter>
-        </Card>
+      {personas.map((persona, index) => (
+        <PersonaCard
+          key={persona.id}
+          persona={persona}
+          index={index}
+          onToggle={(target) => void toggle(target)}
+          onEdit={startEdit}
+          onRemove={remove}
+        />
       ))}
       {personas.length === 0 && (
-        <Empty>
+        <Empty className="settings-persona-empty">
           <EmptyHeader>
             <EmptyTitle>还没有人设</EmptyTitle>
             <EmptyDescription>新建一个，定义 Agent 的身份与规则。</EmptyDescription>
@@ -161,7 +144,7 @@ export default function PersonaPanel() {
           if (!open && !saving) closeForm();
         }}
       >
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="settings-persona-dialog max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{creating ? '新建人设' : `编辑 · ${editing?.name ?? ''}`}</DialogTitle>
             <DialogDescription>身份、语气、能力边界与规则</DialogDescription>
@@ -188,6 +171,7 @@ export default function PersonaPanel() {
                 <FieldLabel htmlFor="persona-content">提示词内容</FieldLabel>
                 <Textarea
                   id="persona-content"
+                  className="settings-persona-textarea"
                   value={content}
                   onChange={(event) => setContent(event.target.value)}
                   placeholder={'身份：…\n语气：…\n能力边界：…\n规则：…'}
@@ -196,6 +180,7 @@ export default function PersonaPanel() {
                 />
               </Field>
             </FieldGroup>
+            <p className="settings-persona-wordcount">{content.length} 字</p>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={closeForm} disabled={saving}>
                 取消

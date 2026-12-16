@@ -26,9 +26,9 @@ type ProviderCardProps = {
 
 function ProviderHeader({ provider, toggling, onToggle }: Pick<ProviderCardProps, 'provider' | 'toggling' | 'onToggle'>) {
   return (
-    <CardHeader>
+    <CardHeader className="provider-head">
       <CardTitle>{provider.label}</CardTitle>
-      <CardDescription className="break-all">{provider.baseUrl}</CardDescription>
+      <CardDescription className="provider-base-url break-all">{provider.baseUrl}</CardDescription>
       <CardAction>
         <div className="flex items-center gap-3">
           {provider.health?.authFailed && (
@@ -53,7 +53,7 @@ function ProviderBadges({ provider, isDefault }: Pick<ProviderCardProps, 'provid
   const connected = provider.enabled && (provider.hasKey || provider.protocol === 'ollama');
   const modelCount = provider.models?.length ?? 0;
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="provider-badges flex flex-wrap gap-2">
       <Badge variant={connected ? 'secondary' : 'outline'}>
         {connected ? (isDefault ? '已配置 · 默认' : '已配置') : !provider.enabled ? '已停用' : '未配置密钥'}
       </Badge>
@@ -69,16 +69,16 @@ function ProviderBadges({ provider, isDefault }: Pick<ProviderCardProps, 'provid
 function ProviderDetails({ provider, diagnostic }: Pick<ProviderCardProps, 'provider' | 'diagnostic'>) {
   return (
     <>
-      <dl className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
+      <dl className="provider-param-grid">
         {[
           ['API Key', provider.apiKeyMasked || '—'],
           ['模型', provider.model],
           ['输入价格 / 1M tokens', `$${provider.priceIn ?? '?'}`],
           ['输出价格 / 1M tokens', `$${provider.priceOut ?? '?'}`],
         ].map(([label, value]) => (
-          <div key={label} className="min-w-0">
-            <dt className="text-xs text-muted-foreground">{label}</dt>
-            <dd className="mt-1 break-all font-mono">{value}</dd>
+          <div key={label} className="provider-param">
+            <dt>{label}</dt>
+            <dd>{value}</dd>
           </div>
         ))}
       </dl>
@@ -103,23 +103,25 @@ function ProviderActions({
   onRemove,
 }: Pick<ProviderCardProps, 'provider' | 'testResult' | 'checking' | 'onCheckTools' | 'onTest' | 'onDiagnostic' | 'onEdit' | 'onRemove'>) {
   return (
-    <CardFooter className="flex-wrap gap-2">
-      <Button variant="outline" size="sm" disabled={testResult?.pending} onClick={onTest}>
-        {testResult?.pending && <Spinner data-icon="inline-start" />}验证密钥
-      </Button>
-      <Button variant="outline" size="sm" disabled={checking} onClick={onCheckTools}>
-        {checking && <Spinner data-icon="inline-start" />}检测工具调用（一次模型请求）
-      </Button>
-      <Button variant="ghost" size="sm" onClick={onDiagnostic}>
-        诊断
-      </Button>
-      {testResult && !testResult.pending && (
-        <Badge variant={testResult.ok ? 'secondary' : 'destructive'}>
-          {testResult.ok ? <Check /> : <X />}
-          {testResult.ms ? `${testResult.ms}ms` : testResult.ok ? '成功' : '失败'}
-        </Badge>
-      )}
-      <div className="ml-auto flex gap-2">
+    <CardFooter className="provider-actions flex-wrap gap-2">
+      <div className="provider-test-group flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" disabled={testResult?.pending} onClick={onTest}>
+          {testResult?.pending && <Spinner data-icon="inline-start" />}验证密钥
+        </Button>
+        <Button variant="outline" size="sm" disabled={checking} onClick={onCheckTools}>
+          {checking && <Spinner data-icon="inline-start" />}检测工具调用（一次模型请求）
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onDiagnostic}>
+          诊断
+        </Button>
+        {testResult && !testResult.pending && (
+          <Badge variant={testResult.ok ? 'secondary' : 'destructive'} className="provider-test-result">
+            {testResult.ok ? <Check /> : <X />}
+            {testResult.ms ? `${testResult.ms}ms` : testResult.ok ? '成功' : '失败'}
+          </Badge>
+        )}
+      </div>
+      <div className="ml-auto flex items-center gap-2">
         <Button variant="outline" size="sm" onClick={onEdit}>
           编辑
         </Button>
@@ -132,8 +134,9 @@ function ProviderActions({
 }
 
 export function ProviderCard(props: ProviderCardProps) {
+  const state = props.provider.health?.authFailed ? 'error' : !props.provider.enabled ? 'off' : 'ready';
   return (
-    <Card>
+    <Card className="settings-card provider-card" data-state={state}>
       <ProviderHeader provider={props.provider} toggling={props.toggling} onToggle={props.onToggle} />
       <CardContent className="flex flex-col gap-4">
         <ProviderBadges provider={props.provider} isDefault={props.isDefault} />
