@@ -6,6 +6,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import './run-sheet/run-sheet-theme.css';
 
 interface LegacyRecord {
   exists: boolean;
@@ -14,6 +15,16 @@ interface LegacyRecord {
   objective?: string;
   history?: unknown[];
 }
+
+function LegacyHistoryJson({ history }: { history?: unknown[] }) {
+  return (
+    /* biome-ignore lint/a11y/noNoninteractiveTabindex: 可滚动历史区需要键盘聚焦才能滚动 */
+    <pre tabIndex={0} className="rd-pre max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs">
+      {JSON.stringify(history ?? [], null, 2)}
+    </pre>
+  );
+}
+
 export default function LegacyCheckpoint({
   sessionId,
   disabled,
@@ -50,11 +61,11 @@ export default function LegacyCheckpoint({
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button variant="outline" size="sm">
+        <Button variant="outline" size="sm" className="rd-legacy-trigger">
           查看历史断点
         </Button>
       </SheetTrigger>
-      <SheetContent className="gap-0 sm:max-w-2xl">
+      <SheetContent className="rd-sheet rd-legacy gap-0 sm:max-w-2xl">
         <SheetHeader>
           <SheetTitle>历史断点</SheetTitle>
           <SheetDescription>
@@ -63,10 +74,7 @@ export default function LegacyCheckpoint({
         </SheetHeader>
         <ScrollArea className="min-h-0 flex-1">
           <div className="flex flex-col gap-4 p-4">
-            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: 可滚动历史区需要键盘聚焦才能滚动 */}
-            <pre tabIndex={0} className="max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs">
-              {JSON.stringify(record.history ?? [], null, 2)}
-            </pre>
+            <LegacyHistoryJson history={record.history} />
             <Field>
               <FieldLabel htmlFor="legacy-objective">续接目标</FieldLabel>
               <Textarea id="legacy-objective" value={message} onChange={(event) => setMessage(event.target.value)} />
@@ -76,6 +84,7 @@ export default function LegacyCheckpoint({
               <FieldLabel htmlFor="legacy-effects">我已核对先前操作及其实际结果</FieldLabel>
             </Field>
             <Button
+              className="rd-legacy-go"
               disabled={disabled || !confirmed || !message.trim()}
               onClick={() => {
                 onSend(message.trim());

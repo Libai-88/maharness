@@ -31,7 +31,7 @@ const modeBadgeVariant = (run: Pick<RunInfo, 'agentMode'>) => (run.agentMode ===
 function FullBoundariesNote({ run }: { run: Pick<RunInfo, 'agentMode'> }) {
   if (run.agentMode !== 'full') return null;
   return (
-    <p className="mt-1 break-words text-xs text-destructive">
+    <p className="rd-full-note mt-1 break-words text-xs text-destructive">
       已关闭 harness 边界：审批、只读、工作区沙箱、密钥/授权配置保护、发布保护、插件开发限制、子代理只读限制。OS 账号权限、文件 ACL、
       租户隔离与远端鉴权仍生效。
     </p>
@@ -51,16 +51,47 @@ function ResolutionLine({ summary }: { summary: RunInspectorSummaryData }) {
   }
   return (
     <>
-      {parts.length > 0 && <p className="mt-1 break-words text-xs text-muted-foreground">{parts.join(' · ')}</p>}
-      {summary.lineage && <p className="mt-1 break-words text-xs text-muted-foreground">{summary.lineage}</p>}
+      {parts.length > 0 && <p className="rd-res-line mt-1 break-words text-xs text-muted-foreground">{parts.join(' · ')}</p>}
+      {summary.lineage && <p className="rd-res-line mt-1 break-words text-xs text-muted-foreground">{summary.lineage}</p>}
     </>
   );
+}
+
+function SummaryMetrics({ summary }: { summary: RunInspectorSummaryData }) {
+  return (
+    <dl className="rd-metrics mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      {metric(
+        '工具',
+        summary.ready
+          ? `${summary.tools.total}次 · 成功${summary.tools.succeeded} · 失败${summary.tools.failed} · 进行中${summary.tools.running} · 未知${summary.tools.unknown}`
+          : '正在读取…',
+      )}
+      {metric(
+        '副作用',
+        summary.ready
+          ? `已发生 ${summary.sideEffects.applied} · 未开始 ${summary.sideEffects.notStarted} · 未知 ${summary.sideEffects.unknown} · 只读 ${summary.sideEffects.readOnly}`
+          : '正在读取…',
+      )}
+      {metric('产物 / 子任务', summary.ready ? `${summary.artifacts} / ${summary.children}` : '正在读取…')}
+      {metric('模型调用', `${summary.calls} 次`)}
+    </dl>
+  );
+}
+
+function metaParts(run: RunInfo): string[] {
+  return [
+    run.model,
+    permissionLabel(run.authorization.profile, run.authorization.readOnly),
+    `费用策略：${run.budgetPolicy === 'enforce' ? '硬限制' : '提醒额度'}`,
+    `上限：${run.budgetUsd === undefined ? '未设置' : `$${run.budgetUsd}`}`,
+    `截止时间：${run.deadlineAt === undefined ? '未设置' : new Date(run.deadlineAt).toLocaleString()}`,
+  ];
 }
 
 export default function RunInspectorSummary({ run, summary }: { run: RunInfo; summary: RunInspectorSummaryData }) {
   const tone = summary.claimedOnly ? 'destructive' : summary.verdict === '机器验收通过' ? 'default' : 'secondary';
   return (
-    <section aria-label="运行检查器" data-testid="run-inspector-summary" className="rounded-lg border bg-card/60 p-3">
+    <section aria-label="运行检查器" data-testid="run-inspector-summary" className="rd-verdict">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-medium">运行检查器</h2>
         <Badge variant="outline">{runLabels[run.status]}</Badge>
@@ -72,31 +103,22 @@ export default function RunInspectorSummary({ run, summary }: { run: RunInfo; su
           {usageNote(run.usageStatus)}
         </span>
       </div>
-      <p className="mt-1 break-words text-xs text-muted-foreground">
-        {run.model} · {permissionLabel(run.authorization.profile, run.authorization.readOnly)} · 费用策略：
-        {run.budgetPolicy === 'enforce' ? '硬限制' : '提醒额度'} · 上限：
-        {run.budgetUsd === undefined ? '未设置' : `$${run.budgetUsd}`} · 截止时间：
-        {run.deadlineAt === undefined ? '未设置' : new Date(run.deadlineAt).toLocaleString()}
+      <p className="rd-meta mt-1 break-words text-xs text-muted-foreground">
+        {metaParts(run).map((part, index) => (
+          <span key={part} className="rd-meta-part">
+            {index > 0 && (
+              <span className="rd-meta-sep" aria-hidden="true">
+                {' · '}
+              </span>
+            )}
+            {part}
+          </span>
+        ))}
       </p>
       <FullBoundariesNote run={run} />
       <ResolutionLine summary={summary} />
-      <dl className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {metric(
-          '工具',
-          summary.ready
-            ? `${summary.tools.total}次 · 成功${summary.tools.succeeded} · 失败${summary.tools.failed} · 进行中${summary.tools.running} · 未知${summary.tools.unknown}`
-            : '正在读取…',
-        )}
-        {metric(
-          '副作用',
-          summary.ready
-            ? `已发生 ${summary.sideEffects.applied} · 未开始 ${summary.sideEffects.notStarted} · 未知 ${summary.sideEffects.unknown} · 只读 ${summary.sideEffects.readOnly}`
-            : '正在读取…',
-        )}
-        {metric('产物 / 子任务', summary.ready ? `${summary.artifacts} / ${summary.children}` : '正在读取…')}
-        {metric('模型调用', `${summary.calls} 次`)}
-      </dl>
-      <p className="mt-2 break-words text-xs text-muted-foreground">
+      <SummaryMetrics summary={summary} />
+      <p className="rd-ctx mt-2 break-words text-xs text-muted-foreground">
         上下文：
         {summary.context
           ? `${summary.context.inputTokens} / ${summary.context.window} tokens${summary.context.measurement === 'tokenizer' ? '（分词器）' : '（估算）'}`
@@ -104,12 +126,12 @@ export default function RunInspectorSummary({ run, summary }: { run: RunInfo; su
         {' · '}恢复点：{resumedLabel(summary.resumedFromTurn)}
       </p>
       {summary.problem && (
-        <p role="alert" className="mt-2 break-words text-xs text-destructive">
+        <p role="alert" className="rd-issue mt-2 break-words text-xs text-destructive">
           失败归因：{summary.problem.code} · {summary.problem.stage} · {summary.problem.hint}
         </p>
       )}
       {!summary.problem && summary.error && (
-        <p role="alert" className="mt-2 break-words text-xs text-destructive">
+        <p role="alert" className="rd-issue mt-2 break-words text-xs text-destructive">
           错误：{summary.error}
         </p>
       )}

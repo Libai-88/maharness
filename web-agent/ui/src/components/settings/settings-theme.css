@@ -1396,3 +1396,92 @@
     display: none;
   }
 }
+
+/* 权限闸板：任务插件开发闸位 */
+.settings-clear .pd-board {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 12px 12px 18px;
+  border: 1px solid var(--settings-border);
+  border-radius: 9px;
+  background:
+    linear-gradient(180deg, color-mix(in oklab, var(--brand-moss) 5%, transparent), transparent 60%),
+    color-mix(in oklab, var(--card) 66%, var(--background));
+  box-shadow: var(--settings-inset);
+}
+.settings-clear .pd-board::before {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 12px;
+  bottom: 12px;
+  width: 2px;
+  border-radius: 2px;
+  background: repeating-linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--brand-gold) 58%, var(--settings-border)) 0 5px,
+    transparent 5px 9px
+  );
+}
+.settings-clear .pd-board-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.settings-clear .pd-board-kicker {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  color: var(--muted-foreground);
+}
+.settings-clear .pd-board-head [data-slot="field-description"] {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.55;
+}
+.settings-clear .pd-board-gates {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0 -10px;
+  padding: 0 10px;
+  border-top: 1px solid var(--settings-border);
+}
+.settings-clear .pd-gate {
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--settings-border);
+}
+.settings-clear .pd-gate:last-child {
+  padding-bottom: 2px;
+  border-bottom: 0;
+}
+.settings-clear .pd-gate [data-slot="field-label"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.settings-clear .pd-gate [data-slot="field-label"]::before {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--settings-border-strong);
+  transition:
+    background 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.settings-clear .pd-gate:has([data-slot="switch"][data-state="checked"]) [data-slot="field-label"]::before {
+  background: var(--brand-moss);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--brand-moss) 20%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-clear .pd-gate [data-slot="field-label"]::before {
+    transition: none;
+  }
+}

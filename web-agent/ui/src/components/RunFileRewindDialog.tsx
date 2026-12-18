@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import type { RunFileRewind } from '../run-file-api';
+import './run-sheet/run-sheet-theme.css';
 
 const CONFLICT_LABELS: Record<string, string> = {
   'manual-change': '文件与预期基线不一致',
@@ -19,6 +20,13 @@ const CONFLICT_LABELS: Record<string, string> = {
   'merge-conflict': '用户改动与回滚内容重叠',
   'merge-unavailable': '缺少可合并的基线内容',
 };
+
+type RewindChange = RunFileRewind['plan']['changes'][number];
+
+function changeAction(change: RewindChange): 'delete' | 'merge' | 'restore' {
+  if (change.action === 'delete') return 'delete';
+  return change.mode === 'merge' ? 'merge' : 'restore';
+}
 
 export default function RunFileRewindDialog({
   preview,
@@ -37,7 +45,7 @@ export default function RunFileRewindDialog({
   const merged = changes.filter((change) => change.mode === 'merge').length;
   return (
     <AlertDialog open={!!preview} onOpenChange={(open) => !open && onClose()}>
-      <AlertDialogContent>
+      <AlertDialogContent className="rd-sheet rd-rewind">
         <AlertDialogHeader>
           <AlertDialogTitle>回滚第 {preview ? preview.plan.turn + 1 : 0} 轮之前的文件？</AlertDialogTitle>
           <AlertDialogDescription>
@@ -46,7 +54,7 @@ export default function RunFileRewindDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         {!!conflicts && (
-          <div className="max-h-48 overflow-auto text-xs text-destructive">
+          <div className="rd-conflicts max-h-48 overflow-auto text-xs text-destructive">
             检测到用户改动或快照不完整，不能回滚：
             <ul className="mt-1 list-disc pl-5">
               {preview?.plan.conflicts.map((conflict) => (
@@ -58,9 +66,9 @@ export default function RunFileRewindDialog({
           </div>
         )}
         {!!changes.length && (
-          <ul className="max-h-48 overflow-auto text-xs">
+          <ul className="rd-changes max-h-48 overflow-auto text-xs">
             {changes.map((change) => (
-              <li key={change.path} className="break-all">
+              <li key={change.path} className="break-all" data-action={changeAction(change)}>
                 {change.action === 'delete' ? '删除' : change.mode === 'merge' ? '合并恢复' : '恢复'} {change.path}
               </li>
             ))}

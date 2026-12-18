@@ -16,11 +16,17 @@ function FileSection({ children }: { children: ReactNode }) {
 
 function FileTurnRow({ turn, closed, busy, onPlan }: { turn: RunFileTurn; closed: boolean; busy: boolean; onPlan: () => void }) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="text-sm">第 {turn.turn + 1} 轮</span>
-      <span className="text-xs text-muted-foreground">{turn.changedFiles} 个文件变化</span>
-      {!turn.restorable && <span className="text-xs text-muted-foreground">{turn.reason ?? '不可回滚'}</span>}
-      <Button size="sm" variant="outline" disabled={!closed || !turn.restorable || !turn.changedFiles || busy} onClick={onPlan}>
+    <div className="rd-turn flex flex-wrap items-center gap-2">
+      <span className="rd-turn-index text-sm">第 {turn.turn + 1} 轮</span>
+      <span className="rd-turn-count text-xs text-muted-foreground">{turn.changedFiles} 个文件变化</span>
+      {!turn.restorable && <span className="rd-turn-reason text-xs text-muted-foreground">{turn.reason ?? '不可回滚'}</span>}
+      <Button
+        size="sm"
+        variant="outline"
+        className="rd-turn-btn"
+        disabled={!closed || !turn.restorable || !turn.changedFiles || busy}
+        onClick={onPlan}
+      >
         回滚到此轮之前
       </Button>
     </div>
@@ -30,7 +36,7 @@ function FileTurnRow({ turn, closed, busy, onPlan }: { turn: RunFileTurn; closed
 function RetryNotice({ message, loading, onRetry }: { message: string; loading: boolean; onRetry: () => void }) {
   return (
     <div className="flex items-center gap-2">
-      <p role="alert" className="text-xs text-destructive">
+      <p role="alert" className="rd-inline-alert text-xs text-destructive">
         {message}
       </p>
       <Button size="sm" variant="outline" onClick={onRetry} disabled={loading}>
@@ -65,7 +71,7 @@ export default function RunFileChanges({ run }: { run: RunInfo }) {
   if (loading && !data) {
     return (
       <FileSection>
-        <p className="text-xs text-muted-foreground">正在读取文件快照…</p>
+        <p className="rd-hint text-xs text-muted-foreground">正在读取文件快照…</p>
       </FileSection>
     );
   }
@@ -81,14 +87,16 @@ export default function RunFileChanges({ run }: { run: RunInfo }) {
 
   return (
     <FileSection>
-      <p className="text-xs text-muted-foreground">回滚只恢复工作区文件，不会重置对话或断点；用户改动会尽量按行合并，冲突时拒绝。</p>
+      <p className="rd-hint text-xs text-muted-foreground">
+        回滚只恢复工作区文件，不会重置对话或断点；用户改动会尽量按行合并，冲突时拒绝。
+      </p>
       {data.lastError && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="rd-inline-alert text-xs text-destructive">
           上次文件快照失败：{data.lastError}。下一轮写入前会自动重试。
         </p>
       )}
       {data.retentionTurns && (
-        <p className="text-xs text-muted-foreground">最多保留最近 {data.retentionTurns} 轮快照，更早的轮次不可回滚。</p>
+        <p className="rd-hint text-xs text-muted-foreground">最多保留最近 {data.retentionTurns} 轮快照，更早的轮次不可回滚。</p>
       )}
       {data.turns.map((turn) => (
         <FileTurnRow key={turn.turn} turn={turn} closed={closed} busy={rewind.busy} onPlan={() => void rewind.plan(turn.turn)} />

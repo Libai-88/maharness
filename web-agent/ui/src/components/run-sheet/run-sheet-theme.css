@@ -1,0 +1,694 @@
+/* 检验单 —— 运行详情家族共享作用域（RunDiagnostics / RunInspectorSummary / RunFiles /
+   RunDetails / RunFileChanges / RunFileRewindDialog / LegacyCheckpoint）。
+   全部选择器限定 .rd-sheet 或 .rd-legacy-trigger；明暗双套令牌 + reduced-motion。 */
+
+.rd-sheet {
+  --rd-line: rgb(60 48 32 / 0.14);
+  --rd-line-strong: rgb(60 48 32 / 0.3);
+  --rd-ink: #2b2722;
+  --rd-ink-2: #5f574c;
+  --rd-faint: #6a6257;
+  --rd-wash: rgb(160 132 92 / 0.07);
+  --rd-paper: #fffdf8;
+  --rd-moss: #47654b;
+  --rd-amber: #9a641f;
+  --rd-amber-wash: rgb(190 132 44 / 0.1);
+  --rd-red: #a2402d;
+  --rd-red-wash: rgb(161 63 49 / 0.08);
+  --rd-on-red: #fffdf8;
+  --rd-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--rd-ink);
+}
+
+.dark .rd-sheet,
+:root[data-theme="dark"] .rd-sheet {
+  --rd-line: rgb(255 255 255 / 0.09);
+  --rd-line-strong: rgb(255 255 255 / 0.22);
+  --rd-ink: #ece5d8;
+  --rd-ink-2: #b7ae9f;
+  --rd-faint: #9c9486;
+  --rd-wash: rgb(255 255 255 / 0.045);
+  --rd-paper: #211f1b;
+  --rd-moss: #86b294;
+  --rd-amber: #d5a35a;
+  --rd-amber-wash: rgb(255 190 90 / 0.1);
+  --rd-red: #e08d7c;
+  --rd-red-wash: rgb(224 141 124 / 0.1);
+  --rd-on-red: #1d1512;
+}
+
+.rd-sheet[data-testid="run-diagnostics"] {
+  gap: 16px;
+  counter-reset: rd-item;
+}
+.rd-sheet.rd-details {
+  gap: 6px;
+}
+
+/* —— 诊断根级散句 / 状态 —— */
+.rd-sheet[data-testid="run-diagnostics"] > p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--rd-ink-2);
+  overflow-wrap: anywhere;
+}
+.rd-sheet[data-testid="run-diagnostics"] > p.rd-origin {
+  font-family: var(--rd-mono);
+  font-size: 11px;
+}
+.rd-sheet[data-testid="run-diagnostics"] > p[role="status"] {
+  font-family: var(--rd-mono);
+  font-size: 11px;
+  color: var(--rd-faint);
+}
+.rd-sheet[data-testid="run-diagnostics"] > p[role="alert"] {
+  padding: 8px 10px;
+  border-left: 2px solid var(--rd-red);
+  border-radius: 0 4px 4px 0;
+  background: var(--rd-red-wash);
+  color: var(--rd-red);
+}
+
+/* —— 判定头（RunInspectorSummary） —— */
+.rd-sheet .rd-verdict {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 0 14px;
+  border-top: 2px solid var(--rd-line-strong);
+  border-bottom: 1px solid var(--rd-line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.rd-sheet .rd-verdict > div:first-child {
+  align-items: center;
+  gap: 6px;
+}
+.rd-sheet .rd-verdict h2 {
+  margin: 0 4px 0 0;
+  font-family: var(--rd-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+  color: var(--rd-faint);
+}
+.rd-sheet .rd-verdict [data-slot="badge"] {
+  height: auto;
+  padding: 1px 6px;
+  border: 1px solid var(--rd-line-strong);
+  border-radius: 3px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--rd-ink-2);
+  font-family: var(--rd-mono);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.6;
+  letter-spacing: 0.02em;
+}
+.rd-sheet .rd-verdict [data-slot="badge"][data-variant="destructive"] {
+  border-color: color-mix(in srgb, var(--rd-red) 50%, transparent);
+  background: var(--rd-red-wash);
+  color: var(--rd-red);
+}
+.rd-sheet .rd-verdict [data-slot="badge"][data-variant="default"] {
+  border-color: color-mix(in srgb, var(--rd-moss) 50%, transparent);
+  background: transparent;
+  color: var(--rd-moss);
+}
+.rd-sheet .rd-verdict [data-slot="badge"][data-variant="secondary"] {
+  border-color: color-mix(in srgb, var(--rd-amber) 50%, transparent);
+  background: transparent;
+  color: var(--rd-amber);
+}
+.rd-sheet .rd-verdict > div:first-child > span {
+  margin-left: auto;
+  font-family: var(--rd-mono);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--rd-ink);
+}
+.rd-sheet .rd-verdict .rd-meta {
+  margin: 10px 0 0;
+  font-family: var(--rd-mono);
+  font-size: 10.5px;
+  line-height: 1.7;
+  color: var(--rd-ink-2);
+  overflow-wrap: anywhere;
+}
+.rd-sheet .rd-verdict .rd-meta-part {
+  display: inline;
+}
+.rd-sheet .rd-verdict .rd-meta-sep {
+  color: var(--rd-line-strong);
+}
+.rd-sheet .rd-verdict .rd-full-note {
+  margin: 10px 0 0;
+  padding: 7px 9px;
+  border-left: 2px solid var(--rd-red);
+  border-radius: 0 4px 4px 0;
+  background: var(--rd-red-wash);
+  color: var(--rd-red);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.rd-sheet .rd-verdict .rd-res-line {
+  margin: 8px 0 0;
+  font-family: var(--rd-mono);
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--rd-ink-2);
+}
+.rd-sheet .rd-verdict .rd-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  margin: 12px 0 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--rd-line);
+  border-radius: 4px;
+  background: transparent;
+}
+.rd-sheet .rd-verdict .rd-metrics > div {
+  min-width: 0;
+  padding: 8px 10px 9px;
+  border-top: 1px solid var(--rd-line);
+  border-left: 1px solid var(--rd-line);
+}
+.rd-sheet .rd-verdict .rd-metrics > div:nth-child(1),
+.rd-sheet .rd-verdict .rd-metrics > div:nth-child(2) {
+  border-top: 0;
+}
+.rd-sheet .rd-verdict .rd-metrics > div:nth-child(odd) {
+  border-left: 0;
+}
+.rd-sheet .rd-verdict .rd-metrics dt {
+  font-family: var(--rd-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: var(--rd-faint);
+}
+.rd-sheet .rd-verdict .rd-metrics dd {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--rd-ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.rd-sheet .rd-verdict .rd-ctx {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--rd-line);
+  font-family: var(--rd-mono);
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--rd-ink-2);
+}
+.rd-sheet .rd-verdict .rd-issue {
+  margin: 8px 0 0;
+  padding: 7px 9px;
+  border-left: 2px solid var(--rd-red);
+  border-radius: 0 4px 4px 0;
+  background: var(--rd-red-wash);
+  color: var(--rd-red);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+/* —— 检验项：分节与编号小节线 —— */
+.rd-sheet[data-testid="run-diagnostics"] > section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rd-sheet[data-testid="run-diagnostics"] > section > h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  font-family: var(--rd-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  line-height: 1.4;
+  color: var(--rd-ink-2);
+  counter-increment: rd-item;
+}
+.rd-sheet[data-testid="run-diagnostics"] > section > h3::before {
+  content: counter(rd-item, decimal-leading-zero);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--rd-faint);
+}
+.rd-sheet[data-testid="run-diagnostics"] > section > h3::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  min-width: 16px;
+  background: linear-gradient(90deg, var(--rd-line-strong), transparent);
+}
+.rd-sheet[data-testid="run-diagnostics"] section p {
+  margin: 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.rd-sheet[data-testid="run-diagnostics"] section > p {
+  font-size: 12px;
+  color: var(--rd-ink);
+}
+.rd-sheet[data-testid="run-diagnostics"] p[class*="text-muted-foreground"] {
+  font-family: var(--rd-mono);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--rd-ink-2);
+}
+.rd-sheet[data-testid="run-diagnostics"] section p[role="alert"] {
+  padding-left: 8px;
+  border-left: 2px solid var(--rd-red);
+  font-size: 11.5px;
+  color: var(--rd-red);
+}
+.rd-sheet[data-testid="run-diagnostics"] section > div {
+  min-width: 0;
+}
+
+/* —— 折子（details） —— */
+.rd-sheet[data-testid="run-diagnostics"] details {
+  overflow: hidden;
+  border: 0;
+  border-top: 1px solid var(--rd-line);
+  border-radius: 0;
+  background: transparent;
+}
+.rd-sheet[data-testid="run-diagnostics"] details > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+  list-style: none;
+  color: var(--rd-ink-2);
+}
+.rd-sheet[data-testid="run-diagnostics"] details > summary::-webkit-details-marker {
+  display: none;
+}
+.rd-sheet[data-testid="run-diagnostics"] details > summary::before {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin-left: 2px;
+  border-right: 1.5px solid var(--rd-faint);
+  border-bottom: 1.5px solid var(--rd-faint);
+  transform: rotate(-45deg);
+  transition: transform 0.16s ease;
+}
+.rd-sheet[data-testid="run-diagnostics"] details[open] > summary::before {
+  transform: rotate(45deg);
+}
+.rd-sheet[data-testid="run-diagnostics"] details > summary:hover {
+  background: var(--rd-wash);
+  color: var(--rd-ink);
+}
+.rd-sheet[data-testid="run-diagnostics"] details[open] > summary {
+  color: var(--rd-ink);
+}
+.rd-sheet[data-testid="run-diagnostics"] details > :not(summary) {
+  margin: 4px 2px 8px 14px;
+}
+.rd-sheet[data-testid="run-diagnostics"] details details {
+  border-top: 1px solid var(--rd-line);
+  border-radius: 0;
+  background: transparent;
+}
+.rd-sheet[data-testid="run-diagnostics"] details details > summary {
+  padding: 5px 2px;
+  font-family: var(--rd-mono);
+  font-size: 10.5px;
+}
+.rd-sheet[data-testid="run-diagnostics"] details details > :not(summary) {
+  margin: 2px 2px 6px 14px;
+}
+
+/* —— 暖纸面板（pre） —— */
+.rd-sheet[data-testid="run-diagnostics"] pre,
+.rd-sheet .rd-pre,
+.rd-sheet.rd-legacy pre {
+  margin: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--rd-line);
+  border-radius: 4px;
+  background: var(--rd-wash);
+  font-family: var(--rd-mono);
+  font-size: 10.5px;
+  line-height: 1.65;
+  color: var(--rd-ink-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* —— 账本 / 工具 / 插件 —— */
+.rd-sheet[data-testid="run-diagnostics"] section[aria-label="模型调用账本"] > p.break-all {
+  padding: 7px 9px 7px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--rd-amber) 45%, transparent);
+  border-radius: 0 3px 3px 0;
+  background: var(--rd-wash);
+  font-family: var(--rd-mono);
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--rd-ink-2);
+}
+.rd-sheet[data-testid="run-diagnostics"] section[aria-label="工具执行记录"] > div,
+.rd-sheet[data-testid="run-diagnostics"] section[aria-label="任务插件"] > div {
+  padding: 8px 9px;
+  border: 1px solid var(--rd-line);
+  border-radius: 4px;
+  background: transparent;
+}
+.rd-sheet[data-testid="run-diagnostics"] section[aria-label="任务插件面板"] {
+  padding: 10px 12px;
+  border: 1px solid var(--rd-line);
+  border-radius: 4px;
+  background: var(--rd-wash);
+}
+
+/* —— 按钮 —— */
+.rd-sheet[data-testid="run-diagnostics"] [data-slot="button"],
+.rd-sheet.rd-details [data-slot="button"],
+.rd-sheet.rd-rewind [data-slot="button"],
+.rd-sheet.rd-legacy [data-slot="button"] {
+  height: 26px;
+  padding-inline: 9px;
+  border-radius: 4px;
+  font-size: 11.5px;
+}
+.rd-sheet[data-testid="run-diagnostics"] [data-slot="button"][data-variant="outline"],
+.rd-sheet.rd-details [data-slot="button"][data-variant="outline"] {
+  border-color: var(--rd-line-strong);
+  background: transparent;
+  box-shadow: none;
+  color: var(--rd-ink-2);
+}
+.rd-sheet[data-testid="run-diagnostics"] [data-slot="button"][data-variant="outline"]:hover,
+.rd-sheet.rd-details [data-slot="button"][data-variant="outline"]:hover {
+  background: var(--rd-wash);
+  color: var(--rd-ink);
+}
+.rd-sheet[data-testid="run-diagnostics"] [data-slot="button"][data-variant="ghost"],
+.rd-sheet.rd-details [data-slot="button"][data-variant="ghost"] {
+  color: var(--rd-ink-2);
+}
+.rd-sheet[data-testid="run-diagnostics"] [data-slot="button"][data-variant="ghost"]:hover,
+.rd-sheet.rd-details [data-slot="button"][data-variant="ghost"]:hover {
+  background: var(--rd-wash);
+  color: var(--rd-ink);
+}
+
+/* —— 复核面板最小衔接（详情仍由运行页 .runs-clear 规则负责） —— */
+.rd-sheet [data-testid="experience-review"] h3 {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+/* —— 任务文件（RunFiles）在会话托盘里的附件签 —— */
+.rd-sheet [data-testid="run-file"] {
+  width: 100%;
+  align-items: center;
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid var(--rd-line);
+  border-radius: 0;
+  background: transparent;
+}
+.rd-sheet [data-testid="run-file"]:first-of-type {
+  border-top: 1px solid var(--rd-line);
+}
+.rd-sheet [data-testid="run-file"] [data-slot="attachment-content"] {
+  min-width: 0;
+}
+.rd-sheet [data-testid="run-file"] [data-slot="attachment-title"] {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--rd-ink);
+}
+.rd-sheet [data-testid="run-file"] [data-slot="attachment-description"] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--rd-mono);
+  font-size: 11px;
+  color: var(--rd-ink-2);
+}
+.rd-sheet [data-testid="run-file"] [data-slot="badge"] {
+  height: auto;
+  padding: 0 5px;
+  border: 1px solid var(--rd-line-strong);
+  border-radius: 3px;
+  background: transparent;
+  font-family: var(--rd-mono);
+  font-size: 9.5px;
+  color: var(--rd-ink-2);
+}
+.rd-sheet [data-testid="run-file"] [data-slot="button"] {
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--rd-ink-2);
+  font-size: 11.5px;
+}
+.rd-sheet [data-testid="run-file"] [data-slot="button"]:hover {
+  background: var(--rd-wash);
+  color: var(--rd-ink);
+  text-decoration: underline;
+  text-decoration-style: dashed;
+  text-underline-offset: 2px;
+}
+
+/* —— 回滚凭单（RunFileChanges） —— */
+.rd-sheet .rd-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--rd-ink-2);
+}
+.rd-sheet .rd-turn {
+  align-items: center;
+  padding: 7px 2px;
+  border-top: 1px solid var(--rd-line);
+}
+.rd-sheet .rd-turn-index {
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: var(--rd-wash);
+  font-family: var(--rd-mono);
+  font-size: 10.5px;
+  color: var(--rd-ink-2);
+  white-space: nowrap;
+}
+.rd-sheet .rd-turn-count {
+  font-family: var(--rd-mono);
+  font-size: 11px;
+  color: var(--rd-ink-2);
+}
+.rd-sheet .rd-turn-reason {
+  font-size: 11px;
+  color: var(--rd-red);
+}
+.rd-sheet .rd-turn-btn[data-slot="button"] {
+  margin-left: auto;
+}
+.rd-sheet .rd-inline-alert {
+  margin: 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--rd-red);
+  font-size: 11.5px;
+  color: var(--rd-red);
+}
+
+/* —— 回滚核对单（RunFileRewindDialog） —— */
+.rd-sheet.rd-rewind[data-slot="alert-dialog-content"] {
+  gap: 12px;
+  border-radius: 12px;
+  background: var(--rd-paper);
+}
+.rd-sheet.rd-rewind [data-slot="alert-dialog-title"] {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--rd-ink);
+}
+.rd-sheet.rd-rewind [data-slot="alert-dialog-description"] {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--rd-ink-2);
+}
+.rd-sheet.rd-rewind .rd-conflicts {
+  padding: 9px 10px;
+  border-left: 2px solid var(--rd-red);
+  border-radius: 0 4px 4px 0;
+  background: var(--rd-red-wash);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--rd-red);
+}
+.rd-sheet.rd-rewind .rd-changes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--rd-line);
+}
+.rd-sheet.rd-rewind .rd-changes li {
+  position: relative;
+  padding: 6px 2px 6px 14px;
+  border-bottom: 1px solid var(--rd-line);
+  font-family: var(--rd-mono);
+  font-size: 11px;
+  color: var(--rd-ink);
+}
+.rd-sheet.rd-rewind .rd-changes li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 12px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--rd-moss);
+}
+.rd-sheet.rd-rewind .rd-changes li[data-action="delete"] {
+  color: var(--rd-red);
+}
+.rd-sheet.rd-rewind .rd-changes li[data-action="delete"]::before {
+  background: var(--rd-red);
+}
+.rd-sheet.rd-rewind .rd-changes li[data-action="merge"] {
+  color: var(--rd-amber);
+}
+.rd-sheet.rd-rewind .rd-changes li[data-action="merge"]::before {
+  background: var(--rd-amber);
+}
+.rd-sheet.rd-rewind [data-slot="alert-dialog-footer"] [data-slot="button"],
+.rd-sheet.rd-rewind [data-slot="alert-dialog-cancel"] {
+  height: 30px;
+  padding-inline: 12px;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.rd-sheet.rd-rewind [data-slot="alert-dialog-cancel"] {
+  border: 1px solid var(--rd-line-strong);
+  background: transparent;
+  box-shadow: none;
+  color: var(--rd-ink-2);
+}
+.rd-sheet.rd-rewind [data-slot="alert-dialog-cancel"]:hover {
+  background: var(--rd-wash);
+  color: var(--rd-ink);
+}
+.rd-sheet.rd-rewind [data-slot="button"][data-variant="destructive"] {
+  background: var(--rd-red);
+  color: var(--rd-on-red);
+}
+.rd-sheet.rd-rewind [data-slot="button"][data-variant="destructive"]:hover:not(:disabled) {
+  background: var(--rd-red);
+  filter: brightness(1.08);
+}
+.rd-sheet.rd-rewind [data-slot="button"][data-variant="destructive"]:disabled {
+  opacity: 0.45;
+}
+
+/* —— 旧档断点（LegacyCheckpoint） —— */
+.rd-legacy-trigger[data-slot="button"] {
+  height: 26px;
+  padding-inline: 9px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  font-size: 11.5px;
+}
+.rd-legacy-trigger[data-slot="button"]:hover {
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+}
+.rd-sheet.rd-legacy[data-slot="sheet-content"] {
+  gap: 0;
+  background: var(--rd-paper);
+}
+.rd-sheet.rd-legacy [data-slot="sheet-title"] {
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--rd-ink);
+}
+.rd-sheet.rd-legacy [data-slot="sheet-description"] {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--rd-ink-2);
+}
+.rd-sheet.rd-legacy [data-slot="field-label"] {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--rd-ink-2);
+}
+.rd-sheet.rd-legacy [data-slot="textarea"] {
+  min-height: 76px;
+  border: 1px solid var(--rd-line-strong);
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  font-size: 12.5px;
+  color: var(--rd-ink);
+}
+.rd-sheet.rd-legacy [data-slot="textarea"]:focus-visible {
+  border-color: var(--rd-moss);
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--rd-moss) 18%, transparent);
+}
+.rd-sheet.rd-legacy [data-slot="field"]:has([data-slot="checkbox"]) {
+  padding: 8px 10px;
+  border: 1px solid var(--rd-line);
+  border-left: 2px solid var(--rd-line-strong);
+  border-radius: 0 4px 4px 0;
+  background: var(--rd-wash);
+}
+.rd-sheet.rd-legacy [data-slot="field"]:has([data-slot="checkbox"][data-state="checked"]) {
+  border-left-color: var(--rd-amber);
+}
+.rd-sheet.rd-legacy .rd-legacy-go[data-slot="button"] {
+  width: 100%;
+  height: 32px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--rd-moss);
+  color: var(--rd-paper);
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: none;
+}
+.rd-sheet.rd-legacy .rd-legacy-go[data-slot="button"]:hover:not(:disabled) {
+  background: var(--rd-moss);
+  filter: brightness(1.06);
+}
+.rd-sheet.rd-legacy .rd-legacy-go[data-slot="button"]:disabled {
+  opacity: 0.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rd-sheet *,
+  .rd-sheet *::before,
+  .rd-sheet *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

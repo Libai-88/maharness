@@ -22,7 +22,6 @@ const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 const SHOT_DIR = 'D:/Temp/sidebar-acceptance-2026-12-18';
 mkdirSync(SHOT_DIR, { recursive: true });
 
-const now = Date.now();
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
 
@@ -39,39 +38,42 @@ function session(overrides: Partial<Session> & { id: string; title: string; upda
   } as Session;
 }
 
-const SESSIONS: Session[] = [
-  session({ id: 'rail-pin-1', title: '周报口径核对', pinned: 1, updatedAt: now - 2 * DAY }),
-  session({ id: 'rail-pin-2', title: '配色方案备选', pinned: 1, updatedAt: now - 5 * DAY }),
-  session({
-    id: 'rail-active',
-    title: '设计核对',
-    lastMsg: '把左栏当成一本书的脊来做，先定线的节奏。',
-    lastRole: 'user',
-    updatedAt: now - 40 * 60_000,
-  }),
-  session({
-    id: 'rail-unread',
-    title: '历史对话',
-    lastMsg: '值班头像换成贴纸之后，模型说话更像真人了。',
-    lastRole: 'assistant',
-    updatedAt: now - 2 * HOUR,
-  }),
-  session({
-    id: 'rail-long',
-    title: '把这一条标题写得特别特别长，用来检查页码列不会把标题挤成一条缝',
-    lastMsg: '长标题也要能读到开头和结尾。',
-    lastRole: 'user',
-    updatedAt: now - DAY - HOUR,
-  }),
-  session({
-    id: 'rail-archived',
-    title: '旧版配色讨论',
-    archived: 1,
-    lastMsg: '已归档，只在需要时翻出来。',
-    lastRole: 'user',
-    updatedAt: now - 40 * DAY,
-  }),
-];
+/** 按调用时刻现算相对时间，避免整套 E2E 跑到跨午夜时「今天」变成「昨天」 */
+function buildSessions(now = Date.now()): Session[] {
+  return [
+    session({ id: 'rail-pin-1', title: '周报口径核对', pinned: 1, updatedAt: now - 2 * DAY }),
+    session({ id: 'rail-pin-2', title: '配色方案备选', pinned: 1, updatedAt: now - 5 * DAY }),
+    session({
+      id: 'rail-active',
+      title: '设计核对',
+      lastMsg: '把左栏当成一本书的脊来做，先定线的节奏。',
+      lastRole: 'user',
+      updatedAt: now - 2 * 60_000,
+    }),
+    session({
+      id: 'rail-unread',
+      title: '历史对话',
+      lastMsg: '值班头像换成贴纸之后，模型说话更像真人了。',
+      lastRole: 'assistant',
+      updatedAt: now - 3 * 60_000,
+    }),
+    session({
+      id: 'rail-long',
+      title: '把这一条标题写得特别特别长，用来检查页码列不会把标题挤成一条缝',
+      lastMsg: '长标题也要能读到开头和结尾。',
+      lastRole: 'user',
+      updatedAt: now - DAY - HOUR,
+    }),
+    session({
+      id: 'rail-archived',
+      title: '旧版配色讨论',
+      archived: 1,
+      lastMsg: '已归档，只在需要时翻出来。',
+      lastRole: 'user',
+      updatedAt: now - 40 * DAY,
+    }),
+  ];
+}
 
 async function setup(
   page: Page,
@@ -79,7 +81,7 @@ async function setup(
     theme = 'light',
     width = 1440,
     height = 900,
-    sessions = SESSIONS,
+    sessions = buildSessions(),
     expectRail = true,
   }: { theme?: string; width?: number; height?: number; sessions?: Session[]; expectRail?: boolean } = {},
 ) {

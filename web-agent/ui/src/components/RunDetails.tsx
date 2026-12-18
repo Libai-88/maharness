@@ -2,6 +2,7 @@ import type { Material } from '../material-api';
 import type { RunInfo } from '../run-api';
 import { Button } from '@/components/ui/button';
 import RunFiles from './RunFiles';
+import './run-sheet/run-sheet-theme.css';
 
 export default function RunDetails({
   run,
@@ -15,7 +16,7 @@ export default function RunDetails({
   onUse: (material: Material) => void;
 }) {
   return (
-    <>
+    <div className="rd-sheet rd-details flex min-w-0 flex-col gap-2">
       <RunFiles sessionId={sessionId} revision={run.updatedAt} onOpen={onOpen} onUse={onUse} />
       {run.materials?.length ? (
         <div className="flex flex-wrap gap-2 px-4 py-2">
@@ -26,6 +27,6 @@ export default function RunDetails({
           ))}
         </div>
       ) : null}
-    </>
+    </div>
   );
 }

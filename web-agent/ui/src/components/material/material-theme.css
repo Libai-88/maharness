@@ -1,0 +1,452 @@
+/* 引文笺 —— 资料预览（MaterialViewer + PdfPreview）作用域样式
+   全部选择器限定在 .mat-paper 或“含预览的弹窗”内部；明暗双套令牌 + reduced-motion。 */
+
+.mat-paper {
+  --mat-ink: #2b2722;
+  --mat-ink-2: #625a50;
+  --mat-faint: #5f584d;
+  --mat-faint-soft: #766e62;
+  --mat-rule: rgb(60 48 32 / 0.14);
+  --mat-rule-strong: rgb(60 48 32 / 0.28);
+  --mat-wash: rgb(160 132 92 / 0.07);
+  --mat-paper: #fffdf8;
+  --mat-moss: #47654b;
+  --mat-on-moss: #fffdf8;
+  --mat-amber: #9a641f;
+  --mat-amber-wash: rgb(190 132 44 / 0.1);
+  --mat-danger: #a2402d;
+  --mat-slate: #5a6f7c;
+  color: var(--mat-ink);
+}
+
+.dark .mat-paper,
+:root[data-theme="dark"] .mat-paper {
+  --mat-ink: #ece5d8;
+  --mat-ink-2: #b7ae9f;
+  --mat-faint: #b0a796;
+  --mat-faint-soft: #9a9181;
+  --mat-rule: rgb(255 255 255 / 0.09);
+  --mat-rule-strong: rgb(255 255 255 / 0.2);
+  --mat-wash: rgb(255 255 255 / 0.045);
+  --mat-paper: #211f1b;
+  --mat-moss: #86b294;
+  --mat-on-moss: #151a12;
+  --mat-amber: #d5a35a;
+  --mat-amber-wash: rgb(255 190 90 / 0.1);
+  --mat-danger: #e08d7c;
+  --mat-slate: #8aa3b1;
+}
+
+.mat-paper:not([data-embedded]) {
+  background: var(--mat-paper);
+}
+
+/* —— 含预览的弹窗外框：只调整圆角、标题栏与发丝底线，不影响其它 Dialog —— */
+[data-slot="dialog-content"]:has([data-testid="material-viewer"]) {
+  border-radius: 14px;
+}
+[data-slot="dialog-content"]:has([data-testid="material-viewer"]) [data-slot="dialog-header"] {
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgb(60 48 32 / 0.1);
+}
+.dark [data-slot="dialog-content"]:has([data-testid="material-viewer"]) [data-slot="dialog-header"],
+:root[data-theme="dark"] [data-slot="dialog-content"]:has([data-testid="material-viewer"]) [data-slot="dialog-header"] {
+  border-bottom-color: rgb(255 255 255 / 0.08);
+}
+[data-slot="dialog-content"]:has([data-testid="material-viewer"]) [data-slot="dialog-title"] {
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* —— 出处条 —— */
+.mat-paper .mat-actions {
+  min-height: 30px;
+}
+.mat-paper .mat-format[data-slot="badge"] {
+  height: auto;
+  padding: 1px 6px;
+  border-radius: 3px;
+  border: 1px solid var(--mat-rule-strong);
+  background: transparent;
+  color: var(--mat-ink-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  line-height: 1.6;
+}
+.mat-paper .mat-path {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--mat-ink-2);
+  line-height: 1.5;
+}
+.mat-paper .mat-sel {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--mat-moss);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.mat-paper .mat-actions .mat-download[data-slot="button"] {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--mat-ink-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.mat-paper .mat-actions .mat-download[data-slot="button"]:hover {
+  background: var(--mat-wash);
+  color: var(--mat-ink);
+  text-decoration: underline;
+  text-decoration-style: dashed;
+  text-underline-offset: 3px;
+}
+.mat-paper .mat-actions .mat-use[data-slot="button"] {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--mat-moss);
+  color: var(--mat-on-moss);
+  box-shadow: none;
+  font-size: 12px;
+  font-weight: 600;
+}
+.mat-paper .mat-actions .mat-use[data-slot="button"]:hover {
+  background: var(--mat-moss);
+  filter: brightness(1.07);
+}
+
+/* —— 引文块：连续笺条 —— */
+.mat-paper .mat-blocks {
+  display: flex;
+  flex-direction: column;
+}
+.mat-paper .mat-block {
+  position: relative;
+  padding: 10px 0 12px 14px;
+  border-bottom: 1px solid var(--mat-rule);
+  gap: 6px;
+}
+.mat-paper .mat-block:first-child {
+  border-top: 1px solid var(--mat-rule);
+}
+.mat-paper .mat-block::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 12px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--mat-ink-2);
+  opacity: 0.5;
+}
+.mat-paper .mat-block[data-kind="heading"]::before {
+  background: var(--mat-moss);
+  opacity: 0.9;
+  top: 8px;
+}
+.mat-paper .mat-block[data-kind="paragraph"]::before {
+  opacity: 0.32;
+}
+.mat-paper .mat-block[data-kind="table"]::before {
+  background: var(--mat-slate);
+  opacity: 0.7;
+}
+.mat-paper .mat-block[data-kind="formula"]::before {
+  background: var(--mat-amber);
+  opacity: 0.8;
+}
+.mat-paper .mat-block[data-kind="image"]::before {
+  opacity: 0.2;
+}
+.mat-paper .mat-block[data-kind="list"]::before {
+  background: repeating-linear-gradient(to bottom, var(--mat-ink-2) 0 4px, transparent 4px 8px);
+  opacity: 0.55;
+}
+.mat-paper .mat-block[data-cont="1"] {
+  padding-top: 8px;
+}
+.mat-paper .mat-block[data-cont="1"]::before {
+  top: 0;
+  opacity: 0.32;
+}
+.mat-paper .mat-block-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.5;
+  letter-spacing: 0.06em;
+  color: var(--mat-faint);
+}
+.mat-paper .mat-block[data-cont="1"] .mat-block-head > span:not(.mat-mark) {
+  color: var(--mat-faint-soft);
+}
+.mat-paper .mat-mark {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--mat-faint);
+  opacity: 0.75;
+}
+.mat-paper .mat-heading {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+  color: var(--mat-ink);
+}
+.mat-paper .mat-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--mat-ink);
+}
+.mat-paper .mat-formula {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 3px;
+  background: var(--mat-wash);
+  color: var(--mat-ink-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.mat-paper .mat-figure {
+  display: flex;
+  justify-content: center;
+  padding: 6px;
+  border: 1px solid var(--mat-rule);
+  border-radius: 4px;
+  background: var(--mat-wash);
+}
+.mat-paper .mat-figure .mat-image {
+  max-height: 24rem;
+  max-width: 100%;
+  border-radius: 2px;
+  object-fit: contain;
+}
+
+/* —— 三线表 —— */
+.mat-paper .mat-table[data-slot="table"] {
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.mat-paper .mat-table[data-slot="table"] tr[data-slot="table-row"] {
+  border: 0;
+  border-bottom: 1px solid var(--mat-rule);
+  transition: none;
+}
+.mat-paper .mat-table[data-slot="table"] tr[data-slot="table-row"]:first-child {
+  border-top: 1px solid var(--mat-rule-strong);
+  border-bottom: 0.75px solid var(--mat-rule-strong);
+}
+.mat-paper .mat-table[data-slot="table"] tr[data-slot="table-row"]:last-child {
+  border-bottom: 1px solid var(--mat-rule-strong);
+}
+.mat-paper .mat-table[data-slot="table"] tr[data-slot="table-row"]:hover {
+  background: var(--mat-wash);
+}
+.mat-paper .mat-table[data-slot="table"] td[data-slot="table-cell"] {
+  padding: 8px 10px;
+  height: 32px;
+  color: var(--mat-ink);
+  white-space: normal;
+}
+.mat-paper .mat-table[data-slot="table"] tr[data-slot="table-row"]:first-child td[data-slot="table-cell"] {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--mat-ink-2);
+}
+
+/* —— 页边朱批 —— */
+.mat-paper .mat-warn {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 2px solid var(--mat-amber);
+  border-radius: 0 3px 3px 0;
+  background: var(--mat-amber-wash);
+  color: var(--mat-ink-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* —— 续页条 —— */
+.mat-paper .mat-more {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 2px;
+}
+.mat-paper .mat-more-meter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 2px;
+}
+.mat-paper .mat-more-ratio {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  color: var(--mat-faint);
+  font-variant-numeric: tabular-nums;
+}
+.mat-paper .mat-more-track {
+  position: relative;
+  flex: 1;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--mat-rule);
+  overflow: hidden;
+}
+.mat-paper .mat-more-fill {
+  display: block;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--mat-moss);
+  transition: width 0.24s ease;
+}
+.mat-paper .mat-more-rule {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mat-paper .mat-more-dash {
+  flex: 1;
+  height: 0;
+  border-top: 1px dashed var(--mat-rule-strong);
+}
+.mat-paper .mat-more-btn[data-slot="button"] {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--mat-rule-strong);
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--mat-ink-2);
+  font-size: 12px;
+}
+.mat-paper .mat-more-btn[data-slot="button"]:hover:not(:disabled) {
+  background: var(--mat-wash);
+  color: var(--mat-ink);
+}
+.mat-paper .mat-more-btn[data-slot="button"]:disabled {
+  opacity: 0.55;
+}
+
+/* —— 影印台（PdfPreview） —— */
+.mat-paper .mat-pdf {
+  width: 100%;
+}
+.mat-paper .mat-pdf-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--mat-danger);
+}
+.mat-paper .mat-pdf-stage {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--mat-rule);
+  border-radius: 4px;
+  background: var(--mat-wash);
+}
+.mat-paper .mat-pdf-canvas {
+  max-width: 100%;
+  height: auto;
+  background: #fff;
+  border: 1px solid var(--mat-rule-strong);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.06);
+}
+.mat-paper .mat-pdf-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.mat-paper .mat-pdf-step[data-slot="button"] {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--mat-rule-strong);
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--mat-ink-2);
+  font-size: 12px;
+}
+.mat-paper .mat-pdf-step[data-slot="button"]:hover:not(:disabled) {
+  background: var(--mat-wash);
+  color: var(--mat-ink);
+}
+.mat-paper .mat-pdf-step[data-slot="button"]:disabled {
+  opacity: 0.4;
+}
+.mat-paper .mat-pdf-readout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 84px;
+}
+.mat-paper .mat-pdf-count {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--mat-ink-2);
+}
+.mat-paper .mat-pdf-track {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 1px;
+  background: var(--mat-rule-strong);
+}
+.mat-paper .mat-pdf-cursor {
+  position: absolute;
+  top: -1px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--mat-moss);
+  transition:
+    left 0.2s ease,
+    width 0.2s ease;
+}
+
+/* —— 故障笺（错误 Alert） —— */
+.mat-paper [data-slot="alert"].mat-error {
+  padding: 10px 12px;
+  border: 0;
+  border-left: 2px solid var(--mat-danger);
+  border-radius: 0 3px 3px 0;
+  background: color-mix(in srgb, var(--mat-danger) 9%, transparent);
+  color: var(--mat-ink);
+}
+.mat-paper [data-slot="alert"].mat-error [data-slot="alert-title"] {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mat-danger);
+}
+.mat-paper [data-slot="alert"].mat-error [data-slot="alert-description"] {
+  font-size: 12px;
+  color: var(--mat-ink-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mat-paper *,
+  .mat-paper *::before,
+  .mat-paper *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

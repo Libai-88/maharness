@@ -1,0 +1,211 @@
+/* 分卷签 —— 侧栏工作区选择（ProjectPicker / 新建工作区弹窗）作用域样式。
+   全部选择器限定 .pp-row / .pp-card / .pp-list（弹窗与下拉在 portal 内，单独带令牌）。 */
+
+.pp-row,
+.pp-card,
+.pp-list {
+  --pp-line: rgb(40 40 36 / 0.14);
+  --pp-line-strong: rgb(40 40 36 / 0.26);
+  --pp-ink: #2c2b26;
+  --pp-dim: #6b675c;
+  --pp-faint: #8b8578;
+  --pp-wash: rgb(40 36 28 / 0.045);
+  --pp-paper: #fffdf8;
+  --pp-moss: #45664f;
+  --pp-red: #a13f31;
+  color: var(--pp-ink);
+}
+
+.dark .pp-row,
+:root[data-theme="dark"] .pp-row,
+.dark .pp-card,
+:root[data-theme="dark"] .pp-card,
+.dark .pp-list,
+:root[data-theme="dark"] .pp-list {
+  --pp-line: rgb(255 255 255 / 0.09);
+  --pp-line-strong: rgb(255 255 255 / 0.22);
+  --pp-ink: #e6e0d3;
+  --pp-dim: #aaa596;
+  --pp-faint: #8e8678;
+  --pp-wash: rgb(255 255 255 / 0.05);
+  --pp-paper: #211f1b;
+  --pp-moss: #8ab596;
+  --pp-red: #e08d7c;
+}
+
+/* —— 侧栏触发行：分卷签 —— */
+.pp-row {
+  align-items: center;
+  gap: 6px;
+}
+.pp-row .pp-vol[data-slot="select-trigger"] {
+  height: 30px;
+  padding: 0 4px 0 2px;
+  border: 0;
+  border-bottom: 1px solid var(--pp-line-strong);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--pp-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.pp-row .pp-vol[data-slot="select-trigger"]::before {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 11px;
+  margin-right: 2px;
+  border: 1px solid var(--pp-line-strong);
+  border-radius: 1px 3px 1px 1px;
+  background: linear-gradient(225deg, var(--pp-wash) 0 45%, transparent 45%);
+}
+.pp-row .pp-vol[data-slot="select-trigger"]:hover {
+  border-bottom-color: var(--pp-moss);
+}
+.pp-row .pp-vol[data-slot="select-trigger"]:focus-visible {
+  outline: 2px solid var(--pp-moss);
+  outline-offset: 2px;
+}
+.pp-row .pp-vol[data-slot="select-trigger"] svg {
+  color: var(--pp-dim);
+  transition: transform 0.18s ease;
+}
+.pp-row .pp-vol[data-slot="select-trigger"][data-state="open"] svg {
+  transform: rotate(180deg);
+}
+.pp-row .pp-new[data-slot="button"] {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--pp-dim);
+  font-size: 12px;
+  font-weight: 500;
+}
+.pp-row .pp-new[data-slot="button"]:hover {
+  background: var(--pp-wash);
+  color: var(--pp-moss);
+}
+
+/* —— 分卷目录（下拉） —— */
+.pp-list[data-slot="select-content"] {
+  border: 1px solid var(--pp-line);
+  border-radius: 8px;
+  background: var(--pp-paper);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.08);
+}
+.pp-list .pp-item {
+  min-height: 30px;
+  padding: 4px 10px 4px 12px;
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  font-size: 12.5px;
+  color: var(--pp-ink);
+}
+.pp-list .pp-item[data-state="checked"] {
+  border-left-color: var(--pp-moss);
+  background: var(--pp-wash);
+  font-weight: 600;
+}
+
+/* —— 新卷登记卡（新建工作区弹窗） —— */
+.pp-card[data-slot="dialog-content"] {
+  gap: 14px;
+  border: 1px solid var(--pp-line);
+  border-radius: 12px;
+  background: var(--pp-paper);
+}
+.pp-card [data-slot="dialog-title"] {
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--pp-ink);
+}
+.pp-card [data-slot="dialog-description"] {
+  font-size: 12px;
+  color: var(--pp-dim);
+}
+.pp-card .pp-form {
+  gap: 12px;
+  counter-reset: pp-step;
+}
+.pp-card .pp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pp-card .pp-field::before {
+  counter-increment: pp-step;
+  content: "0" counter(pp-step);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  color: var(--pp-faint);
+}
+.pp-card .pp-field [data-slot="input"] {
+  height: 32px;
+  border: 1px solid var(--pp-line-strong);
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--pp-ink);
+  font-size: 12.5px;
+}
+.pp-card .pp-field [data-slot="input"]:focus-visible {
+  border-color: var(--pp-moss);
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--pp-moss) 18%, transparent);
+}
+.pp-card .pp-path-row {
+  gap: 6px;
+}
+.pp-card .pp-browse[data-slot="button"] {
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--pp-moss);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pp-card .pp-browse[data-slot="button"]:hover {
+  background: var(--pp-wash);
+}
+.pp-card .pp-error {
+  padding-left: 8px;
+  border-left: 2px solid var(--pp-red);
+  font-size: 12px;
+  color: var(--pp-red);
+}
+.pp-card .pp-submit[data-slot="button"] {
+  width: 100%;
+  height: 32px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--pp-moss);
+  color: var(--pp-paper);
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: none;
+}
+.pp-card .pp-submit[data-slot="button"]:hover:not(:disabled) {
+  background: var(--pp-moss);
+  filter: brightness(1.06);
+}
+.pp-card .pp-submit[data-slot="button"]:disabled {
+  opacity: 0.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-row *,
+  .pp-card *,
+  .pp-list * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

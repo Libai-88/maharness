@@ -713,12 +713,6 @@
     "complexity": 26,
     "exports": 1
   },
-  "ui/src/components/PluginTabView.tsx": {
-    "lines": 223,
-    "functionLines": 141,
-    "complexity": 14,
-    "exports": 1
-  },
   "ui/src/components/RunControls.tsx": {
     "lines": 216,
     "functionLines": 109,

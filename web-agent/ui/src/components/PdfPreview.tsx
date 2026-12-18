@@ -1,39 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
+import { useEffect, useRef } from 'react';
+import { GlobalWorkerOptions } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { materialApi, type Material } from '../material-api';
+import type { Material } from '../material-api';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
+import { pageCursor } from './material/material-utils';
+import { usePdfDocument } from './material/usePdfDocument';
+
 GlobalWorkerOptions.workerSrc = workerUrl;
+
 export default function PdfPreview({ material, initialPage = 1 }: { material: Material; initialPage?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [pdf, setPdf] = useState<PDFDocumentProxy>();
-  const [page, setPage] = useState(initialPage);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    setPdf(undefined);
-    setError('');
-    let alive = true;
-    let document: PDFDocumentProxy | undefined;
-    void materialApi
-      .blob(material)
-      .then((blob) => blob.arrayBuffer())
-      .then(async (data) => {
-        const task = getDocument({ data: new Uint8Array(data), isEvalSupported: false, useSystemFonts: true });
-        document = await task.promise;
-        if (alive) {
-          setPdf(document);
-          setPage(Math.min(Math.max(1, initialPage), document.numPages));
-        } else await document.destroy();
-      })
-      .catch((error) => {
-        if (alive) setError(String(error));
-      });
-    return () => {
-      alive = false;
-      void document?.destroy();
-    };
-  }, [material.id, material.version, initialPage]);
+  const { pdf, page, setPage, setError, error } = usePdfDocument(material, initialPage);
   useEffect(() => {
     if (!pdf || !canvas.current) return;
     let alive = true;
@@ -59,23 +37,41 @@ export default function PdfPreview({ material, initialPage = 1 }: { material: Ma
       alive = false;
       cancel?.();
     };
-  }, [pdf, page]);
+  }, [pdf, page, setError]);
+  const cursor = pageCursor(page, pdf?.numPages);
   return (
-    <section className="flex flex-col items-center gap-3" aria-label="PDF 原页预览">
-      {error && <p role="alert">{error}</p>}
+    <section className="mat-pdf flex flex-col items-center gap-3" aria-label="PDF 原页预览">
+      {error && (
+        <p role="alert" className="mat-pdf-error">
+          {error}
+        </p>
+      )}
       {!pdf && !error && <Spinner />}
-      <div className="flex items-center gap-3">
-        <Button variant="outline" size="sm" disabled={!pdf || page <= 1} onClick={() => setPage((p) => p - 1)}>
+      <div className="mat-pdf-stage">
+        <canvas ref={canvas} className="mat-pdf-canvas h-auto max-w-full" aria-label={`PDF 第 ${page} 页`} />
+      </div>
+      <div className="mat-pdf-bar">
+        <Button variant="outline" size="sm" className="mat-pdf-step" disabled={!pdf || page <= 1} onClick={() => setPage((p) => p - 1)}>
           上一页
         </Button>
-        <span aria-live="polite">
-          {page} / {pdf?.numPages ?? '…'}
-        </span>
-        <Button variant="outline" size="sm" disabled={!pdf || page >= pdf.numPages} onClick={() => setPage((p) => p + 1)}>
+        <div className="mat-pdf-readout">
+          <span aria-live="polite" className="mat-pdf-count">
+            {page} / {pdf?.numPages ?? '…'}
+          </span>
+          <span className="mat-pdf-track" aria-hidden="true">
+            {cursor && <span className="mat-pdf-cursor" style={{ left: `${cursor.left}%`, width: `${cursor.width}%` }} />}
+          </span>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="mat-pdf-step"
+          disabled={!pdf || page >= pdf.numPages}
+          onClick={() => setPage((p) => p + 1)}
+        >
           下一页
         </Button>
       </div>
-      <canvas ref={canvas} className="h-auto max-w-full" aria-label={`PDF 第 ${page} 页`} />
     </section>
   );
 }

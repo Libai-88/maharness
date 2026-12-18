@@ -140,7 +140,7 @@ export default function PluginModuleView({ item }: { item: PluginNavItem }) {
 
   if (!item.moduleUrl)
     return (
-      <Empty>
+      <Empty className="pl-bay-empty">
         <EmptyHeader>
           <EmptyTitle>未声明模块入口</EmptyTitle>
           <EmptyDescription>插件需配置 nav.module。</EmptyDescription>
@@ -149,12 +149,12 @@ export default function PluginModuleView({ item }: { item: PluginNavItem }) {
     );
   if (error)
     return (
-      <Alert variant="destructive" className="m-4 w-auto">
+      <Alert variant="destructive" className="pl-fault m-4 w-auto">
         <AlertTitle>插件模块加载失败</AlertTitle>
         <AlertDescription>
           {item.pluginId}：{error}
         </AlertDescription>
       </Alert>
     );
-  return <div ref={ref} className="min-h-0 flex-1 overflow-auto p-4" data-plugin-id={item.pluginId} />;
+  return <div ref={ref} className="pl-module-host min-h-0 flex-1 overflow-auto p-4" data-plugin-id={item.pluginId} />;
 }

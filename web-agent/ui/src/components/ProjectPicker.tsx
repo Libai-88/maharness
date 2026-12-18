@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Plus } from 'lucide-react';
 import { workspacesApi } from '../api';
 import type { WorkspaceInfo } from '../workspace-types';
 import { workspaceLabel } from '../workspace-label';
@@ -7,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import FolderPicker from './FolderPicker';
+import './project-picker/project-picker-theme.css';
 
 function ProjectForm({
   name,
@@ -28,26 +30,30 @@ function ProjectForm({
   onSubmit: (event: React.FormEvent) => void;
 }) {
   return (
-    <form className="flex flex-col gap-3" onSubmit={onSubmit}>
-      <Input
-        aria-label="工作区名称"
-        placeholder="工作区名称"
-        maxLength={100}
-        value={name}
-        onChange={(event) => onName(event.target.value)}
-      />
-      <div className="flex gap-2">
-        <Input aria-label="工作区文件夹" placeholder="文件夹绝对路径" value={path} onChange={(event) => onPath(event.target.value)} />
-        <Button type="button" variant="outline" onClick={onBrowse}>
-          浏览文件夹
-        </Button>
+    <form className="pp-form flex flex-col gap-3" onSubmit={onSubmit}>
+      <div className="pp-field">
+        <Input
+          aria-label="工作区名称"
+          placeholder="工作区名称"
+          maxLength={100}
+          value={name}
+          onChange={(event) => onName(event.target.value)}
+        />
+      </div>
+      <div className="pp-field">
+        <div className="pp-path-row flex gap-2">
+          <Input aria-label="工作区文件夹" placeholder="文件夹绝对路径" value={path} onChange={(event) => onPath(event.target.value)} />
+          <Button type="button" variant="outline" className="pp-browse" onClick={onBrowse}>
+            浏览文件夹
+          </Button>
+        </div>
       </div>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="pp-error text-sm text-destructive">
           {error}
         </p>
       )}
-      <Button type="submit" disabled={saving || !name.trim() || !path.trim()}>
+      <Button type="submit" className="pp-submit" disabled={saving || !name.trim() || !path.trim()}>
         创建工作区
       </Button>
     </form>
@@ -56,7 +62,8 @@ function ProjectForm({
 
 function NewProjectButton({ onOpen }: { onOpen: () => void }) {
   return (
-    <Button size="sm" variant="outline" onClick={onOpen}>
+    <Button size="sm" variant="outline" className="pp-new" onClick={onOpen}>
+      <Plus data-icon="inline-start" />
       新建工作区
     </Button>
   );
@@ -124,7 +131,7 @@ function ProjectAddDialog({ projects, onAdd }: { projects: WorkspaceInfo[]; onAd
           if (!saving) setOpen(value);
         }}
       >
-        <DialogContent>
+        <DialogContent className="pp-card">
           <DialogHeader>
             <DialogTitle>新建工作区</DialogTitle>
             <DialogDescription>同一工作区内的会话共用这个本地文件夹。</DialogDescription>
@@ -175,17 +182,19 @@ export default function ProjectPicker({
   onAdd: (project: WorkspaceInfo) => void;
 }) {
   return (
-    <div className="flex gap-2 px-3 pb-2">
+    <div className="pp-row flex gap-2 px-3 pb-2">
       <Select value={selected} onValueChange={onSelect}>
-        <SelectTrigger className="min-w-0 flex-1" aria-label="会话工作区">
+        <SelectTrigger className="pp-vol min-w-0 flex-1" aria-label="会话工作区">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">全部工作区</SelectItem>
+        <SelectContent className="pp-list">
+          <SelectItem value="all" className="pp-item">
+            全部工作区
+          </SelectItem>
           {projects
             .filter((project) => !project.dangerous)
             .map((project) => (
-              <SelectItem key={project.id} value={project.id}>
+              <SelectItem key={project.id} value={project.id} className="pp-item">
                 {workspaceLabel(project)}
               </SelectItem>
             ))}

@@ -20,7 +20,7 @@ import { stripTerminalControls } from '../lib/terminal-controls';
 import ExperienceReviewPanel from './ExperienceReviewPanel';
 import RunFileChanges from './RunFileChanges';
 import RunInspectorSummary from './RunInspectorSummary';
-
+import './run-sheet/run-sheet-theme.css';
 const purposeLabels: Record<string, string> = {
   agent: '主循环',
   compaction: '历史摘要',
@@ -152,10 +152,10 @@ export default function RunDiagnostics({ run, onInspect }: { run: RunInfo; onIns
     };
   }, [run.id, run.updatedAt]);
   return (
-    <div className="flex min-w-0 flex-col gap-4" data-testid="run-diagnostics">
+    <div className="rd-sheet flex min-w-0 flex-col gap-4" data-testid="run-diagnostics">
       <RunInspectorSummary run={run} summary={summarizeRun(run, detail, calls)} />
       {run.origin?.kind === 'automation' && (
-        <p className="break-all text-sm">
+        <p className="rd-origin break-all text-sm">
           来源：自动化 {run.origin.automationId} · 本次运行 {run.origin.occurrenceId}
         </p>
       )}

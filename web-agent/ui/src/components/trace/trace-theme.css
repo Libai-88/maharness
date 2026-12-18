@@ -376,14 +376,6 @@
   padding: 6px 2px 12px;
   font-size: 12px;
 }
-.rt-panel .rt-ledger-body [data-testid="run-diagnostics"] {
-  gap: 12px;
-  font-size: 12px;
-}
-.rt-panel .rt-ledger-body [data-testid="run-diagnostics"] summary {
-  font-size: 12px;
-}
-
 /* ── ⑦ 空态 ───────────────────────────────────────────────── */
 .rt-empty {
   display: flex;
