@@ -2,7 +2,6 @@ import { createContext, useContext } from 'react';
 import type { Kind, WorkbenchState } from '../../../../plugins/workbench/model';
 import type { WorkbenchStore } from './store';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Empty, EmptyHeader, EmptyTitle, EmptyDescription } from '@/components/ui/empty';
 
 export type Localize = (zh: string, en: string) => string;
 export interface Editor {
@@ -57,12 +56,10 @@ export function Choice({
 export function NoItems() {
   const { L } = useWorkbench();
   return (
-    <Empty className="min-h-36">
-      <EmptyHeader>
-        <EmptyTitle>{L('暂无记录', 'No records')}</EmptyTitle>
-        <EmptyDescription>{L('添加记录，或调整筛选条件。', 'Add a record or adjust your filters.')}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
+    <div className="wb-noitems">
+      <p className="wb-noitems-title">{L('暂无记录', 'No records')}</p>
+      <p className="wb-noitems-desc">{L('添加记录，或调整筛选条件。', 'Add a record or adjust your filters.')}</p>
+    </div>
   );
 }
 export function download(content: string, filename: string, type = 'text/markdown;charset=utf-8') {

@@ -36,30 +36,32 @@ export default function Workbench() {
   const page = pageOf(ui.view);
   const context = { data, store, L, english, edit, remove, startPomo, confirm: makeConfirm(ui.setConfirmation, L) };
   return (
-    <WorkbenchContext.Provider value={context}>
-      <WorkbenchChrome
-        ui={ui}
-        page={page}
-        data={data}
-        error={connection.error}
-        prefs={prefs}
-        setPrefs={setPrefs}
-        clock={pomo.clock}
-        time={pomo.time}
-      />
-      <WorkbenchOverlays
-        ui={ui}
-        data={data}
-        edit={edit}
-        clock={pomo.clock}
-        time={pomo.time}
-        pomoTask={pomo.pomoTask}
-        setPomoTask={pomo.setPomoTask}
-        prefs={prefs}
-        setPrefs={setPrefs}
-        startPomo={startPomo}
-        setClock={pomo.setClock}
-      />
-    </WorkbenchContext.Provider>
+    <div className="wb-hub wb-app">
+      <WorkbenchContext.Provider value={context}>
+        <WorkbenchChrome
+          ui={ui}
+          page={page}
+          data={data}
+          error={connection.error}
+          prefs={prefs}
+          setPrefs={setPrefs}
+          clock={pomo.clock}
+          time={pomo.time}
+        />
+        <WorkbenchOverlays
+          ui={ui}
+          data={data}
+          edit={edit}
+          clock={pomo.clock}
+          time={pomo.time}
+          pomoTask={pomo.pomoTask}
+          setPomoTask={pomo.setPomoTask}
+          prefs={prefs}
+          setPrefs={setPrefs}
+          startPomo={startPomo}
+          setClock={pomo.setClock}
+        />
+      </WorkbenchContext.Provider>
+    </div>
   );
 }

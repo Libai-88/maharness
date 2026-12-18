@@ -72,7 +72,7 @@ export function WorkbenchOverlays({
           if (!open) ui.setConfirmation(null);
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="wb-dialog wb-confirm">
           <AlertDialogHeader>
             <AlertDialogTitle>{ui.confirmation?.title}</AlertDialogTitle>
             <AlertDialogDescription>{ui.confirmation?.description}</AlertDialogDescription>
