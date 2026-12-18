@@ -4,6 +4,7 @@
  * 只做四件事：把时间压成页码列放得下的短格式、按置顶/最近/归档切三段、
  * 判断未读与批选全选态、生成会话行的第二行短句。全部可单测，不碰 DOM。
  */
+import type { Session } from '../../types';
 import { AGENT_NAME, previewOf } from '../../voice';
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
@@ -38,6 +39,13 @@ export function railTime(ts: number, now = Date.now()): string {
   if (days < 7) return WEEKDAYS[date.getDay()];
   if (date.getFullYear() === today.getFullYear()) return `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}`;
+}
+
+/** 三段会话的分组结果；显式带上 Session，避免 ReturnType 退化成 Pick。 */
+export interface RailGroups {
+  pinned: Session[];
+  recent: Session[];
+  archived: Session[];
 }
 
 /** 置顶 / 最近 / 归档三段，保持服务端给的顺序。 */

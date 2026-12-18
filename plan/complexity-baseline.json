@@ -659,12 +659,6 @@
     "complexity": 21,
     "exports": 1
   },
-  "ui/src/components/DocumentSettings.tsx": {
-    "lines": 118,
-    "functionLines": 110,
-    "complexity": 8,
-    "exports": 1
-  },
   "ui/src/components/ExperienceReviewPanel.tsx": {
     "lines": 226,
     "functionLines": 207,
@@ -699,12 +693,6 @@
     "lines": 92,
     "functionLines": 76,
     "complexity": 6,
-    "exports": 1
-  },
-  "ui/src/components/MaterialViewer.tsx": {
-    "lines": 145,
-    "functionLines": 136,
-    "complexity": 15,
     "exports": 1
   },
   "ui/src/components/PdfPreview.tsx": {
@@ -743,12 +731,6 @@
     "complexity": 26,
     "exports": 1
   },
-  "ui/src/components/RunsView.tsx": {
-    "lines": 233,
-    "functionLines": 162,
-    "complexity": 9,
-    "exports": 1
-  },
   "ui/src/components/SettingsProviders.tsx": {
     "lines": 111,
     "functionLines": 90,
@@ -759,24 +741,6 @@
     "lines": 530,
     "functionLines": 173,
     "complexity": 15,
-    "exports": 1
-  },
-  "ui/src/components/Sidebar.tsx": {
-    "lines": 527,
-    "functionLines": 419,
-    "complexity": 21,
-    "exports": 1
-  },
-  "ui/src/components/SkillsView.tsx": {
-    "lines": 409,
-    "functionLines": 367,
-    "complexity": 19,
-    "exports": 1
-  },
-  "ui/src/components/StatsView.tsx": {
-    "lines": 325,
-    "functionLines": 288,
-    "complexity": 22,
     "exports": 1
   },
   "ui/src/components/TracePanel.tsx": {
@@ -833,12 +797,6 @@
     "complexity": 22,
     "exports": 2
   },
-  "ui/src/plugins/todo/PersonalItemsView.tsx": {
-    "lines": 277,
-    "functionLines": 261,
-    "complexity": 11,
-    "exports": 1
-  },
   "ui/src/plugins/todo/TodoBoard.tsx": {
     "lines": 510,
     "functionLines": 310,
@@ -851,22 +809,10 @@
     "complexity": 18,
     "exports": 1
   },
-  "ui/src/plugins/workbench/Reports.tsx": {
-    "lines": 508,
-    "functionLines": 290,
-    "complexity": 6,
-    "exports": 2
-  },
   "ui/src/plugins/workbench/Tasks.tsx": {
     "lines": 772,
     "functionLines": 461,
     "complexity": 30,
-    "exports": 3
-  },
-  "ui/src/plugins/workbench/Views.tsx": {
-    "lines": 367,
-    "functionLines": 148,
-    "complexity": 9,
     "exports": 3
   },
   "ui/src/replay.ts": {
