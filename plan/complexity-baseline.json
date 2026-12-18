@@ -743,12 +743,6 @@
     "complexity": 15,
     "exports": 1
   },
-  "ui/src/components/TracePanel.tsx": {
-    "lines": 365,
-    "functionLines": 194,
-    "complexity": 30,
-    "exports": 1
-  },
   "ui/src/components/ui/calendar.tsx": {
     "lines": 160,
     "functionLines": 116,

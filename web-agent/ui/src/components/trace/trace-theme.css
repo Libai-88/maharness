@@ -1,0 +1,689 @@
+/* ── 会话右侧 · 运行轨迹面板「走纸带」 ────────────────────────────
+   把这块窄面板当一台走纸记录仪吐出的纸带：左侧是孔距 14px 的打孔进纸边，
+   每一步是钉在孔列上的一颗节点，节点下的 1.5px 细刻度是这一步的耗时；
+   顶部两张大卡收成一扇双栏读数窗，筛选收成一条索引行，导出像沿虚线撕下小票。
+   全部规则限定在 `.rt-panel` / `.rt-*` 内，不碰 `ui/trace.tsx` 原语与其他页面。 */
+
+.rt-panel {
+  --rt-ink: var(--foreground);
+  --rt-ink-2: #55554e;
+  --rt-faint: #6b6b63;
+  --rt-rule: #e2e2dc;
+  --rt-rule-strong: #cbcbc2;
+  --rt-hole: #c9c9c0;
+  --rt-wash: rgb(43 43 40 / 0.045);
+  --rt-moss: #3f6a58;
+  --rt-moss-soft: rgb(63 106 88 / 0.14);
+  --rt-slate: #47657b;
+  --rt-slate-soft: rgb(71 101 123 / 0.1);
+  --rt-amber: #a3651b;
+  --rt-amber-soft: rgb(163 101 27 / 0.12);
+  --rt-danger: #a33b32;
+  --rt-danger-soft: rgb(163 59 50 / 0.08);
+  --rt-tape-pad: 24px;
+  display: flex;
+  flex: 1 1 0%;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  color: var(--rt-ink-2);
+  font-feature-settings: "tnum" 1;
+}
+
+.dark .rt-panel,
+:root[data-theme="dark"] .rt-panel {
+  --rt-ink: var(--foreground);
+  --rt-ink-2: #b6b6ad;
+  --rt-faint: #9a9a91;
+  --rt-rule: rgb(255 255 255 / 0.08);
+  --rt-rule-strong: rgb(255 255 255 / 0.18);
+  --rt-hole: rgb(255 255 255 / 0.2);
+  --rt-wash: rgb(255 255 255 / 0.05);
+  --rt-moss: #7fb39d;
+  --rt-moss-soft: rgb(127 179 157 / 0.18);
+  --rt-slate: #8fa9bd;
+  --rt-slate-soft: rgb(143 169 189 / 0.14);
+  --rt-amber: #d8a866;
+  --rt-amber-soft: rgb(216 168 102 / 0.16);
+  --rt-danger: #e08a80;
+  --rt-danger-soft: rgb(224 138 128 / 0.14);
+}
+
+/* ── ① 标题条 ─────────────────────────────────────────────── */
+.rt-head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 40px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--rt-rule);
+}
+.rt-head-lead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.rt-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--rt-ink);
+  white-space: nowrap;
+}
+.rt-count {
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--rt-faint);
+  white-space: nowrap;
+}
+.rt-run {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--rt-amber);
+  white-space: nowrap;
+}
+.rt-run .rt-spin {
+  width: 11px;
+  height: 11px;
+}
+.rt-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+}
+.rt-panel .rt-iconbtn {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--rt-faint);
+}
+.rt-panel .rt-iconbtn:hover {
+  background: var(--rt-wash);
+  color: var(--rt-ink);
+}
+.rt-panel .rt-iconbtn:disabled {
+  opacity: 0.4;
+}
+.rt-panel .rt-iconbtn:focus-visible {
+  outline: 2px solid var(--rt-moss);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+/* ── ② 读数窗 ─────────────────────────────────────────────── */
+.rt-readout {
+  flex-shrink: 0;
+  padding: 10px 14px 0;
+  border-bottom: 1px solid var(--rt-rule);
+}
+.rt-gauges {
+  display: flex;
+  align-items: stretch;
+}
+.rt-gauge {
+  display: flex;
+  flex: 1 1 0%;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding-bottom: 9px;
+}
+/* 缓存那一栏的说明更长，宽屏下多分一点，让 L3/L1/L2 尽量排成一行 */
+.rt-gauge:first-child {
+  flex-grow: 1.5;
+}
+.rt-gauge + .rt-gauge {
+  margin-left: 12px;
+  padding-left: 12px;
+  border-left: 1px solid var(--rt-rule);
+}
+.rt-gauge-label {
+  overflow: hidden;
+  font-size: 10px;
+  line-height: 1.3;
+  letter-spacing: 0.04em;
+  color: var(--rt-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rt-gauge-value {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--rt-ink);
+  font-variant-numeric: tabular-nums;
+}
+.rt-gauge-value .rt-unit {
+  margin-left: 1px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--rt-faint);
+}
+.rt-meter {
+  position: relative;
+  width: 100%;
+  max-width: 120px;
+  height: 3px;
+  margin-top: 1px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--rt-rule);
+}
+.rt-meter > i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--rt-moss);
+}
+/* 估算口径：45° 斜纹，不冒充真实命中 */
+.rt-meter[data-estimated="true"] > i {
+  background: repeating-linear-gradient(135deg, var(--rt-moss) 0 2px, transparent 2px 5px);
+}
+.rt-gauge-note {
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--rt-faint);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.rt-gauge-note .rt-note-part {
+  white-space: nowrap;
+}
+.rt-mix {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 0 10px;
+  border-top: 1px solid var(--rt-rule);
+}
+.rt-mix-bar {
+  display: flex;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--rt-rule);
+}
+.rt-mix-bar > i {
+  display: block;
+  height: 100%;
+}
+.rt-mix-bar > i[data-tone="llm"] {
+  background: var(--rt-moss);
+}
+.rt-mix-bar > i[data-tone="tool"] {
+  background: var(--rt-slate);
+}
+.rt-mix-bar > i[data-tone="rest"] {
+  background: var(--rt-amber);
+}
+.rt-mix-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  font-size: 11px;
+  color: var(--rt-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.rt-mix-legend .rt-k {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.rt-mix-legend .rt-k::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: var(--rt-rule-strong);
+}
+.rt-mix-legend .rt-k[data-tone="llm"]::before {
+  background: var(--rt-moss);
+}
+.rt-mix-legend .rt-k[data-tone="tool"]::before {
+  background: var(--rt-slate);
+}
+.rt-mix-legend .rt-k[data-tone="rest"]::before {
+  background: var(--rt-amber);
+}
+.rt-mix-legend .rt-k[data-tone="total"]::before {
+  display: none;
+}
+.rt-mix-legend .rt-k[data-tone="total"] {
+  color: var(--rt-faint);
+}
+
+/* ── ③ 筛选索引行 ─────────────────────────────────────────── */
+.rt-filter {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--rt-rule);
+}
+.rt-filter[data-filtered="true"] {
+  border-bottom-color: var(--rt-moss);
+}
+.rt-panel .rt-select {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 20px 0 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 12.5px;
+  color: var(--rt-ink-2);
+}
+.rt-panel .rt-select:hover {
+  color: var(--rt-ink);
+}
+.rt-panel .rt-select:focus-visible {
+  border: none;
+  outline: 2px solid var(--rt-moss);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+.rt-filter[data-filtered="true"] .rt-select {
+  color: var(--rt-moss);
+}
+.rt-panel .rt-select > svg {
+  width: 14px;
+  height: 14px;
+  color: var(--rt-faint);
+  opacity: 0.9;
+}
+.rt-filter-count {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--rt-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── ④ 走纸带：打孔边 ─────────────────────────────────────── */
+.rt-tape {
+  position: relative;
+  padding: 10px 12px 0 var(--rt-tape-pad);
+}
+.rt-tape::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 7px;
+  width: 6px;
+  background-image: radial-gradient(circle at 50% 50%, var(--rt-hole) 0 1.1px, transparent 1.4px);
+  background-repeat: repeat-y;
+  background-position: 0 6px;
+  background-size: 6px 14px;
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+/* ── ⑥ 底账折子 ───────────────────────────────────────────── */
+.rt-ledger {
+  margin-bottom: 6px;
+  border-block: 1px solid var(--rt-rule);
+}
+.rt-ledger-sum {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--rt-ink-2);
+  cursor: pointer;
+  list-style: none;
+  border-radius: 4px;
+}
+.rt-ledger-sum::-webkit-details-marker {
+  display: none;
+}
+.rt-ledger-sum:hover {
+  color: var(--rt-ink);
+  background: var(--rt-wash);
+}
+.rt-ledger-sum:focus-visible {
+  outline: 2px solid var(--rt-moss);
+  outline-offset: -2px;
+}
+.rt-ledger-caret {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: var(--rt-faint);
+  transition: transform 0.18s ease-out;
+}
+.rt-ledger[open] .rt-ledger-caret {
+  transform: rotate(90deg);
+}
+.rt-ledger-body {
+  padding: 6px 2px 12px;
+  font-size: 12px;
+}
+.rt-panel .rt-ledger-body [data-testid="run-diagnostics"] {
+  gap: 12px;
+  font-size: 12px;
+}
+.rt-panel .rt-ledger-body [data-testid="run-diagnostics"] summary {
+  font-size: 12px;
+}
+
+/* ── ⑦ 空态 ───────────────────────────────────────────────── */
+.rt-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 44px 16px 38px;
+  text-align: center;
+}
+.rt-empty-mark {
+  position: relative;
+  width: 9px;
+  height: 9px;
+  margin-bottom: 14px;
+  border: 1.5px solid var(--rt-rule-strong);
+  border-radius: 50%;
+}
+.rt-empty-mark::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  width: 1px;
+  height: 18px;
+  background-image: linear-gradient(to bottom, var(--rt-rule-strong) 0 3px, transparent 3px 6px);
+  background-size: 1px 6px;
+}
+.rt-empty-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--rt-ink);
+}
+.rt-empty-desc {
+  max-width: 252px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--rt-faint);
+}
+
+/* ── ⑤ 步骤行 ─────────────────────────────────────────────── */
+.rt-list {
+  display: flex;
+  flex-direction: column;
+}
+.rt-panel .rt-step {
+  position: relative;
+  gap: 0;
+  padding-left: calc(var(--rt-depth, 0) * 14px);
+}
+.rt-step[data-tone="llm"],
+.rt-step[data-tone="cache"] {
+  --rt-tone: var(--rt-moss);
+  --rt-tone-soft: var(--rt-moss-soft);
+}
+.rt-step[data-tone="tool"] {
+  --rt-tone: var(--rt-slate);
+  --rt-tone-soft: var(--rt-slate-soft);
+}
+.rt-step[data-tone="sys"] {
+  --rt-tone: var(--rt-amber);
+  --rt-tone-soft: var(--rt-amber-soft);
+}
+.rt-step[data-tone="user"] {
+  --rt-tone: var(--rt-ink-2);
+  --rt-tone-soft: var(--rt-wash);
+}
+
+/* 节点：钉在打孔列上 */
+.rt-node {
+  position: absolute;
+  top: 11px;
+  left: calc(var(--rt-depth, 0) * 14px - 17.5px);
+  width: 7px;
+  height: 7px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--rt-tone, var(--rt-rule-strong));
+  border-radius: 50%;
+  background: var(--card);
+  pointer-events: none;
+}
+.rt-step[data-status="running"] .rt-node {
+  border-color: var(--rt-moss);
+  background: var(--rt-moss);
+  animation: rt-breathe 2.4s ease-out infinite;
+}
+.rt-step[data-status="error"] .rt-node {
+  border-color: var(--rt-danger);
+  background: var(--rt-danger);
+}
+@keyframes rt-breathe {
+  0% {
+    box-shadow: 0 0 0 0 var(--rt-moss-soft);
+  }
+  70% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+/* 子任务肘线：从父节点垂下来拐进子行 */
+.rt-step[data-depth]:not([data-depth="0"])::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: calc(var(--rt-depth, 0) * 14px - 28px);
+  width: 10.5px;
+  height: 22.5px;
+  border-bottom: 1px solid var(--rt-rule-strong);
+  border-left: 1px solid var(--rt-rule-strong);
+  border-bottom-left-radius: 5px;
+  pointer-events: none;
+}
+
+/* 行与折叠按钮：统一成走纸带上的“打印行” */
+.rt-panel [data-slot="trace-line"] {
+  gap: 6px;
+  width: 100%;
+  color: var(--rt-ink-2);
+}
+.rt-panel .rt-step > [data-slot="trace-line"] {
+  padding: 5px 0;
+}
+.rt-panel [data-slot="trace-collapsible-trigger"] {
+  width: 100%;
+  gap: 6px;
+  padding: 5px 0;
+  border-radius: 4px;
+  color: var(--rt-ink-2);
+}
+.rt-panel [data-slot="trace-collapsible-trigger"]:hover {
+  background: var(--rt-wash);
+  color: var(--rt-ink);
+}
+.rt-panel [data-slot="trace-collapsible-trigger"]:focus-visible {
+  outline: 2px solid var(--rt-moss);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+.rt-panel [data-slot="trace-collapsible-trigger"]:hover [data-slot="trace-line"] {
+  color: var(--rt-ink);
+}
+.rt-panel .rt-step[data-status="error"] [data-slot="trace-line"],
+.rt-panel .rt-step[data-status="error"] [data-slot="trace-collapsible-trigger"]:hover [data-slot="trace-line"] {
+  color: var(--rt-danger);
+}
+.rt-panel [data-slot="trace-collapsible-trigger"] > [data-slot="trace-icon"] {
+  width: 14px;
+  height: 14px;
+  margin-left: 0;
+  color: var(--rt-faint);
+}
+.rt-panel [data-slot="trace-collapsible-trigger"] > [data-slot="trace-icon"] svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* 类型字标：固定 34px 列宽，让标题对齐成一列 */
+.rt-type {
+  flex: 0 0 34px;
+  width: 34px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  color: var(--rt-tone, var(--rt-faint));
+  font-variant-numeric: tabular-nums;
+}
+.rt-panel [data-slot="trace-title"] {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.005em;
+}
+.rt-panel .rt-mini {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border: 1px solid var(--rt-rule-strong);
+  border-radius: 3px;
+  font-size: 9.5px;
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+  color: var(--rt-ink-2);
+  white-space: nowrap;
+}
+.rt-panel .rt-mini[data-kind="cache"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border-color: var(--rt-moss-soft);
+  color: var(--rt-moss);
+}
+.rt-panel [data-slot="trace-description"] {
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--rt-faint);
+}
+.rt-panel .rt-step[data-status="running"] [data-slot="trace-description"] {
+  color: var(--rt-amber);
+}
+
+/* 耗时刻度：1.5px 对数刻度条 */
+.rt-tick {
+  display: block;
+  height: 1.5px;
+  margin: 1px 0 6px 40px;
+  overflow: hidden;
+  border-radius: 1px;
+  background: var(--rt-wash);
+}
+.rt-tick > i {
+  display: block;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--rt-tone, var(--rt-rule-strong));
+  opacity: 0.55;
+  transition: width 0.5s ease-out;
+}
+
+/* 展开附笺：盖掉原语左侧竖线，贴到标题列下面 */
+.rt-panel [data-slot="trace-collapsible-content-inner"] {
+  gap: 3px;
+  min-width: 0;
+  margin: 2px 0 8px 40px;
+  padding: 7px 10px 7px 11px;
+  border-left: 1px solid var(--rt-tone, var(--rt-rule-strong));
+  border-radius: 0 6px 6px 0;
+  background: var(--rt-wash);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--rt-ink-2);
+}
+.rt-panel .rt-detail-num {
+  font-size: 11px;
+  letter-spacing: 0.01em;
+  color: var(--rt-faint);
+  font-variant-numeric: tabular-nums;
+}
+.rt-panel .rt-detail-err {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--rt-danger);
+}
+.rt-panel .rt-detail-err::before {
+  content: "";
+  flex: 0 0 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--rt-danger);
+  transform: translateY(-1px);
+}
+
+/* ── ⑧ 撕口导出条 ─────────────────────────────────────────── */
+.rt-tear {
+  display: flex;
+  justify-content: center;
+  margin-top: 8px;
+  padding: 11px 0 15px;
+  border-top: 1px dashed var(--rt-rule-strong);
+}
+.rt-panel .rt-tear-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  font-size: 12px;
+  color: var(--rt-ink-2);
+}
+.rt-panel .rt-tear-btn:hover {
+  background: var(--rt-wash);
+  color: var(--rt-ink);
+  text-decoration: underline dashed;
+  text-underline-offset: 4px;
+}
+.rt-panel .rt-tear-btn:disabled {
+  opacity: 0.45;
+  text-decoration: none;
+}
+.rt-panel .rt-tear-btn:focus-visible {
+  outline: 2px solid var(--rt-moss);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+/* ── 窄屏 Sheet：去掉第二个「运行轨迹」标题 ──────────────── */
+[data-slot="sheet-content"] .rt-panel .rt-title {
+  display: none;
+}
+
+/* ── 动效克制 ─────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .rt-step[data-status="running"] .rt-node {
+    animation: none;
+  }
+  .rt-tick > i,
+  .rt-ledger-caret {
+    transition: none;
+  }
+}

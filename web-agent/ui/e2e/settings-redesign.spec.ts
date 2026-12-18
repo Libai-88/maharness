@@ -269,6 +269,13 @@ async function checkAccessibility(page: Page) {
     )
     .toBe(true);
   await page.addScriptTag({ content: axeSource });
+  // 主题/页签切换的 CSS 过渡没走完时，axe 会读到中间色（如深色下 `.settings-nav-index` 半途灰 #61615f）→ 等有限动画落定再扫，上限 1.2s
+  await page.evaluate(async () => {
+    const deadline = Date.now() + 1200;
+    while (Date.now() < deadline && document.getAnimations().some((item) => item.playState === 'running')) {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
+  });
   const violations = await page.evaluate(async () => {
     const result = await (
       window as unknown as {

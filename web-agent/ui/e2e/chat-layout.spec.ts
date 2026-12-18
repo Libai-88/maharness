@@ -443,6 +443,8 @@ test('换上的值班头像同步成为对话助手头像', async ({ page }) => 
         '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" rx="18" fill="#f2d9b8"/><circle cx="40" cy="42" r="22" fill="#d89b5b"/></svg>',
       ),
     });
+  // 选图后要经 FileReader + 裁切压缩异步落成 JPEG data URL，直接读属性会抢跑
+  await expect(sticker).toHaveAttribute('src', /^data:image\/jpeg/);
   const custom = await sticker.getAttribute('src');
   expect(custom).toMatch(/^data:image\/jpeg/);
   await mockReply(page);
