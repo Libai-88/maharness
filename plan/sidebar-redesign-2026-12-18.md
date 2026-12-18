@@ -13,7 +13,7 @@
 
 ### 2.1 结构
 
-`Sidebar.tsx` 重写为 214 行编排层，264px 宽不变，四段：
+`Sidebar.tsx` 收敛为 58 行状态层（已读 / 重命名 / 批选 / 选中），整栏装配交给 `RailShell.tsx`，264px 宽不变，四段：
 
 - **脊头** `RailBrand.tsx`（19 行）：品牌笔画 24px + 字标 24px、`AGENT WORKSPACE` 8.5px / 0.22em 与字标左对齐；下缘发丝线左端一枚 12px 苔绿短划作为全栏起点。发丝线用 `::after` 实现（`rail-utils.spec` 之外由 E2E 断言 1px 高、渐变背景）。
 - **入口牌** `RailNav.tsx`（41 行）：四项 32px 行高、16px 图标、13.5px 标签；当前项 = 左缘 2×16px 苔绿竖条 + 苔绿洗底 + 600 字重 + 右缘 **4px 页签凸起**（`box-shadow` 画，hover 从 0 生长到 4px）；保留 `aria-current`（由 `Sidebar` 传入的 `activeView` 决定）。
@@ -68,22 +68,22 @@
 - UI 单测：**28 文件 / 127 例通过**（含 `rail-utils.spec.ts` 与 `RailEmpty.spec.tsx`），13.6s。
 - 新增 `ui/e2e/sidebar-redesign.spec.ts`：**7 例通过**（1440 浅色脊线 / 切签 / 入口牌 + axe、1440 深色 + axe、页码列 hover 换手、未读方块与长标题、整理态闭环 + axe、768、390 抽屉 + axe），15.3s。
 - 相关既有 spec 回归：`chat-layout` / `settings-layout` / `session-search` / `session-pagination` / `project-picker` / `main-flows` 等 8 个 spec 共 92 例通过。
-- 全量 Playwright：**250 passed（7.4m）**，EXIT=0。
-- `npm run build`、`npm run typecheck`、`check:complexity`、`check:framework`、`check:contracts`、`check:coverage` 通过；`check:complexity` 仅提示 8 条“可从基线移除”，`plan/complexity-baseline.json` 按约定未改（`Sidebar.tsx` 旧值 527/419/21/1 保留）。
-- 已知遗留：仓库级 `lint` 仍有 18 个与本轮无关的既有错误（如 `core/code-intel/tests/code-intel.spec.ts` 的 `any`），因此聚合 `npm run check:quality` 目前会在 lint 环节 EXIT=1；本轮 21 个改动文件单独 `biome check` 干净（0 error）。
+- 全量 Playwright：**250 passed（7.0m）**，EXIT=0。
+- `npm run build`、`npm run typecheck`、`check:complexity`、`check:framework`、`check:contracts`、`check:coverage` 通过；收尾轮把 `Sidebar.tsx` 与 8 个已达标页面的旧条目从 `plan/complexity-baseline.json` 移除，基线由 152 个超标文件降到 143（纯删除，无新增容忍）。
+- `npm run lint` 复核为 0 error（798 warning / 119 info 不阻断），聚合 `npm run check:quality` EXIT=0；本轮改动文件单独 `biome check` 干净。
 - 截图归档 `D:\Temp\sidebar-acceptance-2026-12-18\`：`rail-1440-light.png`、`rail-1440-dark.png`、`rail-hover-1440-light.png`、`rail-selecting-1440-light.png`、`rail-768.png`、`rail-390-open.png`，另附 2x / 3x 放大自查图 `zoom-rail-light.png`、`zoom-hover.png`。与计划偏差：未单独截 1024（768 与 1440 已覆盖断点）、空态改组件测试、搜索状态由既有 `session-search` 功能 E2E 覆盖。
 
 ## 5. 变更文件
 
-**新增**（`web-agent/ui/src/components/rail/`，17 个）：`rail-theme.css`、`rail-utils.ts`、`rail-utils.spec.ts`、`use-rail-edit.ts`、`use-rail-select.ts`、`use-rail-confirm.ts`、`RailBrand.tsx`、`RailNav.tsx`、`RailTools.tsx`、`RailSection.tsx`、`RailSessionRow.tsx`、`RailBatchBar.tsx`、`RailBatchFoot.tsx`、`RailEmpty.tsx`、`RailEmpty.spec.tsx`、`RailFooter.tsx`、`RailConfirm.tsx`。
+**新增**（`web-agent/ui/src/components/rail/`，26 个）：`rail-theme.css`、`rail-utils.ts`、`rail-utils.spec.ts`、`rail-props.ts`、`rail-row-context.ts`、`use-rail-reads.ts`、`use-rail-edit.ts`、`use-rail-select.ts`、`use-rail-confirm.ts`、`RailShell.tsx`、`RailTop.tsx`、`RailTopSlot.tsx`、`RailFootSlot.tsx`、`RailSessionList.tsx`、`RailSessionItem.tsx`、`RailBrand.tsx`、`RailNav.tsx`、`RailTools.tsx`、`RailSection.tsx`、`RailSessionRow.tsx`、`RailBatchBar.tsx`、`RailBatchFoot.tsx`、`RailEmpty.tsx`、`RailEmpty.spec.tsx`、`RailFooter.tsx`、`RailConfirm.tsx`。
 
 计划中的 `RailGroups.tsx` / `RailRenameField.tsx` 未单独成文件：分组渲染收进 `Sidebar.tsx`（三段 map），重命名态收进 `RailSessionRow` + `useRailEdit`，避免为 10 行组件再开文件。
 
 **新增**：`web-agent/ui/e2e/sidebar-redesign.spec.ts`（7 例）。
 
-**修改**：`Sidebar.tsx`（214 行重写）、`SessionSearch.tsx`（根类名 `ms-search`）、`ui/src/components/ui/sidebar.tsx`（SheetContent `cn(..., className)` 1 行）、`ui/e2e/session-search.spec.ts`（`data-active` → `data-current`）。未改 `ProjectPicker`、`useSidebar`、`AppView`、`index.css` 全局令牌、后端 API、依赖与复杂度基线。
+**修改**：`Sidebar.tsx`（58 行状态层）、`SessionSearch.tsx`（根类名 `ms-search`）、`ui/src/components/ui/sidebar.tsx`（SheetContent `cn(..., className)` 1 行）、`ui/e2e/session-search.spec.ts`（`data-active` → `data-current`）。未改 `ProjectPicker`、`useSidebar`、`AppView`、`index.css` 全局令牌、后端 API 与依赖。
 
 ## 6. 提交与遗留
 
 - 功能提交与文档提交分开，推送 `origin maharness`（代理 `http://127.0.0.1:7888`）。
-- 遗留：`plan/complexity-baseline.json` 中 `Sidebar.tsx` 旧条目待后续统一清理（不影响门禁）；仓库级 18 个既有 lint error 需单独一轮处理，与本轮无关。
+- 遗留：无。收尾轮复核 `npm run lint` 已是 0 error（798 warning / 119 info 不阻断），`npm run check:quality` EXIT=0；复杂度基线同步清掉 `Sidebar.tsx` 与 8 个已达标旧条目（152→143）。
