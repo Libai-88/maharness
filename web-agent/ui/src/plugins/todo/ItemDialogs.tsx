@@ -16,23 +16,30 @@ export function LegacyDialog({
 }) {
   return (
     <Dialog open={legacy !== undefined} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="max-h-[85dvh] overflow-auto">
+      <DialogContent className="todo-hub todo-dialog todo-dialog--legacy max-h-[85dvh] overflow-auto">
         <DialogHeader>
+          <p className="todo-dialog-eyebrow" aria-hidden="true">
+            旧页签
+          </p>
           <DialogTitle>历史清单</DialogTitle>
         </DialogHeader>
-        <Button variant="outline" onClick={() => (location.href = '/todo.html?history=1')}>
+        <Button variant="outline" className="todo-legacy-open" onClick={() => (location.href = '/todo.html?history=1')}>
           打开历史看板与执行清单
         </Button>
-        {legacy?.map((card) => (
-          <div key={card.id} className="flex items-center justify-between gap-2">
-            <span>
-              {card.title} · {card.status}
-            </span>
-            <Button size="sm" disabled={busy} onClick={() => onImport(card.id)}>
-              转入个人事项
-            </Button>
+        {legacy && legacy.length > 0 && (
+          <div className="todo-legacy-list">
+            {legacy.map((card) => (
+              <div key={card.id} className="todo-legacy-row">
+                <span className="todo-legacy-title">
+                  {card.title} · {card.status}
+                </span>
+                <Button size="sm" className="todo-action todo-action--primary" disabled={busy} onClick={() => onImport(card.id)}>
+                  转入个人事项
+                </Button>
+              </div>
+            ))}
           </div>
-        ))}
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -41,7 +48,7 @@ export function LegacyDialog({
 export function PreviewDialog({ viewing, onClose }: { viewing?: Material; onClose: () => void }) {
   return (
     <Dialog open={!!viewing} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="flex h-[90dvh] max-w-5xl flex-col sm:max-w-5xl">
+      <DialogContent className="todo-hub todo-dialog todo-dialog--preview flex h-[90dvh] max-w-5xl flex-col sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle>{viewing?.name ?? '文件预览'}</DialogTitle>
         </DialogHeader>

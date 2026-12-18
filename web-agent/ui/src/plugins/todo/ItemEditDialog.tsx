@@ -1,10 +1,10 @@
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Field, FieldLabel, FieldDescription, FieldGroup } from '@/components/ui/field';
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { api } from '../../api';
 import type { Material } from '../../material-api';
 import { Choice } from '../workbench/shared';
@@ -37,6 +37,15 @@ interface EditProps {
   save: (event: FormEvent) => void;
 }
 
+function EditSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="todo-edit-section">
+      <h3 className="todo-edit-section-title">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
 function EditBasics({ editing, setEditing }: Pick<EditProps, 'editing' | 'setEditing'>) {
   return (
     <FieldGroup>
@@ -48,6 +57,13 @@ function EditBasics({ editing, setEditing }: Pick<EditProps, 'editing' | 'setEdi
         <FieldLabel htmlFor="item-note">说明</FieldLabel>
         <Textarea id="item-note" value={editing.note} maxLength={2000} onChange={(e) => setEditing({ ...editing, note: e.target.value })} />
       </Field>
+    </FieldGroup>
+  );
+}
+
+function EditSchedule({ editing, setEditing }: Pick<EditProps, 'editing' | 'setEditing'>) {
+  return (
+    <FieldGroup className="todo-edit-schedule">
       <Field>
         <FieldLabel htmlFor="item-due">日期</FieldLabel>
         <Input
@@ -78,7 +94,7 @@ function EditBasics({ editing, setEditing }: Pick<EditProps, 'editing' | 'setEdi
 
 function EditPlanning({ editing, setEditing, projects }: Pick<EditProps, 'editing' | 'setEditing' | 'projects'>) {
   return (
-    <FieldGroup>
+    <FieldGroup className="todo-edit-planning">
       <Field>
         <FieldLabel>优先级</FieldLabel>
         <Choice
@@ -126,30 +142,42 @@ function EditMaterials(
       setWorkspacePath('');
     });
   return (
-    <FieldGroup>
+    <FieldGroup className="todo-edit-materials">
       <Field>
         <FieldLabel htmlFor="item-files">关联资料（最多10个）</FieldLabel>
-        <Input id="item-files" type="file" multiple disabled={busy} onChange={(e) => void attachFiles(e.target.files)} />
-        {editing.materials.map((ref) => (
-          <div key={ref.id} className="flex items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-xs">{names[ref.id] ?? '读取文件名称…'}</span>
-            <Button type="button" size="sm" variant="ghost" onClick={() => remove(ref.id)}>
-              移除
-            </Button>
-          </div>
-        ))}
+        <div className="todo-file-zone">
+          <Input
+            id="item-files"
+            className="todo-file-input"
+            type="file"
+            multiple
+            disabled={busy}
+            onChange={(e) => void attachFiles(e.target.files)}
+          />
+          {editing.materials.map((ref) => (
+            <div key={ref.id} className="todo-material-row">
+              <span className="min-w-0 flex-1 truncate text-xs">{names[ref.id] ?? '读取文件名称…'}</span>
+              <Button type="button" size="sm" variant="ghost" className="todo-action todo-action--quiet" onClick={() => remove(ref.id)}>
+                移除
+              </Button>
+            </div>
+          ))}
+        </div>
       </Field>
       <Field>
         <FieldLabel htmlFor="workspace-path">工作区文件路径</FieldLabel>
-        <Input id="workspace-path" value={workspacePath} onChange={(e) => setWorkspacePath(e.target.value)} />
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy || !workspacePath.trim() || editing.materials.length >= 10}
-          onClick={() => void register()}
-        >
-          关联工作区文件
-        </Button>
+        <div className="todo-path-row">
+          <Input id="workspace-path" value={workspacePath} onChange={(e) => setWorkspacePath(e.target.value)} />
+          <Button
+            type="button"
+            variant="outline"
+            className="todo-path-register"
+            disabled={busy || !workspacePath.trim() || editing.materials.length >= 10}
+            onClick={() => void register()}
+          >
+            关联工作区文件
+          </Button>
+        </div>
       </Field>
     </FieldGroup>
   );
@@ -158,22 +186,33 @@ function EditMaterials(
 function EditForm(props: EditProps) {
   const { editing, setEditing, projects, names, busy, workspacePath, setWorkspacePath, attachFiles, mutate, save } = props;
   return (
-    <form onSubmit={save} className="flex flex-col gap-4">
-      <EditBasics editing={editing} setEditing={setEditing} />
-      <EditPlanning editing={editing} setEditing={setEditing} projects={projects} />
-      <EditMaterials
-        editing={editing}
-        setEditing={setEditing}
-        names={names}
-        busy={busy}
-        workspacePath={workspacePath}
-        setWorkspacePath={setWorkspacePath}
-        attachFiles={attachFiles}
-        mutate={mutate}
-      />
-      <Button disabled={busy || !editing.title.trim()} type="submit">
-        保存
-      </Button>
+    <form onSubmit={save} className="todo-edit-form">
+      <EditSection title="01 写什么">
+        <EditBasics editing={editing} setEditing={setEditing} />
+      </EditSection>
+      <EditSection title="02 排到哪天">
+        <EditSchedule editing={editing} setEditing={setEditing} />
+      </EditSection>
+      <EditSection title="03 归到哪类">
+        <EditPlanning editing={editing} setEditing={setEditing} projects={projects} />
+      </EditSection>
+      <EditSection title="04 附上资料">
+        <EditMaterials
+          editing={editing}
+          setEditing={setEditing}
+          names={names}
+          busy={busy}
+          workspacePath={workspacePath}
+          setWorkspacePath={setWorkspacePath}
+          attachFiles={attachFiles}
+          mutate={mutate}
+        />
+      </EditSection>
+      <div className="todo-edit-foot">
+        <Button className="todo-edit-save" disabled={busy || !editing.title.trim()} type="submit">
+          保存
+        </Button>
+      </div>
     </form>
   );
 }
@@ -182,8 +221,11 @@ export default function ItemEditDialog(props: Omit<EditProps, 'editing'> & { edi
   const { editing, busy, onClose } = props;
   return (
     <Dialog open={!!editing} onOpenChange={(open) => (open || busy ? undefined : onClose())}>
-      <DialogContent className="max-h-[90dvh] overflow-auto">
+      <DialogContent className="todo-hub todo-dialog todo-dialog--edit max-h-[90dvh] overflow-auto">
         <DialogHeader>
+          <p className="todo-dialog-eyebrow" aria-hidden="true">
+            改写事项
+          </p>
           <DialogTitle>编辑事项</DialogTitle>
         </DialogHeader>
         {editing && <EditForm {...props} editing={editing} />}
