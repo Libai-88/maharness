@@ -8,11 +8,19 @@ import { useState } from 'react';
 import { Button } from './ui/button';
 import FolderPicker from './FolderPicker';
 
-export default function SkillImportButton({ disabled, onImport }: { disabled: boolean; onImport: (path: string) => void }) {
+export default function SkillImportButton({
+  disabled,
+  onImport,
+  className,
+}: {
+  disabled: boolean;
+  onImport: (path: string) => void;
+  className?: string;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="outline" disabled={disabled} onClick={() => setOpen(true)}>
+      <Button variant="outline" className={className} disabled={disabled} onClick={() => setOpen(true)}>
         导入技能文件夹
       </Button>
       {open && (

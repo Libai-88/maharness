@@ -12,6 +12,7 @@ export function useSkillsCatalog(workspaceId?: string) {
   const [installed, setInstalled] = useState<SkillInfo[]>([]);
   const [market, setMarket] = useState<{ name: string; description: string }[]>([]);
   const [lock, setLock] = useState<LockSkill[]>([]);
+  const [lockFile, setLockFile] = useState<string | null>(null);
   const [lockValidation, setLockValidation] = useState<LockValidation | null>(null);
   const [usage, setUsage] = useState<Record<string, SkillUsageRow>>({});
   const [proposals, setProposals] = useState<SkillProposal[]>([]);
@@ -31,6 +32,7 @@ export function useSkillsCatalog(workspaceId?: string) {
       setInstalled(result.installed);
       setMarket(result.market);
       setLock(locked.skills ?? []);
+      setLockFile(locked.file ?? null);
       setLockValidation(locked.validation ?? null);
       setUsage(used.usage ?? {});
       setProposals((evolved.proposals ?? []).filter((proposal) => proposal.status === 'pending'));
@@ -49,5 +51,5 @@ export function useSkillsCatalog(workspaceId?: string) {
       loadRequest.current++;
     };
   }, [load]);
-  return { installed, market, lock, lockValidation, usage, proposals, loading, error, load, setProposals };
+  return { installed, market, lock, lockFile, lockValidation, usage, proposals, loading, error, load, setProposals };
 }
