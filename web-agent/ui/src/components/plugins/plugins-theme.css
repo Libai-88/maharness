@@ -1,0 +1,1223 @@
+/* 插件管理页「扩展工具墙」——所有规则限定在 .plugins-hub 或 .plugins-* 专用类内 */
+.plugins-hub {
+  --plugins-border: color-mix(in oklab, var(--border) 88%, transparent);
+  --plugins-border-strong: color-mix(in oklab, var(--border) 58%, var(--foreground) 14%);
+  --plugins-card: color-mix(in oklab, var(--card) 92%, var(--background));
+  --plugins-paper: color-mix(in oklab, var(--brand-gold) 7%, var(--card));
+  --plugins-wall: color-mix(in oklab, var(--background) 78%, var(--card));
+  --plugins-wall-dot: color-mix(in oklab, var(--muted-foreground) 20%, transparent);
+  --plugins-moss-wash: color-mix(in oklab, var(--brand-moss) 9%, var(--card));
+  --plugins-gold-wash: color-mix(in oklab, var(--brand-gold) 12%, var(--card));
+  --plugins-danger-wash: color-mix(in oklab, var(--state-danger) 7%, var(--card));
+  --plugins-text-running: color-mix(in oklab, var(--brand-moss) 66%, var(--foreground));
+  --plugins-text-error: color-mix(in oklab, var(--state-danger) 78%, var(--foreground));
+  --plugins-text-stopped: color-mix(in oklab, var(--muted-foreground) 76%, var(--foreground));
+  --plugins-inset: 0 1px 0 rgb(255 255 255 / 0.55) inset;
+  --plugins-shadow: 0 1px 2px rgb(31 31 29 / 0.03), 0 18px 40px -34px rgb(31 31 29 / 0.2);
+  --plugins-hover-shadow: 0 2px 4px rgb(31 31 29 / 0.04), 0 18px 32px -24px rgb(31 31 29 / 0.28);
+  --plugins-sheet-shadow: -24px 0 48px -36px rgb(31 31 29 / 0.28);
+  --plugins-monogram-shadow: 0 6px 14px -12px rgb(31 31 29 / 0.34);
+  --plugins-mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  background:
+    radial-gradient(60rem 24rem at 90% -10%, color-mix(in oklab, var(--brand-gold) 6%, transparent), transparent 68%),
+    radial-gradient(46rem 22rem at 2% 8%, color-mix(in oklab, var(--brand-moss) 5%, transparent), transparent 70%), var(--background);
+  color: var(--foreground);
+}
+.dark .plugins-hub,
+:root[data-theme="dark"] .plugins-hub {
+  --plugins-card: color-mix(in oklab, var(--card) 94%, var(--background));
+  --plugins-paper: color-mix(in oklab, var(--brand-gold) 5%, var(--card));
+  --plugins-wall: color-mix(in oklab, var(--background) 70%, var(--card));
+  --plugins-wall-dot: color-mix(in oklab, #ffffff 10%, transparent);
+  --plugins-moss-wash: color-mix(in oklab, var(--brand-moss) 10%, var(--card));
+  --plugins-gold-wash: color-mix(in oklab, var(--brand-gold) 9%, var(--card));
+  --plugins-danger-wash: color-mix(in oklab, var(--state-danger) 10%, var(--card));
+  --plugins-text-running: color-mix(in oklab, var(--brand-moss) 78%, var(--foreground));
+  --plugins-text-error: color-mix(in oklab, var(--state-danger) 78%, var(--foreground));
+  --plugins-text-stopped: color-mix(in oklab, var(--muted-foreground) 80%, var(--foreground));
+  --plugins-inset: 0 1px 0 rgb(255 255 255 / 0.04) inset;
+  --plugins-shadow: 0 1px 2px rgb(0 0 0 / 0.2), 0 22px 48px -36px rgb(0 0 0 / 0.5);
+  --plugins-hover-shadow: 0 2px 6px rgb(0 0 0 / 0.28), 0 22px 40px -26px rgb(0 0 0 / 0.56);
+  --plugins-sheet-shadow: -24px 0 52px -34px rgb(0 0 0 / 0.62);
+  --plugins-monogram-shadow: 0 8px 18px -12px rgb(0 0 0 / 0.58);
+}
+
+.plugins-hub .plugins-scroll {
+  container-type: inline-size;
+  display: flex;
+  width: 100%;
+  max-width: 76rem;
+  margin-inline: auto;
+  flex-direction: column;
+  gap: 18px;
+  padding: 24px 24px 60px;
+}
+
+/* 抬头与读数带 */
+.plugins-hub .plugins-masthead {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  padding-bottom: 17px;
+  border-bottom: 1px solid var(--plugins-border);
+}
+.plugins-hub .plugins-masthead::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  width: 84px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--brand-gold));
+  opacity: 0.7;
+}
+.plugins-hub .plugins-masthead-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 18px;
+}
+.plugins-hub .plugins-masthead-copy {
+  min-width: 0;
+}
+.plugins-hub .plugins-eyebrow {
+  margin: 0;
+  font-family: var(--plugins-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  line-height: 1.4;
+  color: color-mix(in oklab, var(--muted-foreground) 86%, var(--foreground));
+}
+.plugins-hub .plugins-title {
+  margin: 4px 0 0;
+  font-size: clamp(26px, 2.3vw, 32px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+  color: var(--foreground);
+}
+.plugins-hub .plugins-lede {
+  margin: 7px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+.plugins-hub .plugins-hint {
+  margin: 2px 0 0;
+  font-family: var(--plugins-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.plugins-hub .plugins-readouts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin: 0;
+  padding: 0;
+}
+.plugins-hub .plugins-readout {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 0 16px;
+  border-left: 1px solid var(--plugins-border);
+}
+.plugins-hub .plugins-readout:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+.plugins-hub .plugins-readout dt {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+}
+.plugins-hub .plugins-readout dd {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+}
+.plugins-hub .plugins-readout b {
+  font-family: var(--plugins-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+}
+.plugins-hub .plugins-readout[data-attention="true"] b {
+  color: var(--state-danger);
+}
+
+/* 搜索工具条 */
+.plugins-hub .plugins-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px 14px;
+}
+.plugins-hub .plugins-search {
+  position: relative;
+  display: flex;
+  width: 100%;
+  max-width: 460px;
+  align-items: center;
+}
+.plugins-hub .plugins-search-icon {
+  position: absolute;
+  left: 12px;
+  width: 15px;
+  height: 15px;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+.plugins-hub .plugins-search-input[data-slot="input"] {
+  height: 38px;
+  padding-left: 34px;
+  padding-right: 40px;
+  border-color: var(--plugins-border);
+  border-radius: 10px;
+  background-color: color-mix(in oklab, var(--card) 74%, var(--background));
+  font-size: 13px;
+  box-shadow: var(--plugins-inset);
+}
+.plugins-hub .plugins-search-input[data-slot="input"]:focus-visible {
+  border-color: color-mix(in oklab, var(--brand-moss) 45%, var(--border));
+  background-color: var(--card);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--brand-moss) 16%, transparent);
+}
+.plugins-hub .plugins-search-clear {
+  position: absolute;
+  right: 7px;
+  border-radius: 7px;
+  color: var(--muted-foreground);
+}
+.plugins-hub .plugins-search-clear:hover {
+  background: var(--plugins-paper);
+  color: var(--foreground);
+}
+.plugins-hub .plugins-kbd {
+  position: absolute;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--plugins-border);
+  border-bottom-color: var(--plugins-border-strong);
+  border-radius: 5px;
+  background: color-mix(in oklab, var(--background) 70%, var(--card));
+  font-family: var(--plugins-mono);
+  font-size: 10px;
+  line-height: 1;
+  color: var(--muted-foreground);
+}
+.plugins-hub .plugins-match {
+  margin: 0;
+  font-family: var(--plugins-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.plugins-hub .plugins-toolbar .plugins-match b {
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+/* 诊断便条 */
+.plugins-hub .plugins-diagnostics {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 13px 12px 15px;
+  border: 1px solid color-mix(in oklab, var(--brand-gold) 28%, var(--plugins-border));
+  border-left: 3px solid color-mix(in oklab, var(--brand-gold) 72%, var(--border));
+  border-radius: 4px 12px 12px 4px;
+  background: linear-gradient(90deg, color-mix(in oklab, var(--brand-gold) 8%, transparent), transparent 55%), var(--plugins-paper);
+  box-shadow: var(--plugins-inset);
+}
+.plugins-hub .plugins-diagnostics-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.plugins-hub .plugins-diagnostics-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: var(--foreground);
+}
+.plugins-hub .plugins-diagnostics-count {
+  font-family: var(--plugins-mono);
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.plugins-hub .plugins-diagnostics-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plugins-hub .plugins-diagnostic {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 8px;
+}
+.plugins-hub .plugins-diag-kind {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in oklab, var(--brand-gold) 30%, var(--plugins-border));
+  border-radius: 5px;
+  background: var(--plugins-gold-wash);
+  font-size: 10px;
+  line-height: 1.6;
+  color: color-mix(in oklab, var(--brand-gold) 40%, var(--foreground));
+  white-space: nowrap;
+}
+.plugins-hub .plugins-diag-kind[data-kind="conflict"],
+.plugins-hub .plugins-diag-kind[data-kind="rollback"] {
+  border-color: color-mix(in oklab, var(--state-danger) 24%, var(--plugins-border));
+  background: var(--plugins-danger-wash);
+  color: var(--plugins-text-error);
+}
+.plugins-hub .plugins-diag-text {
+  margin: 0;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.plugins-hub .plugins-diag-message {
+  font-weight: 500;
+}
+.plugins-hub .plugins-diag-suggestion {
+  color: color-mix(in oklab, var(--muted-foreground) 86%, var(--foreground));
+}
+
+/* 分组导轨与工具墙 */
+.plugins-hub .plugins-group {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.plugins-hub .plugins-group-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+.plugins-hub .plugins-group-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--brand-moss);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--brand-moss) 14%, transparent);
+}
+.plugins-hub .plugins-group[data-group="stopped"] .plugins-group-dot {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid color-mix(in oklab, var(--muted-foreground) 62%, var(--border));
+  background: transparent;
+  box-shadow: none;
+}
+.plugins-hub .plugins-group-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+  color: var(--foreground);
+}
+.plugins-hub .plugins-group-count {
+  display: inline-flex;
+  min-width: 20px;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border: 1px solid var(--plugins-border);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--card) 66%, transparent);
+  font-family: var(--plugins-mono);
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.plugins-hub .plugins-group-rail {
+  flex: 1;
+  min-width: 18px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--plugins-border), color-mix(in oklab, var(--plugins-border) 20%, transparent) 72%, transparent);
+}
+.plugins-hub .plugins-wall {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px;
+  border: 1px solid var(--plugins-border);
+  border-radius: 16px;
+  background-color: var(--plugins-wall);
+  background-image: radial-gradient(var(--plugins-wall-dot) 1px, transparent 1.1px);
+  background-size: 18px 18px;
+  background-position: 9px 9px;
+  box-shadow: var(--plugins-inset);
+}
+
+/* 工具牌 */
+.plugins-hub .plugins-card {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: 14px 14px 11px;
+  border: 1px solid var(--plugins-border);
+  border-radius: 14px;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--card) 55%, transparent), transparent 46%), var(--plugins-card);
+  box-shadow: var(--plugins-inset), var(--plugins-shadow);
+  transition:
+    border-color var(--motion-fast),
+    box-shadow var(--motion-fast),
+    transform var(--motion-fast);
+}
+.plugins-hub .plugins-card:hover,
+.plugins-hub .plugins-card:focus-within {
+  border-color: var(--plugins-border-strong);
+  box-shadow: var(--plugins-inset), var(--plugins-hover-shadow);
+  transform: translateY(-1px);
+}
+.plugins-hub .plugins-card[data-tone="error"] {
+  border-color: color-mix(in oklab, var(--state-danger) 22%, var(--plugins-border));
+}
+.plugins-hub .plugins-card-top {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 12px;
+}
+.plugins-hub .plugins-monogram {
+  position: relative;
+  display: grid;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid var(--plugins-border);
+  border-radius: 11px;
+  background: linear-gradient(160deg, color-mix(in oklab, var(--card) 92%, var(--background)), var(--plugins-paper));
+  box-shadow: var(--plugins-inset), var(--plugins-monogram-shadow);
+  font-family: "Instrument Serif", "Iowan Old Style", "Songti SC", "STSong", serif;
+  font-size: 23px;
+  line-height: 1;
+  color: color-mix(in oklab, var(--foreground) 88%, var(--muted-foreground));
+  user-select: none;
+}
+.plugins-hub .plugins-monogram[data-tone="running"] {
+  border-color: color-mix(in oklab, var(--brand-moss) 28%, var(--plugins-border));
+  background: linear-gradient(160deg, var(--plugins-moss-wash), var(--plugins-card));
+}
+.plugins-hub .plugins-monogram[data-tone="error"] {
+  border-color: color-mix(in oklab, var(--state-danger) 26%, var(--plugins-border));
+  background: linear-gradient(160deg, var(--plugins-danger-wash), var(--plugins-card));
+}
+.plugins-hub .plugins-monogram-letter {
+  display: block;
+  transform: translateY(-0.02em);
+}
+.plugins-hub .plugins-monogram-led {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--plugins-card);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--muted-foreground) 62%, var(--card));
+}
+.plugins-hub .plugins-monogram[data-tone="running"] .plugins-monogram-led {
+  background: var(--brand-moss);
+}
+.plugins-hub .plugins-monogram[data-tone="error"] .plugins-monogram-led {
+  background: var(--state-danger);
+}
+.plugins-hub .plugins-card-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 7px;
+}
+.plugins-hub .plugins-card-headline {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+}
+.plugins-hub .plugins-card .plugins-card-name {
+  height: auto;
+  max-width: 100%;
+  justify-content: flex-start;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-underline-offset: 3px;
+}
+.plugins-hub .plugins-card .plugins-card-name:hover {
+  color: color-mix(in oklab, var(--brand-moss) 56%, var(--foreground));
+}
+.plugins-hub .plugins-card-flags {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.plugins-hub .plugins-meta-badge {
+  height: 21px;
+  padding: 0 7px;
+  border: 1px solid var(--plugins-border);
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--background) 52%, var(--card));
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: color-mix(in oklab, var(--muted-foreground) 82%, var(--foreground));
+  font-variant-numeric: tabular-nums;
+}
+.plugins-hub .plugins-meta-badge.plugins-version-badge {
+  font-family: var(--plugins-mono);
+}
+.plugins-hub .plugins-card-caps {
+  display: flex;
+  max-height: 48px;
+  flex-wrap: wrap;
+  gap: 4px;
+  overflow: hidden;
+}
+.plugins-hub .plugins-cap {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--plugins-border);
+  border-radius: 5px;
+  background: color-mix(in oklab, var(--background) 55%, var(--card));
+  font-family: var(--plugins-mono);
+  font-size: 10.5px;
+  line-height: 1.65;
+  color: color-mix(in oklab, var(--foreground) 74%, var(--muted-foreground));
+  overflow-wrap: anywhere;
+}
+.plugins-hub .plugins-cap-empty {
+  font-family: inherit;
+  color: var(--muted-foreground);
+}
+.plugins-hub .plugins-card-fault {
+  display: -webkit-box;
+  margin: 0;
+  padding: 5px 8px 5px 9px;
+  overflow: hidden;
+  border-left: 2px solid color-mix(in oklab, var(--state-danger) 78%, var(--border));
+  border-radius: 2px 7px 7px 2px;
+  background: var(--plugins-danger-wash);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--plugins-text-error);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.plugins-hub .plugins-card-peg {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  padding-top: 2px;
+  font-family: var(--plugins-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.03em;
+  line-height: 1.5;
+  color: color-mix(in oklab, var(--muted-foreground) 86%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+.plugins-hub .plugins-card-hole {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid color-mix(in oklab, var(--muted-foreground) 55%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--background) 82%, var(--card));
+}
+.plugins-hub .plugins-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 11px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--plugins-border);
+}
+.plugins-hub .plugins-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.plugins-hub .plugins-status {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 7px;
+  border: 1px solid var(--plugins-border);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--background) 55%, var(--card));
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--plugins-text-stopped);
+  white-space: nowrap;
+}
+.plugins-hub .plugins-status[data-tone="running"] {
+  border-color: color-mix(in oklab, var(--brand-moss) 28%, var(--plugins-border));
+  background: var(--plugins-moss-wash);
+  color: var(--plugins-text-running);
+}
+.plugins-hub .plugins-status[data-tone="error"] {
+  border-color: color-mix(in oklab, var(--state-danger) 26%, var(--plugins-border));
+  background: var(--plugins-danger-wash);
+  color: var(--plugins-text-error);
+}
+.plugins-hub .plugins-status[data-size="md"] {
+  padding: 3px 10px 3px 8px;
+  font-size: 11.5px;
+}
+.plugins-hub .plugins-status-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  box-shadow: 0 0 0 2px color-mix(in oklab, currentColor 14%, transparent);
+}
+.plugins-hub .plugins-status[data-tone="stopped"] .plugins-status-dot {
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid currentColor;
+  background: transparent;
+  box-shadow: none;
+}
+.plugins-hub .plugins-reload {
+  border-radius: 8px;
+  color: var(--muted-foreground);
+}
+.plugins-hub .plugins-reload:hover {
+  background: var(--plugins-paper);
+  color: var(--foreground);
+}
+.plugins-hub [data-slot="switch"][data-state="checked"] {
+  background-color: var(--brand-moss);
+}
+.plugins-hub .plugins-card-name:focus-visible,
+.plugins-hub .plugins-reload:focus-visible,
+.plugins-hub .plugins-action:focus-visible,
+.plugins-hub .plugins-copy-btn:focus-visible,
+.plugins-hub .plugins-search-clear:focus-visible,
+.plugins-hub .plugins-empty-clear:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--brand-moss) 22%, transparent);
+}
+
+/* 空态：空白工具墙与三枚空挂钉 */
+.plugins-hub .plugins-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 34px 20px 30px;
+  border: 1px dashed var(--plugins-border);
+  border-radius: 16px;
+  background-color: var(--plugins-wall);
+  background-image: radial-gradient(var(--plugins-wall-dot) 1px, transparent 1.1px);
+  background-size: 18px 18px;
+  text-align: center;
+}
+.plugins-hub .plugins-empty-pegs {
+  display: flex;
+  height: 26px;
+  align-items: flex-start;
+  gap: 20px;
+  margin-bottom: 8px;
+}
+.plugins-hub .plugins-empty-pegs span {
+  position: relative;
+  display: block;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid color-mix(in oklab, var(--muted-foreground) 48%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--background) 84%, var(--card));
+}
+.plugins-hub .plugins-empty-pegs span:nth-child(2) {
+  margin-top: 4px;
+}
+.plugins-hub .plugins-empty-pegs span::before {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 1px;
+  height: 9px;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--muted-foreground) 48%, var(--border)), transparent);
+  transform: translateX(-50%);
+}
+.plugins-hub .plugins-empty-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.plugins-hub .plugins-empty-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+}
+.plugins-hub .plugins-empty-clear {
+  height: 30px;
+  margin-top: 7px;
+  border-color: var(--plugins-border);
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+/* 现场扩展蓝图 */
+.plugins-hub .plugins-blueprint {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 16px 24px;
+  margin-top: 2px;
+  padding: 20px 20px 20px 22px;
+  border: 1px dashed color-mix(in oklab, var(--brand-gold) 34%, var(--plugins-border));
+  border-radius: 16px;
+  background: linear-gradient(135deg, color-mix(in oklab, var(--brand-gold) 7%, transparent), transparent 46%), var(--plugins-card);
+  box-shadow: var(--plugins-inset);
+}
+.plugins-hub .plugins-blueprint::before {
+  --plugins-tick: color-mix(in oklab, var(--brand-gold) 48%, transparent);
+  content: "";
+  position: absolute;
+  inset: 7px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--plugins-tick), var(--plugins-tick)) left top / 10px 1px no-repeat,
+    linear-gradient(var(--plugins-tick), var(--plugins-tick)) left top / 1px 10px no-repeat,
+    linear-gradient(var(--plugins-tick), var(--plugins-tick)) right top / 10px 1px no-repeat,
+    linear-gradient(var(--plugins-tick), var(--plugins-tick)) right top / 1px 10px no-repeat,
+    linear-gradient(var(--plugins-tick), var(--plugins-tick)) left bottom / 10px 1px no-repeat,
+    linear-gradient(var(--plugins-tick), var(--plugins-tick)) left bottom / 1px 10px no-repeat,
+    linear-gradient(var(--plugins-tick), var(--plugins-tick)) right bottom / 10px 1px no-repeat,
+    linear-gradient(var(--plugins-tick), var(--plugins-tick)) right bottom / 1px 10px no-repeat;
+}
+.plugins-hub .plugins-blueprint-copy {
+  min-width: 0;
+}
+.plugins-hub .plugins-blueprint-title {
+  margin: 4px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  color: var(--foreground);
+}
+.plugins-hub .plugins-blueprint-desc {
+  max-width: 48ch;
+  margin: 7px 0 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--muted-foreground);
+}
+.plugins-hub .plugins-inline-code {
+  padding: 1px 5px;
+  border: 1px solid var(--plugins-border);
+  border-radius: 5px;
+  background: var(--plugins-paper);
+  font-family: var(--plugins-mono);
+  font-size: 11px;
+  color: color-mix(in oklab, var(--foreground) 82%, var(--muted-foreground));
+}
+.plugins-hub .plugins-blueprint-code {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--plugins-border);
+  border-radius: 12px;
+  background: var(--plugins-paper);
+  box-shadow: var(--plugins-inset);
+}
+.plugins-hub .plugins-blueprint-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.plugins-hub .plugins-blueprint-code-label {
+  font-family: var(--plugins-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--muted-foreground);
+}
+.plugins-hub .plugins-copy-btn {
+  height: 27px;
+  padding-inline: 8px;
+  border-color: var(--plugins-border);
+  border-radius: 7px;
+  background: color-mix(in oklab, var(--card) 68%, var(--background));
+  font-size: 11px;
+  color: var(--muted-foreground);
+  box-shadow: var(--plugins-inset);
+}
+.plugins-hub .plugins-copy-btn:hover {
+  background: var(--plugins-card);
+  color: var(--foreground);
+}
+.plugins-hub .plugins-code-block[data-slot="code-block"] {
+  border-color: var(--plugins-border);
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--card) 76%, var(--background));
+}
+.plugins-hub .plugins-code-block [data-slot="code-block-content"] {
+  font-family: var(--plugins-mono);
+  font-size: 11px;
+  line-height: 1.65;
+  color: color-mix(in oklab, var(--foreground) 86%, var(--muted-foreground));
+}
+
+/* 插件档案抽屉 */
+.plugins-hub.plugins-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  border-left: 1px solid var(--plugins-border);
+  background: linear-gradient(180deg, color-mix(in oklab, var(--brand-gold) 5%, var(--background)), var(--background) 32%);
+  color: var(--foreground);
+  box-shadow: var(--plugins-sheet-shadow);
+}
+.plugins-hub.plugins-sheet[data-side="right"] {
+  width: 100%;
+}
+@media (min-width: 640px) {
+  .plugins-hub.plugins-sheet[data-side="right"] {
+    width: 36rem;
+    max-width: 36rem;
+  }
+}
+.plugins-hub .plugins-sheet-head {
+  gap: 3px;
+  padding: 22px 54px 14px 22px;
+  border-bottom: 1px solid var(--plugins-border);
+  background: transparent;
+}
+.plugins-hub .plugins-sheet-title {
+  color: var(--foreground);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.plugins-hub .plugins-sheet-desc {
+  color: var(--muted-foreground);
+  font-family: var(--plugins-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.plugins-hub.plugins-sheet [data-slot="sheet-close"] {
+  top: 12px;
+  right: 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+}
+.plugins-hub.plugins-sheet [data-slot="sheet-close"]:hover {
+  border-color: var(--plugins-border);
+  background: var(--plugins-paper);
+  color: var(--foreground);
+}
+.plugins-hub .plugins-sheet-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 22px 15px;
+  border-bottom: 1px solid var(--plugins-border);
+  background: linear-gradient(180deg, var(--plugins-paper), transparent);
+}
+.plugins-hub .plugins-sheet-identity {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+}
+.plugins-hub .plugins-monogram-lg {
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+  font-size: 25px;
+}
+.plugins-hub .plugins-sheet-flags {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.plugins-hub .plugins-sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.plugins-hub .plugins-action {
+  height: 31px;
+  padding-inline: 10px;
+  border-color: var(--plugins-border);
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--card) 78%, var(--background));
+  font-size: 12px;
+  box-shadow: var(--plugins-inset);
+}
+.plugins-hub .plugins-action:hover {
+  background: var(--plugins-paper);
+}
+.plugins-hub .plugins-uninstall {
+  margin-left: auto;
+  border-color: color-mix(in oklab, var(--state-danger) 28%, var(--plugins-border));
+  background: transparent;
+  color: var(--plugins-text-error);
+}
+.plugins-hub .plugins-uninstall:hover {
+  background: var(--plugins-danger-wash);
+  color: var(--plugins-text-error);
+}
+.plugins-hub .plugins-sheet-scroll {
+  min-height: 0;
+  flex: 1;
+}
+.plugins-hub .plugins-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 16px 22px 26px;
+}
+.plugins-hub .plugins-note {
+  gap: 4px;
+  padding: 10px 12px 11px 14px;
+  border: 1px solid var(--plugins-border);
+  border-left-width: 3px;
+  border-radius: 4px 11px 11px 4px;
+  box-shadow: none;
+}
+.plugins-hub .plugins-note [data-slot="alert-title"] {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.plugins-hub .plugins-note [data-slot="alert-description"] {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--foreground);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.plugins-hub .plugins-note-error {
+  border-color: color-mix(in oklab, var(--state-danger) 26%, var(--plugins-border));
+  border-left-color: color-mix(in oklab, var(--state-danger) 78%, var(--border));
+  background: var(--plugins-danger-wash);
+  color: var(--plugins-text-error);
+}
+.plugins-hub .plugins-note-error [data-slot="alert-description"] {
+  color: color-mix(in oklab, var(--plugins-text-error) 92%, var(--foreground));
+}
+.plugins-hub .plugins-note-error [data-slot="alert-description"] p {
+  margin: 6px 0 0;
+  padding-top: 6px;
+  border-top: 1px dashed color-mix(in oklab, var(--state-danger) 24%, transparent);
+}
+.plugins-hub .plugins-note-fix {
+  border-color: color-mix(in oklab, var(--brand-gold) 28%, var(--plugins-border));
+  border-left-color: color-mix(in oklab, var(--brand-gold) 72%, var(--border));
+  background: var(--plugins-gold-wash);
+}
+.plugins-hub .plugins-manifest-card,
+.plugins-hub .plugins-extra-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 13px 13px;
+  border: 1px solid var(--plugins-border);
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--card) 76%, var(--background));
+  box-shadow: var(--plugins-inset);
+}
+.plugins-hub .plugins-section-title,
+.plugins-hub .plugins-extra-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+  color: var(--foreground);
+}
+.plugins-hub .plugins-manifest {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--plugins-border);
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--background) 45%, var(--card));
+}
+.plugins-hub .plugins-manifest-row {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 10px;
+  border-top: 1px solid var(--plugins-border);
+}
+.plugins-hub .plugins-manifest-row:first-child {
+  border-top: 0;
+}
+.plugins-hub .plugins-manifest dt {
+  font-family: var(--plugins-mono);
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: color-mix(in oklab, var(--muted-foreground) 86%, var(--foreground));
+}
+.plugins-hub .plugins-manifest dd {
+  min-width: 0;
+  margin: 0;
+  font-family: var(--plugins-mono);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.plugins-hub .plugins-extra-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+.plugins-hub .plugins-extra-meta {
+  margin: 0;
+  font-family: var(--plugins-mono);
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+}
+.plugins-hub .plugins-extra-loading {
+  display: flex;
+  flex-direction: column;
+}
+.plugins-hub .plugins-panel-body {
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid var(--plugins-border);
+  border-radius: 9px;
+  background: var(--plugins-paper);
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.plugins-hub .plugins-panel-body > div > :first-child {
+  margin-top: 0;
+}
+.plugins-hub .plugins-panel-body > div > :last-child {
+  margin-bottom: 0;
+}
+.plugins-hub .plugins-panel-card .plugins-panel-body p {
+  margin: 0 0 6px;
+}
+.plugins-hub .plugins-panel-card .plugins-panel-body h1,
+.plugins-hub .plugins-panel-card .plugins-panel-body h2,
+.plugins-hub .plugins-panel-card .plugins-panel-body h3,
+.plugins-hub .plugins-panel-card .plugins-panel-body h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--foreground);
+}
+.plugins-hub .plugins-panel-card .plugins-panel-body a {
+  color: color-mix(in oklab, var(--brand-moss) 62%, var(--foreground));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.plugins-hub .plugins-panel-card .plugins-panel-body code {
+  padding: 1px 4px;
+  border: 1px solid var(--plugins-border);
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--card) 64%, transparent);
+  font-family: var(--plugins-mono);
+  font-size: 11px;
+}
+.plugins-hub .plugins-panel-card .plugins-panel-body img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+.plugins-hub .plugins-panel-card .plugins-panel-body table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+.plugins-hub .plugins-panel-card .plugins-panel-body th,
+.plugins-hub .plugins-panel-card .plugins-panel-body td {
+  padding: 5px 7px;
+  border: 1px solid var(--plugins-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+/* 卸载确认弹窗 */
+.plugins-hub.plugins-confirm {
+  gap: 15px;
+  border: 1px solid var(--plugins-border);
+  border-radius: 15px;
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: var(--plugins-shadow);
+}
+.plugins-hub.plugins-confirm [data-slot="alert-dialog-title"] {
+  font-size: 15px;
+  font-weight: 600;
+}
+.plugins-hub.plugins-confirm [data-slot="alert-dialog-description"] {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: color-mix(in oklab, var(--muted-foreground) 84%, var(--foreground));
+}
+.plugins-hub.plugins-confirm [data-slot="alert-dialog-footer"] {
+  border-color: var(--plugins-border);
+  background: var(--plugins-paper);
+}
+
+/* 内容宽度足够时并排两列 / 蓝图书桌两栏 */
+@container (min-width: 760px) {
+  .plugins-hub .plugins-wall {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .plugins-hub .plugins-blueprint {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  }
+}
+
+@media (max-width: 767px) {
+  .plugins-hub .plugins-scroll {
+    gap: 16px;
+    padding: 18px 14px 44px;
+  }
+  .plugins-hub .plugins-readout {
+    padding: 0 11px;
+  }
+  .plugins-hub .plugins-hint,
+  .plugins-hub .plugins-kbd {
+    display: none;
+  }
+  .plugins-hub .plugins-search {
+    max-width: none;
+  }
+  .plugins-hub .plugins-card {
+    padding: 12px 12px 10px;
+  }
+  .plugins-hub .plugins-card-top {
+    gap: 10px;
+  }
+  .plugins-hub .plugins-monogram {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    font-size: 20px;
+  }
+  .plugins-hub .plugins-card-peg {
+    font-size: 9px;
+  }
+  .plugins-hub .plugins-blueprint {
+    padding: 16px;
+  }
+  .plugins-hub .plugins-sheet-head {
+    padding: 18px 52px 12px 16px;
+  }
+  .plugins-hub .plugins-sheet-hero {
+    padding: 12px 16px 13px;
+  }
+  .plugins-hub .plugins-sheet-body {
+    padding: 14px 16px 22px;
+  }
+}
+
+@media (max-width: 480px) {
+  .plugins-hub .plugins-uninstall {
+    margin-left: 0;
+  }
+  .plugins-hub .plugins-sheet-title {
+    font-size: 18px;
+  }
+  .plugins-hub .plugins-sheet-actions {
+    gap: 6px;
+  }
+  .plugins-hub .plugins-action {
+    padding-inline: 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plugins-hub .plugins-card,
+  .plugins-hub .plugins-reload,
+  .plugins-hub .plugins-action,
+  .plugins-hub .plugins-search-clear,
+  .plugins-hub .plugins-copy-btn {
+    transition: none;
+  }
+  .plugins-hub .plugins-card:hover,
+  .plugins-hub .plugins-card:focus-within {
+    transform: none;
+  }
+  .plugins-hub [data-slot="skeleton"],
+  .plugins-hub [data-slot="spinner"] {
+    animation: none;
+  }
+}
