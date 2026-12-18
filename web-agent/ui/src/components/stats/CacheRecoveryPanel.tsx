@@ -1,0 +1,151 @@
+import { money } from '../../voice';
+import type { StatsInfo } from '../../types';
+import { clampPercent, format, percent } from './stats-utils';
+
+interface LayerView {
+  code: 'L1' | 'L2' | 'L3';
+  name: string;
+  desc: string;
+  rate: number | null;
+  hits: number;
+  detail: string;
+  status: string;
+  tone: 'moss' | 'gold' | 'muted';
+  available: boolean;
+  ariaLabel: string;
+  emptyKind: 'disabled' | 'dash';
+  emptyText: string;
+}
+
+function layerViews(cache: StatsInfo['cache']): LayerView[] {
+  const l3Real = (cache.l3.realTokens ?? 0) + (cache.l3.realMissTokens ?? 0) > 0;
+  const l1Enabled = cache.l1Enabled;
+  return [
+    {
+      code: 'L1',
+      name: '语义问答',
+      desc: '字符 bigram · Dice 相似度',
+      rate: l1Enabled ? cache.l1.rate : null,
+      hits: cache.l1.hits,
+      detail: `阈值 ≥ ${(cache.l1Threshold ?? 0.58).toFixed(2)} · ${l1Enabled ? '已启用' : '已关闭'}`,
+      status: l1Enabled ? '累计' : '已关闭',
+      tone: l1Enabled ? 'moss' : 'muted',
+      available: l1Enabled,
+      ariaLabel: l1Enabled ? `L1 语义缓存命中率 ${percent(cache.l1.rate)}` : 'L1 语义缓存命中率 已关闭',
+      emptyKind: 'disabled',
+      emptyText: '已关闭',
+    },
+    {
+      code: 'L2',
+      name: '工具结果',
+      desc: '工具与参数哈希 · 文件变更校验',
+      rate: cache.l2.rate,
+      hits: cache.l2.hits,
+      detail: `有效期 ${cache.l2TtlMin ?? 30} 分钟 · 重复调用不重算`,
+      status: '累计',
+      tone: 'moss',
+      available: true,
+      ariaLabel: `L2 工具结果命中率 ${percent(cache.l2.rate)}`,
+      emptyKind: 'disabled',
+      emptyText: '已关闭',
+    },
+    {
+      code: 'L3',
+      name: 'prompt 前缀',
+      desc: 'Provider KV cache 复用',
+      rate: l3Real ? cache.l3.realRate : null,
+      hits: cache.l3.realHits,
+      detail: l3Real ? `真实命中 ${format(cache.l3.realTokens)} tokens` : `暂无真实反馈 · 本地估算 ${format(cache.l3.tokens)} tokens`,
+      status: l3Real ? '真实反馈' : '本地估算',
+      tone: l3Real ? 'moss' : 'gold',
+      available: l3Real,
+      ariaLabel: l3Real ? `L3 prompt 前缀命中率 ${percent(cache.l3.realRate)}` : 'L3 prompt 前缀命中率 暂无真实反馈',
+      emptyKind: 'dash',
+      emptyText: '—',
+    },
+  ];
+}
+
+function LayerGauge({ layer }: { layer: LayerView }) {
+  const width = clampPercent(layer.rate);
+  return (
+    <div className="stats-gauge" role="img" aria-label={layer.ariaLabel}>
+      <div className="stats-gauge-scale" aria-hidden="true">
+        {[100, 75, 50, 25, 0].map((tick) => (
+          <span key={tick}>{tick}</span>
+        ))}
+      </div>
+      <div className="stats-gauge-tube" data-empty={!layer.available} data-kind={layer.emptyKind}>
+        {layer.available && <span className="stats-gauge-fill" style={{ height: `${width}%` }} />}
+        {!layer.available && (
+          <span className="stats-gauge-empty" data-kind={layer.emptyKind} aria-hidden="true">
+            {layer.emptyKind === 'dash' ? layer.emptyText : null}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CacheLayer({ layer }: { layer: LayerView }) {
+  const value = layer.rate === null ? layer.emptyText : percent(layer.rate);
+  return (
+    <div className="stats-layer" data-tone={layer.tone}>
+      <div className="stats-layer-head">
+        <div className="stats-layer-ident">
+          <span className="stats-layer-code">{layer.code}</span>
+          <div className="stats-layer-titles">
+            <h3 className="stats-layer-name">{layer.name}</h3>
+            <p className="stats-layer-desc">{layer.desc}</p>
+          </div>
+        </div>
+        <span className="stats-layer-status">{layer.status}</span>
+      </div>
+      <div className="stats-layer-body">
+        <LayerGauge layer={layer} />
+        <div className="stats-layer-readout">
+          <span className="stats-layer-rate" data-empty={!layer.available}>
+            {value}
+          </span>
+          <p className="stats-layer-hits">命中 {format(layer.hits)} 次</p>
+        </div>
+      </div>
+      <p className="stats-layer-detail">{layer.detail}</p>
+    </div>
+  );
+}
+
+export default function CacheRecoveryPanel({ cache }: { cache: StatsInfo['cache'] }) {
+  const layers = layerViews(cache);
+  return (
+    <section className="stats-panel stats-recovery" aria-labelledby="stats-recovery-title">
+      <header className="stats-panel-head">
+        <div className="stats-panel-heading">
+          <p className="stats-panel-kicker">回收账</p>
+          <h2 id="stats-recovery-title" className="stats-panel-title">
+            三层缓存
+          </h2>
+          <p className="stats-panel-desc">命中率越高，重复计算与模型调用越少。</p>
+        </div>
+        <aside className="stats-receipt" aria-label="省回凭条">
+          <p className="stats-receipt-label">省回凭条</p>
+          <p className="stats-receipt-kv">
+            <span>累计避免的调用</span>
+            <b>
+              模型 {format(cache.l1.hits)} · 工具 {format(cache.l2.hits)}
+            </b>
+          </p>
+          <p className="stats-receipt-total">
+            <span>折合节省</span>
+            <strong>{money(cache.savedCost ?? 0)}</strong>
+          </p>
+        </aside>
+      </header>
+      <div className="stats-layers">
+        {layers.map((layer) => (
+          <CacheLayer key={layer.code} layer={layer} />
+        ))}
+      </div>
+    </section>
+  );
+}
