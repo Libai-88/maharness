@@ -302,7 +302,7 @@ interface Props {
 export default function SessionSearch({ onSelect, projectId, projects = [] }: Props) {
   const search = useSearchController(onSelect, projectId, projects);
   return (
-    <search className="relative mx-3 mb-2" onBlur={(event) => closeIfOutside(event, search.close)}>
+    <search className="ms-search" onBlur={(event) => closeIfOutside(event, search.close)}>
       <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
       <Input
         value={search.query}

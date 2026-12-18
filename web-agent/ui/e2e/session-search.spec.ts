@@ -89,7 +89,8 @@ test('搜索结果落到首屏外会话时保留标题/摘要/项目，并定位
 
   await expect(page.locator('header')).toContainText('旧项目会话');
   await expect(page.locator('header')).toContainText('旧项目');
-  await expect(page.locator('button[title="旧项目会话"][data-active="true"]')).toBeVisible();
+  // 目录脊用 data-current 标记当前会话（避开旧 menu-button 的金色渐变规则）
+  await expect(page.locator('button[title="旧项目会话"][data-current="true"]')).toBeVisible();
   await expect(page.locator('[data-message-id="m-old"]')).toBeInViewport();
   await expect(page.locator('[data-message-id="m-old"]')).toHaveAttribute('data-landed', 'true');
 });
