@@ -86,6 +86,8 @@ export interface ModelRow {
   privacyTier: 'local' | 'trusted' | 'external' | null;
   riskLevel: 'low' | 'medium' | 'high' | null;
   updatedAt: number;
+  /** 模型级缓存覆盖（CacheCapabilityOverride，JSON 列 cache_profile 解析后的对象） */
+  cacheProfile?: import('../kernel/plugin-api').CacheCapabilityOverride | null;
 }
 
 /** 用户人设行 */

@@ -18,6 +18,8 @@ export interface CachePolicyConfig {
   defaultTtl?: CacheTtl;
   /** 单次调用允许的最大写入溢价（USD）；undefined=不限（仍受 ROI 逻辑约束） */
   maxWritePremiumUsd?: number;
+  /** GPT-5.6+ 显式模式开关：默认关闭，仅在真实网关验收后显式开启 */
+  gpt56Explicit?: boolean;
 }
 
 const POLICY_MODES = new Set(['off', 'economy', 'aggressive', 'auto']);
@@ -48,6 +50,7 @@ export function readCachePolicyConfig(get: (key: string, fallback?: unknown) => 
     policy,
     longTtl: raw?.longTtl === true,
     retention: raw?.retention === true,
+    gpt56Explicit: raw?.gpt56Explicit === true,
     ...(defaultTtl ? { defaultTtl } : {}),
     ...(maxWritePremiumUsd !== undefined ? { maxWritePremiumUsd } : {}),
   };
@@ -148,6 +151,10 @@ function retentionFor(profile: CacheProfile, config: CachePolicyConfig): '24h' |
   return config.retention ? '24h' : 'in_memory';
 }
 
+function explicitModeFor(plan: CacheRequestPlan, config: CachePolicyConfig, disabledHints: string[]): boolean {
+  return Boolean(plan.gpt56Options) && config.gpt56Explicit === true && !disabledHints.includes('gpt56Explicit');
+}
+
 /**
  * 生成请求缓存计划。核心门控：
  *  - 关闭/无机制 → 不发提示；
@@ -173,6 +180,7 @@ export function buildCachePlan(input: BuildCachePlanInput): { profile: CacheProf
   if (!enabled) {
     plan.anthropicMode = 'none';
     plan.gpt56Options = false;
+    plan.gpt56Explicit = false;
     plan.disabledHints = ['all'];
     return { profile, plan: plan as ChatCachePlan };
   }
@@ -185,6 +193,7 @@ export function buildCachePlan(input: BuildCachePlanInput): { profile: CacheProf
   plan.anthropicMode = anthropicModeFor(profile, disabledHints, belowMin, budget.allowed);
   if (plan.anthropicMode !== 'none') plan.breakpoints = profile.maxBreakpoints ?? 4;
   plan.gpt56Options = gpt56Allowed(profile, config, belowMin, budget.allowed);
+  plan.gpt56Explicit = explicitModeFor(plan, config, disabledHints);
   if (profile.hints.gpt56Options && !plan.gpt56Options) plan.anthropicMode = 'none';
   const retention = retentionFor(profile, config);
   if (retention) plan.retention = retention;

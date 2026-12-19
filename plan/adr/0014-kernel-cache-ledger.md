@@ -32,3 +32,8 @@
 - `kernel/run.ts` 增加缓存反馈计数与节省聚合字段；`kernel/plugin-process-host.ts` 复用 `cache-ledger.ts` 的计数 helper 补齐子进程 CachePort。
 
 依 ADR 0012 第 5 条显式登记：`framework-baseline.json` 的 `kernel.lines` 13906 → 13953（文件数保持 70，复杂度基线保持 141 未上调）。纯策略、定价与 UI 逻辑仍留在 `core/chat/cache/` 与 `server/run/usage-delta.ts`，未继续扩张内核。
+
+## 修订（2026-12-19，P1 explicit 缓存模式）
+
+- `kernel/cache-types.ts` 的 `ChatCachePlan` 新增可选字段 `gpt56Explicit?: boolean`（仅 2 行：字段 + 注释），用于在请求计划中携带 GPT-5.6+ 显式断点开关；默认关闭，不改变既有行为。
+- 依 ADR 0012 第 5 条显式登记：`framework-baseline.json` 的 `kernel.lines` 13953 → 13955（文件数保持 70，复杂度基线保持 141 未上调）。显式开关策略、请求体拼装、降级链与模型画像持久化全部留在 `core/chat/cache/`、`server/` 与 `ui/`。

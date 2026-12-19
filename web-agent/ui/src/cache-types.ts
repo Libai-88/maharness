@@ -43,6 +43,7 @@ export interface RuntimeCacheConfig {
     policy: 'off' | 'economy' | 'auto' | 'aggressive';
     longTtl: boolean;
     retention: boolean;
+    gpt56Explicit?: boolean;
     defaultTtl: string | null;
     maxWritePremiumUsd: number | null;
   };

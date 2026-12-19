@@ -23,13 +23,32 @@ function record(value: unknown): Raw | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Raw) : undefined;
 }
 
+const BLOCKED_PATH_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+
+function decodePointerToken(token: string): string {
+  return token.replace(/~1/g, '/').replace(/~0/g, '~');
+}
+
+/** 支持点路径（usage.a.b）与 RFC 6901 JSON Pointer（/usage/a/b，含 ~0/~1 转义）。 */
+function pathParts(path: string): string[] {
+  const trimmed = path.trim();
+  if (!trimmed) return [];
+  if (trimmed.startsWith('/')) {
+    const parts = trimmed
+      .slice(1)
+      .split('/')
+      .filter((part) => part.length > 0)
+      .map(decodePointerToken);
+    return parts[0] === 'usage' ? parts.slice(1) : parts;
+  }
+  const parts = trimmed.split('.').filter(Boolean);
+  return parts[0] === 'usage' ? parts.slice(1) : parts;
+}
+
 function pathGet(raw: Raw, path: string): unknown {
-  const parts = path
-    .replace(/^usage\./, '')
-    .split('.')
-    .filter(Boolean);
   let cur: unknown = raw;
-  for (const key of parts) {
+  for (const key of pathParts(path)) {
+    if (BLOCKED_PATH_KEYS.has(key)) return undefined;
     const obj = record(cur);
     if (!obj) return undefined;
     cur = obj[key];
@@ -179,7 +198,14 @@ function normalizeBedrock(raw: Raw, baseInput: number, output: number, incomplet
   };
 }
 
-function normalizeCustom(raw: Raw, paths: string[], input: number, output: number, incomplete: boolean): NormalizedUsageDetailed | null {
+function normalizeCustom(
+  raw: Raw,
+  paths: string[],
+  input: number,
+  output: number,
+  incomplete: boolean,
+  dialect?: string,
+): NormalizedUsageDetailed | null {
   let read: number | undefined;
   let write = 0;
   for (const path of paths) {
@@ -202,7 +228,7 @@ function normalizeCustom(raw: Raw, paths: string[], input: number, output: numbe
     cacheWriteTotal: write,
     ...(write > 0 ? { cacheWrite: write } : {}),
     cacheFeedback: 'reported',
-    cacheDialect: 'custom',
+    cacheDialect: dialect ?? 'custom',
     ...(incomplete ? { incomplete: true } : {}),
   };
 }
@@ -290,6 +316,11 @@ function normalizeAbsent(baseInput: number, output: number, incomplete: boolean,
 export function normalizeUsageDetailed(rawInput: Raw, options: UsageNormalizeOptions = {}): NormalizedUsageDetailed {
   const { raw, promptTokens, baseInput, output, incomplete } = readUsageBase(rawInput);
   const explicitDialect = options.dialect?.toLowerCase();
+  // 用户显式配置的映射优先于内置启发式，便于纠正长尾网关的非标准字段语义。
+  const custom = options.customPaths?.length
+    ? normalizeCustom(raw, options.customPaths, baseInput, output, incomplete, explicitDialect)
+    : null;
+  if (custom) return custom;
   if (typeof raw.prompt_cache_hit_tokens === 'number') return normalizeDeepSeek(raw, output, baseInput, incomplete);
   if (hasAnthropicUsage(raw, promptTokens)) return normalizeAnthropic(raw, output, baseInput, incomplete);
   const openAiDetails = openAiCacheDetails(raw);
@@ -298,8 +329,6 @@ export function normalizeUsageDetailed(rawInput: Raw, options: UsageNormalizeOpt
   if (topLevel) return topLevel;
   if (isGeminiUsage(raw)) return normalizeGemini(raw, baseInput, output, incomplete);
   if (isBedrockUsage(raw)) return normalizeBedrock(raw, baseInput, output, incomplete);
-  const custom = options.customPaths?.length ? normalizeCustom(raw, options.customPaths, baseInput, output, incomplete) : null;
-  if (custom) return custom;
   return normalizeAbsent(baseInput, output, incomplete, explicitDialect);
 }
 

@@ -169,6 +169,7 @@ function applyRunAndModelColumns(db: Database.Database): void {
   if (!modelCols.some((c) => c.name === 'latency_ms')) db.exec('ALTER TABLE models ADD COLUMN latency_ms INTEGER');
   if (!modelCols.some((c) => c.name === 'privacy_tier')) db.exec('ALTER TABLE models ADD COLUMN privacy_tier TEXT');
   if (!modelCols.some((c) => c.name === 'risk_level')) db.exec('ALTER TABLE models ADD COLUMN risk_level TEXT');
+  if (!modelCols.some((c) => c.name === 'cache_profile')) db.exec('ALTER TABLE models ADD COLUMN cache_profile TEXT');
 }
 
 function applySessionColumns(db: Database.Database): void {

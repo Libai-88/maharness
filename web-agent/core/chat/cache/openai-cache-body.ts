@@ -8,5 +8,10 @@ export function applyOpenAICacheBody(body: Record<string, unknown>, plan: ChatCa
   if (!plan || plan.disabledHints?.includes('all')) return;
   if (plan.promptCacheKey && plan.routingKey) body.prompt_cache_key = plan.routingKey;
   if (plan.retention === '24h') body.prompt_cache_retention = '24h';
-  if (plan.gpt56Options) body.prompt_cache_options = { ttl: plan.ttl === '12h' ? '12h' : '30m' };
+  if (plan.gpt56Options) {
+    body.prompt_cache_options = {
+      ttl: plan.ttl === '12h' ? '12h' : '30m',
+      ...(plan.gpt56Explicit ? { mode: 'explicit' } : {}),
+    };
+  }
 }

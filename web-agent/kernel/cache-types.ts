@@ -73,6 +73,8 @@ export interface ChatCachePlan {
   ttl?: CacheTtl;
   anthropicMode?: 'top-level' | 'explicit' | 'none';
   gpt56Options?: boolean;
+  /** GPT-5.6+ prompt_cache_options.mode='explicit'（关闭默认隐式断点，需显式开启并经验证） */
+  gpt56Explicit?: boolean;
   promptCacheKey?: boolean;
   retention?: 'in_memory' | '24h';
   breakpoints?: number;

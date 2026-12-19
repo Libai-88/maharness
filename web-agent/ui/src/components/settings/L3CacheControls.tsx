@@ -7,8 +7,9 @@ function policyText(policy: string): string {
 /** 设置页「三层缓存」L3 策略控件：策略 / 长 TTL / 24h 保留。 */
 export default function L3CacheControls({ settings }: { settings: ContextSettings }) {
   const { cfg, saving, l3Policy, l3LongTtl, l3Retention, patch } = settings;
+  const gpt56Explicit = cfg?.cache.l3?.gpt56Explicit ?? false;
   const disabled = !cfg || saving || l3Policy === 'off';
-  const update = (next: { policy?: ContextSettings['l3Policy']; longTtl?: boolean; retention?: boolean }) => {
+  const update = (next: { policy?: ContextSettings['l3Policy']; longTtl?: boolean; retention?: boolean; gpt56Explicit?: boolean }) => {
     const policy = next.policy ?? l3Policy;
     return patch(
       {
@@ -17,6 +18,7 @@ export default function L3CacheControls({ settings }: { settings: ContextSetting
             policy,
             longTtl: next.longTtl ?? l3LongTtl,
             retention: next.retention ?? l3Retention,
+            gpt56Explicit: next.gpt56Explicit ?? gpt56Explicit,
             defaultTtl: cfg?.cache.l3?.defaultTtl ?? null,
             maxWritePremiumUsd: cfg?.cache.l3?.maxWritePremiumUsd ?? null,
           },
@@ -45,6 +47,15 @@ export default function L3CacheControls({ settings }: { settings: ContextSetting
       <label className="settings-cache-check">
         <input type="checkbox" checked={l3Retention} disabled={disabled} onChange={(e) => void update({ retention: e.target.checked })} />
         24h 保留
+      </label>
+      <label className="settings-cache-check" title="GPT-5.6+ 实验项：发送 prompt_cache_options.mode=explicit；网关不支持时自动降级并记住">
+        <input
+          type="checkbox"
+          checked={gpt56Explicit}
+          disabled={disabled}
+          onChange={(e) => void update({ gpt56Explicit: e.target.checked })}
+        />
+        显式断点
       </label>
     </div>
   );

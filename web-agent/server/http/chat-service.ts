@@ -7,6 +7,7 @@
  * 对话插件的策略常量、任务路由与检查点校验留在插件内部，不再穿过宿主边界。
  */
 import type { Kernel } from '../../kernel';
+import type { CacheProfilePreviewInfo } from '../../contracts/api';
 import type { LLMMessage, ModelCapability, ProviderDef, ToolDef } from '../../kernel/types';
 import { inferCapabilities } from '../../kernel/modelCatalog';
 import type { AgentLoop } from '../../kernel/types';
@@ -55,7 +56,32 @@ export interface ChatAdminPort {
   setPersonas: (list: { name: string; content: string }[]) => void;
 }
 
-interface ChatBackend extends ChatAdminPort {
+/** 缓存管理端口：降级记忆观测/清除与模型缓存画像预览。 */
+interface CacheHintView {
+  routeKey: string;
+  providerId: string;
+  model: string;
+  hints: string[];
+  expiresAt: number;
+  expiresInMs: number;
+}
+
+interface CachePreviewInput {
+  providerId: string;
+  protocol?: string;
+  model: string;
+  baseCap?: Partial<ModelCapability>;
+  override?: import('../../kernel/plugin-api').CacheCapabilityOverride;
+  disabledHints?: string[];
+}
+
+interface CacheAdminPort {
+  listHints: () => CacheHintView[];
+  clearHints: (providerId?: string, model?: string) => CacheHintView[];
+  previewProfile: (input: CachePreviewInput) => CacheProfilePreviewInfo;
+}
+
+interface ChatBackend extends ChatAdminPort, CacheAdminPort {
   providers: ProviderDef[];
   getRuntimePrompt: () => string;
   getUserContext?: (activation?: PersonaActivationContext) => LLMMessage[];
@@ -90,6 +116,19 @@ export function getChatAdmin(kernel: Kernel): ChatAdminPort | undefined {
   return {
     setProviders: (cfgs) => chat.setProviders(cfgs),
     setPersonas: (list) => chat.setPersonas(list),
+  };
+}
+
+export function getCacheAdmin(kernel: Kernel): CacheAdminPort | undefined {
+  const chat = resolveChatBackend(kernel);
+  if (!chat) return undefined;
+  if (typeof chat.listHints !== 'function' || typeof chat.clearHints !== 'function' || typeof chat.previewProfile !== 'function') {
+    return undefined;
+  }
+  return {
+    listHints: () => chat.listHints(),
+    clearHints: (providerId, model) => chat.clearHints(providerId, model),
+    previewProfile: (input) => chat.previewProfile(input),
   };
 }
 
@@ -156,6 +195,7 @@ function capabilitiesOf(
       latencyMs: m.latencyMs ?? undefined,
       privacyTier: m.privacyTier ?? undefined,
       riskLevel: m.riskLevel ?? undefined,
+      ...(m.cacheProfile ?? {}),
     };
   });
   if (defaultModel && !out.some((m) => m.modelId === defaultModel)) {

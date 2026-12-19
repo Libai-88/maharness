@@ -25,7 +25,7 @@
 | 2 | 失败流在拿到 usage 后抛错时，`settleAttemptError` 仍按全价 `estimateCost` 计费且不入缓存账本 | `settleAttemptError` 先调 `accountModelCache`，`reported` 用 `actualCost`，并把同一成本落 `ModelCallRecord`；未知价格保持未确认 |
 | 3 | 400 降级提示只存在进程内 Map，重启后重新踩坑 | `request-hints.ts` 增加 `configureHintStore`，`core/chat/index.ts` 在 onLoad 指向 `data/cache-hints.json`；24h TTL、200 路由 LRU、临时文件 + rename 原子写；失败退回内存记忆 |
 | 4 | `plugin-process-host.ts` 的 CachePort 统计/记录方法是空桩 | 复用 `kernel/cache-ledger.ts` 的 `createCacheCounter` / `recordCacheHit` / `snapshotL3Providers`，本地 L2 统计口径与主进程一致 |
-| 5 | 内核变更后复杂度/框架基线需核对 | 缓存增量逻辑拆入 `core/chat/cache/`、`server/run/usage-delta.ts`；复杂度基线仍 141；`framework-baseline.json` 的 `kernel.lines` 13906 → 13953 已在 ADR 0014 修订中显式登记 |
+| 5 | 内核变更后复杂度/框架基线需核对 | 缓存增量逻辑拆入 `core/chat/cache/`、`server/run/usage-delta.ts`；复杂度基线仍 141；`framework-baseline.json` 的 `kernel.lines` 13906 → 13955 已在 ADR 0014 修订中显式登记 |
 
 **尚未落地的能力缺口（不是回归，按阶段推进）**
 
@@ -205,7 +205,7 @@
 ## 九、复杂度、边界与持久化规范
 
 - 缓存纯策略/定价/画像/usage/前缀逻辑全部放 `core/chat/cache/`；内核只保留跨插件契约与账本（`kernel/cache-types.ts`、`kernel/cache-ledger.ts`、`kernel/cache.ts`）。
-- 内核改动按 ADR 0014 及修订登记 `plan/framework-baseline.json`：当前 kernel 70 文件 / 13953 行；复杂度基线保持 141 文件未上调。
+- 内核改动按 ADR 0014 及修订登记 `plan/framework-baseline.json`：当前 kernel 70 文件 / 13955 行；复杂度基线保持 141 文件未上调。
 - 任何内核新增字段/函数必须先评估是否可下沉 `core/chat/cache/` 或 `server/run/`；不得已增加时在 ADR 记录边界成本。
 - 持久化文件与租户：
   - `kernel/cache.ts`：L1/L2 schema v3，带 tenantId，跨租户拒绝覆盖。
@@ -232,6 +232,14 @@
 - 缓存/账单定向：`core/chat/tests/cache-optimization.spec.ts`、`core/chat/tests/agent-loop-regression.spec.ts`、`kernel/tests/model-call.spec.ts`、`server/tests/run-service.spec.ts`、`server/tests/provider-diagnostics.spec.ts` 全部通过。
 - 前端 `npm --prefix ui test` + `npm run ui:build` 通过（本轮未改 UI 结构，仅确认类型/构建无回归）。
 
+第四轮验收命令与结果（2026-12-19，P1）：
+
+- `npm run check:quality`：EXIT=0（lint / typecheck / boundaries / complexity / framework / contracts / coverage；复杂度基线保持 141，框架基线 kernel 70 文件 / 13955 行已按 ADR 0014 修订登记）。
+- 后端全量 `npm test`：**1865 例，1863 passed / 2 skipped / 0 failed**（267 suites）。
+- 定向：`cache-optimization.spec.ts`、`provider-models.spec.ts`、`cache-admin.spec.ts` 及 provider 用例组 76 passed；`scripts/cache-live-smoke.ts` 空配置输出跳过并 exit 0（真实 Key 验收待发布前按 P1-3 清单执行）。
+- 前端：`npm run ui:typecheck` 通过；`npm --prefix ui test` **34 文件 / 157 例**；`npm run ui:build` 成功；全量 Playwright E2E **278 passed（8.2m）**（首跑暴露 `CacheHintsPanel` 在 mock 缺失 `hints` 响应时崩溃，已补数组防御与 `settings-redesign` 的 `/api/cache/hints` mock）。
+- 已知待办：真实 GPT-5.6+ 网关 explicit 接受度、真实 Key live smoke 需在持有密钥的环境按 P1-3 清单执行。
+
 新增能力的验收门槛（后续开发遵守）：
 
 1. 新供应商必须同时补：画像、usage 方言样例、请求字段单测、400 降级测试、文档矩阵。
@@ -249,6 +257,13 @@
 3. **真实供应商 live smoke**：建立可选环境变量门控的 smoke 测试（OpenAI / Anthropic / DeepSeek / 一个长尾网关），校验真实响应 usage 字段与缓存提示接受度；不把密钥写入仓库，默认不进普通 CI，作为发布前清单。
 4. **降级记忆可观测**：在诊断/设置页显示当前被记住的降级路由（provider|model、禁用提示、过期时间），支持手动清除。
 
+#### P1 实施台账（2026-12-19 第四轮，按上表顺序落地）
+
+- [x] **P1-1 GPT-5.6+ explicit 模式**：`ChatCachePlan.gpt56Explicit` + `cache.l3.gpt56Explicit`（默认 false）；`openai-cache-body.ts` 仅在开启时发送 `prompt_cache_options: { ttl, mode: 'explicit' }`，默认不发 `mode`；`degradeOpenAIHints` 改为逐层顺序剥离（修复原数组字面量 eager 执行导致一次剥多层的问题）；真实网关 400 样例 `core/chat/tests/fixtures/gpt56-explicit-rejected.json`；设置页 L3 控件新增「显式断点（实验）」复选。**真实网关接受度仍待 P1-3 用真实 Key 验证**，未验证前保持默认关闭。
+- [x] **P1-2 模型缓存画像与 usagePaths 持久化**：`models.cache_profile` JSON 列（bootstrap 幂等 `ALTER TABLE`，`pullModels` 保留已有覆盖）；8 字段白名单校验/归一化（`server/usecases/model-cache-profile.ts`）；`PATCH /api/providers/:id/models?model=` 对象替换 / `null` 清空 / 省略保留；`POST /api/providers/:id/cache-profile/preview` 无副作用回显生效画像与请求计划；供应商诊断仅对存在覆盖的模型回显 `cacheProfile` 与 `effectiveCacheProfile`（保持无覆盖诊断响应兼容）。`usage.ts` 支持点路径与 RFC 6901 JSON Pointer（`~0`/`~1` 转义、拒绝原型污染键），优先于内置启发式，自定义方言随 usage 结果回显。设置页「模型供应商」底部原生 `<details>` 高级折叠区（防抖预览、按 TTL 写入倍率、usagePaths、提示禁用、保存/恢复默认）。
+- [x] **P1-3 真实供应商 live smoke**：新增 `scripts/cache-live-smoke.ts` 与 `npm run smoke:cache`，环境变量门控（OpenAI / Anthropic / DeepSeek / 长尾网关各自 `CACHE_SMOKE_*_KEY|BASE_URL|MODEL`，网关另支持 `USAGE_PATHS` / `USAGE_DIALECT` / `PROTOCOL`），约 2k token 稳定前缀连续两次非流式小请求；断言第二次 usage `reported` 且读/写 > 0、400 自动降级并记录降级链；`--strict` 未配置即失败，`CACHE_SMOKE_REQUIRE_EXPLICIT=1` 要求显式模式不被降级。**发布前清单**：① 在持有 Key 的环境执行 `npm run smoke:cache -- --strict`（GPT-5.6+ 目标加 `CACHE_SMOKE_EXPLICIT=1 CACHE_SMOKE_REQUIRE_EXPLICIT=1`）；② 打开设置页确认生效画像预览与降级记忆面板；③ 观察统计页按线路对账。脚本本身不进入普通 CI、不读取仓库密钥。
+- [x] **P1-4 降级记忆可观测与手动清除**：`listDisabledHints(now)` 返回排序清单且自动清理过期项；`GET /api/cache/hints` / `DELETE /api/cache/hints?provider=&model=`（缺参 400、清全部、chat 服务缺失降级）；设置页缓存卡新增折叠面板（剩余过期时间、单条/全部清除）。HTTP 契约测试通过 `data/cache-hints.json` 注入初始记忆，验证插件装载隔离下的真实读盘恢复与清除写盘。
+
 ### P2（能力扩展，按收益排）
 
 1. **显式缓存资源生命周期（Gemini/Qwen/Kimi）**：新增原生协议适配器与 `ExplicitCacheManager`（create/update TTL/reuse/delete、资源 ID 缓存、账单计量、失败回落自动缓存、跨会话隔离）；先在 core 提供接口与 mock 单测，再接真实协议。
@@ -263,7 +278,7 @@
 | 风险 | 影响 | 缓解 |
 |---|---|---|
 | 厂商 API 演进（GPT-5.6 写缓存、Anthropic 顶层字段差异） | 字段被拒或画像过期 | 画像版本化 + 400 自动降级 + 持久化记忆 + 月度 live smoke |
-| 中转网关剥离字段/不返回 usage | 统计失真、误判 0 命中 | reported/absent 分流 + usagePaths 自定义（待接持久化）+ 按线路对账 + 未知价格不编造 |
+| 中转网关剥离字段/不返回 usage | 统计失真、误判 0 命中 | reported/absent 分流 + 模型画像 `cacheUsagePaths` 持久化（支持 JSON Pointer，设置页可预览生效画像）+ 按线路对账 + 未知价格不编造 |
 | 写入溢价/存储费导致净亏损 | 成本反升 | 盈亏平衡门控 + 长 TTL 默认关 + 写入溢价上限 + 默认不预热 |
 | 前缀被 system/tools/压缩改动 | 命中率骤降 | canonical 指纹 + 稳定排序 + 动态内容只追加尾部 + epoch/changeReason + 单测锁序 |
 | 长 TTL 数据保留隐私 | 数据驻留更久 | 默认短 TTL；1h/12h/24h 必须 opt-in；设置页显示保留时长 |
@@ -295,3 +310,4 @@
 - **第一轮（2026-12-19，提交 `421900d`）**：建立 L3 账本 + 全供应商画像/策略/usage/请求适配/设置与统计页/走纸带附笺；新增 ADR 0014 与内核账本文件。
 - **第二轮（2026-12-19，提交 `743b2cb`）**：对照官方文档修复 10 类问题（L1/L2 tenant 持久化、RunMeter 真实成本、usage 缺 TTL 兜底、策略显式授权、Anthropic 断点顺序、400 降级保留错误体、hints TTL/LRU、前缀指纹锚点、GPT-5.6 正则、净节省显示口径）。
 - **第三轮（2026-12-19，本文件 + 当前提交）**：修复 RunRecord/ModelCallRecord 真实成本与净节省聚合、失败流缓存结算、hints 跨重启持久化、plugin-process-host CachePort 空桩；补齐单测与完整版基线文档。
+- **第四轮（2026-12-19，P1 实施）**：落地 P1-1 explicit 模式与逐层降级、P1-2 模型缓存画像/usagePaths 持久化与设置页高级编辑器、P1-3 环境变量门控 live smoke、P1-4 降级记忆观测与清除；新增 `core/chat/cache/diagnostics.ts`、`server/usecases/model-cache-profile.ts`、`server/routes/cache-admin.ts`、`server/tests/cache-admin.spec.ts`、`scripts/cache-live-smoke.ts` 与设置页 `CacheProfileEditor.tsx` / `CacheHintsPanel.tsx`。质量门禁与全量回归结果见本节「第四轮验收」。

@@ -42,6 +42,10 @@ export interface ProviderDiagnosticModel {
   priceIn: number;
   priceOut: number;
   source: string;
+  /** 模型级缓存覆盖（null=继承内置画像/默认） */
+  cacheProfile?: import('../../kernel/plugin-api').CacheCapabilityOverride | null;
+  /** 当前覆盖与 cache.l3 策略下实际生效的缓存画像与请求计划（对话插件可用时） */
+  effectiveCacheProfile?: import('../../contracts/api').CacheProfilePreviewInfo;
 }
 
 export interface ProviderDiagnostics {

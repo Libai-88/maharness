@@ -1529,3 +1529,150 @@
   cursor: not-allowed;
   opacity: 0.5;
 }
+
+/* 高级缓存画像编辑与降级记忆（P1-2 / P1-4） */
+.settings-cache-advanced {
+  margin-top: 12px;
+  border-top: 1px dashed var(--border);
+  padding-top: 10px;
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+.settings-cache-advanced > summary {
+  cursor: pointer;
+  user-select: none;
+  font-weight: 600;
+  color: var(--foreground);
+  list-style-position: inside;
+}
+.settings-cache-advanced > summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.settings-cache-editor,
+.settings-cache-hints {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+.settings-cache-editor {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.settings-cache-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.settings-cache-field > span,
+.settings-cache-field > legend {
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+}
+.settings-cache-field-wide {
+  grid-column: 1 / -1;
+}
+.settings-cache-input,
+.settings-cache-textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 11.5px;
+  padding: 5px 8px;
+}
+.settings-cache-input {
+  height: 28px;
+}
+.settings-cache-textarea {
+  resize: vertical;
+  line-height: 1.5;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.settings-cache-input:focus-visible,
+.settings-cache-textarea:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.settings-cache-write-grid,
+.settings-cache-hint-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.settings-cache-write-grid > label {
+  display: grid;
+  gap: 2px;
+  width: 68px;
+  font-size: 10.5px;
+}
+.settings-cache-preview {
+  grid-column: 1 / -1;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: color-mix(in oklab, var(--card) 88%, var(--brand-moss) 12%);
+  color: var(--foreground);
+}
+.settings-cache-preview-title {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.settings-cache-preview-grid {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 3px 10px;
+  font-size: 11px;
+}
+.settings-cache-preview-grid > span {
+  color: var(--muted-foreground);
+}
+.settings-cache-error,
+.settings-cache-ok,
+.settings-cache-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.settings-cache-error {
+  color: var(--destructive, #b42318);
+}
+.settings-cache-ok {
+  color: var(--brand-moss);
+}
+.settings-cache-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.settings-cache-hint-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 9px;
+}
+.settings-cache-hint-row > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.settings-cache-hint-meta {
+  color: var(--muted-foreground);
+  font-size: 10.5px;
+}
+@media (max-width: 640px) {
+  .settings-cache-editor {
+    grid-template-columns: 1fr;
+  }
+}

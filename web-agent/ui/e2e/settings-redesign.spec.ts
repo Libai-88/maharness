@@ -106,6 +106,7 @@ async function setup(page: Page) {
     } else if (/\/messages$/.test(path)) data = [];
     else if (/\/checkpoint$/.test(path)) data = { exists: false };
     else if (path === '/api/models') data = models;
+    else if (path === '/api/cache/hints') data = method === 'GET' ? { hints: [] } : { ok: true, hints: [] };
     else if (path === '/api/providers/models')
       data = {
         models: [{ id: 'vision-model', vision: true, tools: true, reasoning: false, contextWindow: 128000, priceIn: 0.2, priceOut: 0.8 }],

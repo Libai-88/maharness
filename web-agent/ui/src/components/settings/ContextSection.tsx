@@ -9,6 +9,7 @@ import { Notice, SettingsHeading } from '../settings-common';
 import type { ContextSettings } from './useContextSettings';
 import { useContextSettings } from './useContextSettings';
 import L3CacheControls from './L3CacheControls';
+import CacheHintsPanel from './CacheHintsPanel';
 
 function NumberInput({
   id,
@@ -234,6 +235,7 @@ function CacheCard({ settings }: { settings: ContextSettings }) {
             <FieldDescription>按供应商/模型自动选择缓存提示与 TTL；前缀过短不发写入提示，网关不认识字段会自动降级并记住。</FieldDescription>
           </CacheRow>
         </FieldGroup>
+        <CacheHintsPanel />
       </CardContent>
     </Card>
   );

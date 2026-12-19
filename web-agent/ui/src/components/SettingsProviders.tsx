@@ -15,9 +15,40 @@ import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
 import { Notice, SettingsHeading } from './settings-common';
 import { ProviderCard } from './providers/ProviderCard';
+import { CacheProfileEditor } from './providers/CacheProfileEditor';
 import { ProviderFormCard } from './providers/ProviderFormCard';
 import { useProviderEditor, useProviderHealth } from './providers/useProviderSettings';
 import type { ProviderTestResult } from './providers/types';
+
+function ProviderRemoveDialog({ editor }: { editor: ReturnType<typeof useProviderEditor> }) {
+  return (
+    <AlertDialog
+      open={!!editor.confirm}
+      onOpenChange={(open) => {
+        if (!open) editor.setConfirm(null);
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>请确认</AlertDialogTitle>
+          <AlertDialogDescription className="leading-6">{editor.confirm?.text}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>再想想</AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            onClick={() => {
+              editor.confirm?.onOk();
+              editor.setConfirm(null);
+            }}
+          >
+            删除
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
 
 export default function ProvidersSection({ providers, onChanged }: { providers: ProviderInfo[]; onChanged: () => void }) {
   const [testResult, setTestResult] = useState<Record<string, ProviderTestResult>>({});
@@ -81,31 +112,9 @@ export default function ProvidersSection({ providers, onChanged }: { providers: 
         </Empty>
       )}
 
-      <AlertDialog
-        open={!!editor.confirm}
-        onOpenChange={(open) => {
-          if (!open) editor.setConfirm(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>请确认</AlertDialogTitle>
-            <AlertDialogDescription className="leading-6">{editor.confirm?.text}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>再想想</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => {
-                editor.confirm?.onOk();
-                editor.setConfirm(null);
-              }}
-            >
-              删除
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <CacheProfileEditor providers={providers} onChanged={onChanged} />
+
+      <ProviderRemoveDialog editor={editor} />
     </>
   );
 }

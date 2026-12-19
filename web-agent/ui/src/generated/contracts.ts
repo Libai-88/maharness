@@ -93,6 +93,47 @@ export interface MessagePage {
   totalCost: number;
 }
 
+export interface CacheCapabilityOverrideInfo {
+  cacheMechanism?: 'automatic' | 'breakpoint' | 'explicit-resource' | 'none';
+  cacheMinPrefixTokens?: number;
+  cacheReadMultiplier?: number;
+  cacheWriteMultipliers?: Partial<Record<'5m' | '30m' | '1h' | '12h', number>>;
+  cacheDefaultTtl?: '5m' | '30m' | '1h' | '12h';
+  cacheUsageDialect?: string;
+  cacheUsagePaths?: string[];
+  cacheHintsDisabled?: string[];
+}
+
+export interface CacheProfilePreviewInfo {
+  profile: {
+    family: string;
+    mechanism: 'automatic' | 'breakpoint' | 'explicit-resource' | 'none';
+    hints: Record<string, unknown>;
+    minPrefixTokens: number;
+    maxBreakpoints?: number;
+    ttlOptions: ('5m' | '30m' | '1h' | '12h')[];
+    defaultTtl: '5m' | '30m' | '1h' | '12h';
+    pricing: {
+      readMultiplier: number;
+      writeMultipliers: Partial<Record<'5m' | '30m' | '1h' | '12h', number>>;
+      storagePerMTokHour?: number;
+      confidence: 'profile' | 'model' | 'unknown';
+    };
+    usageDialect: string;
+    explicitResource?: boolean;
+  };
+  plan: Record<string, unknown>;
+}
+
+export interface CacheHintRouteInfo {
+  routeKey: string;
+  providerId: string;
+  model: string;
+  hints: string[];
+  expiresAt: number;
+  expiresInMs: number;
+}
+
 /** 模型能力位（模型行口径：0/1 存储；运行时能力表另用布尔）。 */
 export interface ModelCapabilityInfo {
   providerId?: string;
@@ -111,6 +152,8 @@ export interface ModelCapabilityInfo {
   latencyMs?: number | null;
   privacyTier?: 'local' | 'trusted' | 'external' | null;
   riskLevel?: 'low' | 'medium' | 'high' | null;
+  updatedAt?: number;
+  cacheProfile?: CacheCapabilityOverrideInfo | null;
 }
 
 export interface ModelInfo {
@@ -176,6 +219,8 @@ export interface ProviderDiagnosticModel {
   priceIn: number;
   priceOut: number;
   source: string;
+  cacheProfile?: CacheCapabilityOverrideInfo | null;
+  effectiveCacheProfile?: CacheProfilePreviewInfo;
 }
 
 /** /api/providers/:id/diagnose：不含密钥材料的配置诊断。 */

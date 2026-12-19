@@ -7,12 +7,39 @@ import { after, test } from 'node:test';
 
 import type { Kernel } from '../../kernel';
 import { Store } from '../db';
-import { pullModels, readModels, updateModelProfile } from '../usecases/provider-models';
+import { previewModelCacheProfile, pullModels, readModels, updateModelProfile } from '../usecases/provider-models';
+import { providerDiagnostics } from '../usecases/providers';
 import type { UsecaseError } from '../usecases/error';
 
 const root = mkdtempSync(join(tmpdir(), 'mh-pmodels-'));
 const store = new Store(join(root, 'models.db'));
-const kernel = { plugins: { resolveService: () => undefined } } as unknown as Kernel;
+const previewRequests: Record<string, unknown>[] = [];
+const previewResult = {
+  profile: {
+    family: 'preview-family',
+    mechanism: 'automatic' as const,
+    hints: {},
+    minPrefixTokens: 1024,
+    ttlOptions: ['5m' as const],
+    defaultTtl: '5m' as const,
+    pricing: { readMultiplier: 0.1, writeMultipliers: {}, confidence: 'profile' as const },
+    usageDialect: 'custom',
+  },
+  plan: { promptCacheKey: true, ttl: '5m' },
+};
+const fakeChat = {
+  setProviders: () => undefined,
+  setPersonas: () => undefined,
+  listHints: () => [],
+  clearHints: () => [],
+  previewProfile: (input: Record<string, unknown>) => {
+    previewRequests.push(input);
+    return previewResult;
+  },
+};
+const kernel = {
+  plugins: { resolveService: (key: string) => (key === 'service:chat' ? fakeChat : undefined) },
+} as unknown as Kernel;
 const deps = { kernel, store };
 
 let server: Server;
@@ -201,4 +228,103 @@ test('updateModelProfile：数值字段拒绝非法值，0 与空白按明确语
   assert.equal(current().contextWindow, null);
   assert.equal(current().maxOutput, null);
   assert.equal(current().latencyMs, null);
+});
+
+test('cacheProfile：全部覆盖字段落库、读回与预览回显，恢复默认清空', () => {
+  const modelId = store.listModels('pm-provider')[0].modelId;
+  const current = () => store.listModels('pm-provider').find((m) => m.modelId === modelId)!;
+  const profile = {
+    cacheMechanism: 'breakpoint',
+    cacheMinPrefixTokens: 2048,
+    cacheReadMultiplier: 0.25,
+    cacheWriteMultipliers: { '5m': 1.25, '1h': 2 },
+    cacheDefaultTtl: '1h',
+    cacheUsageDialect: 'OpenAI_Gateway',
+    cacheUsagePaths: ['/usage/prompt_tokens_details/cached_tokens', 'usage.prompt_tokens_details.cache_write_tokens'],
+    cacheHintsDisabled: ['retention', 'gpt56Explicit'],
+  };
+  previewRequests.length = 0;
+  const result = updateModelProfile(
+    deps,
+    'pm-provider',
+    { model: modelId },
+    { expectedUpdatedAt: current().updatedAt, cacheProfile: profile },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.effectiveProfile?.profile.family, 'preview-family');
+  assert.deepEqual(current().cacheProfile, { ...profile, cacheUsageDialect: 'openai_gateway' });
+  assert.ok(previewRequests.length >= 1);
+  assert.equal((previewRequests.at(-1)?.baseCap as { priceIn?: number })?.priceIn, 3);
+  assert.deepEqual(previewRequests.at(-1)?.override, current().cacheProfile);
+
+  const readBack = readModels(store, 'pm-provider').models.find((m) => m.modelId === modelId);
+  assert.equal(readBack?.cacheProfile?.cacheMechanism, 'breakpoint');
+  assert.deepEqual(readBack?.cacheProfile?.cacheUsagePaths, profile.cacheUsagePaths);
+
+  const diagnostics = providerDiagnostics(deps, 'pm-provider');
+  const diagModel = diagnostics.models.find((m) => m.modelId === modelId);
+  assert.equal(diagModel?.cacheProfile?.cacheReadMultiplier, 0.25);
+  assert.equal((diagModel?.effectiveCacheProfile as typeof previewResult | undefined)?.profile.family, 'preview-family');
+
+  const preview = previewModelCacheProfile(
+    deps,
+    'pm-provider',
+    { model: modelId },
+    { cacheProfile: { cacheMechanism: 'automatic', cacheUsagePaths: ['usage.vendor_hits'] } },
+  );
+  assert.equal(preview.ok, true);
+  assert.equal(preview.cacheProfile?.cacheMechanism, 'automatic');
+  const previewCall = previewRequests.at(-1);
+  assert.ok(previewCall);
+  assert.equal((previewCall.override as { cacheMechanism?: string }).cacheMechanism, 'automatic');
+
+  const cleared = updateModelProfile(
+    deps,
+    'pm-provider',
+    { model: modelId },
+    { expectedUpdatedAt: current().updatedAt, cacheProfile: null },
+  );
+  assert.equal(cleared.cacheProfile, null);
+  assert.equal(current().cacheProfile, null);
+});
+
+test('cacheProfile：非法字段、路径、倍率与未知提示均返回 400 且不污染已存值', () => {
+  const modelId = store.listModels('pm-provider')[0].modelId;
+  const current = () => store.listModels('pm-provider').find((m) => m.modelId === modelId)!;
+  const before = current().cacheProfile;
+  for (const bad of [
+    { cacheMechanism: 'magic' },
+    { cacheMinPrefixTokens: 1.5 },
+    { cacheReadMultiplier: 99 },
+    { cacheWriteMultipliers: { '7m': 1 } },
+    { cacheDefaultTtl: '2d' },
+    { cacheUsagePaths: ['/usage/__proto__/x'] },
+    { cacheUsagePaths: ['not a path'] },
+    { cacheHintsDisabled: ['unknownHint'] },
+    { bogusField: 1 },
+  ]) {
+    assert.throws(
+      () => updateModelProfile(deps, 'pm-provider', { model: modelId }, { expectedUpdatedAt: current().updatedAt, cacheProfile: bad }),
+      (error: UsecaseError) => {
+        assert.equal(error.status, 400);
+        return true;
+      },
+    );
+  }
+  assert.deepEqual(current().cacheProfile, before);
+});
+
+test('pullModels 刷新目录时保留已有 cacheProfile 覆盖', async () => {
+  const modelId = store.listModels('pm-provider')[0].modelId;
+  const current = () => store.listModels('pm-provider').find((m) => m.modelId === modelId)!;
+  updateModelProfile(
+    deps,
+    'pm-provider',
+    { model: modelId },
+    { expectedUpdatedAt: current().updatedAt, cacheProfile: { cacheMechanism: 'none' } },
+  );
+  await listen(() => ({ body: { data: [{ id: modelId }] } }));
+  await pullModels(deps, { providerId: 'pm-provider', baseUrl: base, apiKey: 'k' });
+  assert.equal(current().cacheProfile?.cacheMechanism, 'none');
+  await new Promise<void>((done) => server.close(() => done()));
 });

@@ -17,6 +17,15 @@ interface PersistedHintFile {
   routes?: Record<string, { expiresAt?: number; hints?: unknown }>;
 }
 
+export interface DisabledHintRoute {
+  routeKey: string;
+  providerId: string;
+  model: string;
+  hints: string[];
+  expiresAt: number;
+  expiresInMs: number;
+}
+
 const disabledByRoute = new Map<string, DisabledEntry>();
 export const HINT_DISABLE_TTL_MS = 24 * 3600_000;
 const MAX_DISABLED_ROUTES = 200;
@@ -95,6 +104,30 @@ export function rememberDisabledHint(providerId: string, model: string, hint: st
   persist();
 }
 
+/** 当前未过期的降级记忆清单（诊断/设置页观测用；不触发写盘）。 */
+export function listDisabledHints(now = Date.now()): DisabledHintRoute[] {
+  hydrate(now);
+  const routes: DisabledHintRoute[] = [];
+  for (const [key, entry] of [...disabledByRoute]) {
+    if (entry.expiresAt <= now) {
+      disabledByRoute.delete(key);
+      continue;
+    }
+    const split = key.indexOf('|');
+    const providerId = split >= 0 ? key.slice(0, split) : key;
+    const model = split >= 0 ? key.slice(split + 1) : '';
+    routes.push({
+      routeKey: key,
+      providerId,
+      model,
+      hints: [...entry.hints],
+      expiresAt: entry.expiresAt,
+      expiresInMs: entry.expiresAt - now,
+    });
+  }
+  return routes.sort((a, b) => a.expiresAt - b.expiresAt || a.routeKey.localeCompare(b.routeKey));
+}
+
 export function clearDisabledHints(providerId?: string, model?: string): void {
   hydrate(Date.now());
   if (providerId === undefined) {
@@ -138,9 +171,20 @@ function stripRetention(next: ChatCachePlan, hidden: string[], errorText: string
   return true;
 }
 
+function stripGpt56Explicit(next: ChatCachePlan, hidden: string[], errorText: string, generic: boolean): boolean {
+  if (!next.gpt56Options || !next.gpt56Explicit) return false;
+  const explicitRejected = /prompt_cache_options[^\n]*(?:mode|explicit)|(?:mode|explicit)[^\n]*prompt_cache_options/i.test(errorText);
+  const mentionsMode = /\bexplicit\b|\bmode\b/i.test(errorText) && /prompt_cache|cache_options/i.test(errorText);
+  if (!explicitRejected && !mentionsMode && !generic) return false;
+  next.gpt56Explicit = false;
+  hidden.push('gpt56Explicit');
+  return true;
+}
+
 function stripGpt56Options(next: ChatCachePlan, hidden: string[], errorText: string, generic: boolean): boolean {
   if (!next.gpt56Options || !(PROMPT_CACHE_OPTIONS_RE.test(errorText) || generic)) return false;
   next.gpt56Options = false;
+  next.gpt56Explicit = false;
   next.anthropicMode = 'none';
   hidden.push('gpt56Options');
   return true;
@@ -157,11 +201,14 @@ export function degradeOpenAIHints(plan: ChatCachePlan | undefined, errorText: s
   const next: ChatCachePlan = { ...plan, disabledHints: hidden };
   // 只有泛泛提到 prompt_cache 且未点名具体字段时才全部剥离；点名具体字段时只剥被拒的那一项。
   const generic = /prompt_cache/i.test(errorText) && !NAMED_CACHE_FIELD_RE.test(errorText);
-  const changed = [
-    stripPromptKey(next, hidden, errorText, generic),
-    stripRetention(next, hidden, errorText, generic),
-    stripGpt56Options(next, hidden, errorText, generic),
-  ].some(Boolean);
+  const steps = [stripPromptKey, stripRetention, stripGpt56Explicit, stripGpt56Options];
+  let changed = false;
+  for (const step of steps) {
+    if (!step(next, hidden, errorText, generic)) continue;
+    changed = true;
+    // 点名具体字段时只剥最靠前的一层（例如 explicit → 隐式 options → 关闭 options）；泛化报错一次剥干净。
+    if (!generic) return next;
+  }
   return changed ? next : null;
 }
 
@@ -204,8 +251,10 @@ export function applyHintDisables(plan: ChatCachePlan, providerId: string, model
     if (hint === 'retention') delete next.retention;
     if (hint === 'gpt56Options') {
       next.gpt56Options = false;
+      next.gpt56Explicit = false;
       next.anthropicMode = 'none';
     }
+    if (hint === 'gpt56Explicit') next.gpt56Explicit = false;
     if (hint === 'anthropicTopLevel' && next.anthropicMode === 'top-level') next.anthropicMode = 'explicit';
     if (hint === 'anthropicExplicit' && next.anthropicMode !== 'none') next.anthropicMode = 'none';
   }

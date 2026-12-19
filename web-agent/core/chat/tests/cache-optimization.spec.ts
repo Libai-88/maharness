@@ -15,9 +15,10 @@ import {
   degradeAnthropicHints,
   degradeOpenAIHints,
   disabledHintsFor,
+  listDisabledHints,
   rememberDisabledHint,
 } from '../cache/request-hints';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { normalizeLegacyUsage, normalizeUsageDetailed } from '../cache/usage';
@@ -187,6 +188,24 @@ describe('缓存画像/策略', () => {
     });
     assert.deepEqual(plan.disabledHints, ['all']);
     assert.equal(plan.promptCacheKey, undefined);
+  });
+
+  it('GPT-5.6+ 显式模式仅由策略显式开启，默认不发 mode', () => {
+    const base = {
+      providerId: 'oai',
+      protocol: 'openai',
+      model: 'gpt-5.6',
+      sessionKey: 's1',
+      fingerprint: 'fp',
+      estimatedRequestTokens: 4000,
+    };
+    assert.equal(buildCachePlan(base).plan.gpt56Explicit, false);
+    const explicit = buildCachePlan({ ...base, policy: { policy: 'auto', gpt56Explicit: true } }).plan;
+    assert.equal(explicit.gpt56Options, true);
+    assert.equal(explicit.gpt56Explicit, true);
+    const remembered = buildCachePlan({ ...base, policy: { policy: 'auto', gpt56Explicit: true }, disabledHints: ['gpt56Explicit'] }).plan;
+    assert.equal(remembered.gpt56Explicit, false);
+    assert.equal(remembered.gpt56Options, true);
   });
 });
 
@@ -364,6 +383,39 @@ describe('usage 方言归一化', () => {
     assert.equal(custom.cacheRead, 42);
     assert.equal(custom.cacheDialect, 'custom');
 
+    // JSON Pointer（RFC 6901）与自定义路径优先于内置启发式；拒绝原型链段
+    const pointer = normalizeUsageDetailed(
+      {
+        prompt_tokens: 100,
+        completion_tokens: 5,
+        prompt_tokens_details: { cached_tokens: 0 },
+        gw_cache: { read_hits: 40, write_tokens: 20 },
+      },
+      { customPaths: ['/usage/gw_cache/read_hits', '/usage/gw_cache/write_tokens'] },
+    );
+    assert.equal(pointer.cacheRead, 40);
+    assert.equal(pointer.cacheWriteTotal, 20);
+    assert.equal(pointer.uncachedInput, 40);
+    assert.equal(pointer.cacheFeedback, 'reported');
+    assert.equal(pointer.cacheDialect, 'custom');
+    const pointerWithDialect = normalizeUsageDetailed(
+      { prompt_tokens: 100, completion_tokens: 5, gw_cache: { read: 30 } },
+      { customPaths: ['/usage/gw_cache/read'], dialect: 'Gateway_X' },
+    );
+    assert.equal(pointerWithDialect.cacheRead, 30);
+    assert.equal(pointerWithDialect.cacheDialect, 'gateway_x');
+    const escaped = normalizeUsageDetailed(
+      { prompt_tokens: 10, completion_tokens: 2, 'a/b': { 'c~d': 7 } },
+      { customPaths: ['/usage/a~1b/c~0d'] },
+    );
+    assert.equal(escaped.cacheRead, 7);
+    const blocked = normalizeUsageDetailed(
+      { prompt_tokens: 10, completion_tokens: 2, prompt_tokens_details: { cached_tokens: 4 } },
+      { customPaths: ['/usage/__proto__/polluted'] },
+    );
+    assert.equal(blocked.cacheRead, 4);
+    assert.equal(blocked.cacheDialect, 'openai');
+
     // prompt_tokens_details 存在但无缓存字段时，不能遮蔽后面的真实明细；写入缺 TTL 明细不硬编码 30m
     const masked = normalizeUsageDetailed({
       prompt_tokens: 100,
@@ -411,6 +463,12 @@ describe('请求侧缓存字段与降级', () => {
     assert.equal(cached.prompt_cache_key, 'mh_abc');
     assert.equal(cached.prompt_cache_retention, '24h');
     assert.deepEqual(cached.prompt_cache_options, { ttl: '30m' });
+    const explicitBody = openAIRequestBody(
+      messages,
+      { model: 'gpt-5.6', tools: [tool('a')], cachePlan: { ...plan, gpt56Explicit: true } },
+      cap,
+    );
+    assert.deepEqual(explicitBody.prompt_cache_options, { ttl: '30m', mode: 'explicit' });
     assert.equal(cached.tool_choice, 'none');
   });
 
@@ -488,6 +546,34 @@ describe('请求侧缓存字段与降级', () => {
     assert.equal(vague?.promptCacheKey, false);
     assert.equal(vague?.gpt56Options, false);
 
+    // fixture：无密钥回归真实网关对 prompt_cache_options.mode 的典型 400 响应
+    const explicitPlan: ChatCachePlan = {
+      promptCacheKey: true,
+      gpt56Options: true,
+      gpt56Explicit: true,
+      ttl: '30m',
+      routingKey: 'k',
+      anthropicMode: 'none',
+    };
+    const fixture = readFileSync(new URL('./fixtures/gpt56-explicit-rejected.json', import.meta.url), 'utf8');
+    const downgraded = degradeOpenAIHints(explicitPlan, fixture);
+    assert.equal(downgraded?.gpt56Explicit, false);
+    assert.equal(downgraded?.gpt56Options, true);
+    assert.equal(downgraded?.promptCacheKey, true);
+    assert.ok(downgraded?.disabledHints?.includes('gpt56Explicit'));
+    const fallbackBody = openAIRequestBody([user('hi')], { model: 'gpt-5.6', cachePlan: downgraded }, cap);
+    assert.deepEqual(fallbackBody.prompt_cache_options, { ttl: '30m' });
+    const dropped = degradeOpenAIHints(downgraded ?? undefined, 'Unknown field prompt_cache_options');
+    assert.equal(dropped?.gpt56Options, false);
+    assert.ok(dropped?.disabledHints?.includes('gpt56Options'));
+
+    clearDisabledHints('p-explicit', 'm');
+    rememberDisabledHint('p-explicit', 'm', 'gpt56Explicit');
+    const appliedExplicit = applyHintDisables(explicitPlan, 'p-explicit', 'm');
+    assert.equal(appliedExplicit.gpt56Explicit, false);
+    assert.equal(appliedExplicit.gpt56Options, true);
+    clearDisabledHints('p-explicit', 'm');
+
     const anth = degradeAnthropicHints({ anthropicMode: 'top-level' }, 'cache_control: extra inputs are not permitted');
     assert.equal(anth?.anthropicMode, 'explicit');
     const step2 = degradeAnthropicHints(anth ?? undefined, 'cache_control unsupported');
@@ -525,6 +611,34 @@ describe('请求侧缓存字段与降级', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('降级记忆清单可观测、可按路由清除并自动过滤过期项', () => {
+    configureHintStore(undefined);
+    clearDisabledHints();
+    const base = Date.now();
+    rememberDisabledHint('p-list-a', 'm1', 'promptCacheKey', base);
+    rememberDisabledHint('p-list-a', 'm1', 'retention', base);
+    rememberDisabledHint('p-list-b', 'm2', 'gpt56Explicit', base + 10);
+    const listed = listDisabledHints(base + 1);
+    assert.equal(listed.length, 2);
+    const a = listed.find((route) => route.providerId === 'p-list-a');
+    assert.equal(a?.model, 'm1');
+    assert.deepEqual(a?.hints, ['promptCacheKey', 'retention']);
+    assert.equal(a?.expiresInMs, HINT_DISABLE_TTL_MS - 1);
+    clearDisabledHints('p-list-b', 'm2');
+    assert.deepEqual(
+      listDisabledHints(base + 1).map((route) => route.providerId),
+      ['p-list-a'],
+    );
+    rememberDisabledHint('p-list-b', 'm2', 'gpt56Explicit', base + 10);
+    const expired = listDisabledHints(base + HINT_DISABLE_TTL_MS + 5);
+    assert.deepEqual(
+      expired.map((route) => route.providerId),
+      ['p-list-b'],
+    );
+    clearDisabledHints();
+    assert.deepEqual(listDisabledHints(base + 1), []);
   });
 });
 

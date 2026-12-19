@@ -20,7 +20,8 @@ import { personaContextMessages } from './persona-context';
 import type { PersonaActivationContext } from './persona-activation';
 // 审批共享板：挂起清单要能经服务接口暴露（刷新页面后审批卡原位复原，不再"卡没了但服务端还在等"）
 import { globalApprovalBoard, type PendingApproval } from './approvals';
-import { configureHintStore } from './cache/request-hints';
+import { clearDisabledHints, configureHintStore, listDisabledHints, type DisabledHintRoute } from './cache/request-hints';
+import { previewWithConfig, type CacheProfilePreview, type CacheProfilePreviewInput } from './cache/diagnostics';
 
 export { makeBasePrompt } from './prompt';
 
@@ -64,6 +65,9 @@ export default {
       compactHistory: typeof compactHistory;
       annotateToolDef: typeof annotateToolDef;
       routeForTask: typeof routeForTask;
+      listHints: () => DisabledHintRoute[];
+      clearHints: (providerId?: string, model?: string) => DisabledHintRoute[];
+      previewProfile: (input: Omit<CacheProfilePreviewInput, 'policy'>) => CacheProfilePreview;
     } = {
       providers,
       runner,
@@ -94,6 +98,12 @@ export default {
       compactHistory,
       annotateToolDef,
       routeForTask,
+      listHints: () => listDisabledHints(),
+      clearHints: (providerId?: string, model?: string) => {
+        clearDisabledHints(providerId, model);
+        return listDisabledHints();
+      },
+      previewProfile: (input) => previewWithConfig((key, fallback) => ctx.kernel.config.get(key, fallback), input),
     };
 
     // ---- 角色注册表：内置主代理角色 + handoff_to 移交工具 ----

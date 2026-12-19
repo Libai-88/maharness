@@ -20,6 +20,7 @@ import { registerSkillRoutes } from './skills';
 import { registerEvolveRoutes } from './evolve';
 import { registerRulesRoutes } from './rules';
 import { registerSessionRoutes } from './sessions';
+import { registerCacheAdminRoutes } from './cache-admin';
 import { registerChatRoutes } from './chat';
 import { registerWorkspaceRoutes } from './workspaces';
 import { registerFileRoutes } from './files';
@@ -257,6 +258,7 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
   });
 
   registerProviderRoutes(app, deps); // Provider 管理 + 模型列表
+  registerCacheAdminRoutes(app, deps); // 缓存降级记忆观测/清除
   registerPersonaRoutes(app, deps); // 人设管理
   registerSkillRoutes(app, deps); // Skills（内置 + 市场）
   registerEvolveRoutes(app, deps); // 技能提案（自进化）

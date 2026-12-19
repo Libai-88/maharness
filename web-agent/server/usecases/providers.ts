@@ -12,7 +12,7 @@ import { getProviderHealth, isAuthError, LLMHttpError, noteProviderFailure, note
 import type { ProviderStore } from '../store/ports';
 import { buildModelToolCheck, modelCheckFingerprint, toolCheckView } from '../model-tool-check';
 import { assertProviderBaseUrl, fetchWithPublicRedirects, maskKey } from '../http/security';
-import { getChatRuntime, refreshChatProviders } from '../http/chat-service';
+import { getCacheAdmin, getChatRuntime, refreshChatProviders } from '../http/chat-service';
 import { UsecaseError } from './error';
 import { priceOf } from './provider-price';
 import { providerId, readProvider } from './provider-write';
@@ -52,18 +52,48 @@ export function listProviders(deps: ProviderDeps) {
 export function providerDiagnostics(deps: ProviderDeps, id: string) {
   const provider = deps.store.getProvider(id);
   if (!provider) throw new UsecaseError(404, '供应商不存在');
-  const models = deps.store.listModels(provider.id).map((m) => ({
-    ...stableModelIdentity(provider.id, m.modelId),
-    modelId: m.modelId,
-    contextWindow: m.contextWindow ?? 0,
-    maxOutput: m.maxOutput ?? 0,
-    vision: !!m.vision,
-    tools: !!m.tools,
-    reasoning: !!m.reasoning,
-    priceIn: m.priceIn ?? 0,
-    priceOut: m.priceOut ?? 0,
-    source: m.source ?? 'unknown',
-  }));
+  const cacheAdmin = getCacheAdmin(deps.kernel);
+  const models = deps.store.listModels(provider.id).map((m) => {
+    const baseCap = {
+      modelId: m.modelId,
+      contextWindow: m.contextWindow ?? 0,
+      maxOutput: m.maxOutput ?? 0,
+      vision: !!m.vision,
+      tools: !!m.tools,
+      reasoning: !!m.reasoning,
+      priceIn: m.priceIn ?? 0,
+      priceOut: m.priceOut ?? 0,
+      enabled: !!m.enabled,
+      source: m.source ?? 'unknown',
+      latencyMs: m.latencyMs ?? undefined,
+      privacyTier: m.privacyTier ?? undefined,
+      riskLevel: m.riskLevel ?? undefined,
+    };
+    const effectiveCacheProfile =
+      m.cacheProfile && cacheAdmin
+        ? cacheAdmin.previewProfile({
+            providerId: provider.id,
+            protocol: provider.protocol ?? 'openai',
+            model: m.modelId,
+            baseCap,
+            override: m.cacheProfile,
+          })
+        : undefined;
+    return {
+      ...stableModelIdentity(provider.id, m.modelId),
+      modelId: m.modelId,
+      contextWindow: m.contextWindow ?? 0,
+      maxOutput: m.maxOutput ?? 0,
+      vision: !!m.vision,
+      tools: !!m.tools,
+      reasoning: !!m.reasoning,
+      priceIn: m.priceIn ?? 0,
+      priceOut: m.priceOut ?? 0,
+      source: m.source ?? 'unknown',
+      ...(m.cacheProfile ? { cacheProfile: m.cacheProfile } : {}),
+      ...(effectiveCacheProfile ? { effectiveCacheProfile } : {}),
+    };
+  });
   return buildProviderDiagnostics(provider, models, getProviderHealth(provider.id));
 }
 
