@@ -184,36 +184,68 @@ export function inferCapabilities(modelId: string, providerId?: string): ModelCa
   return out;
 }
 
+function positiveNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && value > 0 ? value : undefined;
+}
+
+function firstPositive(values: unknown[]): number | undefined {
+  for (const value of values) {
+    const n = positiveNumber(value);
+    if (n !== undefined) return n;
+  }
+  return undefined;
+}
+
+function nestedNumber(value: unknown, key: string): unknown {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined;
+}
+
+function ollamaContextLength(meta: Record<string, unknown>): unknown {
+  const info = meta.model_info;
+  if (!info || typeof info !== 'object') return undefined;
+  return Object.entries(info).find(([key]) => /(?:^|\.)context_length$/.test(key))?.[1];
+}
+
+function extractProviderCapabilities(out: Partial<ModelCapabilities>, caps: unknown): void {
+  if (!caps || typeof caps !== 'object') return;
+  const c = caps as Record<string, unknown>;
+  if (typeof c.tools === 'boolean') out.tools = c.tools;
+  if (typeof c.vision === 'boolean') out.vision = c.vision;
+  if (typeof c.image_input === 'boolean') out.vision = c.image_input;
+  if (typeof c.reasoning === 'boolean') out.reasoning = c.reasoning;
+  if (typeof c.thinking === 'boolean') out.reasoning = c.thinking;
+}
+
 /** provider /models 返回的原始对象里可能带的真实字段（各家命名不一），提取为部分能力 */
 export function extractFromProviderMeta(meta: unknown): Partial<ModelCapabilities> {
   if (!meta || typeof meta !== 'object') return {};
   const m = meta as Record<string, unknown>;
   const out: Partial<ModelCapabilities> = {};
-  const num = (v: unknown): number | undefined => (typeof v === 'number' && v > 0 ? v : undefined);
-  out.contextWindow =
-    num(m.context_length) ??
-    num(m.context_window) ??
-    num(m.max_context_length) ??
-    num((m.model_limits as Record<string, unknown> | undefined)?.context_length) ??
-    out.contextWindow;
-  out.maxOutput =
-    num(m.max_tokens) ??
-    num(m.max_output_tokens) ??
-    num((m.model_limits as Record<string, unknown> | undefined)?.output_length) ??
-    out.maxOutput;
+  out.contextWindow = firstPositive([
+    m.context_length,
+    m.context_window,
+    m.max_context_length,
+    m.inputTokenLimit,
+    m.max_input_tokens,
+    nestedNumber(m.model_limits, 'context_length'),
+    ollamaContextLength(m),
+    out.contextWindow,
+  ]);
+  out.maxOutput = firstPositive([
+    m.max_tokens,
+    m.max_output_tokens,
+    m.outputTokenLimit,
+    nestedNumber(m.model_limits, 'output_length'),
+    out.maxOutput,
+  ]);
   const modalities = m.supported_modalities ?? m.modalities ?? m.input_modalities;
   if (Array.isArray(modalities)) {
     const has = (k: string) => modalities.some((x) => typeof x === 'string' && x.toLowerCase().includes(k));
     if (has('image')) out.vision = true;
     if (has('text') && !has('image')) out.vision = false;
   }
-  const caps = m.capabilities;
-  if (caps && typeof caps === 'object') {
-    const c = caps as Record<string, unknown>;
-    if (typeof c.tools === 'boolean') out.tools = c.tools;
-    if (typeof c.vision === 'boolean') out.vision = c.vision;
-    if (typeof c.reasoning === 'boolean') out.reasoning = c.reasoning;
-  }
+  extractProviderCapabilities(out, m.capabilities);
+  if (typeof m.thinking === 'boolean') out.reasoning = m.thinking;
   if (typeof m.supports_tools === 'boolean') out.tools = m.supports_tools;
   if (typeof m.supports_vision === 'boolean') out.vision = m.supports_vision;
   if (typeof m.supports_reasoning === 'boolean') out.reasoning = m.supports_reasoning;

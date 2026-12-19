@@ -53,12 +53,20 @@ export async function postWithCacheRetry(initialOpts: ChatOptions, request: Cach
     });
     if (candidate.ok) return candidate;
     const text = await candidate.text().catch(() => '');
+    if (candidate.status !== 400) throw httpFailure(request.providerId, candidate.status, text, candidate.headers.get('retry-after'));
     const plan = attemptOpts.cachePlan;
-    const degraded = candidate.status === 400 && plan ? request.degrade(plan, text) : null;
+    const degraded = plan ? request.degrade(plan, text) : null;
     if (plan && degraded) {
       rememberNewHints(request.providerId, request.model, plan, degraded);
       lastFailure = { status: candidate.status, text, retryAfter: candidate.headers.get('retry-after') };
       attemptOpts = { ...attemptOpts, cachePlan: degraded };
+      continue;
+    }
+    // 思考强度字段被旧网关/模型拒绝：剥掉本次字段重试，并记住该路由不再下发。
+    if (attemptOpts.reasoningEffort && /reasoning|thinking|thought|budget_tokens/i.test(text)) {
+      rememberDisabledHint(request.providerId, request.model, 'reasoningEffort');
+      lastFailure = { status: candidate.status, text, retryAfter: candidate.headers.get('retry-after') };
+      attemptOpts = { ...attemptOpts, reasoningEffort: undefined };
       continue;
     }
     throw httpFailure(request.providerId, candidate.status, text, candidate.headers.get('retry-after'));

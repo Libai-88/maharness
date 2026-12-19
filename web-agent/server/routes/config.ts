@@ -8,6 +8,8 @@ import { openInExplorer, type RouteDeps } from './shared';
 import { stopAllWarmups } from './warmup';
 import { DEFAULT_CONTEXT_TOKENS } from '../../kernel/config';
 import { persistCacheL3, readCacheL3Config } from './config-l3';
+import { configuredContextPreset, configuredReasoningChoice } from '../usecases/model-defaults';
+import { applyModelPreferenceChanges } from './config-prefs';
 
 export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
   const { kernel } = deps;
@@ -33,6 +35,7 @@ export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
     res.json({
       revision: (kernel.config as typeof kernel.config & { getPersistedRevision?: () => string }).getPersistedRevision?.() ?? 'unversioned',
       context: {
+        preset: configuredContextPreset(kernel.config),
         maxTokens: kernel.config.get<number>('context.maxTokens', DEFAULT_CONTEXT_TOKENS),
       },
       cache: {
@@ -43,6 +46,7 @@ export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
       },
       agent: {
         maxTurns: kernel.config.get<number>('agent.maxTurns', 30),
+        reasoningEffort: configuredReasoningChoice(kernel.config),
         modelRouting: kernel.config.get<Record<string, string>>('agent.modelRouting', {}),
         fallbackProviders: kernel.config.get<string[]>('agent.fallbackProviders', []),
       },
@@ -124,9 +128,7 @@ export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
       };
       let warmupOff = false;
       let retentionMs: number | undefined;
-      if (context?.maxTokens !== undefined) {
-        persist('context.maxTokens', Math.max(2000, Math.min(200_000, Number(context.maxTokens))));
-      }
+      applyModelPreferenceChanges(kernel.config, context, agent, persist);
       // M11 契约清理：cache 参数热更已由 kernel 侧 config.watch 统一接管
       //（config.set 广播 config.changed → kernel 订阅刷新 cache 实例），
       // server 不再手动补写 kernel.cache——避免「config 与 cache 状态双写漂移」。

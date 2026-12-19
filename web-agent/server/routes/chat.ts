@@ -3,6 +3,25 @@ import type { RunRecord } from '../../kernel/run';
 import { RunError, type RunService } from '../run-service';
 import { tenantIdOf, type RouteDeps } from './shared';
 import { streamRunEvents } from './runs';
+import type { CreateRunInput } from '../run/create';
+import { parseRunPreferences } from './run-preferences';
+
+function legacyChatInput(
+  body: Record<string, unknown>,
+  principalRole: RunRecord['principalRole'],
+  requestKey: string | undefined,
+): CreateRunInput {
+  return {
+    message: body.message as string,
+    model: body.model as string | undefined,
+    provider: body.provider as string | undefined,
+    principalRole,
+    requestKey,
+    budgetPolicy: body.budgetPolicy as CreateRunInput['budgetPolicy'],
+    budgetUsd: body.budgetUsd as number | undefined,
+    ...parseRunPreferences(body),
+  };
+}
 
 /** Legacy transport uses the same durable runtime and authorization as /api/v2. */
 export function registerChatRoutes(app: Express, deps: RouteDeps, service: RunService): void {
@@ -50,15 +69,7 @@ export function registerChatRoutes(app: Express, deps: RouteDeps, service: RunSe
         )
           throw new RunError(400, 'INVALID_MODEL', '模型与供应商标识必须为有效文本');
         if (body.systemPrompt !== undefined) throw new RunError(400, 'UNSUPPORTED_OVERRIDE', '请通过用户规则配置提示词');
-        run = service.create(session, {
-          message: body.message,
-          model: body.model,
-          provider: body.provider,
-          principalRole: role,
-          requestKey: req.get('Idempotency-Key'),
-          budgetPolicy: body.budgetPolicy,
-          budgetUsd: body.budgetUsd,
-        });
+        run = service.create(session, legacyChatInput(body, role, req.get('Idempotency-Key')));
       }
       streamRunEvents(req, res, run, deps, service);
     } catch (error) {

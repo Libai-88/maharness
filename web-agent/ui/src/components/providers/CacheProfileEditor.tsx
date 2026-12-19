@@ -13,7 +13,7 @@ export function CacheProfileEditor({ providers, onChanged }: { providers: Provid
   const editor = useCacheProfileEditor(providers, onChanged);
   return (
     <details className="settings-cache-advanced">
-      <summary>高级：模型缓存画像与 usagePaths</summary>
+      <summary>高级诊断：模型缓存画像与 usagePaths（一般不用改）</summary>
       {editor.entries.length === 0 ? (
         <p className="settings-cache-hint">先添加并拉取 Provider 模型后，可在此覆写单个模型的缓存画像。</p>
       ) : (

@@ -1,4 +1,4 @@
-export type SettingTab = 'general' | 'providers' | 'context' | 'routing' | 'personas' | 'rules' | 'skills' | 'advanced';
+export type SettingTab = 'general' | 'providers' | 'context' | 'rules' | 'advanced';
 
 export interface SettingsNavItem {
   key: SettingTab;

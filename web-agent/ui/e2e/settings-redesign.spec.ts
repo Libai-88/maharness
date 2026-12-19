@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
-const TABS = ['通用', '模型与 Provider', '上下文管理', '备用线路', '人设与提示词', '用户规则', '技能系统', '高级'];
+const TABS = ['通用', '模型', '对话与上下文', '规则与技能', '高级'];
 
 const provider = {
   id: 'design',
@@ -72,8 +72,8 @@ async function setup(page: Page) {
     createdAt: Date.now(),
   }));
   const models = [
-    { id: 'design@design-model', provider: 'design', model: 'design-model', label: '设计模型' },
-    { id: 'backup@backup-model', provider: 'backup', model: 'backup-model', label: '备用模型' },
+    { id: 'design@design-model', provider: 'design', model: 'design-model', label: '设计模型', reasoning: true, contextWindow: 128000 },
+    { id: 'backup@backup-model', provider: 'backup', model: 'backup-model', label: '备用模型', reasoning: true, contextWindow: 64000 },
   ];
   let config = structuredClone(initialConfig);
   let permission = {
@@ -295,7 +295,7 @@ test('设置页工作间 1440 明暗视觉、索引切换与总览', async ({ pa
   await setup(page);
   await openSettings(page);
   await expect(page.getByRole('navigation', { name: '设置分类' })).toBeVisible();
-  await expect(page.locator('.settings-nav-group')).toHaveText(['基础', '个性', '系统']);
+  await expect(page.locator('.settings-nav-group')).toHaveText(['日常', '扩展', '系统']);
   await expect(page.getByRole('tab', { name: '通用', exact: true })).toHaveAttribute('data-state', 'active');
   await expect(page.getByTestId('getting-started')).toBeVisible();
   await expect(page.locator('.settings-onboarding-rail li')).toHaveCount(4);
@@ -350,7 +350,7 @@ test('通用页启用清单与色点、Provider 线路卡与配置单', async ({
   await page.getByRole('radio', { name: '苔绿', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-brand', 'moss');
 
-  await goTab(page, '模型与 Provider');
+  await goTab(page, '模型');
   const cards = page.locator('.provider-card');
   await expect(cards).toHaveCount(2);
   await expect(cards.first()).toHaveAttribute('data-state', 'ready');
@@ -363,20 +363,40 @@ test('通用页启用清单与色点、Provider 线路卡与配置单', async ({
   await page.locator('.settings-scroll [data-slot="scroll-area-viewport"]').evaluate((element) => element.scrollTo({ top: 0 }));
   await page.screenshot({ path: testInfo.outputPath('provider-form-1440.png') });
   await expect(page.locator('.settings-form-section')).toHaveCount(2);
-  await expect(page.locator('.settings-form-section-title')).toHaveText(['身份与连接', '模型与计费']);
+  await expect(page.locator('.settings-form-section-title')).toHaveText(['身份与连接', '模型']);
   await expect(page.getByLabel('Provider 名称')).toHaveValue('设计模型');
-  await expect(page.getByLabel('输入价格（USD / 1M tokens）')).toBeVisible();
+  await page.getByText('高级：调用价格（用于成本估算，可留空）').click();
+  await expect(page.getByLabel(/输入价格/)).toBeVisible();
   await page.getByRole('button', { name: '取消', exact: true }).click();
   await page.getByRole('button', { name: '新增 Provider', exact: true }).first().click();
   await expect(page.locator('.provider-presets')).toBeVisible();
   await page.getByRole('button', { name: 'DeepSeek', exact: true }).click();
+  await expect(page.getByText('DeepSeek 凭据')).toBeVisible();
+  await page.getByText('高级：名称 / 地址 / 协议（已自动填入）').click();
   await expect(page.getByLabel('Provider 名称')).toHaveValue('DeepSeek');
   await page.getByRole('button', { name: '取消', exact: true }).click();
 });
 
-test('上下文容量尺与三层缓存显示真实统计', async ({ page }) => {
+test('模型卡把模型、思考强度与上下文收进同一张卡', async ({ page }) => {
+  const mutations = await setup(page);
+  await page.getByRole('combobox', { name: /切换模型/ }).click();
+  await expect(page.getByText('思考强度', { exact: true })).toBeVisible();
+  await expect(page.getByText('上下文', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '自动（128K）', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '高', exact: true }).click();
+  await expect
+    .poll(() => mutations.filter((item) => item.path === '/api/config').at(-1)?.body.agent)
+    .toMatchObject({ reasoningEffort: 'high' });
+  await page.getByRole('button', { name: '长上下文 128K', exact: true }).click();
+  await expect.poll(() => mutations.filter((item) => item.path === '/api/config').at(-1)?.body.context).toMatchObject({ preset: 'long' });
+});
+
+test('自动模式摘要与高级折叠内保留真实统计', async ({ page }) => {
   await setup(page);
-  await openSettings(page, '上下文管理');
+  await openSettings(page, '对话与上下文');
+  await expect(page.getByText('默认平衡配置')).toBeVisible();
+  await expect(page.getByText('跟随模型窗口（自动）')).toBeVisible();
+  await page.getByTestId('context-advanced-params').locator('summary').click();
   await expect(page.locator('.settings-capacity-cell')).toHaveText([
     /60,000\s*tokens · 输入容量/,
     /30\s*轮 · 单次任务/,
@@ -384,6 +404,7 @@ test('上下文容量尺与三层缓存显示真实统计', async ({ page }) => 
   ]);
   await expect(page.getByLabel('context.maxTokens', { exact: true })).toHaveValue('60000');
   await expect(page.getByLabel('agent.maxTurns', { exact: true })).toHaveValue('30');
+  await page.getByTestId('context-advanced-cache').locator('summary').first().click();
   await expect(page.locator('.settings-cache-row')).toHaveCount(3);
   await expect(page.locator('.settings-cache-rate')).toHaveText(['命中率 20%', '命中率 40%', '命中率 —']);
   await expect(page.locator('.settings-cache-row').first()).toContainText('可用');
@@ -394,7 +415,7 @@ test('上下文容量尺与三层缓存显示真实统计', async ({ page }) => 
 
 test('备用线路接替链按开启顺序渲染并持久化', async ({ page }) => {
   const mutations = await setup(page);
-  await openSettings(page, '备用线路');
+  await openSettings(page, '模型');
   const chain = page.locator('.settings-routing-chain');
   await expect(chain).toContainText('尚未启用备用线路');
   await page.getByRole('switch', { name: '设计模型', exact: true }).click();
@@ -412,7 +433,7 @@ test('备用线路接替链按开启顺序渲染并持久化', async ({ page }) 
 
 test('人设签计数、编辑弹窗字数与规则稿纸', async ({ page }) => {
   await setup(page);
-  await openSettings(page, '人设与提示词');
+  await openSettings(page, '规则与技能');
   await expect(page.getByText('共 2 条 · 1 条启用', { exact: true })).toBeVisible();
   await expect(page.locator('.settings-persona-card')).toHaveCount(2);
   await expect(page.locator('.settings-persona-card').first()).toHaveAttribute('data-on', 'true');
@@ -425,7 +446,7 @@ test('人设签计数、编辑弹窗字数与规则稿纸', async ({ page }) => 
   await expect(dialog.locator('.settings-persona-wordcount')).toHaveText('4 字');
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
 
-  await goTab(page, '用户规则');
+  await page.getByRole('heading', { name: '用户规则', level: 1 }).scrollIntoViewIfNeeded();
   await expect(page.locator('.settings-rule-sheet')).toHaveCount(2);
   await expect(page.locator('.settings-rule-inject')).toHaveText('当前注入 12 字符');
   await expect(page.getByLabel('规则正文')).toHaveValue('项目规则正文');
@@ -438,7 +459,7 @@ test('人设签计数、编辑弹窗字数与规则稿纸', async ({ page }) => 
 
 test('技能页单一标题与高级入口签、权限开关', async ({ page }) => {
   await setup(page);
-  await openSettings(page, '技能系统');
+  await openSettings(page, '规则与技能');
   await expect(page.getByRole('heading', { name: '技能系统', level: 1 })).toHaveCount(1);
   await expect(page.getByRole('button', { name: '导入技能文件夹', exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: '搜索技能' })).toBeVisible();

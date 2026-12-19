@@ -43,9 +43,11 @@ interface Props {
   todos?: TodoCard[];
   modelLabel?: string;
   modelTag?: string;
-  models?: { id: string; label: string; model: string }[];
+  models?: import('../types').ModelInfo[];
   onSelectModel?: (id: string) => void;
   selectedModelId?: string;
+  chatPrefs?: import('../hooks/use-chat-prefs').ChatPrefs;
+  onChatPrefsChange?: (patch: Partial<import('../hooks/use-chat-prefs').ChatPrefs>) => void;
   streamStatus?: string | null;
   squad?: { total: number; done: number; failed: number; running: Record<string, string> };
   role?: string;
@@ -87,6 +89,8 @@ export default function ChatView({
   models = [],
   onSelectModel,
   selectedModelId,
+  chatPrefs,
+  onChatPrefsChange,
   streamStatus,
   squad,
   role,
@@ -289,6 +293,8 @@ export default function ChatView({
         modelLabel={modelLabel}
         selectedModelId={selectedModelId}
         onSelectModel={onSelectModel}
+        chatPrefs={chatPrefs}
+        onChatPrefsChange={onChatPrefsChange}
         onStop={onStop}
         pendingInference={pendingInference}
         onConfirmInference={onConfirmInference}

@@ -11,6 +11,7 @@ export { streamRunEvents };
 import { RUN_TERMINAL } from '../../kernel/run';
 import { tenantIdOf } from './shared';
 import { validateTaskContract, type TaskCriterion } from '../../kernel/task-verifier';
+import { parseRunPreferences, type RunPreferenceInput } from './run-preferences';
 
 function text(value: unknown, label: string): string {
   if (typeof value !== 'string' || !value.trim() || value.length > 1_000_000)
@@ -39,14 +40,18 @@ function flag(value: unknown, label: string): boolean | undefined {
   return value;
 }
 
-function runModeInput(body: {
-  harnessProfile?: unknown;
-  agentMode?: unknown;
-  confirmFullAccess?: unknown;
-  acceptFullAccessRisk?: unknown;
-  overrideReadOnly?: unknown;
-}) {
+function runModeInput(
+  body: {
+    harnessProfile?: unknown;
+    agentMode?: unknown;
+    confirmFullAccess?: unknown;
+    acceptFullAccessRisk?: unknown;
+    overrideReadOnly?: unknown;
+  },
+  preferences: RunPreferenceInput,
+) {
   return {
+    ...preferences,
     harnessProfile: harnessProfile(body.harnessProfile),
     agentMode: agentMode(body.agentMode),
     confirmFullAccess: flag(body.confirmFullAccess, '完全访问确认'),
@@ -115,7 +120,7 @@ export function registerRunRoutes(app: Express, deps: RouteDeps, service: RunSer
         principalRole: (req as Request & { apiRole?: 'admin' | 'member' | 'readonly' }).apiRole,
         frameworkChange,
         projectId: body.projectId === undefined ? undefined : text(body.projectId, '项目'),
-        ...runModeInput(body),
+        ...runModeInput(body, parseRunPreferences(body)),
       });
       res.status(202).json({ runId: record.id, run: record });
     }),

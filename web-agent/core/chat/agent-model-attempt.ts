@@ -210,6 +210,9 @@ export async function* runModelAttempt(input: AttemptInput): AsyncGenerator<Agen
         signal: opts.signal,
         responseFormat: opts.responseFormat,
         maxTokens: outputBudget.limit,
+        ...(opts.reasoningEffort && !disabledHintsFor(state.activeProvider.id, chainModel).includes('reasoningEffort')
+          ? { reasoningEffort: opts.reasoningEffort }
+          : {}),
         ...(ctx.finalTurn && supportsToolChoice && effectiveTools.length > 0 ? { toolChoice: 'none' as const } : {}),
         cachePlan,
         settleUsage: usageSettlerFor(state.activeProvider, chainModel, cachePlan),

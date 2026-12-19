@@ -8,22 +8,15 @@ import QueueHint from './QueueHint';
 import ShortcutHints from './ShortcutHints';
 import { useId, useState, type ReactNode } from 'react';
 import { money } from '../../voice';
-import {
-  Brain as IconBrain,
-  Check as IconCheck,
-  ChevronDown as IconChevronDown,
-  Coins as IconCoin,
-  Blocks as IconPlugin,
-  ArrowUp as IconSend,
-  Settings2 as IconSettings,
-} from 'lucide-react';
+import { Coins as IconCoin, Blocks as IconPlugin, ArrowUp as IconSend, Settings2 as IconSettings } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
+import { Command, CommandGroup, CommandItem, CommandList } from '@/components/ui/command';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from '@/components/ui/input-group';
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { cn } from '@/lib/utils';
 import { AgentModeControl } from './AgentModeControl';
+import { ModelCardPopover } from './ModelCardPopover';
+import { DEFAULT_CHAT_PREFS, type ChatPrefs } from '../../hooks/use-chat-prefs';
 import StopRunMenu from './StopRunMenu';
 import type { RunInfo } from '../../run-api';
 
@@ -58,10 +51,12 @@ interface Props {
   onRunChanged: () => void;
   hasModels: boolean;
   sessionCost: number;
-  models: { id: string; label: string; model: string }[];
+  models: import('../../types').ModelInfo[];
   modelLabel: string;
   selectedModelId?: string;
   onSelectModel?: (id: string) => void;
+  chatPrefs?: ChatPrefs;
+  onChatPrefsChange?: (patch: Partial<ChatPrefs>) => void;
   onStop: () => void;
   pendingInference?: { objective: string; rationale: string; confidence: number } | null;
   onConfirmInference?: (objective: string, acceptance: string) => void;
@@ -85,6 +80,8 @@ export default function ChatComposer({
   onStop,
   pendingInference,
   onConfirmInference,
+  chatPrefs = DEFAULT_CHAT_PREFS,
+  onChatPrefsChange,
 }: Props) {
   const commandListId = useId();
   const [modelOpen, setModelOpen] = useState(false);
@@ -153,51 +150,17 @@ export default function ChatComposer({
                 <InputGroupAddon align="block-end" className="chat-composer-bar justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <AgentModeControl />
-                    <Popover open={modelOpen} onOpenChange={setModelOpen}>
-                      <PopoverTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          role="combobox"
-                          aria-expanded={modelOpen}
-                          aria-label={`切换模型，当前${modelName}`}
-                          title="切换模型"
-                          disabled={!hasModels || models.length === 0}
-                          className="chat-model-chip max-w-[min(50vw,16rem)] rounded-md px-2.5 text-[13px] text-muted-foreground hover:bg-secondary hover:text-foreground data-[state=open]:bg-secondary data-[state=open]:text-foreground"
-                        >
-                          <IconBrain data-icon="inline-start" />
-                          <span className="truncate">{modelName}</span>
-                          <IconChevronDown data-icon="inline-end" />
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent align="start" side="top" className="w-72 p-0">
-                        <Command>
-                          <CommandInput placeholder="搜索模型…" />
-                          <CommandList>
-                            <CommandEmpty>没有匹配模型</CommandEmpty>
-                            <CommandGroup heading="模型">
-                              {models.map((model) => (
-                                <CommandItem
-                                  key={model.id}
-                                  value={`${model.label} ${model.model}`}
-                                  onSelect={() => {
-                                    onSelectModel?.(model.id);
-                                    setModelOpen(false);
-                                  }}
-                                >
-                                  <IconCheck className={cn('size-4', selectedModelId === model.id ? 'opacity-100' : 'opacity-0')} />
-                                  <span className="flex min-w-0 flex-col">
-                                    <span className="truncate font-medium">{model.label}</span>
-                                    <span className="truncate font-mono text-[11px] text-muted-foreground">{model.model}</span>
-                                  </span>
-                                </CommandItem>
-                              ))}
-                            </CommandGroup>
-                          </CommandList>
-                        </Command>
-                      </PopoverContent>
-                    </Popover>
+                    <ModelCardPopover
+                      open={modelOpen}
+                      onOpenChange={setModelOpen}
+                      models={models}
+                      modelName={modelName}
+                      disabled={!hasModels}
+                      selectedModelId={selectedModelId}
+                      onSelectModel={onSelectModel}
+                      prefs={chatPrefs}
+                      onPrefsChange={onChatPrefsChange}
+                    />
                     {sessionCost > 0 && (
                       <span
                         className="hidden items-center gap-1.5 text-[12px] text-muted-foreground sm:inline-flex"

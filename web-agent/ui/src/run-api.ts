@@ -132,6 +132,7 @@ export const runsApi = {
     agentMode?: AgentMode,
     requestKey?: string,
     fullAccess?: { confirm: boolean; acceptRisk: boolean; overrideReadOnly?: boolean },
+    preferences?: { reasoningEffort?: string; contextPreset?: string },
   ) =>
     api<{ runId: string; run: RunInfo }>(`/api/v2/sessions/${session}/runs`, {
       method: 'POST',
@@ -148,6 +149,8 @@ export const runsApi = {
         confirmFullAccess: fullAccess?.confirm === true ? true : undefined,
         acceptFullAccessRisk: fullAccess?.acceptRisk === true ? true : undefined,
         overrideReadOnly: fullAccess?.overrideReadOnly === true ? true : undefined,
+        reasoningEffort: preferences?.reasoningEffort,
+        contextPreset: preferences?.contextPreset,
       }),
     }),
   supplement: (id: string, message: string) =>
@@ -336,6 +339,8 @@ export async function streamChat(
     acceptFullAccessRisk?: boolean;
     overrideReadOnly?: boolean;
     requestKey?: string;
+    reasoningEffort?: string;
+    contextPreset?: string;
   },
   h: ChatHandlers,
   signal?: AbortSignal,
@@ -363,6 +368,7 @@ export async function streamChat(
               acceptRisk: body.acceptFullAccessRisk === true || fullAccepted,
               overrideReadOnly: body.overrideReadOnly === true || agentMode === 'full',
             },
+            { reasoningEffort: body.reasoningEffort, contextPreset: body.contextPreset },
           )
         ).run;
     h.onRun?.(record);

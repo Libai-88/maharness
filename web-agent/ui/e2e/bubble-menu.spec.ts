@@ -174,8 +174,8 @@ test.describe('Provider 诊断', () => {
     await page.route('**/api/personas', (route) => route.fulfill({ json: [] }));
     await page.goto('/');
     await page.getByRole('button', { name: '设置' }).click();
-    await page.getByRole('tab', { name: '模型与 Provider' }).click();
-    await expect(page.getByText('E2E Provider')).toBeVisible();
+    await page.getByRole('tab', { name: '模型', exact: true }).click();
+    await expect(page.getByText('E2E Provider', { exact: true }).first()).toBeVisible();
     await page.getByRole('button', { name: '诊断' }).click();
     await expect(page.getByRole('status')).toContainText('配置：不完整');
     await expect(page.getByRole('status')).toContainText('模型 0 个');

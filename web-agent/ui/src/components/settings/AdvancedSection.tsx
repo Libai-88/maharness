@@ -125,7 +125,7 @@ interface AdvancedProps {
 export default function AdvancedSection({ onOpenPlugins, onOpenRuns, onOpenStats, pluginNav = [], onOpenPluginNav }: AdvancedProps) {
   return (
     <div className="settings-advanced flex flex-col gap-5">
-      <SettingsHeading index="08" title="高级" description="审计日志、本地存储与安全。" />
+      <SettingsHeading index="05" title="高级" description="审计日志、本地存储与安全。" />
       <section className="settings-segment">
         <SegmentHeading index="01" title="运行与诊断" note="执行边界与复盘预算" />
         <ExperienceSettings onOpenRuns={onOpenRuns} />

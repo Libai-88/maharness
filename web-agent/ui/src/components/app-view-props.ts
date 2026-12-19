@@ -17,6 +17,7 @@ import type { MaterialRef } from '../material-api';
 import type { PlanState } from '../types';
 import type { SessionSearchHit } from '../session-search-api';
 import type { WorkspaceInfo } from '../workspace-types';
+import type { ChatPrefs } from '../hooks/use-chat-prefs';
 
 export interface AppViewProps {
   projectPicker?: React.ReactNode;
@@ -41,8 +42,10 @@ export interface AppViewProps {
   activeId: string | null;
   messages: ChatMessage[];
   streaming: boolean;
-  models: { id: string; label: string; model: string; provider: string }[];
+  models: import('../types').ModelInfo[];
   sel: { provider: string; model: string } | null;
+  chatPrefs: ChatPrefs;
+  onChatPrefsChange: (patch: Partial<ChatPrefs>) => void | Promise<void>;
   plugins: PluginInfo[];
   pluginDiagnostics: PluginDiagnostic[];
   providers: ProviderInfo[];

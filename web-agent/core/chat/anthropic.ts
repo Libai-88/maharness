@@ -118,24 +118,44 @@ export interface AnthropicRequestBody {
   temperature?: number;
   tools?: AnthropicTool[];
   tool_choice?: { type: 'auto' | 'none' | 'any' };
+  /** 扩展思考预算：low/medium/high 映射到 budget_tokens（Anthropic 最小 1024） */
+  thinking?: { type: 'enabled'; budget_tokens: number };
   /** 顶层自动缓存断点（Claude 新版 API）；未知网关 400 时由 compat 降级 */
   cache_control?: AnthropicCacheControl;
+}
+
+function anthropicThinkingBudget(effort: 'none' | 'low' | 'medium' | 'high' | undefined, maxTokens: number): number | undefined {
+  if (!effort || effort === 'none') return undefined;
+  const desired = effort === 'low' ? 1_024 : effort === 'medium' ? 4_096 : 8_192;
+  const room = maxTokens - 1_024;
+  if (room < 1_024) return undefined;
+  return Math.min(desired, room);
 }
 
 export function buildBody(
   model: string,
   messages: LLMMessage[],
-  opts: { maxTokens?: number; temperature?: number; tools?: ToolDef[]; toolChoice?: 'auto' | 'none'; cachePlan?: ChatCachePlan },
+  opts: {
+    maxTokens?: number;
+    temperature?: number;
+    reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
+    tools?: ToolDef[];
+    toolChoice?: 'auto' | 'none';
+    cachePlan?: ChatCachePlan;
+  },
 ): AnthropicRequestBody {
   const mapped = mapMessages(messages);
+  const maxTokens = opts.maxTokens && opts.maxTokens > 0 ? opts.maxTokens : 4096;
   const body: AnthropicRequestBody = {
     model,
     messages: mapped.messages,
-    max_tokens: opts.maxTokens && opts.maxTokens > 0 ? opts.maxTokens : 4096,
+    max_tokens: maxTokens,
     stream: true,
   };
   if (mapped.system) body.system = mapped.system;
-  if (opts.temperature !== undefined) body.temperature = opts.temperature;
+  const thinkingBudget = anthropicThinkingBudget(opts.reasoningEffort, maxTokens);
+  if (thinkingBudget !== undefined) body.thinking = { type: 'enabled', budget_tokens: thinkingBudget };
+  else if (opts.temperature !== undefined) body.temperature = opts.temperature;
   if (opts.tools?.length) {
     body.tools = mapTools(opts.tools);
     if (opts.toolChoice === 'none') body.tool_choice = { type: 'none' };

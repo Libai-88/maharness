@@ -50,7 +50,7 @@ export default function SettingsRulesSection() {
 
   return (
     <>
-      <SettingsHeading index="06" title="用户规则" description="规则文件随工作区自动重读，可使用 Git 管理版本。" />
+      <SettingsHeading index="04.2" title="用户规则" description="规则文件随工作区自动重读，可使用 Git 管理版本。" />
       {files.tip && <Notice>{files.tip}</Notice>}
       {view.errors.length > 0 && <Notice ok={false}>策略文件问题：{view.errors.join('；')}</Notice>}
       <RuleFileCard

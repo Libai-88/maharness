@@ -54,6 +54,12 @@ import { loadPromptRules, personaRuleDescriptor, resolveRuleDescriptors, runtime
 import { runtimeClockContext } from '../runtime-context';
 import { firstTurnToolNames, toolCatalogBudget } from '../../kernel/tool-discovery';
 import { activationTools, resolveRoleSurface } from './role-surface';
+import {
+  configuredContextPreset,
+  configuredReasoningChoice,
+  resolveEffectiveContextWindow,
+  resolveReasoningEffort,
+} from '../usecases/model-defaults';
 
 export { refreshChatProviders, refreshChatPersonas } from './shared';
 
@@ -65,9 +71,15 @@ export {
 export type { ReadinessChecks, ReadinessSnapshot, StorageSnapshot, StorageStatus } from './health';
 export { STORAGE_CAPACITY_THRESHOLDS } from './health';
 
-/** 运行上下文窗口取配置上限与模型声明中较小者。 */
-function resolveContextWindow(models: ProviderDef['models'], model: string, configuredMax: number): number {
-  return Math.min(configuredMax, models?.find((item) => item.modelId === model)?.contextWindow ?? Number.POSITIVE_INFINITY);
+/** 有效配置解析：优先运行快照选择，其次配置 preset，最后按上游模型窗口/兜底值计算。 */
+function resolveContextWindow(provider: ProviderDef, model: string, record: RunRecord, kernel: Kernel): number {
+  const cap = provider.models?.find((item) => item.modelId === model);
+  return resolveEffectiveContextWindow({
+    ...(cap?.contextWindow ? { modelWindow: cap.contextWindow } : {}),
+    configuredMax: kernel.config.get<number>('context.maxTokens', 60_000),
+    configuredPreset: configuredContextPreset(kernel.config),
+    override: record.contextTokens ?? record.contextPreset,
+  });
 }
 
 /** 空文本上下文不发模型：严格 provider 会拒绝空 user 消息；图片-only 上下文保留。 */
@@ -162,7 +174,11 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
       const provider = chat?.providers.find((p) => p.id === record.providerId);
       if (!chat || !provider) throw new Error('任务模型供应商不可用，请恢复配置后重试');
       const mode = modeOfRecord(record);
-      const contextWindow = resolveContextWindow(provider.models, record.model, kernel.config.get<number>('context.maxTokens', 60_000));
+      const contextWindow = resolveContextWindow(provider, record.model, record, kernel);
+      const modelCap = provider.models?.find((item) => item.modelId === record.model);
+      const reasoningEffort = resolveReasoningEffort(record.reasoningEffort ?? configuredReasoningChoice(kernel.config), {
+        ...(modelCap?.reasoning === undefined ? {} : { reasoning: modelCap.reasoning }),
+      });
       const { availableTools, initialTools } = resolveRunSurface(record, runTools, contextWindow);
       const roleSurface = resolveRoleSurface(kernel, chat, store, record, availableTools, mode.id === 'minimal');
       const rules =
@@ -200,6 +216,7 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
         harnessProfile: mode.id === 'minimal' ? 'freehand' : 'guided',
         tools: roleSurface.tools,
         contextWindow,
+        ...(reasoningEffort ? { reasoningEffort } : {}),
         systemPrompt: mode.surface.prompt === 'minimal' ? freehandSystemPrompt() : roleSurface.systemPrompt,
         contextMessages:
           mode.id === 'minimal'
@@ -228,7 +245,7 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
           .flatMap((id) => chat.providers.filter((p) => p.id === id && p.id !== provider.id)),
         compactFn: (history, maxTokens, signal, onUsage) =>
           chat
-            .compactHistory(history, maxTokens ?? kernel.config.get<number>('context.maxTokens', 60_000), {
+            .compactHistory(history, maxTokens ?? contextWindow, {
               provider,
               model: record.model,
               traceId: record.id,

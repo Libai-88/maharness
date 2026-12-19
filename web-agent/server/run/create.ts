@@ -6,7 +6,7 @@ import { RUN_TERMINAL, type RunCheckpoint, type RunRecord } from '../../kernel/r
 import { RunError } from '../run-types';
 import type { RunService } from '../run-service';
 import { isAgentMode, modeFromLegacy, resolveAgentMode } from '../host/adapters/chat';
-
+import { preferenceFields, preferenceFingerprint } from './model-preferences';
 type AgentMode = 'minimal' | 'standard' | 'full';
 import { FULL_ACCESS_NOTICE_VERSION } from '../host/adapters/chat';
 
@@ -28,6 +28,9 @@ export type CreateRunInput = {
   projectId?: string;
   instructions?: string;
   toolNames?: string[];
+  reasoningEffort?: RunRecord['reasoningEffort'];
+  contextPreset?: RunRecord['contextPreset'];
+  contextTokens?: RunRecord['contextTokens'];
   /** 模型面档位：缺省 guided；freehand 是显式实验档。 */
   harnessProfile?: 'guided' | 'freehand';
   /** 用户可见的 Agent 预设；优先于 harnessProfile。 */
@@ -57,6 +60,7 @@ function requireValidMaterials(input: CreateRunInput): void {
 /** 指纹用于幂等重放：同样请求键 + 同样语义参数才允许返回旧任务。 */
 function fingerprintOf(input: CreateRunInput): string {
   const parts: unknown[] = [
+    ...preferenceFingerprint(input),
     input.message,
     input.provider ?? null,
     input.model ?? null,
@@ -223,6 +227,7 @@ function optionalRecordFields(args: RecordArgs): Partial<RunRecord> {
     agentMode: mode.id,
     modeSnapshot: mode,
     maxTurns: mode.budget.maxTurns,
+    ...preferenceFields(input),
     ...(mode.id === 'full' ? { fullAccessAudit: fullAccessAudit(input, args.workspace, input.principalRole) } : {}),
     ...(toolNames?.length ? { toolNames } : {}),
     ...(input.origin ? { origin: input.origin } : {}),

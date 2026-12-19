@@ -58,6 +58,11 @@ export interface RunRecord {
   toolNames?: string[];
   instructions?: string;
   maxTurns?: number;
+  /** 用户选择的思考强度（auto 跟随配置；真正发送前按模型能力门控）。 */
+  reasoningEffort?: 'auto' | 'none' | 'low' | 'medium' | 'high';
+  /** 用户选择的上下文档位 / 自定义 token（未选时跟随配置 context.preset）。 */
+  contextPreset?: 'auto' | 'standard' | 'long' | 'max' | 'custom';
+  contextTokens?: number;
   /** 模型面档位：freehand 是显式实验档，不改变审批/沙箱/工作区边界。 */
   harnessProfile?: 'guided' | 'freehand';
   agentMode?: 'minimal' | 'standard' | 'full';

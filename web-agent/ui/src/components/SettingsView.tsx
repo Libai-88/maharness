@@ -75,21 +75,17 @@ export default function SettingsView({
           </TabsContent>
           <TabsContent value="providers" className="settings-panel">
             <ProvidersSection providers={providers} onChanged={onChanged} />
+            <RoutingSection providers={providers} />
           </TabsContent>
           <TabsContent value="context" className="settings-panel">
             <ContextSection />
           </TabsContent>
-          <TabsContent value="routing" className="settings-panel">
-            <RoutingSection providers={providers} />
-          </TabsContent>
-          <TabsContent value="personas" className="settings-panel">
-            <SettingsHeading index="05" title="人设与提示词" description="设定助手是谁、怎么说话，以及每次对话的底层提示。" />
-            <PersonaPanel />
-          </TabsContent>
           <TabsContent value="rules" className="settings-panel">
+            <SettingsHeading index="04" title="规则与技能" description="人设、项目规则与技能都随工作区自动生效。" />
+            <PersonaPanel />
             <SettingsRulesSection />
+            <SettingsSkillsSection workspace={skillsWorkspace} />
           </TabsContent>
-          <SettingsSkillsSection workspace={skillsWorkspace} />
           <TabsContent value="advanced" className="settings-panel">
             <AdvancedSection
               onOpenPlugins={onOpenPlugins}

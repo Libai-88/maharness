@@ -50,3 +50,8 @@
 - `kernel/model-response.ts` 的 `FinishReason` 归一化改用别名表，补齐 Gemini 的 `STOP` / `MAX_TOKENS` / `SAFETY` / `RECITATION` / `BLOCKLIST` / `PROHIBITED_CONTENT` / `SPII`；函数体复杂度由 18 降至 1。
 - 新增 `core/chat/gemini.ts`、`core/chat/gemini-stream.ts`、`core/chat/cache/explicit-runtime.ts` 与 `core/chat/request-signal.ts`；其中 `gemini-stream.ts` 依赖 `kernel/core-sdk/model`，`coreSdkImporters` 36 → 37。
 - 依 ADR 0012 第 5 条显式登记：`framework-baseline.json` 的 `kernel.lines` 14082 → 14105，`coreSdkImporters` 36 → 37；`kernel.files` 保持 72，复杂度基线文件数不升（重构后 141 个超标文件未新增）。
+## 修订（2026-12-20，配置减法 P0–P2 内核契约增补）
+
+- `kernel/run.ts` 的 `RunRecord` 新增可选字段 `reasoningEffort` / `contextPreset` / `contextTokens`（运行快照记录本次模型偏好）；`kernel/loop.ts` 的 `RunOptions` 新增可选 `reasoningEffort`，向后兼容旧记录。
+- `kernel/modelCatalog.ts` 的 `extractFromProviderMeta` 增补上游模型能力提取：Gemini `inputTokenLimit` / `outputTokenLimit`、Anthropic `max_input_tokens`、Ollama `model_info.context_length`，以及 `capabilities.image_input` / `capabilities.thinking` / `thinking`；附带把重复的数值/能力提取拆为内部 helper，文件复杂度不升。
+- 依 ADR 0012 第 5 条显式登记：`plan/framework-baseline.json` 的 `kernel.lines` 14105 → 14144（`kernel.files` 保持 72）；复杂度基线文件数按实测由 152 下调为 141，不新增超标文件。默认值解析、供应商适配与 UI 全部留在 `server/`、`core/chat/` 与 `ui/`。

@@ -213,6 +213,8 @@ export interface RunOptions {
    *  超 context.maxTokens 时调用，返回压缩后的消息序列（由 server 注入 compactHistory
    *  等实现）；缺失时维持现状（不在 run 内压缩，由 server 组装侧兜底）。 */
   contextWindow?: number;
+  /** 归一化思考强度；auto/未设置时不下发，协议适配器按能力忽略。 */
+  reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
   compactFn?: (
     history: LLMMessage[],
     maxTokens?: number,

@@ -1,4 +1,4 @@
-import type { Dispatch, ReactNode, SetStateAction } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import { useState } from 'react';
 import { Check, ChevronsUpDown } from 'lucide-react';
 import type { ProviderForm, ProviderInfo, PulledModel } from '../../types';
@@ -6,134 +6,45 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
-import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { EMPTY, PROVIDER_PRESETS } from '../settings-common';
+import { ProviderCredentialsSection, ProviderModelSection } from './ProviderFormSections';
 import type { ProviderBusy, ProviderNotice } from './types';
 
-type FormProps = {
-  form: ProviderForm;
-  setForm: Dispatch<SetStateAction<ProviderForm>>;
-};
+type FormProps = { form: ProviderForm; setForm: Dispatch<SetStateAction<ProviderForm>> };
 
-function ProviderPresetButtons({ form, setForm }: FormProps) {
+function ProviderPresetButtons({ form, setForm, brand, onBrand }: FormProps & { brand: string; onBrand: (label: string) => void }) {
   return (
-    <div className="provider-presets mb-1 flex flex-wrap gap-2">
-      {PROVIDER_PRESETS.map((preset) => (
+    <div className="mb-1">
+      <p className="mb-2 text-[11px] font-medium tracking-wide text-muted-foreground">第一步：选择服务商</p>
+      <div className="provider-presets grid grid-cols-2 gap-1.5 md:grid-cols-4">
+        {PROVIDER_PRESETS.map((preset) => (
+          <Button
+            key={preset.label}
+            type="button"
+            size="sm"
+            variant={brand === preset.label ? 'default' : 'outline'}
+            className="justify-center"
+            onClick={() => {
+              onBrand(preset.label);
+              setForm({ ...EMPTY, ...preset, apiKey: form.apiKey });
+            }}
+          >
+            {preset.label}
+          </Button>
+        ))}
         <Button
-          key={preset.label}
           type="button"
           size="sm"
-          variant="outline"
-          onClick={() => setForm({ ...EMPTY, ...preset, apiKey: form.apiKey })}
+          variant={brand === '自定义' ? 'default' : 'outline'}
+          className="justify-center"
+          onClick={() => onBrand('自定义')}
         >
-          {preset.label}
+          自定义
         </Button>
-      ))}
+      </div>
     </div>
-  );
-}
-
-function ProviderFormSection({ index, title, children }: { index: string; title: string; children: ReactNode }) {
-  return (
-    <section className="settings-form-section">
-      <header className="settings-form-section-head">
-        <span className="settings-form-index" aria-hidden="true">
-          {index}
-        </span>
-        <span className="settings-form-section-title">{title}</span>
-      </header>
-      {children}
-    </section>
-  );
-}
-
-function ProviderBasicsFields({ form, setForm, editing, isLocal }: FormProps & { editing: ProviderInfo | null; isLocal: boolean }) {
-  return (
-    <>
-      <Field>
-        <FieldLabel htmlFor="provider-label">Provider 名称</FieldLabel>
-        <Input
-          id="provider-label"
-          placeholder="如 DeepSeek"
-          value={form.label}
-          onChange={(e) => setForm({ ...form, label: e.target.value })}
-        />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="provider-base">Base URL</FieldLabel>
-        <Input
-          id="provider-base"
-          placeholder={isLocal ? 'http://localhost:11434/v1' : 'https://api.deepseek.com'}
-          value={form.baseUrl}
-          onChange={(e) => setForm({ ...form, baseUrl: e.target.value })}
-        />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="provider-key">API Key</FieldLabel>
-        <Input
-          id="provider-key"
-          placeholder={isLocal ? '本地网关可留空' : editing ? '留空保留已保存的密钥' : '输入 API Key'}
-          type="password"
-          autoComplete="off"
-          value={form.apiKey}
-          onChange={(e) => setForm({ ...form, apiKey: e.target.value })}
-        />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="provider-protocol">协议类型</FieldLabel>
-        <Select value={form.protocol ?? 'openai'} onValueChange={(value) => setForm({ ...form, protocol: value })}>
-          <SelectTrigger id="provider-protocol" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              <SelectItem value="openai">OpenAI 兼容（多数网关/国产）</SelectItem>
-              <SelectItem value="anthropic">Anthropic 原生</SelectItem>
-              <SelectItem value="gemini">Gemini 原生</SelectItem>
-              <SelectItem value="ollama">Ollama 本地</SelectItem>
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-      </Field>
-    </>
-  );
-}
-
-function ProviderModelFields({ form, setForm }: FormProps) {
-  return (
-    <>
-      <Field className="md:col-span-2">
-        <FieldLabel htmlFor="provider-model">模型名</FieldLabel>
-        <Input
-          id="provider-model"
-          placeholder="输入模型 ID，或拉取后选择"
-          value={form.model}
-          onChange={(e) => setForm({ ...form, model: e.target.value })}
-        />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="provider-price-in">输入价格（USD / 1M tokens）</FieldLabel>
-        <Input
-          id="provider-price-in"
-          inputMode="decimal"
-          value={form.priceIn ?? ''}
-          onChange={(e) => setForm({ ...form, priceIn: e.target.value })}
-        />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="provider-price-out">输出价格（USD / 1M tokens）</FieldLabel>
-        <Input
-          id="provider-price-out"
-          inputMode="decimal"
-          value={form.priceOut ?? ''}
-          onChange={(e) => setForm({ ...form, priceOut: e.target.value })}
-        />
-      </Field>
-    </>
   );
 }
 
@@ -194,12 +105,14 @@ function ProviderModelPicker({
 function ProviderFormFooter({
   busy,
   onSave,
+  onSaveLabel,
   onTest,
   onPullModels,
   onCancel,
 }: {
   busy: ProviderBusy;
   onSave: () => void;
+  onSaveLabel: string;
   onTest: () => void;
   onPullModels: () => void;
   onCancel: () => void;
@@ -207,7 +120,8 @@ function ProviderFormFooter({
   return (
     <CardFooter className="provider-form-footer flex-wrap gap-2">
       <Button onClick={onSave} disabled={busy !== null}>
-        {busy === 'save' && <Spinner data-icon="inline-start" />}保存
+        {busy === 'save' && <Spinner data-icon="inline-start" />}
+        {onSaveLabel}
       </Button>
       <Button variant="outline" onClick={onPullModels} disabled={busy !== null}>
         {busy === 'pull' && <Spinner data-icon="inline-start" />}拉取模型列表
@@ -258,43 +172,45 @@ export function ProviderFormCard({
   onPullModels,
   onCancel,
 }: ProviderFormCardProps) {
-  // 本地网关（Ollama 等）无需 API Key——校验与占位提示随协议切换
   const isLocal = (form.protocol ?? 'openai') === 'ollama';
+  const [brand, setBrand] = useState('自定义');
+  const preset = creating ? PROVIDER_PRESETS.find((item) => item.label === brand) : undefined;
 
   return (
     <Card className="settings-card provider-form-card">
       <CardHeader>
         <p className="settings-form-kicker">Provider 配置单</p>
         <CardTitle>{creating ? '新增 Provider' : `编辑 · ${editing?.label ?? ''}`}</CardTitle>
-        <CardDescription>保存后即可在对话中切换模型。</CardDescription>
+        <CardDescription>
+          {creating ? '选服务商、填 Key、选模型即可用；地址、协议与价格会自动带出。' : '保存后即可在对话中切换模型。'}
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
-        {creating && <ProviderPresetButtons form={form} setForm={setForm} />}
-        <ProviderFormSection index="01" title="身份与连接">
-          <FieldGroup className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <ProviderBasicsFields form={form} setForm={setForm} editing={editing} isLocal={isLocal} />
-          </FieldGroup>
-        </ProviderFormSection>
-        <ProviderFormSection index="02" title="模型与计费">
-          <FieldGroup className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <ProviderModelFields form={form} setForm={setForm} />
-          </FieldGroup>
-        </ProviderFormSection>
+        {creating && <ProviderPresetButtons form={form} setForm={setForm} brand={brand} onBrand={setBrand} />}
+        <ProviderCredentialsSection form={form} setForm={setForm} editing={editing} preset={preset} />
+        <ProviderModelSection form={form} setForm={setForm} />
         {msg && !msg.ok && (
-          <p className="mt-4 text-sm text-muted-foreground">
-            检查 Base URL 与 API Key，再点击“测试连接”。失败时可用“拉取模型列表”确认服务端返回的模型 ID。凭据只保存在本机配置中。
+          <p className="text-sm text-muted-foreground">
+            检查 Base URL 与 API Key 后再试；失败时可用「拉取模型列表」确认服务端返回的模型 ID。凭据只保存在本机配置中。
           </p>
         )}
         {models.length > 0 && (
           <ProviderModelPicker models={models} selected={form.model} onPick={(model) => applyPickedModel(form, setForm, model)} />
         )}
         {isLocal && (
-          <p className="mt-4 text-sm text-muted-foreground">
-            本地网关提示：本机模式直接连接即可；Key 留空，地址填 http://localhost:11434/v1（Ollama 默认端口）。
+          <p className="text-sm text-muted-foreground">
+            本地网关提示：本机模式直接连接即可；Key 留空，地址默认 http://localhost:11434/v1（Ollama 默认端口）。
           </p>
         )}
       </CardContent>
-      <ProviderFormFooter busy={busy} onSave={onSave} onTest={onTest} onPullModels={onPullModels} onCancel={onCancel} />
+      <ProviderFormFooter
+        busy={busy}
+        onSave={onSave}
+        onSaveLabel={creating ? '保存并测试' : '保存'}
+        onTest={onTest}
+        onPullModels={onPullModels}
+        onCancel={onCancel}
+      />
     </Card>
   );
 }

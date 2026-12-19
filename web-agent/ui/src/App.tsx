@@ -28,6 +28,7 @@ import type { ChatMessage, PlanState, TodoCard } from './types';
 // 演出重建：DB 行 → 界面消息（刷新前后同一形态）；文案中心：所有系统话术统一出口
 import { resolveSessionModel } from './chat/modelSelection';
 import { useChatSend } from './hooks/use-chat-send';
+import { useChatPrefs } from './hooks/use-chat-prefs';
 import { preloadSecondaryViews, splitModelId, viewFromLocation, writeViewLocation } from './app-shell';
 import type { MainTab } from './components/sidebar-tabs';
 
@@ -49,6 +50,7 @@ export default function App() {
   const [streaming, setStreaming] = useState(false);
   const { models, plugins, pluginDiagnostics, providers, load: loadCatalog, pluginAction, refreshProviders } = useAppCatalog();
   const [sel, setSel] = useState<{ provider: string; model: string } | null>(null);
+  const { chatPrefs, changeChatPrefs } = useChatPrefs();
   const [activeTab, setActiveTab] = useState<MainTab>(initialView.tab);
   const [settingsOpen, setSettingsOpen] = useState(initialView.settings);
   const { steps: traceSteps, open: traceOpen, setOpen: setTraceOpen, record: recordTraceStep, clear: clearTraceSteps } = useTraceSteps();
@@ -215,6 +217,7 @@ export default function App() {
   const { makeStreamHandlers, send, confirmInference } = useChatSend({
     activeId,
     sel,
+    chatPrefs,
     streaming,
     activeIdRef,
     messagesRef,
@@ -324,6 +327,8 @@ export default function App() {
       streaming={streaming}
       models={models}
       sel={sel}
+      chatPrefs={chatPrefs}
+      onChatPrefsChange={changeChatPrefs}
       plugins={plugins}
       pluginDiagnostics={pluginDiagnostics}
       providers={providers}

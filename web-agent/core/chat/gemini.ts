@@ -147,7 +147,23 @@ export function mapGeminiTools(tools: ToolDef[]): { functionDeclarations: Record
   ];
 }
 
-function generationConfigFor(opts: { maxTokens?: number; temperature?: number; responseFormat?: ResponseFormat }): Record<string, unknown> {
+function geminiThinkingConfig(model: string, effort: 'none' | 'low' | 'medium' | 'high' | undefined): Record<string, unknown> | undefined {
+  if (!effort) return undefined;
+  if (effort === 'none') return { thinkingBudget: 0 };
+  if (/gemini-3/i.test(model)) return { thinkingLevel: effort === 'low' ? 'low' : effort === 'medium' ? 'medium' : 'high' };
+  const budget = effort === 'low' ? 1_024 : effort === 'medium' ? 4_096 : 16_384;
+  return { thinkingBudget: budget };
+}
+
+function generationConfigFor(
+  model: string,
+  opts: {
+    maxTokens?: number;
+    temperature?: number;
+    reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
+    responseFormat?: ResponseFormat;
+  },
+): Record<string, unknown> {
   const config: Record<string, unknown> = {
     maxOutputTokens: opts.maxTokens && opts.maxTokens > 0 ? opts.maxTokens : 4096,
   };
@@ -157,6 +173,8 @@ function generationConfigFor(opts: { maxTokens?: number; temperature?: number; r
     config.responseMimeType = 'application/json';
     config.responseSchema = opts.responseFormat.schema;
   }
+  const thinking = geminiThinkingConfig(model, opts.reasoningEffort);
+  if (thinking) config.thinkingConfig = thinking;
   return config;
 }
 
@@ -178,6 +196,7 @@ export function buildGeminiBody(
   opts: {
     maxTokens?: number;
     temperature?: number;
+    reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
     tools?: ToolDef[];
     toolChoice?: 'auto' | 'none';
     cachePlan?: ChatCachePlan;
@@ -190,7 +209,7 @@ export function buildGeminiBody(
   const useCached = Boolean(plan?.explicitResource && plan.explicitFamily === 'gemini' && plan.explicitResourceId);
   const body: GeminiRequestBody = {
     contents: mapped.contents,
-    generationConfig: generationConfigFor(opts),
+    generationConfig: generationConfigFor(model, opts),
   };
   if (useCached) {
     body.cachedContent = plan?.explicitResourceId;

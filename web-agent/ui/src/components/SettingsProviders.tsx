@@ -57,7 +57,7 @@ export default function ProvidersSection({ providers, onChanged }: { providers: 
 
   return (
     <>
-      <SettingsHeading index="02" title="模型与 Provider" description="管理模型、连接凭据与调用价格。">
+      <SettingsHeading index="02" title="模型" description="选服务商、填 Key、选模型即可用；地址、协议与价格会自动带出。">
         <Button onClick={editor.startCreate}>
           <Plus data-icon="inline-start" />
           新增 Provider

@@ -401,10 +401,11 @@ export interface RoutingTarget {
 
 export interface RuntimeConfig {
   revision?: string;
-  context: { maxTokens: number };
+  context: { preset?: import('./types').ContextPreset; maxTokens: number };
   cache: import('./cache-types').RuntimeCacheConfig;
   agent: {
     maxTurns: number;
+    reasoningEffort?: import('./types').ReasoningEffortChoice;
     fallbackProviders?: string[];
     modelRouting: Record<string, string>;
   };
@@ -412,7 +413,6 @@ export interface RuntimeConfig {
   routingTargets?: RoutingTarget[];
   taskTypes?: string[];
 }
-
 let latestConfigRevision: string | undefined;
 
 export const configApi = {

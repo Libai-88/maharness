@@ -173,35 +173,72 @@ export function buildPing(base: string, protocol: string, key: string, model: st
   ];
 }
 
+// A5：走 fetchWithPublicRedirects（redirect:'manual' + 逐跳 SSRF 校验），不再让 undici 自行
+// 跟随 30x——/models 会把响应体解析后回吐，重定向不校验就是可读型 SSRF。
+async function fetchProviderJson(
+  url: string,
+  headers: Record<string, string>,
+  init?: { method?: 'GET' | 'POST'; body?: string },
+): Promise<unknown> {
+  const r = await fetchWithPublicRedirects(url, {
+    headers,
+    method: init?.method,
+    body: init?.body,
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}${r.status === 401 || r.status === 403 ? '（Key 无效或无权限）' : ''}`);
+  return await r.json().catch(() => null);
+}
+
+function asModelArray(j: unknown): unknown[] {
+  if (Array.isArray(j)) return j;
+  const o = j as Record<string, unknown> | null;
+  for (const k of ['data', 'models', 'body']) {
+    const value = o?.[k];
+    if (Array.isArray(value)) return value as unknown[];
+  }
+  return [];
+}
+
+function pickPulledModel(m: unknown): PulledModel | null {
+  if (typeof m === 'string') return m ? { id: m, raw: {} } : null;
+  if (!m || typeof m !== 'object') return null;
+  const o = m as Record<string, unknown>;
+  const id = (typeof o.id === 'string' && o.id) || (typeof o.model === 'string' && o.model) || (typeof o.name === 'string' && o.name) || '';
+  if (!id) return null;
+  const label = typeof o.display_name === 'string' ? o.display_name : typeof o.title === 'string' ? o.title : undefined;
+  return { id, label, raw: o };
+}
+
+/** Ollama /api/tags 不带上下文窗口；每个模型补一次 /api/show 解析 model_info.context_length。 */
+async function enrichOllamaModels(
+  base: string,
+  list: PulledModel[],
+  fetchJson: (url: string, headers: Record<string, string>, init?: { method?: 'GET' | 'POST'; body?: string }) => Promise<unknown>,
+): Promise<PulledModel[]> {
+  await Promise.all(
+    list.slice(0, 40).map(async (model) => {
+      try {
+        const info = await fetchJson(
+          `${base}/api/show`,
+          { 'Content-Type': 'application/json', Accept: 'application/json' },
+          { method: 'POST', body: JSON.stringify({ model: model.id }) },
+        );
+        if (info && typeof info === 'object')
+          model.raw = { ...(model.raw as Record<string, unknown>), ...(info as Record<string, unknown>) };
+      } catch {
+        /* 单模型详情失败不阻断模型列表 */
+      }
+    }),
+  );
+  return list;
+}
+
 /** 按协议拉取模型列表（三家协议端点/鉴权头各异）；HTTP 非 2xx 抛错且不回显远端 body */
 export async function fetchProviderModels(base: string, protocol: ProviderProtocol, key: string): Promise<PulledModel[]> {
-  // A5：走 fetchWithPublicRedirects（redirect:'manual' + 逐跳 SSRF 校验），不再让 undici 自行
-  // 跟随 30x——/models 会把响应体解析后回吐，重定向不校验就是可读型 SSRF。
-  const doFetch = async (url: string, headers: Record<string, string>): Promise<unknown> => {
-    const r = await fetchWithPublicRedirects(url, { headers, signal: AbortSignal.timeout(15000) });
-    if (!r.ok) throw new Error(`HTTP ${r.status}${r.status === 401 || r.status === 403 ? '（Key 无效或无权限）' : ''}`);
-    return await r.json().catch(() => null);
-  };
-  const asArray = (j: unknown): unknown[] => {
-    if (Array.isArray(j)) return j;
-    const o = j as Record<string, unknown> | null;
-    for (const k of ['data', 'models', 'body']) {
-      const value = o?.[k];
-      if (Array.isArray(value)) return value as unknown[];
-    }
-    return [];
-  };
-  const pick = (m: unknown): PulledModel | null => {
-    if (typeof m === 'string') return m ? { id: m, raw: {} } : null;
-    if (!m || typeof m !== 'object') return null;
-    const o = m as Record<string, unknown>;
-    const id =
-      (typeof o.id === 'string' && o.id) || (typeof o.model === 'string' && o.model) || (typeof o.name === 'string' && o.name) || '';
-    if (!id) return null;
-    const label = typeof o.display_name === 'string' ? o.display_name : typeof o.title === 'string' ? o.title : undefined;
-    return { id, label, raw: o };
-  };
-
+  const doFetch = fetchProviderJson;
+  const asArray = asModelArray;
+  const pick = pickPulledModel;
   if (protocol === 'anthropic') {
     const j = await doFetch(`${base}/v1/models?limit=1000`, {
       'x-api-key': key,
@@ -224,8 +261,10 @@ export async function fetchProviderModels(base: string, protocol: ProviderProtoc
   }
   if (protocol === 'ollama') {
     const j = await doFetch(`${base}/api/tags`, { Accept: 'application/json' });
-    const list = asArray(j);
-    return list.map(pick).filter((m): m is PulledModel => !!m);
+    const list = asArray(j)
+      .map(pick)
+      .filter((m): m is PulledModel => !!m);
+    return enrichOllamaModels(base, list, doFetch);
   }
   const j = await doFetch(`${base}/models`, { Authorization: `Bearer ${key}`, Accept: 'application/json' });
   return asArray(j)

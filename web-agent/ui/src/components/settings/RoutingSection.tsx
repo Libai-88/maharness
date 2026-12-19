@@ -70,7 +70,7 @@ export default function RoutingSection({ providers }: RoutingProps) {
       .then(setCfg)
       .catch((error) => toast.error(String(error)));
   }, []);
-  const selected = cfg?.agent.fallbackProviders ?? [];
+  const selected = cfg?.agent?.fallbackProviders ?? [];
   const save = async (ids: string[]) => {
     if (!cfg) return;
     setBusy(true);
@@ -89,7 +89,7 @@ export default function RoutingSection({ providers }: RoutingProps) {
   return (
     <>
       <SettingsHeading
-        index="04"
+        index="02.1"
         title="备用线路"
         description="任务使用当前所选模型；只有明确列出的备用 Provider 才能在主线路不可用时接替。"
       />

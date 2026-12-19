@@ -16,6 +16,8 @@ export type {
   ProviderDiagnostic,
   PulledModel,
   BusEvent,
+  ReasoningEffortChoice,
+  ContextPreset,
 } from './generated/contracts';
 /** 任务验收信息（与契约里的 TaskVerification 同形，旧名字保留给现有调用点） */
 export type TaskVerificationInfo = import('./generated/contracts').TaskVerification;

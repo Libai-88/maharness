@@ -390,6 +390,7 @@ async function* anthropicStream(
         buildAnthropicBody(opts.model, messages, {
           maxTokens: attemptOpts.maxTokens,
           temperature: attemptOpts.temperature,
+          reasoningEffort: attemptOpts.reasoningEffort,
           tools: attemptOpts.tools,
           toolChoice: attemptOpts.toolChoice,
           cachePlan: attemptOpts.cachePlan,

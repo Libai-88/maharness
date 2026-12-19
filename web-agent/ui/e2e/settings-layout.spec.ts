@@ -778,7 +778,7 @@ test('首次配置流程只在用户检测后请求模型，再选择工作区�
 
 test('备用线路由用户显式开启并保存顺序', async ({ page }) => {
   const mutations = await setup(page);
-  await openSettings(page, '备用线路');
+  await openSettings(page, '模型');
   await page.getByRole('switch', { name: '设计模型', exact: true }).click();
   await expect
     .poll(() => (mutations.find((item) => item.path === '/api/config')?.body.agent as { fallbackProviders?: string[] })?.fallbackProviders)
@@ -788,7 +788,7 @@ test('备用线路由用户显式开启并保存顺序', async ({ page }) => {
 
 test('Provider 卡片把未探测的工具能力标成未验证', async ({ page }) => {
   await setup(page);
-  await openSettings(page, '模型与 Provider');
+  await openSettings(page, '模型');
   await expect(page.getByText('默认模型工具能力：未验证')).toBeVisible();
   await expect(page.getByText(/默认模型尚未检测/)).toBeVisible();
   await expect(page.getByRole('button', { name: /检测工具调用/ })).toBeVisible();
@@ -796,10 +796,11 @@ test('Provider 卡片把未探测的工具能力标成未验证', async ({ page 
 
 test('Provider 表单有标签、可搜索拉取模型并保留并发版本', async ({ page }) => {
   const mutations = await setup(page);
-  await openSettings(page, '模型与 Provider');
+  await openSettings(page, '模型');
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   await expect(page.getByLabel('Provider 名称')).toHaveValue('设计模型');
-  const priceIn = page.getByLabel('输入价格（USD / 1M tokens）');
+  await page.getByText('高级：调用价格（用于成本估算，可留空）').click();
+  const priceIn = page.getByLabel(/输入价格/);
   await expect(priceIn).toHaveValue('0');
   await priceIn.fill('');
   await page.getByRole('button', { name: '拉取模型列表' }).click();
@@ -807,7 +808,7 @@ test('Provider 表单有标签、可搜索拉取模型并保留并发版本', as
   await page.getByPlaceholder('搜索模型…').fill('vision');
   await page.getByRole('option', { name: /vision-model/ }).click();
   await expect(page.getByLabel('模型名', { exact: true })).toHaveValue('vision-model');
-  await expect(page.getByLabel('输入价格（USD / 1M tokens）')).toHaveValue('0.2');
+  await expect(page.getByLabel(/输入价格/)).toHaveValue('0.2');
   await checkAccessibility(page);
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect.poll(() => mutations.find((item) => item.path === '/api/providers/design')?.body.expectedUpdatedAt).toBe(8);
@@ -815,19 +816,23 @@ test('Provider 表单有标签、可搜索拉取模型并保留并发版本', as
 
 test('上下文容量提交设置且相似答案缓存默认关闭', async ({ page }) => {
   const mutations = await setup(page);
-  await openSettings(page, '上下文管理');
+  await openSettings(page, '对话与上下文');
+  await expect(page.getByText('默认平衡配置')).toBeVisible();
+  await page.getByTestId('context-advanced-params').locator('summary').click();
   const capacity = page.getByLabel('context.maxTokens', { exact: true });
   await capacity.fill('48000');
   await capacity.press('Tab');
   await expect.poll(() => mutations.filter((item) => item.path === '/api/config').length).toBe(1);
   await expect(capacity).toHaveValue('48000');
+  await page.getByTestId('context-advanced-cache').locator('summary').first().click();
   await expect(page.getByText(/cache\.semanticAnswers 控制是否参与对话（默认关闭，本页不提供开关）/)).toBeVisible();
   await checkAccessibility(page);
 });
 
 test('最大轮数写回 agent.maxTurns 并拒绝越界输入', async ({ page }) => {
   const mutations = await setup(page);
-  await openSettings(page, '上下文管理');
+  await openSettings(page, '对话与上下文');
+  await page.getByTestId('context-advanced-params').locator('summary').click();
   const turns = page.getByLabel('agent.maxTurns', { exact: true });
   await turns.fill('42');
   await turns.press('Tab');
@@ -842,7 +847,7 @@ test('最大轮数写回 agent.maxTurns 并拒绝越界输入', async ({ page })
 
 test('项目与全局规则切换读取正确正文，保存携带文件版本', async ({ page }) => {
   const mutations = await setup(page);
-  await openSettings(page, '用户规则');
+  await openSettings(page, '规则与技能');
   await expect(page.getByLabel('规则正文')).toHaveValue('项目规则正文');
   await page.getByRole('radio', { name: '全局', exact: true }).click();
   await expect(page.getByLabel('规则正文')).toHaveValue('全局规则正文');
@@ -882,7 +887,7 @@ for (const width of [390, 900, 1440]) {
     await openSettings(page);
     await checkAccessibility(page);
     await page.screenshot({ path: testInfo.outputPath('settings.png') });
-    for (const name of ['模型与 Provider', '备用线路', '人设与提示词', '技能系统', '高级']) {
+    for (const name of ['模型', '对话与上下文', '规则与技能', '高级']) {
       const tab = page.getByRole('tab', { name, exact: true });
       await tab.scrollIntoViewIfNeeded();
       await tab.click();

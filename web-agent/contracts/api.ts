@@ -249,6 +249,12 @@ export interface PulledModel {
   source: string;
 }
 
+/** 模型偏好的归一化枚举：auto 交给供应商/模型默认值；none 关闭思考。 */
+export type ReasoningEffortChoice = 'auto' | 'none' | 'low' | 'medium' | 'high';
+
+/** 上下文档位：auto=跟随模型窗口；standard≤32K；long≤128K；max=模型窗口；custom=旧版手动 token。 */
+export type ContextPreset = 'auto' | 'standard' | 'long' | 'max' | 'custom';
+
 /** /api/events 的推送帧。 */
 export interface BusEvent {
   type: string;

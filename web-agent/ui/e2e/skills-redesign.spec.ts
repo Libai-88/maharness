@@ -320,7 +320,7 @@ async function setTheme(page: Page, theme: 'light' | 'dark') {
 async function openSkills(page: Page, theme: 'light' | 'dark' = 'light') {
   await setTheme(page, theme);
   await page.goto('/?view=settings');
-  const tab = page.getByRole('tab', { name: '技能系统', exact: true });
+  const tab = page.getByRole('tab', { name: '规则与技能', exact: true });
   await expect(tab).toBeVisible();
   await tab.click();
   await expect(page.getByRole('heading', { level: 1, name: '技能系统' })).toBeVisible();
@@ -696,7 +696,7 @@ test('加载骨架、加载失败与空态导入流程', async ({ page }) => {
   await setupSkillsPage(page, { skillsMode: 'fail', skillsDelayMs: 600 });
   await setTheme(page, 'light');
   await page.goto('/?view=settings');
-  await page.getByRole('tab', { name: '技能系统', exact: true }).click();
+  await page.getByRole('tab', { name: '规则与技能', exact: true }).click();
   await expect(page.locator('.skills-skeleton')).toBeVisible();
   await expect(page.locator('.skills-index-band')).toHaveCount(0);
   await expect(page.getByTestId('skills-empty')).toHaveCount(0);

@@ -7,12 +7,14 @@ import type { PendingStream, StreamHandlerContext } from '../chat/stream-handler
 import { sendTarget } from '../session-helpers';
 import { runSlashCommand } from '../app-commands';
 import type { ChatMessage, Session } from '../types';
+import type { ChatPrefs } from './use-chat-prefs';
 
 type SetMessages = StreamHandlerContext['setMessages'];
 
 interface ChatSendDeps {
   activeId: string | null;
   sel: { provider: string; model: string } | null;
+  chatPrefs?: ChatPrefs;
   streaming: boolean;
   activeIdRef: { current: string | null };
   messagesRef: { current: ChatMessage[] };
@@ -135,7 +137,16 @@ async function dispatchSend(
   deps.abortRef.current = ac;
   await streamChat(
     sid,
-    { message: text, model: deps.sel?.model ?? '', provider: deps.sel?.provider ?? '', frameworkChangeId, materials, requestKey: key },
+    {
+      message: text,
+      model: deps.sel?.model ?? '',
+      provider: deps.sel?.provider ?? '',
+      frameworkChangeId,
+      materials,
+      requestKey: key,
+      reasoningEffort: deps.chatPrefs?.reasoningEffort,
+      contextPreset: deps.chatPrefs?.contextPreset,
+    },
     handlers(assistantMsg.id),
     ac.signal,
   );
