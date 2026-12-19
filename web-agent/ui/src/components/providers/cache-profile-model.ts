@@ -9,6 +9,7 @@ export const CACHE_HINT_OPTIONS = [
   { key: 'gpt56Explicit', label: 'gpt56 explicit' },
   { key: 'anthropicTopLevel', label: 'anthropic 顶层' },
   { key: 'anthropicExplicit', label: 'anthropic 显式' },
+  { key: 'explicitResource', label: '显式资源' },
 ] as const;
 
 export interface CacheProfileDraft {

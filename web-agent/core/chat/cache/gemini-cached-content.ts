@@ -9,6 +9,7 @@ import type {
   ExplicitRenewResult,
   ExplicitResourceFamily,
 } from './explicit-types';
+import { geminiApiRoot } from '../gemini';
 
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -75,7 +76,7 @@ export class GeminiCachedContentTransport implements ExplicitCacheTransport {
   private readonly fetchImpl: FetchLike;
 
   constructor(private readonly opts: GeminiCachedContentOptions) {
-    this.baseUrl = (opts.baseUrl ?? GEMINI_DEFAULT_BASE).replace(/\/+$/, '');
+    this.baseUrl = geminiApiRoot(opts.baseUrl ?? GEMINI_DEFAULT_BASE);
     this.fetchImpl = opts.fetchImpl ?? ((url, init) => fetch(url, init));
   }
 

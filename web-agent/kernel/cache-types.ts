@@ -75,6 +75,13 @@ export interface ChatCachePlan {
   gpt56Options?: boolean;
   /** GPT-5.6+ prompt_cache_options.mode='explicit'（关闭默认隐式断点，需显式开启并经验证） */
   gpt56Explicit?: boolean;
+  /** 显式缓存资源开关：Gemini cachedContents / Qwen / Kimi 请求内断点（默认关闭） */
+  explicitResource?: boolean;
+  explicitFamily?: 'gemini' | 'qwen' | 'kimi';
+  /** 显式资源会话作用域 key（由 provider/model/session/prefix 哈希生成，不入 trace） */
+  explicitScopeKey?: string;
+  /** 运行时 acquire 得到的远程资源 id（仅 Gemini 使用，不持久化） */
+  explicitResourceId?: string;
   promptCacheKey?: boolean;
   retention?: 'in_memory' | '24h';
   breakpoints?: number;

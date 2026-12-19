@@ -43,3 +43,10 @@
 - 新增 `kernel/plugin-process-cache-events.ts`：子进程侧微任务批量队列（`createCacheEventQueue`）与主进程侧事件校验落账（`applyCacheIpcEvents`），避免 `plugin-process.ts` / `plugin-process-host.ts` 超出复杂度基线。
 - 新增 `kernel/plugin-process-env.ts`：把最小环境变量透传（`buildProcessEnv`）从 `plugin-process.ts` 抽出，并由 `plugin-process.ts` 原路径再导出，兼容既有调用。
 - 依 ADR 0012 第 5 条显式登记：`framework-baseline.json` 的 `kernel.files` 70 → 72，`kernel.lines` 13955 → 14082；复杂度基线与 `complexity-baseline.json` 不升。
+
+## 修订（2026-12-19，显式资源主链接入与 Gemini 原生协议）
+
+- `kernel/cache-types.ts` 的 `ChatCachePlan` 新增可选字段 `explicitResource` / `explicitFamily` / `explicitScopeKey` / `explicitResourceId`（默认关闭；运行时资源 id 不持久化），用于把 Gemini cachedContents / Qwen / Kimi 显式缓存计划传入 provider 主链。
+- `kernel/model-response.ts` 的 `FinishReason` 归一化改用别名表，补齐 Gemini 的 `STOP` / `MAX_TOKENS` / `SAFETY` / `RECITATION` / `BLOCKLIST` / `PROHIBITED_CONTENT` / `SPII`；函数体复杂度由 18 降至 1。
+- 新增 `core/chat/gemini.ts`、`core/chat/gemini-stream.ts`、`core/chat/cache/explicit-runtime.ts` 与 `core/chat/request-signal.ts`；其中 `gemini-stream.ts` 依赖 `kernel/core-sdk/model`，`coreSdkImporters` 36 → 37。
+- 依 ADR 0012 第 5 条显式登记：`framework-baseline.json` 的 `kernel.lines` 14082 → 14105，`coreSdkImporters` 36 → 37；`kernel.files` 保持 72，复杂度基线文件数不升（重构后 141 个超标文件未新增）。

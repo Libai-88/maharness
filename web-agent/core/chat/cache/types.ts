@@ -90,6 +90,11 @@ export interface CacheRequestPlan {
   gpt56Options?: boolean;
   /** GPT-5.6+ 显式模式：在 prompt_cache_options 中附带 mode:'explicit' */
   gpt56Explicit?: boolean;
+  /** 显式缓存资源开关与运行时字段 */
+  explicitResource?: boolean;
+  explicitFamily?: 'gemini' | 'qwen' | 'kimi';
+  explicitScopeKey?: string;
+  explicitResourceId?: string;
   /** 是否允许发送 prompt_cache_key */
   promptCacheKey?: boolean;
   /** prompt_cache_retention 值（仅在 profile 允许且配置开启时出现） */

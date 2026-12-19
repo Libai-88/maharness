@@ -20,6 +20,8 @@ export interface CachePolicyConfig {
   maxWritePremiumUsd?: number;
   /** GPT-5.6+ 显式模式开关：默认关闭，仅在真实网关验收后显式开启 */
   gpt56Explicit?: boolean;
+  /** 显式缓存资源开关（Gemini cachedContents / Qwen / Kimi 内联）：默认关闭 */
+  explicitResources?: boolean;
 }
 
 const POLICY_MODES = new Set(['off', 'economy', 'aggressive', 'auto']);
@@ -51,6 +53,7 @@ export function readCachePolicyConfig(get: (key: string, fallback?: unknown) => 
     longTtl: raw?.longTtl === true,
     retention: raw?.retention === true,
     gpt56Explicit: raw?.gpt56Explicit === true,
+    explicitResources: raw?.explicitResources === true,
     ...(defaultTtl ? { defaultTtl } : {}),
     ...(maxWritePremiumUsd !== undefined ? { maxWritePremiumUsd } : {}),
   };
@@ -158,6 +161,39 @@ function explicitModeFor(plan: CacheRequestPlan, config: CachePolicyConfig, disa
   return Boolean(plan.gpt56Options) && config.gpt56Explicit === true && !disabledHints.includes('gpt56Explicit');
 }
 
+function explicitFamilyFor(
+  profile: CacheProfile,
+  protocol: string | undefined,
+  config: CachePolicyConfig,
+  belowMin: boolean,
+  writeAllowed: boolean,
+  disabledHints: string[],
+): 'gemini' | 'qwen' | 'kimi' | undefined {
+  if (!config.explicitResources || !profile.explicitResource || belowMin || !writeAllowed) return undefined;
+  if (disabledHints.includes('explicitResource')) return undefined;
+  const wire = (protocol ?? 'openai').toLowerCase();
+  if (profile.family === 'gemini') return wire === 'gemini' ? 'gemini' : undefined;
+  if (profile.family === 'qwen') return wire === 'openai' ? 'qwen' : undefined;
+  if (profile.family === 'kimi') return wire === 'openai' || wire === 'anthropic' ? 'kimi' : undefined;
+  return undefined;
+}
+
+function applyExplicitResource(
+  plan: CacheRequestPlan,
+  profile: CacheProfile,
+  input: BuildCachePlanInput,
+  config: CachePolicyConfig,
+  belowMin: boolean,
+  writeAllowed: boolean,
+  disabledHints: string[],
+): void {
+  const family = explicitFamilyFor(profile, input.protocol, config, belowMin, writeAllowed, disabledHints);
+  plan.explicitResource = Boolean(family);
+  if (!family) return;
+  plan.explicitFamily = family;
+  plan.explicitScopeKey = routingKeyFor(input);
+}
+
 /**
  * 生成请求缓存计划。核心门控：
  *  - 关闭/无机制 → 不发提示；
@@ -184,6 +220,7 @@ export function buildCachePlan(input: BuildCachePlanInput): { profile: CacheProf
     plan.anthropicMode = 'none';
     plan.gpt56Options = false;
     plan.gpt56Explicit = false;
+    plan.explicitResource = false;
     plan.disabledHints = ['all'];
     return { profile, plan: plan as ChatCachePlan };
   }
@@ -197,6 +234,7 @@ export function buildCachePlan(input: BuildCachePlanInput): { profile: CacheProf
   if (plan.anthropicMode !== 'none') plan.breakpoints = profile.maxBreakpoints ?? 4;
   plan.gpt56Options = gpt56Allowed(profile, config, belowMin, budget.allowed);
   plan.gpt56Explicit = explicitModeFor(plan, config, disabledHints);
+  applyExplicitResource(plan, profile, input, config, belowMin, budget.allowed, disabledHints);
   if (profile.hints.gpt56Options && !plan.gpt56Options) plan.anthropicMode = 'none';
   const retention = retentionFor(profile, config);
   if (retention) plan.retention = retention;

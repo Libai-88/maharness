@@ -6,7 +6,15 @@ import type { CacheCapabilityOverride, CacheMechanism, CacheTtl, CacheWriteByTtl
 
 const MECHANISMS: readonly CacheMechanism[] = ['automatic', 'breakpoint', 'explicit-resource', 'none'];
 const TTLS: readonly CacheTtl[] = ['5m', '30m', '1h', '12h'];
-const HINT_KEYS = new Set(['promptCacheKey', 'retention', 'gpt56Options', 'gpt56Explicit', 'anthropicTopLevel', 'anthropicExplicit']);
+const HINT_KEYS = new Set([
+  'promptCacheKey',
+  'retention',
+  'gpt56Options',
+  'gpt56Explicit',
+  'anthropicTopLevel',
+  'anthropicExplicit',
+  'explicitResource',
+]);
 const ALLOWED_KEYS = new Set([
   'cacheMechanism',
   'cacheMinPrefixTokens',

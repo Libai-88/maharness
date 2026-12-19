@@ -18,6 +18,7 @@ export function readCacheL3Config(config: ConfigGetter): {
   longTtl: boolean;
   retention: boolean;
   gpt56Explicit: boolean;
+  explicitResources: boolean;
   defaultTtl: string | null;
   maxWritePremiumUsd: number | null;
 } {
@@ -26,6 +27,7 @@ export function readCacheL3Config(config: ConfigGetter): {
     longTtl: config.get<boolean>('cache.l3.longTtl', false),
     retention: config.get<boolean>('cache.l3.retention', false),
     gpt56Explicit: config.get<boolean>('cache.l3.gpt56Explicit', false),
+    explicitResources: config.get<boolean>('cache.l3.explicitResources', false),
     defaultTtl: config.get<string | null>('cache.l3.defaultTtl', null),
     maxWritePremiumUsd: config.get<number | null>('cache.l3.maxWritePremiumUsd', null),
   };
@@ -39,6 +41,7 @@ function persistL3Policy(l3: Record<string, unknown>, persist: Persist): void {
   if (l3.longTtl !== undefined) persist('cache.l3.longTtl', Boolean(l3.longTtl));
   if (l3.retention !== undefined) persist('cache.l3.retention', Boolean(l3.retention));
   if (l3.gpt56Explicit !== undefined) persist('cache.l3.gpt56Explicit', Boolean(l3.gpt56Explicit));
+  if (l3.explicitResources !== undefined) persist('cache.l3.explicitResources', Boolean(l3.explicitResources));
 }
 
 function persistL3Ttl(l3: Record<string, unknown>, persist: Persist, bound: BoundedNumber): void {

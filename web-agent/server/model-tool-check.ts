@@ -27,6 +27,65 @@ export function applyToolCheck(source: string | undefined, inferred: boolean, st
   return inferred;
 }
 
+interface ProbeRequestInput {
+  baseUrl: string;
+  protocol: string;
+  apiKey: string;
+  model: string;
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+  prompt: string;
+}
+
+function buildProbeRequest(input: ProbeRequestInput): {
+  url: string;
+  headers: Record<string, string>;
+  body: Record<string, unknown>;
+} {
+  const { baseUrl, protocol, apiKey, model, name, description, parameters, prompt } = input;
+  const base = baseUrl.replace(/\/+$/, '');
+  const geminiModel = model.replace(/^models\//, '');
+  const messages = [{ role: 'user', content: prompt }];
+  const url =
+    protocol === 'anthropic'
+      ? `${base.replace(/\/v1$/, '')}/v1/messages`
+      : protocol === 'gemini'
+        ? `${base.replace(/\/v1beta$/i, '').replace(/\/v1$/i, '')}/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`
+        : protocol === 'ollama'
+          ? `${base.replace(/\/api$/, '')}/api/chat`
+          : base.endsWith('/chat/completions')
+            ? base
+            : `${base}/chat/completions`;
+  const body =
+    protocol === 'anthropic'
+      ? { model, max_tokens: 256, messages, tools: [{ name, description, input_schema: parameters }], tool_choice: { type: 'tool', name } }
+      : protocol === 'gemini'
+        ? {
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            tools: [{ functionDeclarations: [{ name, description, parameters }] }],
+            toolConfig: { functionCallingConfig: { mode: 'ANY', allowedFunctionNames: [name] } },
+            generationConfig: { maxOutputTokens: 256 },
+          }
+        : {
+            model,
+            stream: false,
+            messages,
+            tools: [{ type: 'function', function: { name, description, parameters } }],
+            ...(protocol === 'ollama'
+              ? { options: { num_predict: 256 } }
+              : { max_tokens: 256, tool_choice: { type: 'function', function: { name } } }),
+          };
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (protocol === 'anthropic') {
+    headers['x-api-key'] = apiKey;
+    headers['anthropic-version'] = '2023-06-01';
+  } else if (protocol === 'gemini') {
+    headers['x-goog-api-key'] = apiKey;
+  } else if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  return { url, headers, body };
+}
+
 /** A harmless native tool call confirms observed behavior, not every model capability. */
 export function buildModelToolCheck(baseUrl: string, protocol: string, apiKey: string, model: string) {
   const nonce = randomUUID();
@@ -38,46 +97,35 @@ export function buildModelToolCheck(baseUrl: string, protocol: string, apiKey: s
     additionalProperties: false,
   };
   const description = 'Return the supplied nonce without performing any operation.';
-  const messages = [{ role: 'user', content: `Call ${name} with nonce ${nonce}. Do not answer in text.` }];
-  const base = baseUrl.replace(/\/+$/, '');
-  const url =
-    protocol === 'anthropic'
-      ? `${base.replace(/\/v1$/, '')}/v1/messages`
-      : protocol === 'ollama'
-        ? `${base.replace(/\/api$/, '')}/api/chat`
-        : base.endsWith('/chat/completions')
-          ? base
-          : `${base}/chat/completions`;
-  const body =
-    protocol === 'anthropic'
-      ? { model, max_tokens: 256, messages, tools: [{ name, description, input_schema: parameters }], tool_choice: { type: 'tool', name } }
-      : {
-          model,
-          stream: false,
-          messages,
-          tools: [{ type: 'function', function: { name, description, parameters } }],
-          ...(protocol === 'ollama'
-            ? { options: { num_predict: 256 } }
-            : { max_tokens: 256, tool_choice: { type: 'function', function: { name } } }),
-        };
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (protocol === 'anthropic') {
-    headers['x-api-key'] = apiKey;
-    headers['anthropic-version'] = '2023-06-01';
-  } else if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  const prompt = `Call ${name} with nonce ${nonce}. Do not answer in text.`;
+  const { url, headers, body } = buildProbeRequest({
+    baseUrl,
+    protocol,
+    apiKey,
+    model,
+    name,
+    description,
+    parameters,
+    prompt,
+  });
   const confirm = (value: unknown): boolean => {
     if (!value || typeof value !== 'object') return false;
     const response = value as {
       content?: { type?: string; name?: string; input?: unknown }[];
       message?: { tool_calls?: { function?: { name?: string; arguments?: unknown } }[] };
       choices?: { message?: { tool_calls?: { function?: { name?: string; arguments?: unknown } }[] } }[];
+      candidates?: { content?: { parts?: { functionCall?: { name?: string; args?: unknown } }[] } }[];
     };
     const calls =
       protocol === 'anthropic'
         ? (response.content ?? []).filter((item) => item.type === 'tool_use').map((item) => ({ name: item.name, args: item.input }))
-        : (protocol === 'ollama' ? (response.message?.tool_calls ?? []) : (response.choices?.[0]?.message?.tool_calls ?? [])).map(
-            (item) => ({ name: item.function?.name, args: item.function?.arguments }),
-          );
+        : protocol === 'gemini'
+          ? (response.candidates?.[0]?.content?.parts ?? [])
+              .filter((part) => part.functionCall)
+              .map((part) => ({ name: part.functionCall?.name, args: part.functionCall?.args }))
+          : (protocol === 'ollama' ? (response.message?.tool_calls ?? []) : (response.choices?.[0]?.message?.tool_calls ?? [])).map(
+              (item) => ({ name: item.function?.name, args: item.function?.arguments }),
+            );
     return calls.some((call) => {
       try {
         const args = typeof call.args === 'string' ? JSON.parse(call.args) : call.args;

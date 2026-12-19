@@ -93,6 +93,7 @@ function ProviderBasicsFields({ form, setForm, editing, isLocal }: FormProps & {
             <SelectGroup>
               <SelectItem value="openai">OpenAI 兼容（多数网关/国产）</SelectItem>
               <SelectItem value="anthropic">Anthropic 原生</SelectItem>
+              <SelectItem value="gemini">Gemini 原生</SelectItem>
               <SelectItem value="ollama">Ollama 本地</SelectItem>
             </SelectGroup>
           </SelectContent>

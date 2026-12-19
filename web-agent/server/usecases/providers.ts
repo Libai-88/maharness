@@ -42,7 +42,7 @@ export function listProviders(deps: ProviderDeps) {
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
     toolCheck: toolCheckView(store, r, r.model),
-    protocolToolCalls: ['openai', 'anthropic', 'ollama'].includes(r.protocol),
+    protocolToolCalls: ['openai', 'anthropic', 'gemini', 'ollama'].includes(r.protocol),
     models: models.filter((m) => m.providerId === r.id).map((m) => ({ ...m, ...stableModelIdentity(r.id, m.modelId) })),
     // 健康状态（failover 链上的真实调用回报）：401/403 → authFailed，设置页红标 + 会话横幅
     health: getProviderHealth(r.id),
@@ -226,8 +226,18 @@ export async function testProvider(deps: ProviderDeps, body: Record<string, unkn
       const parsed = (await value
         .clone()
         .json()
-        .catch(() => ({}))) as { usage?: { prompt_tokens?: number; completion_tokens?: number }; model?: string };
-      return { value, input: parsed.usage?.prompt_tokens, output: parsed.usage?.completion_tokens, actualModel: parsed.model };
+        .catch(() => ({}))) as {
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+        model?: string;
+        modelVersion?: string;
+      };
+      return {
+        value,
+        input: parsed.usage?.prompt_tokens ?? parsed.usageMetadata?.promptTokenCount,
+        output: parsed.usage?.completion_tokens ?? parsed.usageMetadata?.candidatesTokenCount,
+        actualModel: parsed.model ?? parsed.modelVersion,
+      };
     });
     const latencyMs = Date.now() - started;
     if (!r.ok) {

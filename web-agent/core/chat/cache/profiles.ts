@@ -73,7 +73,7 @@ const GEMINI: CacheProfile = base({
   family: 'gemini',
   mechanism: 'automatic',
   minPrefixTokens: 1024,
-  ttlOptions: ['5m'],
+  ttlOptions: ['5m', '1h'],
   defaultTtl: '5m',
   pricing: { readMultiplier: 0.1, writeMultipliers: {}, confidence: 'profile' },
   usageDialect: 'gemini',
@@ -84,20 +84,22 @@ const QWEN: CacheProfile = base({
   family: 'qwen',
   mechanism: 'automatic',
   minPrefixTokens: 1024,
-  ttlOptions: ['5m'],
+  ttlOptions: ['5m', '1h'],
   defaultTtl: '5m',
   pricing: { readMultiplier: 0.2, writeMultipliers: {}, confidence: 'profile' },
   usageDialect: 'openai',
+  explicitResource: true,
 });
 
 const KIMI: CacheProfile = base({
   family: 'kimi',
   mechanism: 'automatic',
   minPrefixTokens: 1024,
-  ttlOptions: ['5m'],
+  ttlOptions: ['5m', '1h'],
   defaultTtl: '5m',
   pricing: { readMultiplier: 0.25, writeMultipliers: {}, confidence: 'profile' },
   usageDialect: 'openai',
+  explicitResource: true,
 });
 
 const GLM: CacheProfile = base({
@@ -205,7 +207,8 @@ export function builtinCacheProfile(input: Pick<CacheProfileInput, 'providerId' 
   const provider = (input.providerId ?? '').toLowerCase();
   const model = (input.model ?? '').toLowerCase();
   const protocol = (input.protocol ?? 'openai').toLowerCase();
-  if (protocol === 'anthropic' || /\bclaude\b|claude-/.test(model)) return claudeProfile(protocol);
+  if (protocol === 'gemini') return plainProfile(GEMINI);
+  if (protocol === 'anthropic') return /kimi|moonshot/.test(`${model} ${provider}`) ? plainProfile(KIMI) : claudeProfile(protocol);
   if (protocol === 'ollama' || /ollama|vllm|sglang|localhost/.test(provider)) return plainProfile(LOCAL);
   return matchVendorProfile(model, provider) ?? plainProfile(GENERIC);
 }

@@ -27,11 +27,11 @@
 | 4 | `plugin-process-host.ts` 的 CachePort 统计/记录方法是空桩 | 复用 `kernel/cache-ledger.ts` 的 `createCacheCounter` / `recordCacheHit` / `snapshotL3Providers`，本地 L2 统计口径与主进程一致 |
 | 5 | 内核变更后复杂度/框架基线需核对 | 缓存增量逻辑拆入 `core/chat/cache/`、`server/run/usage-delta.ts`；复杂度基线仍 141；`framework-baseline.json` 的 `kernel.lines` 13906 → 13955 已在 ADR 0014 修订中显式登记 |
 
-**尚未落地的能力缺口（不是回归，按阶段推进）**
+**剩余边界（不是回归，按真实验收推进）**
 
-- **P1**：GPT-5.6+ `prompt_cache_options: { mode: 'explicit' }` 关闭默认隐式断点的真实供应商/网关验证；模型画像覆盖字段与自定义 `usagePaths` 的数据库持久化 + 设置页编辑 UI；真实供应商 live smoke 进入可重复验收。
-- **P2**：Gemini / Qwen / Kimi 原生 `cachedContents` 显式资源生命周期（需要独立原生协议适配层与资源缓存管理器）；跨进程共享 L3 统计（如子进程插件需要把统计回传主进程）；按历史账本自动调参（TTL/复用预测）；统计页运行级净节省下钻与低反馈覆盖率告警。
-- **文档边界**：当前 OpenAI 兼容协议只有 `openai` / `anthropic` 两套请求构造；Gemini 等的“显式资源”不能在 OpenAI 兼容层伪造，必须先补原生协议能力。
+- **P1 真实验收**：GPT-5.6+ `prompt_cache_options: { mode: 'explicit' }` 关闭默认隐式断点的真实供应商/网关验证；真实 Key live smoke 需在持有密钥环境按 P1-3 清单执行。
+- **P2 真实验收**：Gemini `cachedContents` / Qwen / Kimi 显式资源主链、协议、降级与设置页开关已在第七轮补齐并通过 mock/单测闭环（`cache.l3.explicitResources` 默认关闭）；真实供应商渠道到位后按 P1-3 清单实测再决定是否默认开启。
+- **协议边界**：当前已有 `openai` / `anthropic` / `gemini` 三套协议；Gemini 原生协议已接入 provider 主链（含流式 SSE、工具调用、usage 与 finishReason 归一），显式 `cachedContents` 仅走原生协议，不在 OpenAI 兼容层伪造。
 
 ---
 
@@ -83,9 +83,9 @@
 | OpenAI GPT-5.6+ | 自动 + 可选 explicit | `prompt_cache_key`、`prompt_cache_retention`、`prompt_cache_options.ttl`（30m/12h 受策略门控） | OpenAI details + 写入字段 | read 0.1× / 0.25× 依画像；长 TTL 写入溢价门控 | 已接入 TTL 选项；`mode:'explicit'` 关闭默认隐式断点**待真实验证** |
 | OpenAI GPT-4o/4.1/5 等 | 自动 | `prompt_cache_key` / retention（按画像能力） | `prompt_tokens_details` / `input_tokens_details` / `prompt_cache_details` 多路径遍历 | read 0.5× / 0.25× 依画像 | 已接入 |
 | DeepSeek | 自动（硬盘前缀缓存） | 无专有头；稳定前缀 | `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens` | read 0.1× | 已接入 |
-| Gemini | 自动 + 显式 `cachedContents` 资源 | 自动走稳定前缀；显式资源适配器在 core（未接主链） | `cachedContentTokenCount` / usage metadata 归一 | read 0.1×；显式存储费另计 | 自动与 usage 已接入；显式资源生命周期管理器/协议已实现并单测（默认仍走自动缓存） |
-| Qwen / DashScope | 自动 + 显式 | 同上（core 提供 `cache_control` + `prompt_cache_options` 内联适配，未接主链） | OpenAI 风格 + 自定义路径 | 按画像倍率 | 自动与 usage 已接入；显式资源适配器已落地并单测（默认仍走自动缓存） |
-| Kimi / Moonshot | 自动 + 显式（Messages） | 同上（core 提供 Chat Completions 隐式 TTL 与 Anthropic 顶层 `cache_control` 适配，未接主链） | `prompt_tokens_details.cached_tokens` / `cache_write_tokens` | 按画像倍率 | 自动与 usage 已接入；显式资源适配器已落地并单测（默认仍走自动缓存） |
+| Gemini | 自动 + 显式 `cachedContents` 资源 | 原生 `gemini` 协议（`systemInstruction` / `contents` / `tools`、SSE 流式）；稳定前缀走自动，显式资源由 `ExplicitCacheRuntime` 创建/复用/续期/DELETE | `cachedContentTokenCount` / `usageMetadata` 归一 | read 0.1×；显式存储费另计 | 自动与原生协议已接入；显式资源已接 provider 主链，由 `cache.l3.explicitResources` 控制（默认关闭） |
+| Qwen / DashScope | 自动 + 显式 | OpenAI 兼容；显式由 `ExplicitCacheRuntime` 注入 system `cache_control` 与顶层 `prompt_cache_options`（仅协议 openai） | OpenAI 风格 + 自定义路径 | 按画像倍率 | 自动与 usage 已接入；显式资源已接 provider 主链，默认关闭 |
+| Kimi / Moonshot | 自动 + 显式（Messages） | OpenAI 兼容注入 `prompt_cache_options`（implicit TTL）；Anthropic 协议注入顶层 `cache_control`（Kimi 支持 openai / anthropic） | `prompt_tokens_details.cached_tokens` / `cache_write_tokens` | 按画像倍率 | 自动与 usage 已接入；显式资源已接 provider 主链，默认关闭 |
 | GLM / 智谱 | 自动 | OpenAI 兼容稳定前缀 | `prompt_tokens_details.cached_tokens` 等 | 按画像倍率 | 已接入 |
 | Grok / xAI | 自动 + 会话亲和 | `prompt_cache_key`（cloneHints） | OpenAI 兼容 | 按画像倍率 | 已接入 |
 | Mistral | 自动 | `prompt_cache_key`（cloneHints） | `cached_tokens` | 按画像倍率 | 已接入 |
@@ -247,7 +247,16 @@
 - 定向：`core/chat/tests/cache-explicit.spec.ts` 11 passed；`cache-autotune.spec.ts` + `cache-optimization.spec.ts` 30 passed；`kernel/tests/process-plugin.spec.ts` 「子进程 L3」1 passed；`server/tests/stats-cache-insights.spec.ts` 4 passed。
 - 前端：`npm run ui:typecheck` 通过；`npm --prefix ui test` **35 文件 / 161 例**；`npm run ui:build` 成功；`e2e/stats-redesign.spec.ts` **7 passed**（含洞察卡/按运行下钻/负净省断言与 390px axe）；全量 Playwright E2E **278 passed（8.4m）**。
 - 本轮踩坑与修正：`cache-explicit.spec.ts` 联合类型收窄（`third.ok ? third.reused : undefined`）修 typecheck；`autotune.ts` 改从 `kernel/plugin-api` 引 `ProviderCacheStats` 过依赖边界；内核拆分 `plugin-process-cache-events.ts`/`plugin-process-env.ts` 并抽 `registerToolSafely`、UI 抽 `RunBillingCache.tsx` 与标签映射压回复杂度基线；统计页按运行表改为 `table-layout: fixed` + 窄屏隐藏反馈/写入列，消除 `scrollable-region-focusable` axe 违规并去除横向滚动；`stats-redesign.spec.ts` 的 `richStats` mock 补 `insights`/`byRun` 并修正 E2E 启动使用已构建 `ui/dist` 需先 `npm run ui:build`。
-- 已知待办：Gemini/Qwen/Kimi 显式资源适配器仍为 core 协议层与生命周期管理器，尚未接 `provider.ts` 请求主链（默认仍走自动缓存）；真实供应商 live smoke 继续按 P1-3 清单在持有密钥环境发布前手动执行。
+- 已知待办（第五轮当时）：Gemini/Qwen/Kimi 显式资源尚未接主链；第七轮已补齐主链接入与 Gemini 原生协议（`cache.l3.explicitResources` 默认关闭），真实供应商 live smoke 仍按 P1-3 清单在持有密钥环境发布前手动执行。
+
+第七轮验收命令与结果（2026-12-19，显式资源理论闭环）：
+
+- 实现范围：`ChatCachePlan` / `CachePolicyConfig.explicitResources` 贯通；新增 `core/chat/gemini.ts` 与 `gemini-stream.ts` 原生协议与流式主链；`core/chat/cache/explicit-runtime.ts` 接入 `provider.ts`（Gemini cachedContents 远程 create/reuse/续期/DELETE；Qwen/Kimi 请求体注入；400 剥离显式资源并释放远程资源/回落自动缓存）；设置页 L3 增加「显式资源」开关（默认 false），模型画像与预览支持 `explicitResource`；`server/usecases/provider-support.ts` 与 `providers.ts` 支持 `gemini` 协议、模型列表与工具调用探测。
+- 测试：新增 `core/chat/tests/gemini.spec.ts` 8 例（协议纯函数、运行时 acquire/复用/释放/失败回落、Qwen/Kimi 注入、策略门控、Gemini SSE 主链、400 降级释放、Qwen/Kimi 主链）；`server/tests/model-tool-check.spec.ts` 循环覆盖 `gemini` 7 passed。定向合计 108 passed（gemini / cache-explicit / anthropic / cache-optimization / model-tool-check / provider-diagnostics / provider-usecases / cache-admin）。
+- `npm run check:quality`：EXIT=0（lint / typecheck / boundaries / complexity / framework / contracts / coverage；复杂度基线保持 141，框架基线按 ADR 0014 修订为 kernel 72 文件 / 14105 行、`coreSdkImporters` 36→37）。
+- 后端全量 `npm test`：**1894 例，1892 passed / 2 skipped / 0 failed**（267 suites）。
+- 前端：`npm run ui:typecheck` 通过；`npm --prefix ui test` **35 文件 / 161 例**；`npm run ui:build` 成功。
+- 真实渠道待验收（不伪称已验证）：Gemini `cachedContents` 真实创建/续期/删除与 `cachedContentTokenCount`、Qwen `prompt_cache_options.mode='explicit'`、Kimi Chat Completions/Anthropic 顶层 `cache_control`、GPT-5.6+ explicit 真实网关接受度，以及官方真实 Key 的完整 live smoke。默认关闭显式资源开关，真实渠道到位后开启复验。
 
 第六轮验收：Magpie `never-stuck` 免费路由组真实环境初验（2026-12-19）：
 
@@ -258,7 +267,7 @@
   - 命中通过（6 家 / 7 个模型）：`workbuddy/hy4flash-free`（经由组入口，1920/1942）、`workbuddy-ai/deepseek-v4.1-flash`（1792/2040）、`opencode-zen-free/hy4-flash-free`（2304/2377）、`opencode-zen-free/deepseek-v4.1-flash-free`（2560/2625）、`catpaw/longcat-2.5`（19584→21632 / 21693，首次已有共享缓存）、`raccoon/sn-sensenova-6-8-flash-lite`（1792/2039）、`loomy/spark-x2.6`（1728/2257，两次均已有命中）。
   - 未命中（1 家 / 3 个模型）：`kiro/deepseek-3.2`、`kiro/qwen3-coder-next`、`kiro/glm-5` 均返回 200 且 usage `reported`，但两次输入 3235 / 读 0 / 写 0。判定为供应商线路当前未提供/未透传前缀缓存命中，不是请求体或 usage 解析报错；这些模型不应计入“有缓存收益”验收面。
   - 上游拒绝（1 家 / 2 个模型）：`cline/google/gemma-4-31b-it:free`、`cline/openrouter/free` 均 HTTP 404 `model not supported`，属于免费线路不可用，待上游恢复后复验。
-- **结论与边界**：Maharness 的 OpenAI / Anthropic 请求构造、稳定前缀、usage 归一化与 `cache-live-smoke` 判定链路在 Magpie `never-stuck` 真实免费模型上初验通过（6 家供应商真实命中，组入口双协议通过，400 降级链未触发）；Kiro 抽样的 3 个模型和 Cline 的 2 个模型暴露了“组内并非所有免费线路都支持缓存或可用”，与 Maharness 缓存模块本身区分记录。**未覆盖**：Gemini/Qwen/Kimi 显式资源 `cachedContents` 接主链（P2-1 后续批次）、GPT-5.6+ `prompt_cache_options.mode='explicit'` 真实网关接受度（`never-stuck` 组内无 GPT-5.6+ 模型）。证据存档：`D:\Temp\cache-never-stuck-acceptance-2026-12-19\summary.json` 与同目录原始日志。
+- **结论与边界**：Maharness 的 OpenAI / Anthropic 请求构造、稳定前缀、usage 归一化与 `cache-live-smoke` 判定链路在 Magpie `never-stuck` 真实免费模型上初验通过（6 家供应商真实命中，组入口双协议通过，400 降级链未触发）；Kiro 抽样的 3 个模型和 Cline 的 2 个模型暴露了“组内并非所有免费线路都支持缓存或可用”，与 Maharness 缓存模块本身区分记录。**未覆盖**（截至第六轮）：Gemini/Qwen/Kimi 显式资源 `cachedContents` 真实渠道实测（第七轮已完成代码/协议/测试闭环，默认关闭）、GPT-5.6+ `prompt_cache_options.mode='explicit'` 真实网关接受度（`never-stuck` 组内无 GPT-5.6+ 模型）。证据存档：`D:\Temp\cache-never-stuck-acceptance-2026-12-19\summary.json` 与同目录原始日志。
 
 新增能力的验收门槛（后续开发遵守）：
 
@@ -293,7 +302,7 @@
 
 #### P2 实施台账（2026-12-19 第五轮，按上表顺序落地）
 
-- [x] **P2-1 显式缓存资源生命周期（core 接口/协议适配层 + 管理器）**：新增 `core/chat/cache/explicit-types.ts`、`explicit-manager.ts`（按 family/provider/model/sessionKey/prefixHash 复用、临近过期续期、删除/清会话/sweep、`maxResources` 淘汰、失败 `fallback:'automatic'`、存储计费 `storageTokenMs`/`storageCostUsd`）、`gemini-cached-content.ts`（REST `cachedContents` create/patch ttl/delete 真实传输与 body 构造）与 `inline-explicit-cache.ts`（Qwen `cache_control` + 顶层 `prompt_cache_options`、Kimi Chat Completions 隐式 TTL、Kimi Anthropic 顶层 `cache_control`，本地租约 `remote:false`）。`core/chat/tests/cache-explicit.spec.ts` 11 例通过。**边界**：尚未接入 `provider.ts` 请求主链，默认仍走自动缓存；主链接入与设置页开关留在后续批次，避免在未完成真实供应商显式验证前改变默认行为。
+- [x] **P2-1 显式缓存资源生命周期（core 接口/协议适配层 + 管理器 + 主链接入）**：新增 `core/chat/cache/explicit-types.ts`、`explicit-manager.ts`（按 family/provider/model/sessionKey/prefixHash 复用、临近过期续期、删除/清会话/sweep、`maxResources` 淘汰、失败 `fallback:'automatic'`、存储计费 `storageTokenMs`/`storageCostUsd`）、`gemini-cached-content.ts`（REST `cachedContents` create/patch ttl/delete 真实传输与 body 构造）与 `inline-explicit-cache.ts`（Qwen `cache_control` + 顶层 `prompt_cache_options`、Kimi Chat Completions 隐式 TTL、Kimi Anthropic 顶层 `cache_control`，本地租约 `remote:false`）。第七轮补齐：`ChatCachePlan` 显式字段与 `cache.l3.explicitResources`（默认 false）策略门控；`provider.ts` 主链接入 `ExplicitCacheRuntime`（acquire/释放/400 降级剥离并回落自动缓存）；Gemini 原生协议与流式主链；设置页 L3「显式资源」开关与模型画像 `explicitResource` 字段；`core/chat/tests/gemini.spec.ts` 8 例与 `cache-explicit.spec.ts` 11 例通过。**边界**：默认关闭，真实供应商 live smoke 待持有渠道后按 P1-3 清单验收。
 - [x] **P2-2 跨进程 L3 统计回传**：`kernel/plugin-process-protocol.ts` 新增 `CacheIpcEvent`（`usage`/`prefix`/`saved`）与 `HostToParent` 的 `cache-event`；`kernel/plugin-process-host.ts` 改用 `kernel/plugin-process-cache-events.ts` 的 `createCacheEventQueue(send)`，同一微任务批次事件合并一次回传；`kernel/plugin-process.ts` 的 `onMessage` 收到后调用 `applyCacheIpcEvents` 校验并写入主账本；同时把最小环境变量透传抽至 `kernel/plugin-process-env.ts` 并从原文件再导出，`register` 分支抽出 `registerToolSafely` 压复杂度。`kernel/tests/process-plugin.spec.ts` 新增「子进程 L3 缓存账本增量经 IPC 回传主进程聚合」通过；ADR 0014 修订登记 kernel 72 文件 / 14082 行。
 - [x] **P2-3 L3 账本自动调参与复用预测**：新增 `core/chat/cache/autotune.ts`（`AUTOTUNE_MIN_SAMPLES=5`、`predictReuseFromHistory`、`autoTuneSuggestion`）；`pricing.ts` 新增 `idleThresholdMs(ttl)`；`policy.ts` 的 `pickTtl` 在 `auto` + 显式 `longTtl` + L3 预测下才升级长 TTL，默认 auto 保持短 TTL；`agent-model-attempt.ts` 从 `kernel.cache.stats().byProvider` 取同 provider/model 历史传入 `buildCachePlan`。`core/chat/tests/cache-autotune.spec.ts` 与 `cache-optimization.spec.ts` 合计 30 例通过。
 - [x] **P2-4 缓存运营视图增强**：`server/routes/stats-cache.ts` 扩展 `cacheL3View(cache, runs, llmSteps)`：`byRun`（近 10 条有缓存聚合运行，按净节省降序，含反馈/命中/写入/溢价/毛省/净省）与 `insights`（反馈覆盖率 none/ok/watch/alert 阈值、命中率骤降近 5 步 vs 前 5 步 ≥15pt 判定及 `changeReason` 归因）。`server/routes/stats.ts` 传入 `store.runs.list(tenantId)` 与 `kernel.trace.query(undefined,{type:'llm_call'})`。UI：`cache-types.ts` 增类型；`CacheInsights.tsx` 洞察卡、`CacheRunLedger.tsx` 按运行下钻表、`CacheRecoveryPanel` 挂载；运行检修台新增 `RunCacheLedger.tsx`（缓存账本）与 `RunBillingCache.tsx`（计费提示 + 缓存账本），`RunDiagnostics.tsx` 以一行挂载并抽出标签避免行长超基线。单测：`server/tests/stats-cache-insights.spec.ts` 4 例 + `ui/src/tests/cache-insights.spec.tsx` 4 例；`stats-redesign.spec.ts` mock 扩展 `insights`/`byRun` 并断言洞察卡与按运行净节省（含负净省警示）。
@@ -340,3 +349,4 @@
 - **第四轮（2026-12-19，P1 实施）**：落地 P1-1 explicit 模式与逐层降级、P1-2 模型缓存画像/usagePaths 持久化与设置页高级编辑器、P1-3 环境变量门控 live smoke、P1-4 降级记忆观测与清除；新增 `core/chat/cache/diagnostics.ts`、`server/usecases/model-cache-profile.ts`、`server/routes/cache-admin.ts`、`server/tests/cache-admin.spec.ts`、`scripts/cache-live-smoke.ts` 与设置页 `CacheProfileEditor.tsx` / `CacheHintsPanel.tsx`。质量门禁与全量回归结果见本节「第四轮验收」。
 - **第五轮（2026-12-19，P2 实施）**：落地 P2-1 explicit 资源管理器/Gemini/Qwen/Kimi 适配器、P2-2 子进程 L3 IPC 回传与内核边界拆分、P2-3 autotune 复用预测接入策略、P2-4 统计页洞察卡/按运行下钻与运行检修台缓存账本；新增 `core/chat/cache/{explicit-types,explicit-manager,gemini-cached-content,inline-explicit-cache,autotune}.ts`、`kernel/plugin-process-cache-events.ts`、`kernel/plugin-process-env.ts`、`server/tests/stats-cache-insights.spec.ts`、`ui/src/components/stats/{CacheInsights,CacheRunLedger}.tsx`、`ui/src/components/{RunCacheLedger,RunBillingCache}.tsx`、`ui/src/tests/cache-insights.spec.tsx`。质量门禁与全量回归结果见本节「第五轮验收」。
 - **第六轮（2026-12-19，Magpie 免费路由组初验）**：用本机 Magpie `group/never-stuck` 路由组 + 同组成员抽样跑真实 `cache-live-smoke`；OpenAI/Anthropic 两条协议入口均通过（第二次命中 1920 token），6 家供应商 / 7 个模型真实命中，Kiro 3 模型无命中、Cline 2 模型 404 记上游限制；未改 Magpie 配置。详见本节「第六轮验收」及 `D:\Temp\cache-never-stuck-acceptance-2026-12-19\`。
+- **第七轮（2026-12-19，显式资源理论闭环）**：`ExplicitCacheRuntime` 接入 `provider.ts` 主链，`cache.l3.explicitResources`（默认关）贯通策略与设置页；新增 Gemini 原生协议 `core/chat/gemini.ts`、`gemini-stream.ts` 与 `provider-support.ts` Gemini 探测/模型列表；新增 `core/chat/tests/gemini.spec.ts` 8 例并扩 `model-tool-check.spec.ts` 覆盖 gemini；ADR 0014 登记 kernel 72 文件 / 14105 行、`coreSdkImporters` 37。详见本节「第七轮验收」。

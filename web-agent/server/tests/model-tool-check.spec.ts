@@ -3,21 +3,24 @@ import assert from 'node:assert/strict';
 import { applyToolCheck, buildModelToolCheck, modelCheckFingerprint } from '../model-tool-check';
 import { Store } from '../db';
 
-for (const protocol of ['openai', 'anthropic', 'ollama']) {
+for (const protocol of ['openai', 'anthropic', 'gemini', 'ollama']) {
   test(`${protocol}: capability confirmation requires a native call with matching arguments`, () => {
     const probe = buildModelToolCheck('https://model.example/v1', protocol, 'test-key', 'test-model');
     const request = JSON.parse(probe.init.body);
-    const nonce = request.messages[0].content.match(/nonce ([\da-f-]+)/)[1];
+    const prompt = request.messages?.[0]?.content ?? request.contents?.[0]?.parts?.[0]?.text;
+    const nonce = prompt.match(/nonce ([\da-f-]+)/)[1];
     const native =
       protocol === 'anthropic'
         ? { content: [{ type: 'tool_use', name: 'confirm_tool_support', input: { nonce } }] }
-        : protocol === 'ollama'
-          ? { message: { tool_calls: [{ function: { name: 'confirm_tool_support', arguments: { nonce } } }] } }
-          : {
-              choices: [
-                { message: { tool_calls: [{ function: { name: 'confirm_tool_support', arguments: JSON.stringify({ nonce }) } }] } },
-              ],
-            };
+        : protocol === 'gemini'
+          ? { candidates: [{ content: { parts: [{ functionCall: { name: 'confirm_tool_support', args: { nonce } } }] } }] }
+          : protocol === 'ollama'
+            ? { message: { tool_calls: [{ function: { name: 'confirm_tool_support', arguments: { nonce } } }] } }
+            : {
+                choices: [
+                  { message: { tool_calls: [{ function: { name: 'confirm_tool_support', arguments: JSON.stringify({ nonce }) } }] } },
+                ],
+              };
     assert.equal(probe.confirm(native), true);
     assert.equal(probe.confirm({ choices: [{ message: { content: `confirm_tool_support(${nonce})` } }] }), false);
     assert.equal(probe.confirm(JSON.parse(JSON.stringify(native).replaceAll(nonce, 'wrong'))), false);

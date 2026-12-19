@@ -147,7 +147,7 @@ export function clearDisabledHints(providerId?: string, model?: string): void {
 }
 
 function cacheErrorRelevant(errorText: string): boolean {
-  return /prompt_cache|cache_control|cache_creation|cache_read|cache_write|cache_retention|cache_options|unknown field|unrecognized request argument|extra inputs are not permitted/i.test(
+  return /prompt_cache|cache_control|cache_creation|cache_read|cache_write|cache_retention|cache_options|cached_content|cachedcontent|cachedcontents|unknown field|unknown name|unrecognized request argument|extra inputs are not permitted/i.test(
     errorText,
   );
 }
@@ -155,7 +155,18 @@ function cacheErrorRelevant(errorText: string): boolean {
 const PROMPT_CACHE_KEY_RE = /prompt_cache_key/i;
 const PROMPT_CACHE_RETENTION_RE = /prompt_cache_retention|retention/i;
 const PROMPT_CACHE_OPTIONS_RE = /prompt_cache_options|prompt_cache_ttl|prompt_cache_breakpoint/i;
-const NAMED_CACHE_FIELD_RE = /prompt_cache_(?:key|retention|options|ttl|breakpoint)/i;
+const NAMED_CACHE_FIELD_RE =
+  /prompt_cache_(?:key|retention|options|ttl|breakpoint)|cache_control|cached_content|cachedcontent|cachedcontents/i;
+
+function stripExplicitResource(next: ChatCachePlan, hidden: string[], errorText: string, generic: boolean): boolean {
+  if (!next.explicitResource) return false;
+  const explicitRejected = /prompt_cache_options|cache_control|cached_content|cachedcontent|cachedcontents|explicit/i.test(errorText);
+  if (!explicitRejected && !generic) return false;
+  next.explicitResource = false;
+  delete next.explicitResourceId;
+  hidden.push('explicitResource');
+  return true;
+}
 
 function stripPromptKey(next: ChatCachePlan, hidden: string[], errorText: string, generic: boolean): boolean {
   if (!next.promptCacheKey || !(PROMPT_CACHE_KEY_RE.test(errorText) || generic)) return false;
@@ -201,7 +212,7 @@ export function degradeOpenAIHints(plan: ChatCachePlan | undefined, errorText: s
   const next: ChatCachePlan = { ...plan, disabledHints: hidden };
   // 只有泛泛提到 prompt_cache 且未点名具体字段时才全部剥离；点名具体字段时只剥被拒的那一项。
   const generic = /prompt_cache/i.test(errorText) && !NAMED_CACHE_FIELD_RE.test(errorText);
-  const steps = [stripPromptKey, stripRetention, stripGpt56Explicit, stripGpt56Options];
+  const steps = [stripExplicitResource, stripPromptKey, stripRetention, stripGpt56Explicit, stripGpt56Options];
   let changed = false;
   for (const step of steps) {
     if (!step(next, hidden, errorText, generic)) continue;
@@ -213,8 +224,20 @@ export function degradeOpenAIHints(plan: ChatCachePlan | undefined, errorText: s
 }
 
 /** Anthropic 原生路径：顶层 cache_control 被拒 → 显式断点回退 → 再被拒则关闭缓存提示。 */
+/** 显式资源请求被网关 400 拒绝：关闭显式提示并交由自动缓存重试；其余错误不误伤。 */
+function stripExplicitOnAnthropic(plan: ChatCachePlan, errorText: string): ChatCachePlan | null {
+  if (!plan.explicitResource) return null;
+  if (!/cache_control|caching|prompt_cache|cache/i.test(errorText)) return null;
+  return {
+    ...plan,
+    explicitResource: false,
+    explicitResourceId: undefined,
+    disabledHints: [...(plan.disabledHints ?? []), 'explicitResource'],
+  };
+}
+
 export function degradeAnthropicHints(plan: ChatCachePlan | undefined, errorText: string): ChatCachePlan | null {
-  if (!plan || plan.anthropicMode === 'none') return null;
+  if (!plan) return null;
   if (
     !/cache_control|cache_creation|cache_read|cache_write|caching|extra inputs are not permitted|unrecognized request argument|unknown field/i.test(
       errorText,
@@ -222,6 +245,9 @@ export function degradeAnthropicHints(plan: ChatCachePlan | undefined, errorText
   ) {
     return null;
   }
+  const explicit = stripExplicitOnAnthropic(plan, errorText);
+  if (explicit) return explicit;
+  if (plan.anthropicMode === 'none') return null;
   if (plan.anthropicMode === 'top-level') {
     return {
       ...plan,
@@ -237,6 +263,20 @@ export function degradeAnthropicHints(plan: ChatCachePlan | undefined, errorText
     };
   }
   return null;
+}
+
+/** Gemini 原生路径：cachedContent/缓存参数被 400 拒绝后关闭显式资源，回落自动缓存。 */
+export function degradeGeminiHints(plan: ChatCachePlan | undefined, errorText: string): ChatCachePlan | null {
+  if (!plan || plan.disabledHints?.includes('all') || !plan.explicitResource) return null;
+  if (!/cached_content|cachedcontent|cachedcontents|unknown name|unknown field|invalid argument|invalid_argument|cache/i.test(errorText)) {
+    return null;
+  }
+  return {
+    ...plan,
+    explicitResource: false,
+    explicitResourceId: undefined,
+    disabledHints: [...(plan.disabledHints ?? []), 'explicitResource'],
+  };
 }
 
 export function applyHintDisables(plan: ChatCachePlan, providerId: string, model: string): ChatCachePlan {
@@ -255,6 +295,10 @@ export function applyHintDisables(plan: ChatCachePlan, providerId: string, model
       next.anthropicMode = 'none';
     }
     if (hint === 'gpt56Explicit') next.gpt56Explicit = false;
+    if (hint === 'explicitResource') {
+      next.explicitResource = false;
+      delete next.explicitResourceId;
+    }
     if (hint === 'anthropicTopLevel' && next.anthropicMode === 'top-level') next.anthropicMode = 'explicit';
     if (hint === 'anthropicExplicit' && next.anthropicMode !== 'none') next.anthropicMode = 'none';
   }

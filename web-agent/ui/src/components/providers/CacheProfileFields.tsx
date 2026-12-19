@@ -185,6 +185,7 @@ export function PreviewBlock({ preview }: { preview: CacheProfilePreviewInfo }) 
   const planText = [
     plan.promptCacheKey ? 'key' : '',
     plan.gpt56Options ? `gpt56(${plan.gpt56Explicit ? 'explicit' : 'implicit'})` : '',
+    plan.explicitResource ? `explicit:${String(plan.explicitFamily ?? 'resource')}` : '',
     typeof plan.anthropicMode === 'string' && plan.anthropicMode !== 'none' ? `anthropic:${plan.anthropicMode}` : '',
     plan.ttl ? `ttl:${String(plan.ttl)}` : '',
   ]

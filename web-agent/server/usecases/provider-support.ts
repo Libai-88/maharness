@@ -12,8 +12,15 @@ import { ConcurrentStoreWriteError } from '../db';
 import { fetchWithPublicRedirects } from '../http/security';
 
 /** 支持的协议族（本地/内网地址需 AGENT_ALLOW_PRIVATE_URLS=1） */
-export type ProviderProtocol = 'openai' | 'anthropic' | 'ollama';
-export const PROTOCOLS: ProviderProtocol[] = ['openai', 'anthropic', 'ollama'];
+export type ProviderProtocol = 'openai' | 'anthropic' | 'gemini' | 'ollama';
+export const PROTOCOLS: ProviderProtocol[] = ['openai', 'anthropic', 'gemini', 'ollama'];
+
+function geminiRoot(base: string): string {
+  return base
+    .replace(/\/+$/, '')
+    .replace(/\/v1beta$/i, '')
+    .replace(/\/v1$/i, '');
+}
 
 export function isConcurrentStoreWrite(error: unknown): error is ConcurrentStoreWriteError {
   return error instanceof ConcurrentStoreWriteError;
@@ -129,6 +136,21 @@ export function buildPing(base: string, protocol: string, key: string, model: st
       },
     ];
   }
+  if (protocol === 'gemini') {
+    const modelId = model.replace(/^models\//, '');
+    return [
+      `${geminiRoot(base)}/v1beta/models/${encodeURIComponent(modelId)}:generateContent`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: 'ping' }] }],
+          generationConfig: { maxOutputTokens: 1 },
+        }),
+        signal: AbortSignal.timeout(15000),
+      },
+    ];
+  }
   if (protocol === 'ollama') {
     return [
       `${base}/api/chat`,
@@ -189,6 +211,16 @@ export async function fetchProviderModels(base: string, protocol: ProviderProtoc
     return asArray(j)
       .map(pick)
       .filter((m): m is PulledModel => !!m);
+  }
+  if (protocol === 'gemini') {
+    const j = await doFetch(`${geminiRoot(base)}/v1beta/models?pageSize=1000`, {
+      'x-goog-api-key': key,
+      Accept: 'application/json',
+    });
+    return asArray(j)
+      .map(pick)
+      .filter((m): m is PulledModel => !!m)
+      .map((m) => ({ ...m, id: m.id.replace(/^models\//, '') }));
   }
   if (protocol === 'ollama') {
     const j = await doFetch(`${base}/api/tags`, { Accept: 'application/json' });

@@ -90,6 +90,7 @@ export interface RuntimeCacheConfig {
     longTtl: boolean;
     retention: boolean;
     gpt56Explicit?: boolean;
+    explicitResources?: boolean;
     defaultTtl: string | null;
     maxWritePremiumUsd: number | null;
   };

@@ -18,10 +18,14 @@ import {
   reduceEvent as reduceAnthropicEvent,
   usageChunks,
 } from './anthropic';
+import { geminiStream } from './gemini-stream';
+import { ExplicitCacheRuntime, applyExplicitAnthropicBody, applyExplicitOpenAIBody } from './cache/explicit-runtime';
 import { normalizeLegacyUsage, normalizeUsageDetailed, usageChunkFields } from './cache/usage';
 import { degradeAnthropicHints, degradeOpenAIHints } from './cache/request-hints';
 import { postWithCacheRetry } from './cache/provider-request';
+import { providerRequestSignal } from './request-signal';
 import type {
+  ChatCachePlan,
   ChatOptions,
   LLMChunk,
   LLMMessage,
@@ -61,9 +65,26 @@ export interface ProviderConfig {
 
 const PROVIDER_REQUEST_TIMEOUT_MS = 120_000;
 
-function providerRequestSignal(signal: AbortSignal | undefined, timeoutMs: number): AbortSignal {
-  const timeout = AbortSignal.timeout(timeoutMs);
-  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+interface ChatRunContext {
+  cfg: ProviderConfig;
+  baseUrl: string;
+  protocol: string;
+  timeoutMs: number;
+  capFor: (model: string) => ModelCapability | undefined;
+  explicitRuntime: ExplicitCacheRuntime;
+}
+
+function releaseIfExplicitDropped(
+  runtime: ExplicitCacheRuntime,
+  before: ChatCachePlan | undefined,
+  after: ChatCachePlan | null,
+): ChatCachePlan | null {
+  if (after && before?.explicitResource && !after.explicitResource) {
+    void runtime.releasePlan(before).catch(() => {
+      /* 释放租约失败不阻塞 400 降级重试 */
+    });
+  }
+  return after;
 }
 
 /** 协议级能力声明使用保守值；模型级能力仍由 capabilityFor 覆盖。 */
@@ -164,167 +185,186 @@ export function createProvider(cfg: ProviderConfig): ProviderDef {
     warnOncePriceGuess(`${cfg.id}/${cfg.model}`, resolvedPrices);
   }
   const baseUrl = cfg.baseUrl.replace(/\/+$/, '');
+  const protocol = cfg.protocol ?? 'openai';
+  const timeoutMs = cfg.requestTimeoutMs ?? PROVIDER_REQUEST_TIMEOUT_MS;
+  const explicitRuntime = new ExplicitCacheRuntime({
+    providerId: cfg.id,
+    protocol,
+    apiKey: cfg.apiKey,
+    baseUrl: cfg.baseUrl,
+  });
   return {
     id: cfg.id,
     label: cfg.id.toUpperCase(),
     defaultModel: cfg.model,
-    protocol: cfg.protocol ?? 'openai',
-    capabilities: adapterCapabilities(cfg.protocol),
+    protocol,
+    capabilities: adapterCapabilities(protocol),
     models: cfg.models,
     prices: resolvedPrices,
     priceSource: priceGuessed ? 'unknown' : cfg.inputPrice !== undefined && cfg.outputPrice !== undefined ? 'configured' : 'catalog',
     outputLimitGuaranteed: true,
     // 两条内置协议适配器都把 toolChoice:'none' 转为协议的 tool_choice 字段（保留 tools 目录以稳住前缀）。
     toolChoiceNone: true,
-    async *chat(messages: LLMMessage[], opts: ChatOptions): AsyncIterable<LLMChunk> {
-      const requestSignal = providerRequestSignal(opts.signal, cfg.requestTimeoutMs ?? PROVIDER_REQUEST_TIMEOUT_MS);
+    chat: (messages, opts) => chatStream({ cfg, baseUrl, protocol, timeoutMs, capFor, explicitRuntime }, messages, opts),
+  };
+}
+
+/** Provider 流式调用主链：显式缓存 prepare → 协议分发（Gemini/Anthropic 原生 + OpenAI 兼容）→ usage/done。 */
+async function* chatStream(ctx: ChatRunContext, messages: LLMMessage[], opts: ChatOptions): AsyncIterable<LLMChunk> {
+  const { cfg, baseUrl, protocol, timeoutMs, capFor, explicitRuntime } = ctx;
+  const requestSignal = providerRequestSignal(opts.signal, timeoutMs);
+  try {
+    const modelCap = capFor(opts.model) ?? {
+      modelId: opts.model,
+      ...inferCapabilities(opts.model, cfg.id),
+      enabled: true,
+      source: 'inferred',
+    };
+    // 探测判定不支持原生工具时，两条协议都不发工具 schema——不让模型“看见”它调不动的工具。
+    const effectiveOpts = modelCap.tools === false ? { ...opts, tools: undefined } : opts;
+    const preparedPlan = await explicitRuntime.prepare({
+      model: opts.model,
+      messages,
+      tools: effectiveOpts.tools,
+      plan: effectiveOpts.cachePlan,
+    });
+    const attemptBase = preparedPlan ? { ...effectiveOpts, cachePlan: preparedPlan } : effectiveOpts;
+    if (protocol === 'anthropic') {
+      yield* anthropicStream(cfg.id, baseUrl, cfg.apiKey, messages, { ...attemptBase, signal: requestSignal }, timeoutMs, explicitRuntime);
+      return;
+    }
+    if (protocol === 'gemini') {
+      yield* geminiStream(cfg.id, baseUrl, cfg.apiKey, messages, { ...attemptBase, signal: requestSignal }, timeoutMs, explicitRuntime);
+      return;
+    }
+    if (process.env.TRACE_LLM_BODY === 'on') {
+      const { appendFileSync } = await import('node:fs');
       try {
-        const protocol = cfg.protocol ?? 'openai';
-        const modelCap = capFor(opts.model) ?? {
-          modelId: opts.model,
-          ...inferCapabilities(opts.model, cfg.id),
-          enabled: true,
-          source: 'inferred',
+        appendFileSync('llm-body.log', JSON.stringify(messages) + '\n');
+      } catch {
+        /* ignore */
+      }
+    }
+    const res = await postWithCacheRetry(attemptBase, {
+      url: `${baseUrl}/chat/completions`,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+      signal: requestSignal,
+      traceLog: 'llm-full.log',
+      providerId: cfg.id,
+      model: opts.model,
+      buildBody: (attemptOpts) =>
+        applyExplicitOpenAIBody(
+          openAIRequestBody(messages, { ...attemptOpts, signal: requestSignal }, modelCap) as Record<string, unknown>,
+          attemptOpts.cachePlan,
+        ),
+      degrade: (plan, errorText) => releaseIfExplicitDropped(explicitRuntime, plan, degradeOpenAIHints(plan, errorText)),
+    });
+    if (!res.body) throw new Error('LLM 响应无 body');
+
+    // ---- SSE 流式解析（自研，逐行） ----
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    const toolAcc = new Map<number, { id: string; name: string; args: string }>();
+    let finished = false;
+    // M7：记录是否收到 usage / 累积输出文本（usage 缺失时估算计费用的）
+    let usageSeen = false;
+    let outText = '';
+    let rawReason: string | undefined;
+
+    const flushToolCalls = function* (): Generator<LLMChunk> {
+      for (const tc of toolAcc.values()) {
+        if (!tc.name) continue;
+        yield {
+          type: 'tool_call',
+          toolCall: {
+            id: tc.id || `call_${Math.random().toString(36).slice(2, 10)}`,
+            type: 'function',
+            function: { name: tc.name, arguments: tc.args },
+          },
         };
-        // 探测判定不支持原生工具时，两条协议都不发工具 schema——不让模型“看见”它调不动的工具。
-        const effectiveOpts = modelCap.tools === false ? { ...opts, tools: undefined } : opts;
-        if (protocol === 'anthropic') {
-          yield* anthropicStream(
-            cfg.id,
-            baseUrl,
-            cfg.apiKey,
-            messages,
-            { ...effectiveOpts, signal: requestSignal },
-            cfg.requestTimeoutMs ?? PROVIDER_REQUEST_TIMEOUT_MS,
-          );
-          return;
-        }
-        if (process.env.TRACE_LLM_BODY === 'on') {
-          const { appendFileSync } = await import('node:fs');
+      }
+      toolAcc.clear();
+    };
+
+    try {
+      while (!finished) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split('\n');
+        buf = lines.pop() ?? '';
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const payload = trimmed.slice(5).trim();
+          if (payload === '[DONE]') {
+            finished = true;
+            break;
+          }
           try {
-            appendFileSync('llm-body.log', JSON.stringify(messages) + '\n');
-          } catch {
-            /* ignore */
-          }
-        }
-        const res = await postWithCacheRetry(effectiveOpts, {
-          url: `${baseUrl}/chat/completions`,
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
-          signal: requestSignal,
-          traceLog: 'llm-full.log',
-          providerId: cfg.id,
-          model: opts.model,
-          buildBody: (attemptOpts) => openAIRequestBody(messages, { ...attemptOpts, signal: requestSignal }, modelCap),
-          degrade: degradeOpenAIHints,
-        });
-        if (!res.body) throw new Error('LLM 响应无 body');
-
-        // ---- SSE 流式解析（自研，逐行） ----
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buf = '';
-        const toolAcc = new Map<number, { id: string; name: string; args: string }>();
-        let finished = false;
-        // M7：记录是否收到 usage / 累积输出文本（usage 缺失时估算计费用的）
-        let usageSeen = false;
-        let outText = '';
-        let rawReason: string | undefined;
-
-        const flushToolCalls = function* (): Generator<LLMChunk> {
-          for (const tc of toolAcc.values()) {
-            if (!tc.name) continue;
-            yield {
-              type: 'tool_call',
-              toolCall: {
-                id: tc.id || `call_${Math.random().toString(36).slice(2, 10)}`,
-                type: 'function',
-                function: { name: tc.name, arguments: tc.args },
-              },
-            };
-          }
-          toolAcc.clear();
-        };
-
-        try {
-          while (!finished) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buf += decoder.decode(value, { stream: true });
-            const lines = buf.split('\n');
-            buf = lines.pop() ?? '';
-            for (const line of lines) {
-              const trimmed = line.trim();
-              if (!trimmed.startsWith('data:')) continue;
-              const payload = trimmed.slice(5).trim();
-              if (payload === '[DONE]') {
-                finished = true;
-                break;
-              }
-              try {
-                const json = JSON.parse(payload);
-                if (typeof json.model === 'string') yield { type: 'model', model: json.model };
-                const delta = json.choices?.[0]?.delta;
-                if (typeof json.choices?.[0]?.finish_reason === 'string') rawReason = json.choices[0].finish_reason;
-                outText += (delta?.content ?? '') + (delta?.reasoning_content ?? delta?.reasoning ?? '');
-                if (delta?.content) yield { type: 'delta', text: delta.content };
-                // 推理模型思考过程：DeepSeek 系 reasoning_content / OpenAI o1 系 reasoning
-                const reasoning = delta?.reasoning_content ?? delta?.reasoning;
-                if (reasoning) yield { type: 'reasoning', text: reasoning };
-                if (delta?.tool_calls) {
-                  for (const tc of delta.tool_calls) {
-                    const idx = tc.index ?? 0;
-                    const acc = toolAcc.get(idx) ?? { id: '', name: '', args: '' };
-                    if (tc.id) acc.id = tc.id;
-                    if (tc.function?.name) acc.name += tc.function.name;
-                    if (tc.function?.arguments) acc.args += tc.function.arguments;
-                    outText += tc.function?.arguments ?? '';
-                    toolAcc.set(idx, acc);
-                  }
-                }
-                if (json.usage) {
-                  usageSeen = true;
-                  const u = normalizeUsageDetailed(json.usage as Record<string, unknown>, {
-                    ...(modelCap.cacheUsageDialect ? { dialect: modelCap.cacheUsageDialect } : {}),
-                    ...(modelCap.cacheUsagePaths?.length ? { customPaths: modelCap.cacheUsagePaths } : {}),
-                  });
-                  yield { type: 'usage', ...usageChunkFields(u) };
-                }
-              } catch {
-                /* 非 JSON 行（keep-alive 等）跳过 */
+            const json = JSON.parse(payload);
+            if (typeof json.model === 'string') yield { type: 'model', model: json.model };
+            const delta = json.choices?.[0]?.delta;
+            if (typeof json.choices?.[0]?.finish_reason === 'string') rawReason = json.choices[0].finish_reason;
+            outText += (delta?.content ?? '') + (delta?.reasoning_content ?? delta?.reasoning ?? '');
+            if (delta?.content) yield { type: 'delta', text: delta.content };
+            // 推理模型思考过程：DeepSeek 系 reasoning_content / OpenAI o1 系 reasoning
+            const reasoning = delta?.reasoning_content ?? delta?.reasoning;
+            if (reasoning) yield { type: 'reasoning', text: reasoning };
+            if (delta?.tool_calls) {
+              for (const tc of delta.tool_calls) {
+                const idx = tc.index ?? 0;
+                const acc = toolAcc.get(idx) ?? { id: '', name: '', args: '' };
+                if (tc.id) acc.id = tc.id;
+                if (tc.function?.name) acc.name += tc.function.name;
+                if (tc.function?.arguments) acc.args += tc.function.arguments;
+                outText += tc.function?.arguments ?? '';
+                toolAcc.set(idx, acc);
               }
             }
+            if (json.usage) {
+              usageSeen = true;
+              const u = normalizeUsageDetailed(json.usage as Record<string, unknown>, {
+                ...(modelCap.cacheUsageDialect ? { dialect: modelCap.cacheUsageDialect } : {}),
+                ...(modelCap.cacheUsagePaths?.length ? { customPaths: modelCap.cacheUsagePaths } : {}),
+              });
+              yield { type: 'usage', ...usageChunkFields(u) };
+            }
+          } catch {
+            /* 非 JSON 行（keep-alive 等）跳过 */
           }
-        } finally {
-          await reader.cancel().catch(() => {
-            /* fetch abort/流已结束时忽略 */
-          });
-          reader.releaseLock();
         }
-        // Some OpenAI-compatible gateways close after a terminal finish_reason without
-        // sending [DONE]. An absent finish_reason still indicates an untrusted partial stream.
-        if (!finished && rawReason === undefined) {
-          throw new ModelResponseError('STREAM_INTERRUPTED', `LLM 流异常中断 [${cfg.id}]：连接已关闭但未收到 [DONE] 结束标记`);
-        }
-        yield* flushToolCalls();
-        // M7 usage 缺失：按 token 估算计费 + console.warn（成本记 0 会让成本熔断失效——
-        // 免费错觉是最危险的错觉；估算仅用于成本核算口径，非精确值）
-        if (!usageSeen) {
-          const estIn = messages.reduce((total, m) => total + estimateTokens(m.content ?? ''), 0);
-          const estOut = estimateTokens(outText);
-          console.warn(`[provider:${cfg.id}] 流结束但 usage 缺失，按估算计费（in≈${estIn}, out≈${estOut} tokens）`);
-          yield { type: 'usage', input: estIn, output: estOut, estimated: true };
-        }
-        yield { type: 'done', reason: normalizeFinishReason(rawReason), rawReason };
-      } catch (error) {
-        if (!opts.signal?.aborted && requestSignal.aborted) {
-          throw new ModelResponseError('REQUEST_TIMEOUT', '模型请求超时，已保存的内容保留，可重试或继续任务');
-        }
-        if (!opts.signal?.aborted && error instanceof Error && error.name === 'AbortError')
-          throw new ModelResponseError('STREAM_INTERRUPTED', '模型连接异常中断，已保存的内容保留');
-        throw error;
       }
-    },
-  };
+    } finally {
+      await reader.cancel().catch(() => {
+        /* fetch abort/流已结束时忽略 */
+      });
+      reader.releaseLock();
+    }
+    // Some OpenAI-compatible gateways close after a terminal finish_reason without
+    // sending [DONE]. An absent finish_reason still indicates an untrusted partial stream.
+    if (!finished && rawReason === undefined) {
+      throw new ModelResponseError('STREAM_INTERRUPTED', `LLM 流异常中断 [${cfg.id}]：连接已关闭但未收到 [DONE] 结束标记`);
+    }
+    yield* flushToolCalls();
+    // M7 usage 缺失：按 token 估算计费 + console.warn（成本记 0 会让成本熔断失效——
+    // 免费错觉是最危险的错觉；估算仅用于成本核算口径，非精确值）
+    if (!usageSeen) {
+      const estIn = messages.reduce((total, m) => total + estimateTokens(m.content ?? ''), 0);
+      const estOut = estimateTokens(outText);
+      console.warn(`[provider:${cfg.id}] 流结束但 usage 缺失，按估算计费（in≈${estIn}, out≈${estOut} tokens）`);
+      yield { type: 'usage', input: estIn, output: estOut, estimated: true };
+    }
+    yield { type: 'done', reason: normalizeFinishReason(rawReason), rawReason };
+  } catch (error) {
+    if (!opts.signal?.aborted && requestSignal.aborted) {
+      throw new ModelResponseError('REQUEST_TIMEOUT', '模型请求超时，已保存的内容保留，可重试或继续任务');
+    }
+    if (!opts.signal?.aborted && error instanceof Error && error.name === 'AbortError')
+      throw new ModelResponseError('STREAM_INTERRUPTED', '模型连接异常中断，已保存的内容保留');
+    throw error;
+  }
 }
 
 /** Anthropic Messages API 原生流式调用（请求组装与事件归约见 anthropic.ts，均已单测）。
@@ -336,6 +376,7 @@ async function* anthropicStream(
   messages: LLMMessage[],
   opts: ChatOptions,
   timeoutMs: number,
+  explicitRuntime: ExplicitCacheRuntime,
 ): AsyncGenerator<LLMChunk> {
   const res = await postWithCacheRetry(opts, {
     url: `${baseUrl}/v1/messages`,
@@ -345,14 +386,25 @@ async function* anthropicStream(
     providerId,
     model: opts.model,
     buildBody: (attemptOpts) =>
-      buildAnthropicBody(opts.model, messages, {
-        maxTokens: attemptOpts.maxTokens,
-        temperature: attemptOpts.temperature,
-        tools: attemptOpts.tools,
-        toolChoice: attemptOpts.toolChoice,
-        cachePlan: attemptOpts.cachePlan,
-      }),
-    degrade: degradeAnthropicHints,
+      applyExplicitAnthropicBody(
+        buildAnthropicBody(opts.model, messages, {
+          maxTokens: attemptOpts.maxTokens,
+          temperature: attemptOpts.temperature,
+          tools: attemptOpts.tools,
+          toolChoice: attemptOpts.toolChoice,
+          cachePlan: attemptOpts.cachePlan,
+        }) as unknown as Record<string, unknown>,
+        attemptOpts.cachePlan,
+      ),
+    degrade: (plan, errorText) => {
+      const next = degradeAnthropicHints(plan, errorText);
+      if (next && plan?.explicitResource && !next.explicitResource) {
+        void explicitRuntime.releasePlan(plan).catch(() => {
+          /* 释放租约失败不阻塞 400 降级重试 */
+        });
+      }
+      return next;
+    },
   });
   if (!res.body) throw new Error('LLM 响应无 body');
 
