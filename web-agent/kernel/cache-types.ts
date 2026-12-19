@@ -42,6 +42,29 @@ export interface ProviderCacheStats {
   baselineCostUsd: number;
 }
 
+/** 单次模型调用的用量输入（与 LLM usage chunk 结构兼容，避免 kernel 内部循环类型依赖）。 */
+export interface CacheUsageInput {
+  input: number;
+  output: number;
+  cachedInput?: number;
+  missInput?: number;
+  cacheWrite?: number;
+  cacheWriteByTtl?: CacheWriteByTtl;
+  cacheFeedback?: CacheFeedback;
+  estimated?: boolean;
+  incomplete?: boolean;
+}
+
+/** 单次模型调用的真实用量结算结果（core 注入，供 ModelCallRecord/预算入账）。 */
+export interface CacheUsageSettlement {
+  cost: number;
+  feedback: CacheFeedback;
+  grossSaved?: number;
+  netSaved?: number;
+  writePremium?: number;
+  baselineCost?: number;
+}
+
 export interface ChatCachePlan {
   prefixFingerprint?: string;
   epoch?: string;

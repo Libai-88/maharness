@@ -29,6 +29,7 @@ import { installNetworkGuard } from './plugin-network';
 import { installFilesystemGuard } from './plugin-fs-guard';
 import { createSecretBox } from './secret-box';
 import { makeCacheKey } from './cache';
+import { createCacheCounter, recordCacheHit, snapshotL3Providers } from './cache-ledger';
 
 type Send = (message: HostToParent) => void;
 
@@ -128,18 +129,7 @@ function makeStorage(dir: string, maxBytes: number, maxFiles: number): PluginSto
 
 function makeCache(): CacheLike {
   const l2 = new Map<string, { value: unknown; expiresAt: number; createdAt: number; hits: number }>();
-  const stats = {
-    l2Hits: 0,
-    l2Misses: 0,
-    l1Hits: 0,
-    l1Misses: 0,
-    l3Hits: 0,
-    l3Tokens: 0,
-    l3RealHits: 0,
-    l3RealTokens: 0,
-    l3RealMissTokens: 0,
-    savedCost: 0,
-  };
+  const stats = createCacheCounter();
   return {
     l2Get(key) {
       const entry = l2.get(key);
@@ -187,19 +177,21 @@ function makeCache(): CacheLike {
     l1InvalidateSession() {
       /* 子进程内无 L1 条目 */
     },
-    recordPrefixRepeat() {
-      /* 子进程内不统计 L3 */
+    recordPrefixRepeat(tokens) {
+      if (tokens <= 0) return;
+      stats.l3Hits++;
+      stats.l3Tokens += tokens;
     },
-    recordProviderCacheHit() {
-      /* 子进程内不统计 L3 */
+    recordProviderCacheHit(hitTokens, missTokens, meta) {
+      recordCacheHit(stats, stats, hitTokens, missTokens, meta);
     },
-    recordSavedCost() {
-      /* 子进程内不统计成本 */
+    recordSavedCost(cost) {
+      if (cost > 0) stats.savedCost += cost;
     },
     clear() {
       l2.clear();
     },
-    stats: () => ({ ...stats }),
+    stats: () => ({ ...stats, byProvider: snapshotL3Providers(stats) }),
   };
 }
 

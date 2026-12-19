@@ -29,6 +29,8 @@ interface AccountInput {
   cachePlan?: ChatCachePlan;
 }
 
+type PreviewInput = Omit<AccountInput, 'kernel'>;
+
 /** 供应商未回报写入 TTL 明细时，用本次请求实际使用的 TTL 兜底，避免错按默认短 TTL 计价。 */
 function writeByTtlFor(usage: ModelStream['usage'], plan: ChatCachePlan | undefined): CacheWriteByTtl | undefined {
   if (usage?.cacheWriteByTtl) return usage.cacheWriteByTtl;
@@ -45,12 +47,11 @@ const EMPTY_META: Omit<SettlementCacheMeta, 'feedback' | 'uncached' | 'actualCos
   baselineCost: 0,
 };
 
-function accountReported(input: AccountInput, profile: ReturnType<typeof resolveCacheProfile>): SettlementCacheMeta {
-  const { kernel, activeProvider, activeModel, tIn, tOut, usage } = input;
+function accountReported(input: PreviewInput, profile: ReturnType<typeof resolveCacheProfile>): SettlementCacheMeta {
+  const { activeProvider, activeModel, tIn, tOut, usage } = input;
   const write = usage?.cacheWrite && usage.cacheWrite > 0 ? usage.cacheWrite : 0;
   const read = usage?.cachedInput && usage.cachedInput > 0 ? usage.cachedInput : 0;
   const uncached = Math.max(0, tIn - read - write);
-  const miss = usage?.missInput ?? uncached + write;
   const cacheWriteByTtl = writeByTtlFor(usage, input.cachePlan);
   const breakdown = calculateCacheCost(
     activeProvider,
@@ -58,21 +59,6 @@ function accountReported(input: AccountInput, profile: ReturnType<typeof resolve
     { input: tIn, output: tOut, cacheRead: read, uncachedInput: uncached, cacheWriteTotal: write, cacheWriteByTtl },
     profile,
   );
-  kernel.cache.recordProviderCacheHit(read, miss, {
-    providerId: activeProvider.id,
-    modelId: activeModel,
-    feedback: 'reported',
-    inputTokens: tIn,
-    uncachedInput: uncached,
-    ...(write > 0 ? { cacheWrite: write } : {}),
-    ...(cacheWriteByTtl ? { cacheWriteByTtl } : {}),
-    savedCostUsd: breakdown.grossSaved,
-    netSavedUsd: breakdown.netSaved,
-    writePremiumUsd: breakdown.writePremium,
-    actualCostUsd: breakdown.actualCost,
-    baselineCostUsd: breakdown.baselineCost,
-    dialect: profile.usageDialect,
-  });
   return {
     feedback: 'reported',
     read,
@@ -86,32 +72,59 @@ function accountReported(input: AccountInput, profile: ReturnType<typeof resolve
   };
 }
 
-function accountAbsent(input: AccountInput): SettlementCacheMeta {
-  const { kernel, activeProvider, activeModel, tIn } = input;
-  kernel.cache.recordProviderCacheHit(0, 0, {
-    providerId: activeProvider.id,
-    modelId: activeModel,
-    feedback: 'absent',
-    inputTokens: tIn,
-  });
-  return { ...EMPTY_META, feedback: 'absent', uncached: tIn, actualCost: 0 };
-}
-
-/** 根据 usage 反馈状态入账：reported（含 0 命中）进入真实分母；absent 只记无反馈。 */
-export function accountModelCache(input: AccountInput): SettlementCacheMeta | undefined {
-  const usage = input.usage;
-  if (!usage) return undefined;
-  const feedback: CacheFeedback =
-    usage.cacheFeedback ?? (usage.cachedInput !== undefined || usage.cacheWrite !== undefined ? 'reported' : 'absent');
-  if (feedback === 'absent') return accountAbsent(input);
+function profileFor(input: PreviewInput) {
   const cap = input.activeProvider.models?.find((m) => m.modelId === input.activeModel);
-  const profile = resolveCacheProfile({
+  return resolveCacheProfile({
     providerId: input.activeProvider.id,
     protocol: input.activeProvider.protocol,
     model: input.activeModel,
     cap,
   });
-  return accountReported(input, profile);
+}
+
+/** 纯预览结算：不写账本，供模型调用记录/预算入账与正式结算共用同一公式。 */
+export function previewCacheSettlement(input: PreviewInput): SettlementCacheMeta | undefined {
+  const usage = input.usage;
+  if (!usage) return undefined;
+  const feedback: CacheFeedback =
+    usage.cacheFeedback ?? (usage.cachedInput !== undefined || usage.cacheWrite !== undefined ? 'reported' : 'absent');
+  if (feedback === 'absent') return { ...EMPTY_META, feedback: 'absent', uncached: input.tIn, actualCost: 0 };
+  return accountReported(input, profileFor(input));
+}
+
+/** 根据 usage 反馈状态入账：reported（含 0 命中）进入真实分母；absent 只记无反馈。 */
+export function accountModelCache(input: AccountInput): SettlementCacheMeta | undefined {
+  const meta = previewCacheSettlement(input);
+  if (!meta) return undefined;
+  const { kernel, activeProvider, activeModel, usage } = input;
+  if (meta.feedback === 'absent') {
+    kernel.cache.recordProviderCacheHit(0, 0, {
+      providerId: activeProvider.id,
+      modelId: activeModel,
+      feedback: 'absent',
+      inputTokens: input.tIn,
+    });
+    return meta;
+  }
+  const profile = profileFor(input);
+  const writeByTtl = writeByTtlFor(usage, input.cachePlan);
+  const miss = usage?.missInput ?? meta.uncached + meta.write;
+  kernel.cache.recordProviderCacheHit(meta.read, miss, {
+    providerId: activeProvider.id,
+    modelId: activeModel,
+    feedback: 'reported',
+    inputTokens: input.tIn,
+    uncachedInput: meta.uncached,
+    ...(meta.write > 0 ? { cacheWrite: meta.write } : {}),
+    ...(writeByTtl ? { cacheWriteByTtl: writeByTtl } : {}),
+    savedCostUsd: meta.grossSaved,
+    netSavedUsd: meta.netSaved,
+    writePremiumUsd: meta.writePremium,
+    actualCostUsd: meta.actualCost,
+    baselineCostUsd: meta.baselineCost,
+    dialect: profile.usageDialect,
+  });
+  return meta;
 }
 
 /** trace 上的缓存诊断字段（保持旧字段完全不变，只追加新键）。 */

@@ -4,7 +4,9 @@
  */
 import type {
   AgentEvent,
+  CacheUsageInput,
   ChatCachePlan,
+  ChatOptions,
   KernelLike,
   LLMMessage,
   ProviderDef,
@@ -32,6 +34,7 @@ import type { ModelStream } from './agent-model-stream';
 import { CacheEpochTracker, computePrefixFingerprint, estimateRequestTokens, historicalAnchor } from './cache/prefix';
 import { buildCachePlan, readCachePolicyConfig } from './cache/policy';
 import { disabledHintsFor } from './cache/request-hints';
+import { accountModelCache, previewCacheSettlement } from './cache/settle-accounting';
 
 const cacheEpochTracker = new CacheEpochTracker();
 
@@ -127,6 +130,43 @@ function cachePlanForAttempt(
   return plan;
 }
 
+/** 构造本次请求的用量结算钩子：callModel 落 ModelCallRecord 前按真实缓存价算成本与节省。 */
+function usageSettlerFor(provider: ProviderDef, model: string, cachePlan: ChatCachePlan): NonNullable<ChatOptions['settleUsage']> {
+  return (usage: CacheUsageInput) => {
+    if (
+      usage.incomplete ||
+      !Number.isSafeInteger(usage.input) ||
+      usage.input < 0 ||
+      !Number.isSafeInteger(usage.output) ||
+      usage.output < 0
+    ) {
+      return undefined;
+    }
+    if (provider.priceSource === 'unknown') return undefined;
+    const prices = pricesFor(provider, model);
+    if (!Number.isFinite(prices.in) || !Number.isFinite(prices.out)) return undefined;
+    const meta = previewCacheSettlement({
+      activeProvider: provider,
+      activeModel: model,
+      tIn: usage.input,
+      tOut: usage.output,
+      usage,
+      cachePlan,
+    });
+    if (meta?.feedback === 'reported') {
+      return {
+        cost: meta.actualCost,
+        feedback: 'reported',
+        grossSaved: meta.grossSaved,
+        netSaved: meta.netSaved,
+        writePremium: meta.writePremium,
+        baselineCost: meta.baselineCost,
+      };
+    }
+    return { cost: estimateCost(provider, usage.input, usage.output, model), feedback: 'absent' };
+  };
+}
+
 /** 一次尝试：拿执行位 → 调模型 → 流式下发；失败交给 settleAttemptError 判定下一步。 */
 export async function* runModelAttempt(input: AttemptInput): AsyncGenerator<AgentEvent, 'ok' | 'retry' | 'fail'> {
   const { ctx, state, chainModel, toolsForCall, schemasForCall } = input;
@@ -168,6 +208,7 @@ export async function* runModelAttempt(input: AttemptInput): AsyncGenerator<Agen
         maxTokens: outputBudget.limit,
         ...(ctx.finalTurn && supportsToolChoice && effectiveTools.length > 0 ? { toolChoice: 'none' as const } : {}),
         cachePlan,
+        settleUsage: usageSettlerFor(state.activeProvider, chainModel, cachePlan),
       })) {
         for (const ev of stream.push(chunk)) yield ev;
       }
@@ -204,7 +245,20 @@ async function* settleAttemptError(input: AttemptInput & { err: unknown }): Asyn
     const billed = stream.usage;
     meter.input += billed.input;
     meter.output += billed.output;
-    meter.cost += estimateCost(state.activeProvider, billed.input, billed.output, state.activeModel);
+    const cacheMeta = accountModelCache({
+      kernel: ctx.kernel,
+      activeProvider: state.activeProvider,
+      activeModel: state.activeModel,
+      tIn: billed.input,
+      tOut: billed.output,
+      usage: billed,
+      ...(ctx.cachePlanRef.current ? { cachePlan: ctx.cachePlanRef.current } : {}),
+    });
+    const cost =
+      cacheMeta?.feedback === 'reported'
+        ? cacheMeta.actualCost
+        : estimateCost(state.activeProvider, billed.input, billed.output, state.activeModel);
+    meter.cost += cost;
     opts.onUsage?.({ input: meter.input, output: meter.output, cost: meter.cost });
     stream.usage = undefined;
   }

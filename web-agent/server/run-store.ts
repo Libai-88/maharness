@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type { RunCheckpoint, RunEvent, RunRecord, RunStatus } from '../kernel/run';
 import type { LLMMessage, ToolResult } from '../kernel/types';
 import { defaultWriteQueue } from './store/write-queue';
+import { applyUsageDelta, type RunUsageDelta } from './run/usage-delta';
 
 export interface ModelToolCheck {
   status: 'confirmed' | 'not_confirmed';
@@ -363,17 +364,7 @@ export class RunRepository {
     this.db.prepare('DELETE FROM run_budget_reservations_v2 WHERE run_id=?').run(childId);
     this.db.prepare('DELETE FROM run_token_reservations_v2 WHERE run_id=?').run(childId);
   }
-  accountAncestors(
-    child: RunRecord,
-    delta: {
-      cost: number;
-      tokensIn: number;
-      tokensOut: number;
-      tokensCached?: number;
-      tokensCacheMiss?: number;
-      cacheWriteTokens?: number;
-    },
-  ): RunEvent[] {
+  accountAncestors(child: RunRecord, delta: RunUsageDelta): RunEvent[] {
     const events: RunEvent[] = [];
     const tokenDelta = delta.tokensIn + delta.tokensOut;
     let current = child;
@@ -386,12 +377,7 @@ export class RunRepository {
         this.update(
           parent,
           {
-            cost: parent.cost + delta.cost,
-            tokensIn: parent.tokensIn + delta.tokensIn,
-            tokensOut: parent.tokensOut + delta.tokensOut,
-            ...(delta.tokensCached !== undefined ? { tokensCached: (parent.tokensCached ?? 0) + delta.tokensCached } : {}),
-            ...(delta.tokensCacheMiss !== undefined ? { tokensCacheMiss: (parent.tokensCacheMiss ?? 0) + delta.tokensCacheMiss } : {}),
-            ...(delta.cacheWriteTokens !== undefined ? { cacheWriteTokens: (parent.cacheWriteTokens ?? 0) + delta.cacheWriteTokens } : {}),
+            ...applyUsageDelta(parent, delta),
           },
           'usage',
           { sourceRunId: child.id, ...delta },

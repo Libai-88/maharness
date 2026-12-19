@@ -60,6 +60,50 @@ const echoTool: ToolDef = {
   },
 };
 
+test('缓存结算钩子按真实缓存价计算成本与净节省', async () => {
+  let settle: ((usage: Extract<LLMChunk, { type: 'usage' }>) => unknown) | undefined;
+  const provider: ProviderDef = {
+    id: 'deepseek',
+    label: 'DeepSeek',
+    defaultModel: 'deepseek-chat',
+    prices: { in: 1, out: 2 },
+    priceSource: 'configured',
+    async *chat(_messages, opts) {
+      settle = opts.settleUsage;
+      yield { type: 'usage', input: 1000, output: 100, cachedInput: 400, missInput: 600, cacheFeedback: 'reported' };
+      yield { type: 'done' };
+    },
+  };
+  for await (const _ of new AgentRunner(kernel(), bus).run({
+    provider,
+    model: 'deepseek-chat',
+    messages: [{ role: 'user', content: 'hi' }],
+    traceId: 'cache-settle',
+  })) {
+    /* consume */
+  }
+  assert.ok(settle);
+  if (!settle) return;
+  const settled = settle({
+    type: 'usage',
+    input: 1_000_000,
+    output: 0,
+    cachedInput: 400_000,
+    missInput: 600_000,
+    cacheFeedback: 'reported',
+  }) as {
+    cost: number;
+    feedback: string;
+    grossSaved?: number;
+    netSaved?: number;
+  };
+  assert.equal(settled.feedback, 'reported');
+  // DeepSeek read=0.1×：0.6M 未命中 + 0.4M×0.1 = 0.64；基线 1；毛省 0.4、净省 0.36
+  assert.ok(Math.abs(settled.cost - 0.64) < 1e-9);
+  assert.ok(Math.abs((settled.grossSaved ?? 0) - 0.4) < 1e-9);
+  assert.ok(Math.abs((settled.netSaved ?? 0) - 0.36) < 1e-9);
+});
+
 test('工具循环：执行工具后把结果回填并产出最终答复', async () => {
   let calls = 0;
   let handled = 0;

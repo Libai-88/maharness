@@ -175,6 +175,66 @@ test('provider cache usage is persisted only when values are valid', async () =>
   assert.equal(invalid.rows[0].cacheWriteTokens, undefined);
 });
 
+test('usage settlement hook prices cached calls and persists net savings fields', async () => {
+  const f = fixture();
+  const p = provider(false);
+  p.chat = async function* () {
+    yield { type: 'usage', input: 100, output: 20, cachedInput: 40, missInput: 60, cacheWrite: 10, cacheFeedback: 'reported' };
+    yield { type: 'done' };
+  };
+  let received = 0;
+  await consume(
+    inModelScope(
+      callModel(p, [], {
+        model: 'm',
+        settleUsage: (usage) => {
+          received++;
+          assert.equal(usage.cacheWrite, 10);
+          return {
+            cost: 0.00001,
+            feedback: 'reported',
+            grossSaved: 0.0002,
+            netSaved: 0.00019,
+            writePremium: 0.00001,
+            baselineCost: 0.00023,
+          };
+        },
+      }),
+      f.scope,
+    ),
+  );
+  assert.equal(received, 1);
+  assert.equal(f.rows[0].cost, 0.00001);
+  assert.equal(f.rows[0].cacheFeedback, 'reported');
+  assert.equal(f.rows[0].cacheGrossSaved, 0.0002);
+  assert.equal(f.rows[0].cacheNetSaved, 0.00019);
+  assert.equal(f.rows[0].cacheWritePremium, 0.00001);
+  assert.equal(f.rows[0].cacheBaselineCost, 0.00023);
+
+  // 失败流在结束前已收到 usage 时，同样按结算钩子落账。
+  const failed = fixture();
+  const failing = provider(false);
+  failing.chat = async function* () {
+    yield { type: 'usage', input: 100, output: 20, cachedInput: 40, missInput: 60, cacheFeedback: 'reported' };
+    throw new Error('stream interrupted');
+  };
+  await assert.rejects(() =>
+    consume(
+      inModelScope(
+        callModel(failing, [], {
+          model: 'm',
+          settleUsage: () => ({ cost: 0.00002, feedback: 'reported', netSaved: 0.00003 }),
+        }),
+        failed.scope,
+      ),
+    ),
+  );
+  assert.equal(failed.rows[0].status, 'failed');
+  assert.equal(failed.rows[0].cost, 0.00002);
+  assert.equal(failed.rows[0].cacheFeedback, 'reported');
+  assert.equal(failed.rows[0].cacheNetSaved, 0.00003);
+});
+
 test('unknown pricing remains unknown even with complete usage', async () => {
   const f = fixture();
   const p = provider();

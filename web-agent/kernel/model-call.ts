@@ -41,6 +41,11 @@ export interface ModelCallRecord {
   cachedInput?: number;
   missInput?: number;
   cacheWriteTokens?: number;
+  cacheFeedback?: import('./cache-types').CacheFeedback;
+  cacheGrossSaved?: number;
+  cacheNetSaved?: number;
+  cacheWritePremium?: number;
+  cacheBaselineCost?: number;
   cachePrefixHash?: string;
   priceSource: 'configured' | 'catalog' | 'unknown';
   priceIn?: number;
@@ -66,6 +71,51 @@ export interface ModelCallScope {
 }
 const scopes = new AsyncLocalStorage<ModelCallScope>();
 let maintenanceScope: ModelCallScope | undefined;
+function absorbUsageChunk(record: ModelCallRecord, chunk: Extract<LLMChunk, { type: 'usage' }>): void {
+  record.cacheFeedback = chunk.cacheFeedback ?? (chunk.cachedInput !== undefined || chunk.cacheWrite !== undefined ? 'reported' : 'absent');
+  const validInput = Number.isSafeInteger(chunk.input) && chunk.input >= 0;
+  const validOutput = Number.isSafeInteger(chunk.output) && chunk.output >= 0;
+  record.input = validInput ? chunk.input : undefined;
+  record.output = validOutput ? chunk.output : undefined;
+  record.cachedInput =
+    validInput &&
+    chunk.cachedInput !== undefined &&
+    Number.isSafeInteger(chunk.cachedInput) &&
+    chunk.cachedInput >= 0 &&
+    chunk.cachedInput <= chunk.input
+      ? chunk.cachedInput
+      : undefined;
+  record.missInput =
+    validInput &&
+    chunk.missInput !== undefined &&
+    Number.isSafeInteger(chunk.missInput) &&
+    chunk.missInput >= 0 &&
+    chunk.missInput <= chunk.input
+      ? chunk.missInput
+      : undefined;
+  record.cacheWriteTokens =
+    chunk.cacheWrite !== undefined && Number.isSafeInteger(chunk.cacheWrite) && chunk.cacheWrite >= 0 ? chunk.cacheWrite : undefined;
+  record.usageStatus = chunk.incomplete || !validInput || !validOutput ? 'unknown' : chunk.estimated ? 'estimated' : 'reported';
+}
+function settleModelRecord(
+  record: ModelCallRecord,
+  usageChunk: Extract<LLMChunk, { type: 'usage' }> | undefined,
+  price: { in: number; out: number } | undefined,
+  settleUsage: ChatOptions['settleUsage'],
+): void {
+  const settlement = usageChunk && record.usageStatus !== 'unknown' ? settleUsage?.(usageChunk) : undefined;
+  if (settlement) {
+    record.cost = settlement.cost;
+    record.cacheFeedback = settlement.feedback;
+    if (settlement.grossSaved !== undefined) record.cacheGrossSaved = settlement.grossSaved;
+    if (settlement.netSaved !== undefined) record.cacheNetSaved = settlement.netSaved;
+    if (settlement.writePremium !== undefined) record.cacheWritePremium = settlement.writePremium;
+    if (settlement.baselineCost !== undefined) record.cacheBaselineCost = settlement.baselineCost;
+  } else if (price && record.input !== undefined && record.output !== undefined && record.usageStatus !== 'unknown') {
+    const cost = (record.input * price.in + record.output * price.out) / 1e6;
+    if (Number.isFinite(cost)) record.cost = cost;
+  }
+}
 export function setMaintenanceModelScope(scope: ModelCallScope): () => void {
   maintenanceScope = scope;
   return () => {
@@ -177,6 +227,7 @@ export async function* callModel(
   }
   let release: (() => void) | undefined;
   let started = false;
+  let usageChunk: Extract<LLMChunk, { type: 'usage' }> | undefined;
   try {
     release = await scope?.acquire(signal);
     signal?.throwIfAborted();
@@ -188,29 +239,8 @@ export async function* callModel(
     let ending: Extract<LLMChunk, { type: 'done' }> | undefined;
     for await (const chunk of provider.chat(messages, { ...options, maxTokens: outputLimit, signal })) {
       if (chunk.type === 'usage') {
-        const validInput = Number.isSafeInteger(chunk.input) && chunk.input >= 0;
-        const validOutput = Number.isSafeInteger(chunk.output) && chunk.output >= 0;
-        record.input = validInput ? chunk.input : undefined;
-        record.output = validOutput ? chunk.output : undefined;
-        record.cachedInput =
-          validInput &&
-          chunk.cachedInput !== undefined &&
-          Number.isSafeInteger(chunk.cachedInput) &&
-          chunk.cachedInput >= 0 &&
-          chunk.cachedInput <= chunk.input
-            ? chunk.cachedInput
-            : undefined;
-        record.missInput =
-          validInput &&
-          chunk.missInput !== undefined &&
-          Number.isSafeInteger(chunk.missInput) &&
-          chunk.missInput >= 0 &&
-          chunk.missInput <= chunk.input
-            ? chunk.missInput
-            : undefined;
-        record.cacheWriteTokens =
-          chunk.cacheWrite !== undefined && Number.isSafeInteger(chunk.cacheWrite) && chunk.cacheWrite >= 0 ? chunk.cacheWrite : undefined;
-        record.usageStatus = chunk.incomplete || !validInput || !validOutput ? 'unknown' : chunk.estimated ? 'estimated' : 'reported';
+        usageChunk = chunk;
+        absorbUsageChunk(record, chunk);
       }
       if (chunk.type === 'model') record.actualModel = chunk.model;
       if (chunk.type === 'tool_call') {
@@ -242,10 +272,7 @@ export async function* callModel(
     if (started) {
       if (record.status === 'running') record.status = 'unknown';
       record.finishedAt = Date.now();
-      if (price && record.input !== undefined && record.output !== undefined && record.usageStatus !== 'unknown') {
-        const cost = (record.input * price.in + record.output * price.out) / 1e6;
-        if (Number.isFinite(cost)) record.cost = cost;
-      }
+      settleModelRecord(record, usageChunk, price, options.settleUsage);
       scope?.finish(record);
     }
   }

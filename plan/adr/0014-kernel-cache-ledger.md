@@ -21,3 +21,14 @@
 ## 回滚
 
 删除 `kernel/cache-ledger.ts`、`kernel/cache-types.ts` 并把内容并回 `kernel/types.ts`、`kernel/cache.ts`，同时恢复 `framework-baseline.json` 两项数字即可；不涉及数据迁移或外部契约变更。
+
+## 修订（2026-12-19，缓存缺陷收口）
+
+为把真实缓存成本与净节省写入 `ModelCallRecord`、`RunRecord` 与预算账本，并让子进程 CachePort 复用账本计数逻辑，本次仅对既有内核契约与实现做最小增补：
+
+- `kernel/cache-types.ts` 新增 `CacheUsageInput` / `CacheUsageSettlement`（用量结算钩子契约，仍由 `kernel/types.ts` 再导出）。
+- `kernel/types.ts` 增加 `ChatOptions.settleUsage`（1 行，文件总行数保持 1024 不变）。
+- `kernel/model-call.ts` 把 usage chunk 赋值与结算抽为 `absorbUsageChunk` / `settleModelRecord`，记录 `cacheFeedback`、`cacheGrossSaved`、`cacheNetSaved`、`cacheWritePremium`、`cacheBaselineCost`；`callModel` 主函数复杂度不升。
+- `kernel/run.ts` 增加缓存反馈计数与节省聚合字段；`kernel/plugin-process-host.ts` 复用 `cache-ledger.ts` 的计数 helper 补齐子进程 CachePort。
+
+依 ADR 0012 第 5 条显式登记：`framework-baseline.json` 的 `kernel.lines` 13906 → 13953（文件数保持 70，复杂度基线保持 141 未上调）。纯策略、定价与 UI 逻辑仍留在 `core/chat/cache/` 与 `server/run/usage-delta.ts`，未继续扩张内核。

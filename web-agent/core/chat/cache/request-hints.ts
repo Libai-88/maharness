@@ -3,6 +3,8 @@
  * 真实世界里的中转网关/旧版本模型经常不认识新字段：遇到 400 先剥掉被拒的缓存提示重试一次，
  * 并记住该 provider/model 以后不再发同一字段，避免每次请求都撞一次 400。
  */
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import type { ChatCachePlan } from '../../../kernel/plugin-api';
 
 interface DisabledEntry {
@@ -10,12 +12,57 @@ interface DisabledEntry {
   expiresAt: number;
 }
 
+interface PersistedHintFile {
+  version?: number;
+  routes?: Record<string, { expiresAt?: number; hints?: unknown }>;
+}
+
 const disabledByRoute = new Map<string, DisabledEntry>();
 export const HINT_DISABLE_TTL_MS = 24 * 3600_000;
 const MAX_DISABLED_ROUTES = 200;
+let hintStorePath: string | undefined;
+let hydrated = false;
 
 function routeKey(providerId: string, model: string): string {
   return `${providerId}|${model}`;
+}
+
+function hydrate(now: number): void {
+  if (!hintStorePath || hydrated) return;
+  hydrated = true;
+  try {
+    const parsed = JSON.parse(readFileSync(hintStorePath, 'utf8')) as PersistedHintFile;
+    if (parsed.version !== 1 || !parsed.routes || typeof parsed.routes !== 'object') return;
+    for (const [key, value] of Object.entries(parsed.routes).slice(-MAX_DISABLED_ROUTES)) {
+      const expiresAt = value?.expiresAt;
+      const hints = Array.isArray(value?.hints) ? value.hints.filter((hint): hint is string => typeof hint === 'string') : [];
+      if (typeof expiresAt !== 'number' || expiresAt <= now || hints.length === 0) continue;
+      disabledByRoute.set(key, { hints: new Set(hints), expiresAt });
+    }
+  } catch {
+    /* 文件不存在或损坏：当作没有历史降级记忆 */
+  }
+}
+
+function persist(): void {
+  if (!hintStorePath) return;
+  try {
+    mkdirSync(dirname(hintStorePath), { recursive: true });
+    const routes: Record<string, { expiresAt: number; hints: string[] }> = {};
+    for (const [key, entry] of disabledByRoute) routes[key] = { expiresAt: entry.expiresAt, hints: [...entry.hints] };
+    const temp = `${hintStorePath}.${process.pid}.tmp`;
+    writeFileSync(temp, JSON.stringify({ version: 1, routes }), 'utf8');
+    renameSync(temp, hintStorePath);
+  } catch {
+    /* 持久化失败不能影响请求主链路，内存记忆仍生效 */
+  }
+}
+
+/** 由对话插件在启动时指定跨重启降级记忆文件；传空恢复进程内模式。 */
+export function configureHintStore(path?: string): void {
+  disabledByRoute.clear();
+  hintStorePath = path;
+  hydrated = false;
 }
 
 function routeEntry(key: string, now: number): DisabledEntry | undefined {
@@ -26,12 +73,14 @@ function routeEntry(key: string, now: number): DisabledEntry | undefined {
   return undefined;
 }
 
-/** 读取尚未过期的降级记忆（默认 24h，过期自动遗忘；跨重启仍不保留）。 */
+/** 读取尚未过期的降级记忆（默认 24h，过期自动遗忘；配置 store 后跨重启保留）。 */
 export function disabledHintsFor(providerId: string, model: string, now = Date.now()): string[] {
+  hydrate(now);
   return [...(routeEntry(routeKey(providerId, model), now)?.hints ?? [])];
 }
 
 export function rememberDisabledHint(providerId: string, model: string, hint: string, now = Date.now()): void {
+  hydrate(now);
   const key = routeKey(providerId, model);
   const prev = routeEntry(key, now);
   const hints = prev?.hints ?? new Set<string>();
@@ -43,20 +92,25 @@ export function rememberDisabledHint(providerId: string, model: string, hint: st
     if (oldest === undefined) break;
     disabledByRoute.delete(oldest);
   }
+  persist();
 }
 
 export function clearDisabledHints(providerId?: string, model?: string): void {
+  hydrate(Date.now());
   if (providerId === undefined) {
     disabledByRoute.clear();
+    persist();
     return;
   }
   if (model === undefined) {
     for (const key of [...disabledByRoute.keys()]) {
       if (key.startsWith(`${providerId}|`)) disabledByRoute.delete(key);
     }
+    persist();
     return;
   }
   disabledByRoute.delete(routeKey(providerId, model));
+  persist();
 }
 
 function cacheErrorRelevant(errorText: string): boolean {

@@ -11,11 +11,15 @@ import {
   HINT_DISABLE_TTL_MS,
   applyHintDisables,
   clearDisabledHints,
+  configureHintStore,
   degradeAnthropicHints,
   degradeOpenAIHints,
   disabledHintsFor,
   rememberDisabledHint,
 } from '../cache/request-hints';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { normalizeLegacyUsage, normalizeUsageDetailed } from '../cache/usage';
 import { openAIRequestBody } from '../openai-body';
 import { buildBody, createStreamState, reduceEvent, usageChunks } from '../anthropic';
@@ -500,6 +504,27 @@ describe('请求侧缓存字段与降级', () => {
     assert.deepEqual(disabledHintsFor('p-hints', 'm', 1000 + HINT_DISABLE_TTL_MS - 1), ['promptCacheKey']);
     assert.deepEqual(disabledHintsFor('p-hints', 'm', 1000 + HINT_DISABLE_TTL_MS), []);
     clearDisabledHints('p-hints', 'm');
+  });
+
+  it('400 降级记忆写入持久化文件，重启后可恢复且过期自动失效', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mh-cache-hints-'));
+    const file = join(dir, 'cache-hints.json');
+    try {
+      configureHintStore(file);
+      disabledHintsFor('p-store', 'm');
+      rememberDisabledHint('p-store', 'm', 'promptCacheKey', 1000);
+      rememberDisabledHint('p-store', 'm', 'retention', 1000);
+      assert.deepEqual(disabledHintsFor('p-store', 'm', 1001), ['promptCacheKey', 'retention']);
+
+      // 模拟重启：清空内存后重新指向同一文件。
+      configureHintStore(file);
+      assert.deepEqual(disabledHintsFor('p-store', 'm', 1001), ['promptCacheKey', 'retention']);
+      assert.deepEqual(disabledHintsFor('p-store', 'm', 1000 + HINT_DISABLE_TTL_MS), []);
+
+      configureHintStore(undefined);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

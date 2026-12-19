@@ -37,6 +37,11 @@ export interface RunRecord {
   tokensCached?: number;
   tokensCacheMiss?: number;
   cacheWriteTokens?: number;
+  /** 缓存反馈覆盖计数（reported 含 0 命中 / absent 无反馈）与真实成本节省聚合。 */
+  cacheFeedback?: { reported: number; absent: number };
+  cacheGrossSaved?: number;
+  cacheNetSaved?: number;
+  cacheWritePremium?: number;
   /** Absolute model-token ceiling for this run, including descendants. */
   budgetTokens?: number;
   answer?: string;

@@ -838,8 +838,8 @@ export interface ChatOptions {
   toolChoice?: 'auto' | 'none';
   /** 缓存请求计划（由 agent/cache policy 生成；缺省时适配器按 profile 自动生成）。 */
   cachePlan?: ChatCachePlan;
+  settleUsage?: (usage: import('./cache-types').CacheUsageInput) => import('./cache-types').CacheUsageSettlement | undefined;
 }
-
 // ============ Trace ============
 
 export type StepType = 'llm_call' | 'tool_call' | 'cache_hit' | 'user_msg' | 'system' | 'service_call';

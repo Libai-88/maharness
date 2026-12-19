@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { callModel, type ProviderGateway } from '../../kernel/core-sdk/model';
 /**
  * core/chat/index.ts —— 对话引擎插件
@@ -19,6 +20,7 @@ import { personaContextMessages } from './persona-context';
 import type { PersonaActivationContext } from './persona-activation';
 // 审批共享板：挂起清单要能经服务接口暴露（刷新页面后审批卡原位复原，不再"卡没了但服务端还在等"）
 import { globalApprovalBoard, type PendingApproval } from './approvals';
+import { configureHintStore } from './cache/request-hints';
 
 export { makeBasePrompt } from './prompt';
 
@@ -27,6 +29,7 @@ export default {
   name: '对话引擎',
   version: '0.1.0',
   async onLoad(ctx) {
+    configureHintStore(join(ctx.kernel.paths.data, 'cache-hints.json'));
     const providers = discoverProviders().map(createProvider);
     const embeddingService = setupEmbedding(ctx); // 配置了 EMBEDDING_* 则激活 L1 语义缓存
     // 审批审计走事件总线：审计钩子必须挂在**当前插件实例**的审批板上（内容快照是另一份模块），

@@ -982,6 +982,59 @@ test('advisory budget permits completion and accounts auxiliary calls without du
   }
 });
 
+test('run ledger aggregates cache feedback and net savings from child model calls exactly once', async () => {
+  const cached: ProviderDef = {
+    id: 'cached',
+    label: 'Cached',
+    defaultModel: 'm',
+    prices: { in: 1, out: 2 },
+    priceSource: 'configured',
+    async *chat() {
+      yield { type: 'usage', input: 100, output: 20, cachedInput: 40, missInput: 60, cacheFeedback: 'reported' };
+      yield { type: 'done' };
+    },
+  };
+  const settleUsage = () => ({
+    cost: 0.00004,
+    feedback: 'reported' as const,
+    grossSaved: 0.0001,
+    netSaved: 0.00003,
+    writePremium: 0.00002,
+    baselineCost: 0.00014,
+  });
+  const { service, store, session } = setup({
+    approveApproval: () => false,
+    async *run(opts) {
+      if (!opts.parentRunId) await opts.delegate!({ objective: 'child' });
+      for await (const _ of callModel(cached, [], { model: 'm', settleUsage })) {
+      }
+      yield done;
+    },
+  });
+  try {
+    const run = service.create(session, { message: 'work' });
+    await terminal(service, run.id);
+    const result = service.get(run.id, 'default');
+    const child = store.runs.children(run.id, 'default')[0];
+    assert.ok(child);
+    const expectAggregate = (record: typeof result, calls: number) => {
+      assert.ok(Math.abs(record.cost - 0.00004 * calls) < 1e-12);
+      assert.deepEqual(record.cacheFeedback, { reported: calls, absent: 0 });
+      assert.ok(Math.abs((record.cacheGrossSaved ?? 0) - 0.0001 * calls) < 1e-12);
+      assert.ok(Math.abs((record.cacheNetSaved ?? 0) - 0.00003 * calls) < 1e-12);
+      assert.ok(Math.abs((record.cacheWritePremium ?? 0) - 0.00002 * calls) < 1e-12);
+    };
+    expectAggregate(child, 1);
+    expectAggregate(result, 2);
+    assert.equal(store.runs.modelCalls(run.id)[0]?.cacheNetSaved, 0.00003);
+    const finished = store.runs.events(child.id).find((event) => event.type === 'model_call_finished');
+    assert.equal(finished?.data.cacheNetSaved, 0.00003);
+  } finally {
+    await service.shutdown();
+    store.close();
+  }
+});
+
 test('parent ledger includes child model requests exactly once and propagates uncertainty', async () => {
   const billed: ProviderDef = {
     id: 'billed',

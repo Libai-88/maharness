@@ -8,6 +8,7 @@ import { describeModelInput } from '../../kernel/input-diagnostics';
 import type { RunCheckpoint, RunEvent, RunRecord } from '../../kernel/run';
 import type { TaskPluginSession } from '../../kernel/task-plugins';
 import type { RunEnvironment } from '../run-types';
+import { applyUsageDelta, usageDeltaOf } from './usage-delta';
 
 type RunStore = RunEnvironment['store']['runs'];
 type Usage = { cost: number; input: number; output: number };
@@ -193,14 +194,7 @@ export class RunAccount {
         const events = repo.transaction(() => {
           if (!repo.finishModelCall(call)) return [];
           const current = this.recordOf(record.id, record.tenantId);
-          const delta = {
-            cost: call.cost ?? 0,
-            tokensIn: call.input ?? 0,
-            tokensOut: call.output ?? 0,
-            ...(call.cachedInput !== undefined ? { tokensCached: call.cachedInput } : {}),
-            ...(call.missInput !== undefined ? { tokensCacheMiss: call.missInput } : {}),
-            ...(call.cacheWriteTokens !== undefined ? { cacheWriteTokens: call.cacheWriteTokens } : {}),
-          };
+          const delta = usageDeltaOf(call);
           const unknown = call.usageStatus === 'unknown' || call.cost === undefined;
           const usageStatus =
             current.usageStatus === 'unknown' || unknown
@@ -216,14 +210,7 @@ export class RunAccount {
           const event = repo.update(
             record,
             {
-              cost: current.cost + delta.cost,
-              tokensIn: current.tokensIn + delta.tokensIn,
-              tokensOut: current.tokensOut + delta.tokensOut,
-              ...(delta.tokensCached !== undefined ? { tokensCached: (current.tokensCached ?? 0) + delta.tokensCached } : {}),
-              ...(delta.tokensCacheMiss !== undefined ? { tokensCacheMiss: (current.tokensCacheMiss ?? 0) + delta.tokensCacheMiss } : {}),
-              ...(delta.cacheWriteTokens !== undefined
-                ? { cacheWriteTokens: (current.cacheWriteTokens ?? 0) + delta.cacheWriteTokens }
-                : {}),
+              ...applyUsageDelta(current, delta),
               usageStatus,
               billingNotice,
             },
@@ -237,6 +224,10 @@ export class RunAccount {
               cachedInput: call.cachedInput,
               missInput: call.missInput,
               cacheWriteTokens: call.cacheWriteTokens,
+              cacheFeedback: call.cacheFeedback,
+              cacheGrossSaved: call.cacheGrossSaved,
+              cacheNetSaved: call.cacheNetSaved,
+              cacheWritePremium: call.cacheWritePremium,
               cachePrefixHash: call.cachePrefixHash,
             },
           );
