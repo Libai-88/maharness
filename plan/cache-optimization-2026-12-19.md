@@ -249,6 +249,17 @@
 - 本轮踩坑与修正：`cache-explicit.spec.ts` 联合类型收窄（`third.ok ? third.reused : undefined`）修 typecheck；`autotune.ts` 改从 `kernel/plugin-api` 引 `ProviderCacheStats` 过依赖边界；内核拆分 `plugin-process-cache-events.ts`/`plugin-process-env.ts` 并抽 `registerToolSafely`、UI 抽 `RunBillingCache.tsx` 与标签映射压回复杂度基线；统计页按运行表改为 `table-layout: fixed` + 窄屏隐藏反馈/写入列，消除 `scrollable-region-focusable` axe 违规并去除横向滚动；`stats-redesign.spec.ts` 的 `richStats` mock 补 `insights`/`byRun` 并修正 E2E 启动使用已构建 `ui/dist` 需先 `npm run ui:build`。
 - 已知待办：Gemini/Qwen/Kimi 显式资源适配器仍为 core 协议层与生命周期管理器，尚未接 `provider.ts` 请求主链（默认仍走自动缓存）；真实供应商 live smoke 继续按 P1-3 清单在持有密钥环境发布前手动执行。
 
+第六轮验收：Magpie `never-stuck` 免费路由组真实环境初验（2026-12-19）：
+
+- **入口配置**：本机 Magpie 网关 `http://127.0.0.1:3425/v1`，路由组 `group/never-stuck`（配置 26 个成员 / 8 家供应商，`routing: order`）。不修改 Magpie 配置；先用现成 `npm run smoke:cache -- --strict` 验组入口，再对同组成员模型做多供应商直连抽样（原因：`order` 组在首个健康成员可用时不会轮询到后面成员，仅调组入口无法覆盖多供应商）。
+- **组入口 OpenAI 路径**：`ok=true`；第一次 usage `reported`，输入 1942 / 读 0 / 写 0；第二次 输入 1942 / **读 1920** / 写 0；无降级。Magpie 日志显示同窗口探针先遇到 `loomy/spark-x2.6` 429 后自动落到 `workbuddy/hy4flash-free`（`X-Magpie-Provider: workbuddy`），正式 smoke 两次均由 workbuddy 服务。
+- **组入口 Anthropic 路径**：`ok=true`；第一次 `loomy/spark-x2.6` 输入 2257 / 读 0；第二次 loomy 429 后自动落到 `workbuddy/hy4flash-free`，输入 1942 / **读 1920**；无降级。验证了 Anthropic 请求体构造、usage 映射与失败回落链路均可用。
+- **多供应商成员抽样（OpenAI 路径，同一约 2k token 固定前缀连续两次）**：
+  - 命中通过（6 家 / 7 个模型）：`workbuddy/hy4flash-free`（经由组入口，1920/1942）、`workbuddy-ai/deepseek-v4.1-flash`（1792/2040）、`opencode-zen-free/hy4-flash-free`（2304/2377）、`opencode-zen-free/deepseek-v4.1-flash-free`（2560/2625）、`catpaw/longcat-2.5`（19584→21632 / 21693，首次已有共享缓存）、`raccoon/sn-sensenova-6-8-flash-lite`（1792/2039）、`loomy/spark-x2.6`（1728/2257，两次均已有命中）。
+  - 未命中（1 家 / 3 个模型）：`kiro/deepseek-3.2`、`kiro/qwen3-coder-next`、`kiro/glm-5` 均返回 200 且 usage `reported`，但两次输入 3235 / 读 0 / 写 0。判定为供应商线路当前未提供/未透传前缀缓存命中，不是请求体或 usage 解析报错；这些模型不应计入“有缓存收益”验收面。
+  - 上游拒绝（1 家 / 2 个模型）：`cline/google/gemma-4-31b-it:free`、`cline/openrouter/free` 均 HTTP 404 `model not supported`，属于免费线路不可用，待上游恢复后复验。
+- **结论与边界**：Maharness 的 OpenAI / Anthropic 请求构造、稳定前缀、usage 归一化与 `cache-live-smoke` 判定链路在 Magpie `never-stuck` 真实免费模型上初验通过（6 家供应商真实命中，组入口双协议通过，400 降级链未触发）；Kiro 抽样的 3 个模型和 Cline 的 2 个模型暴露了“组内并非所有免费线路都支持缓存或可用”，与 Maharness 缓存模块本身区分记录。**未覆盖**：Gemini/Qwen/Kimi 显式资源 `cachedContents` 接主链（P2-1 后续批次）、GPT-5.6+ `prompt_cache_options.mode='explicit'` 真实网关接受度（`never-stuck` 组内无 GPT-5.6+ 模型）。证据存档：`D:\Temp\cache-never-stuck-acceptance-2026-12-19\summary.json` 与同目录原始日志。
+
 新增能力的验收门槛（后续开发遵守）：
 
 1. 新供应商必须同时补：画像、usage 方言样例、请求字段单测、400 降级测试、文档矩阵。
@@ -328,3 +339,4 @@
 - **第三轮（2026-12-19，本文件 + 当前提交）**：修复 RunRecord/ModelCallRecord 真实成本与净节省聚合、失败流缓存结算、hints 跨重启持久化、plugin-process-host CachePort 空桩；补齐单测与完整版基线文档。
 - **第四轮（2026-12-19，P1 实施）**：落地 P1-1 explicit 模式与逐层降级、P1-2 模型缓存画像/usagePaths 持久化与设置页高级编辑器、P1-3 环境变量门控 live smoke、P1-4 降级记忆观测与清除；新增 `core/chat/cache/diagnostics.ts`、`server/usecases/model-cache-profile.ts`、`server/routes/cache-admin.ts`、`server/tests/cache-admin.spec.ts`、`scripts/cache-live-smoke.ts` 与设置页 `CacheProfileEditor.tsx` / `CacheHintsPanel.tsx`。质量门禁与全量回归结果见本节「第四轮验收」。
 - **第五轮（2026-12-19，P2 实施）**：落地 P2-1 explicit 资源管理器/Gemini/Qwen/Kimi 适配器、P2-2 子进程 L3 IPC 回传与内核边界拆分、P2-3 autotune 复用预测接入策略、P2-4 统计页洞察卡/按运行下钻与运行检修台缓存账本；新增 `core/chat/cache/{explicit-types,explicit-manager,gemini-cached-content,inline-explicit-cache,autotune}.ts`、`kernel/plugin-process-cache-events.ts`、`kernel/plugin-process-env.ts`、`server/tests/stats-cache-insights.spec.ts`、`ui/src/components/stats/{CacheInsights,CacheRunLedger}.tsx`、`ui/src/components/{RunCacheLedger,RunBillingCache}.tsx`、`ui/src/tests/cache-insights.spec.tsx`。质量门禁与全量回归结果见本节「第五轮验收」。
+- **第六轮（2026-12-19，Magpie 免费路由组初验）**：用本机 Magpie `group/never-stuck` 路由组 + 同组成员抽样跑真实 `cache-live-smoke`；OpenAI/Anthropic 两条协议入口均通过（第二次命中 1920 token），6 家供应商 / 7 个模型真实命中，Kiro 3 模型无命中、Cline 2 模型 404 记上游限制；未改 Magpie 配置。详见本节「第六轮验收」及 `D:\Temp\cache-never-stuck-acceptance-2026-12-19\`。
