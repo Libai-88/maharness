@@ -2,6 +2,8 @@ import { money } from '../../voice';
 import type { StatsInfo } from '../../types';
 import { clampPercent, format, percent } from './stats-utils';
 import { CacheReceipt, ProviderLedger } from './CacheLedger';
+import CacheInsights from './CacheInsights';
+import CacheRunLedger from './CacheRunLedger';
 
 interface LayerView {
   code: 'L1' | 'L2' | 'L3';
@@ -147,6 +149,7 @@ function CacheLayer({ layer }: { layer: LayerView }) {
 export default function CacheRecoveryPanel({ cache }: { cache: StatsInfo['cache'] }) {
   const layers = layerViews(cache);
   const providers = cache.l3.byProvider ?? [];
+  const runs = cache.l3.byRun ?? [];
   const hasNet = hasNetSaving(cache);
   return (
     <section className="stats-panel stats-recovery" aria-labelledby="stats-recovery-title">
@@ -165,6 +168,8 @@ export default function CacheRecoveryPanel({ cache }: { cache: StatsInfo['cache'
           <CacheLayer key={layer.code} layer={layer} />
         ))}
       </div>
+      {cache.l3.insights && <CacheInsights insights={cache.l3.insights} />}
+      {runs.length > 0 && <CacheRunLedger runs={runs} />}
       {providers.length > 0 && <ProviderLedger providers={providers} />}
     </section>
   );

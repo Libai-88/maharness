@@ -83,9 +83,9 @@
 | OpenAI GPT-5.6+ | 自动 + 可选 explicit | `prompt_cache_key`、`prompt_cache_retention`、`prompt_cache_options.ttl`（30m/12h 受策略门控） | OpenAI details + 写入字段 | read 0.1× / 0.25× 依画像；长 TTL 写入溢价门控 | 已接入 TTL 选项；`mode:'explicit'` 关闭默认隐式断点**待真实验证** |
 | OpenAI GPT-4o/4.1/5 等 | 自动 | `prompt_cache_key` / retention（按画像能力） | `prompt_tokens_details` / `input_tokens_details` / `prompt_cache_details` 多路径遍历 | read 0.5× / 0.25× 依画像 | 已接入 |
 | DeepSeek | 自动（硬盘前缀缓存） | 无专有头；稳定前缀 | `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens` | read 0.1× | 已接入 |
-| Gemini | 自动 + 显式 `cachedContents` 资源 | 自动走稳定前缀；显式资源未接 | `cachedContentTokenCount` / usage metadata 归一 | read 0.1×；显式存储费另计 | 自动与 usage 已接入；显式资源生命周期 P2 |
-| Qwen / DashScope | 自动 + 显式 | 同上 | OpenAI 风格 + 自定义路径 | 按画像倍率 | 自动与 usage 已接入；显式资源 P2 |
-| Kimi / Moonshot | 自动 + 显式（Messages） | 同上 | `prompt_tokens_details.cached_tokens` / `cache_write_tokens` | 按画像倍率 | 自动与 usage 已接入；显式资源 P2 |
+| Gemini | 自动 + 显式 `cachedContents` 资源 | 自动走稳定前缀；显式资源适配器在 core（未接主链） | `cachedContentTokenCount` / usage metadata 归一 | read 0.1×；显式存储费另计 | 自动与 usage 已接入；显式资源生命周期管理器/协议已实现并单测（默认仍走自动缓存） |
+| Qwen / DashScope | 自动 + 显式 | 同上（core 提供 `cache_control` + `prompt_cache_options` 内联适配，未接主链） | OpenAI 风格 + 自定义路径 | 按画像倍率 | 自动与 usage 已接入；显式资源适配器已落地并单测（默认仍走自动缓存） |
+| Kimi / Moonshot | 自动 + 显式（Messages） | 同上（core 提供 Chat Completions 隐式 TTL 与 Anthropic 顶层 `cache_control` 适配，未接主链） | `prompt_tokens_details.cached_tokens` / `cache_write_tokens` | 按画像倍率 | 自动与 usage 已接入；显式资源适配器已落地并单测（默认仍走自动缓存） |
 | GLM / 智谱 | 自动 | OpenAI 兼容稳定前缀 | `prompt_tokens_details.cached_tokens` 等 | 按画像倍率 | 已接入 |
 | Grok / xAI | 自动 + 会话亲和 | `prompt_cache_key`（cloneHints） | OpenAI 兼容 | 按画像倍率 | 已接入 |
 | Mistral | 自动 | `prompt_cache_key`（cloneHints） | `cached_tokens` | 按画像倍率 | 已接入 |
@@ -160,7 +160,7 @@
   - 真实口径：`l3RealHits/l3RealTokens/l3RealMissTokens`；reported 覆盖 `l3ReportedRequests`、absent `l3AbsentRequests`、input/write 汇总。
   - 经济口径：`grossSaved`、`writePremium`、`netSaved`、`byProvider`（按 provider/model 分账）。
 - 真实命中率 = `realTokens / (realTokens + realMissTokens)`；反馈覆盖率 = `reported / (reported + absent)`。
-- 子进程 `plugin-process-host.ts` 的 CachePort 复用同一账本 helper，子进程本地 L2 与统计字段口径一致（不跨进程共享 L3 存储，已列 P2 可选增强）。
+- 子进程 `plugin-process-host.ts` 的 CachePort 复用同一账本 helper，子进程本地 L2 与统计字段口径一致；P2-2 起 `recordProviderCacheHit` / `recordPrefixRepeat` / `recordSavedCost` 增量事件经 `queueMicrotask` 批量聚合，通过 `cache-event` IPC 回传主进程 `ProcessPluginHost`，校验后写入主账本（不共享 SQLite/L3 存储文件），实现见 `kernel/plugin-process-cache-events.ts`。
 
 ### 6.3 运行记录与真实成本（第三轮修复）
 
@@ -194,18 +194,18 @@
 ## 八、配置、接口与界面
 
 - `GET /api/config` / `PATCH /api/config`：`cache.l3` 字段校验与持久化（`server/routes/config-l3.ts`）。
-- `GET /api/stats` 中 `cacheL3View`（`server/routes/stats-cache.ts`）：`hits/tokens` 估算口径 + `realHits/realTokens/realMissTokens` 真实口径 + `reportedRequests/absentRequests/feedbackCoverage` + `grossSaved/writePremium/netSaved` + `byProvider`。
+- `GET /api/stats` 中 `cacheL3View`（`server/routes/stats-cache.ts`）：`hits/tokens` 估算口径 + `realHits/realTokens/realMissTokens` 真实口径 + `reportedRequests/absentRequests/feedbackCoverage` + `grossSaved/writePremium/netSaved` + `byProvider`；P2-4 新增 `byRun`（近 10 条有缓存聚合的运行，按净节省降序）与 `insights`（反馈覆盖率告警 + 近 5 步与前 5 步真实命中率对比、骤降 ≥15 个百分点时按 `changeReason` 归因）。
 - 设置页 `ui/src/components/settings/L3CacheControls.tsx`：策略下拉（off/economy/auto/aggressive）、长 TTL、24h 保留、默认 TTL、写入溢价上限。
-- 统计页 `CacheLedger.tsx` / `CacheRecoveryPanel.tsx`：省回凭单、按线路对账、反馈覆盖；净节省仅在 reported >0 且真实 token 分母 >0 时显示，避免把缺失当 0。
+- 统计页 `CacheLedger.tsx` / `CacheRecoveryPanel.tsx`：省回凭单、按线路对账、反馈覆盖；净节省仅在 reported >0 且真实 token 分母 >0 时显示，避免把缺失当 0。P2-4 新增 `CacheInsights.tsx`（运营洞察卡）与 `CacheRunLedger.tsx`（按运行下钻净节省表，窄屏隐藏次要列避免横向溢出）。
 - 走纸带 `TraceStepDetails.tsx`：步骤展开显示命中 token/反馈状态/写入/净省/前缀代/变更原因。
-- 运行诊断：RunRecord 已带 `cacheFeedback` / `cacheGrossSaved` / `cacheNetSaved` / `cacheWritePremium`，API 与模型调用记录同步输出；运行页更细的下钻展示列 P2。
+- 运行诊断：RunRecord 已带 `cacheFeedback` / `cacheGrossSaved` / `cacheNetSaved` / `cacheWritePremium`，API 与模型调用记录同步输出；P2-4 新增 `RunCacheLedger.tsx`（运行缓存账本：命中/未命中/写入/溢价/毛省/净省/反馈次数，负净省警示）并由 `RunBillingCache.tsx` 与计费提示一起挂载到 `RunDiagnostics`。
 
 ---
 
 ## 九、复杂度、边界与持久化规范
 
 - 缓存纯策略/定价/画像/usage/前缀逻辑全部放 `core/chat/cache/`；内核只保留跨插件契约与账本（`kernel/cache-types.ts`、`kernel/cache-ledger.ts`、`kernel/cache.ts`）。
-- 内核改动按 ADR 0014 及修订登记 `plan/framework-baseline.json`：当前 kernel 70 文件 / 13955 行；复杂度基线保持 141 文件未上调。
+- 内核改动按 ADR 0014 及修订登记 `plan/framework-baseline.json`：当前 kernel 72 文件 / 14082 行（P2 新增 `plugin-process-cache-events.ts` / `plugin-process-env.ts` 已在 ADR 0014 修订登记）；复杂度基线保持 141 文件未上调。
 - 任何内核新增字段/函数必须先评估是否可下沉 `core/chat/cache/` 或 `server/run/`；不得已增加时在 ADR 记录边界成本。
 - 持久化文件与租户：
   - `kernel/cache.ts`：L1/L2 schema v3，带 tenantId，跨租户拒绝覆盖。
@@ -240,6 +240,15 @@
 - 前端：`npm run ui:typecheck` 通过；`npm --prefix ui test` **34 文件 / 157 例**；`npm run ui:build` 成功；全量 Playwright E2E **278 passed（8.2m）**（首跑暴露 `CacheHintsPanel` 在 mock 缺失 `hints` 响应时崩溃，已补数组防御与 `settings-redesign` 的 `/api/cache/hints` mock）。
 - 已知待办：真实 GPT-5.6+ 网关 explicit 接受度、真实 Key live smoke 需在持有密钥的环境按 P1-3 清单执行。
 
+第五轮验收命令与结果（2026-12-19，P2）：
+
+- `npm run check:quality`：EXIT=0（lint / typecheck / boundaries / complexity / framework / contracts / coverage；复杂度基线保持 141，框架基线按 ADR 0014 修订为 kernel 72 文件 / 14082 行并登记新拆分的 `plugin-process-cache-events.ts` / `plugin-process-env.ts`）。
+- 后端全量 `npm test`：**1885 例，1883 passed / 2 skipped / 0 failed**（267 suites）。
+- 定向：`core/chat/tests/cache-explicit.spec.ts` 11 passed；`cache-autotune.spec.ts` + `cache-optimization.spec.ts` 30 passed；`kernel/tests/process-plugin.spec.ts` 「子进程 L3」1 passed；`server/tests/stats-cache-insights.spec.ts` 4 passed。
+- 前端：`npm run ui:typecheck` 通过；`npm --prefix ui test` **35 文件 / 161 例**；`npm run ui:build` 成功；`e2e/stats-redesign.spec.ts` **7 passed**（含洞察卡/按运行下钻/负净省断言与 390px axe）；全量 Playwright E2E **278 passed（8.4m）**。
+- 本轮踩坑与修正：`cache-explicit.spec.ts` 联合类型收窄（`third.ok ? third.reused : undefined`）修 typecheck；`autotune.ts` 改从 `kernel/plugin-api` 引 `ProviderCacheStats` 过依赖边界；内核拆分 `plugin-process-cache-events.ts`/`plugin-process-env.ts` 并抽 `registerToolSafely`、UI 抽 `RunBillingCache.tsx` 与标签映射压回复杂度基线；统计页按运行表改为 `table-layout: fixed` + 窄屏隐藏反馈/写入列，消除 `scrollable-region-focusable` axe 违规并去除横向滚动；`stats-redesign.spec.ts` 的 `richStats` mock 补 `insights`/`byRun` 并修正 E2E 启动使用已构建 `ui/dist` 需先 `npm run ui:build`。
+- 已知待办：Gemini/Qwen/Kimi 显式资源适配器仍为 core 协议层与生命周期管理器，尚未接 `provider.ts` 请求主链（默认仍走自动缓存）；真实供应商 live smoke 继续按 P1-3 清单在持有密钥环境发布前手动执行。
+
 新增能力的验收门槛（后续开发遵守）：
 
 1. 新供应商必须同时补：画像、usage 方言样例、请求字段单测、400 降级测试、文档矩阵。
@@ -270,6 +279,13 @@
 2. **跨进程 L3 统计回传**：若插件子进程需要主进程账本视图，增加 IPC 汇总而不是共享 SQLite 文件。
 3. **自动调参与预测**：用 L3 历史命中/复用数据估算 `expectedReuse/expectedIdleMs`，只在 `auto` 模式给出保守建议，不自动开启付费写入。
 4. **运营视图增强**：统计页按 run/模型下钻净节省、反馈覆盖率告警、缓存命中率骤降的 changeReason 归因卡片；RunDiagnostics 展示 RunRecord 缓存聚合字段。
+
+#### P2 实施台账（2026-12-19 第五轮，按上表顺序落地）
+
+- [x] **P2-1 显式缓存资源生命周期（core 接口/协议适配层 + 管理器）**：新增 `core/chat/cache/explicit-types.ts`、`explicit-manager.ts`（按 family/provider/model/sessionKey/prefixHash 复用、临近过期续期、删除/清会话/sweep、`maxResources` 淘汰、失败 `fallback:'automatic'`、存储计费 `storageTokenMs`/`storageCostUsd`）、`gemini-cached-content.ts`（REST `cachedContents` create/patch ttl/delete 真实传输与 body 构造）与 `inline-explicit-cache.ts`（Qwen `cache_control` + 顶层 `prompt_cache_options`、Kimi Chat Completions 隐式 TTL、Kimi Anthropic 顶层 `cache_control`，本地租约 `remote:false`）。`core/chat/tests/cache-explicit.spec.ts` 11 例通过。**边界**：尚未接入 `provider.ts` 请求主链，默认仍走自动缓存；主链接入与设置页开关留在后续批次，避免在未完成真实供应商显式验证前改变默认行为。
+- [x] **P2-2 跨进程 L3 统计回传**：`kernel/plugin-process-protocol.ts` 新增 `CacheIpcEvent`（`usage`/`prefix`/`saved`）与 `HostToParent` 的 `cache-event`；`kernel/plugin-process-host.ts` 改用 `kernel/plugin-process-cache-events.ts` 的 `createCacheEventQueue(send)`，同一微任务批次事件合并一次回传；`kernel/plugin-process.ts` 的 `onMessage` 收到后调用 `applyCacheIpcEvents` 校验并写入主账本；同时把最小环境变量透传抽至 `kernel/plugin-process-env.ts` 并从原文件再导出，`register` 分支抽出 `registerToolSafely` 压复杂度。`kernel/tests/process-plugin.spec.ts` 新增「子进程 L3 缓存账本增量经 IPC 回传主进程聚合」通过；ADR 0014 修订登记 kernel 72 文件 / 14082 行。
+- [x] **P2-3 L3 账本自动调参与复用预测**：新增 `core/chat/cache/autotune.ts`（`AUTOTUNE_MIN_SAMPLES=5`、`predictReuseFromHistory`、`autoTuneSuggestion`）；`pricing.ts` 新增 `idleThresholdMs(ttl)`；`policy.ts` 的 `pickTtl` 在 `auto` + 显式 `longTtl` + L3 预测下才升级长 TTL，默认 auto 保持短 TTL；`agent-model-attempt.ts` 从 `kernel.cache.stats().byProvider` 取同 provider/model 历史传入 `buildCachePlan`。`core/chat/tests/cache-autotune.spec.ts` 与 `cache-optimization.spec.ts` 合计 30 例通过。
+- [x] **P2-4 缓存运营视图增强**：`server/routes/stats-cache.ts` 扩展 `cacheL3View(cache, runs, llmSteps)`：`byRun`（近 10 条有缓存聚合运行，按净节省降序，含反馈/命中/写入/溢价/毛省/净省）与 `insights`（反馈覆盖率 none/ok/watch/alert 阈值、命中率骤降近 5 步 vs 前 5 步 ≥15pt 判定及 `changeReason` 归因）。`server/routes/stats.ts` 传入 `store.runs.list(tenantId)` 与 `kernel.trace.query(undefined,{type:'llm_call'})`。UI：`cache-types.ts` 增类型；`CacheInsights.tsx` 洞察卡、`CacheRunLedger.tsx` 按运行下钻表、`CacheRecoveryPanel` 挂载；运行检修台新增 `RunCacheLedger.tsx`（缓存账本）与 `RunBillingCache.tsx`（计费提示 + 缓存账本），`RunDiagnostics.tsx` 以一行挂载并抽出标签避免行长超基线。单测：`server/tests/stats-cache-insights.spec.ts` 4 例 + `ui/src/tests/cache-insights.spec.tsx` 4 例；`stats-redesign.spec.ts` mock 扩展 `insights`/`byRun` 并断言洞察卡与按运行净节省（含负净省警示）。
 
 ---
 
@@ -311,3 +327,4 @@
 - **第二轮（2026-12-19，提交 `743b2cb`）**：对照官方文档修复 10 类问题（L1/L2 tenant 持久化、RunMeter 真实成本、usage 缺 TTL 兜底、策略显式授权、Anthropic 断点顺序、400 降级保留错误体、hints TTL/LRU、前缀指纹锚点、GPT-5.6 正则、净节省显示口径）。
 - **第三轮（2026-12-19，本文件 + 当前提交）**：修复 RunRecord/ModelCallRecord 真实成本与净节省聚合、失败流缓存结算、hints 跨重启持久化、plugin-process-host CachePort 空桩；补齐单测与完整版基线文档。
 - **第四轮（2026-12-19，P1 实施）**：落地 P1-1 explicit 模式与逐层降级、P1-2 模型缓存画像/usagePaths 持久化与设置页高级编辑器、P1-3 环境变量门控 live smoke、P1-4 降级记忆观测与清除；新增 `core/chat/cache/diagnostics.ts`、`server/usecases/model-cache-profile.ts`、`server/routes/cache-admin.ts`、`server/tests/cache-admin.spec.ts`、`scripts/cache-live-smoke.ts` 与设置页 `CacheProfileEditor.tsx` / `CacheHintsPanel.tsx`。质量门禁与全量回归结果见本节「第四轮验收」。
+- **第五轮（2026-12-19，P2 实施）**：落地 P2-1 explicit 资源管理器/Gemini/Qwen/Kimi 适配器、P2-2 子进程 L3 IPC 回传与内核边界拆分、P2-3 autotune 复用预测接入策略、P2-4 统计页洞察卡/按运行下钻与运行检修台缓存账本；新增 `core/chat/cache/{explicit-types,explicit-manager,gemini-cached-content,inline-explicit-cache,autotune}.ts`、`kernel/plugin-process-cache-events.ts`、`kernel/plugin-process-env.ts`、`server/tests/stats-cache-insights.spec.ts`、`ui/src/components/stats/{CacheInsights,CacheRunLedger}.tsx`、`ui/src/components/{RunCacheLedger,RunBillingCache}.tsx`、`ui/src/tests/cache-insights.spec.tsx`。质量门禁与全量回归结果见本节「第五轮验收」。

@@ -25,6 +25,7 @@ import type {
   TraceLike,
 } from './types';
 import type { HostToParent, ParentToHost, ProcessToolDescriptor } from './plugin-process-protocol';
+import { createCacheEventQueue } from './plugin-process-cache-events';
 import { installNetworkGuard } from './plugin-network';
 import { installFilesystemGuard } from './plugin-fs-guard';
 import { createSecretBox } from './secret-box';
@@ -127,6 +128,8 @@ function makeStorage(dir: string, maxBytes: number, maxFiles: number): PluginSto
   };
 }
 
+const queueCacheEvent = createCacheEventQueue(send);
+
 function makeCache(): CacheLike {
   const l2 = new Map<string, { value: unknown; expiresAt: number; createdAt: number; hits: number }>();
   const stats = createCacheCounter();
@@ -181,12 +184,17 @@ function makeCache(): CacheLike {
       if (tokens <= 0) return;
       stats.l3Hits++;
       stats.l3Tokens += tokens;
+      queueCacheEvent({ kind: 'prefix', tokens });
     },
     recordProviderCacheHit(hitTokens, missTokens, meta) {
       recordCacheHit(stats, stats, hitTokens, missTokens, meta);
+      queueCacheEvent({ kind: 'usage', hitTokens, missTokens, ...(meta ? { meta } : {}) });
     },
     recordSavedCost(cost) {
-      if (cost > 0) stats.savedCost += cost;
+      if (cost > 0) {
+        stats.savedCost += cost;
+        queueCacheEvent({ kind: 'saved', cost });
+      }
     },
     clear() {
       l2.clear();

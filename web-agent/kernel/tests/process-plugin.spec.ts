@@ -306,6 +306,65 @@ export default {
     assert.match(String(result.data?.blockedError), /网络出口被策略拒绝/);
   });
 
+  test('子进程 L3 缓存账本增量经 IPC 回传主进程聚合', async (t) => {
+    const f = setup({
+      cachebridge: {
+        manifest: {
+          execution: { mode: 'process', timeoutMs: 5_000, memoryMb: 64 },
+          permissions: { capabilities: { tool: ['proc_cache'] } },
+        },
+        entry: `export default {
+  id: 'cachebridge', name: 'cachebridge', version: '0.1.0',
+  onLoad(ctx) {
+    ctx.register({ kind: 'tool', tool: {
+      version: '2.0.0', permissions: [], sideEffect: 'read', outputSchema: { type: 'object' }, name: 'proc_cache', description: 'report l3 cache stats', parameters: { type: 'object', properties: {} },
+      async handler(_args, tctx) {
+        tctx.cache.recordProviderCacheHit(1200, 300, { providerId: 'deepseek', modelId: 'deepseek-chat', feedback: 'reported', inputTokens: 1500, uncachedInput: 300, cacheWrite: 0, netSavedUsd: 0.0002 });
+        tctx.cache.recordProviderCacheHit(0, 500, { providerId: 'deepseek', modelId: 'deepseek-chat', feedback: 'absent' });
+        tctx.cache.recordPrefixRepeat(800);
+        tctx.cache.recordSavedCost(0.001);
+        return { ok: true, data: { localTokens: tctx.cache.stats().l3RealTokens } };
+      },
+    } });
+  },
+};`,
+      },
+    });
+    t.after(f.cleanup);
+    await f.kernel.plugins.loadAll();
+    const tool = toolOf(f.kernel, 'proc_cache');
+    assert.ok(tool);
+    const result = (await tool.handler({}, {
+      turn: 0,
+      sandboxRoot: f.rootDir,
+      cache: f.kernel.cache,
+      trace: f.kernel.trace,
+    } as ToolContext)) as { ok: boolean; data?: { localTokens: number } };
+    assert.equal(result.ok, true);
+    assert.equal(result.data?.localTokens, 1200);
+    let stats = f.kernel.cache.stats();
+    for (let i = 0; i < 100 && (stats.l3RealTokens !== 1200 || stats.l3Hits < 1 || stats.savedCost < 0.001); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      stats = f.kernel.cache.stats();
+    }
+    assert.equal(stats.l3RealTokens, 1200);
+    assert.equal(stats.l3RealMissTokens, 300);
+    assert.equal(stats.l3ReportedRequests, 1);
+    assert.equal(stats.l3AbsentRequests, 1);
+    assert.equal(stats.l3Hits, 1);
+    assert.equal(stats.l3Tokens, 800);
+    assert.ok(Math.abs(stats.savedCost - 0.001) < 1e-9);
+    const row = stats.byProvider?.find((item) => item.providerId === 'deepseek');
+    assert.ok(row);
+    assert.equal(row.modelId, 'deepseek-chat');
+    assert.equal(row.reportedRequests, 1);
+    assert.equal(row.absentRequests, 1);
+    assert.equal(row.inputTokens, 1500);
+    assert.equal(row.readTokens, 1200);
+    assert.equal(row.uncachedTokens, 300);
+    assert.ok(Math.abs(row.netSavedUsd - 0.0002) < 1e-9);
+  });
+
   test('process 模式拒绝未声明的 tool 能力与非 tool 能力', async (t) => {
     const bad = setup({
       bad: {

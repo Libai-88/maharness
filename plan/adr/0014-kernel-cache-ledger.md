@@ -37,3 +37,9 @@
 
 - `kernel/cache-types.ts` 的 `ChatCachePlan` 新增可选字段 `gpt56Explicit?: boolean`（仅 2 行：字段 + 注释），用于在请求计划中携带 GPT-5.6+ 显式断点开关；默认关闭，不改变既有行为。
 - 依 ADR 0012 第 5 条显式登记：`framework-baseline.json` 的 `kernel.lines` 13953 → 13955（文件数保持 70，复杂度基线保持 141 未上调）。显式开关策略、请求体拼装、降级链与模型画像持久化全部留在 `core/chat/cache/`、`server/` 与 `ui/`。
+
+## 修订（2026-12-19，P2 跨进程 L3 统计回传）
+
+- 新增 `kernel/plugin-process-cache-events.ts`：子进程侧微任务批量队列（`createCacheEventQueue`）与主进程侧事件校验落账（`applyCacheIpcEvents`），避免 `plugin-process.ts` / `plugin-process-host.ts` 超出复杂度基线。
+- 新增 `kernel/plugin-process-env.ts`：把最小环境变量透传（`buildProcessEnv`）从 `plugin-process.ts` 抽出，并由 `plugin-process.ts` 原路径再导出，兼容既有调用。
+- 依 ADR 0012 第 5 条显式登记：`framework-baseline.json` 的 `kernel.files` 70 → 72，`kernel.lines` 13955 → 14082；复杂度基线与 `complexity-baseline.json` 不升。

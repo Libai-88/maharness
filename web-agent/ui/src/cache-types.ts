@@ -14,6 +14,48 @@ export interface CacheL3ProviderRow {
   baselineCostUsd: number;
 }
 
+export interface CacheL3RunRow {
+  runId: string;
+  sessionId: string;
+  objective: string;
+  providerId: string;
+  model: string;
+  status: string;
+  createdAt: number;
+  tokensCached: number;
+  tokensCacheMiss: number;
+  cacheWriteTokens: number;
+  cacheFeedback: { reported: number; absent: number };
+  cacheGrossSaved: number;
+  cacheNetSaved: number;
+  cacheWritePremium: number;
+}
+
+export interface CacheFeedbackAlert {
+  status: 'none' | 'ok' | 'watch' | 'alert';
+  coverage: number;
+  reportedRequests: number;
+  absentRequests: number;
+  message: string;
+}
+
+export interface CacheRateDropInsight {
+  dropped: boolean;
+  recentRate: number;
+  previousRate: number;
+  delta: number;
+  changeReason?: string;
+  causeLabel: string;
+  summary: string;
+  recentSamples: number;
+  previousSamples: number;
+}
+
+export interface CacheL3Insights {
+  feedback: CacheFeedbackAlert;
+  rateDrop: CacheRateDropInsight;
+}
+
 export interface CacheL3Stats {
   hits: number;
   tokens: number;
@@ -32,6 +74,10 @@ export interface CacheL3Stats {
   /** 有缓存反馈的请求占比（含 0 命中）；用于识别供应商是否回报命中 */
   feedbackCoverage?: number;
   byProvider?: CacheL3ProviderRow[];
+  /** 按运行下钻：近 10 条有缓存聚合的运行，按净节省降序 */
+  byRun?: CacheL3RunRow[];
+  /** 运营洞察：反馈覆盖率告警 + 命中率骤降归因 */
+  insights?: CacheL3Insights;
   realRate: number;
 }
 

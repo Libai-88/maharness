@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import { resolveCacheProfile } from './profiles';
-import { breakEvenReads } from './pricing';
+import { breakEvenReads, idleThresholdMs } from './pricing';
 import type { CacheProfile, CacheRequestPlan, CacheTtl } from './types';
 import type { ChatCachePlan, ModelCapability } from '../../../kernel/plugin-api';
 
@@ -84,14 +84,13 @@ export function routingKeyFor(input: { providerId: string; model: string; sessio
 
 function longTtlWorthIt(profile: CacheProfile, input: BuildCachePlanInput, shortTtl: CacheTtl, longCandidate: CacheTtl): boolean {
   // 未提供会话复用预测时，aggressive + longTtl 视为用户显式授权（仍受写入溢价上限约束）；
-  // 有预测（复用次数 / 空闲时长）时按其做 ROI 门控。auto 模式不会进入此分支。
+  // 有预测（复用次数 / 空闲时长）时按其做 ROI 门控。
   if (input.expectedReuse === undefined && input.expectedIdleMs === undefined) return true;
   const reuse = input.expectedReuse ?? 1;
   const writeMult = profile.pricing.writeMultipliers[longCandidate] ?? 1;
   const needed = breakEvenReads(profile.pricing.readMultiplier, writeMult);
-  const idleThreshold: Record<string, number> = { '5m': 300_000, '30m': 1_800_000, '1h': 3_600_000 };
   const idle = input.expectedIdleMs ?? 0;
-  const idleNeeded = idle >= (idleThreshold[shortTtl] ?? 300_000);
+  const idleNeeded = idle >= idleThresholdMs(shortTtl);
   if (reuse < needed) return false;
   if (needed > 0) return idleNeeded;
   return idleNeeded || reuse > 1;
@@ -103,9 +102,13 @@ function pickTtl(profile: CacheProfile, config: CachePolicyConfig, input: BuildC
   const desired = config.defaultTtl && options.includes(config.defaultTtl) ? config.defaultTtl : profile.defaultTtl;
   const shortTtl = options[0] ?? desired;
   const longCandidate = options[options.length - 1] ?? desired;
-  if (!config.longTtl || config.policy !== 'aggressive') {
-    // auto 模式默认短 TTL；需要长 TTL 必须显式打开 longTtl（且可在 aggressive 下自动选）。
+  if (!config.longTtl) {
+    // 未显式允许长 TTL：auto/economy 默认短 TTL，绝不擅自打开付费写入。
     return desired === longCandidate && longCandidate !== shortTtl ? shortTtl : desired;
+  }
+  if (config.policy === 'auto' && input.expectedReuse === undefined && input.expectedIdleMs === undefined) {
+    // auto + 无 L3 历史预测时保持保守，不升级长 TTL。
+    return shortTtl;
   }
   return longTtlWorthIt(profile, input, shortTtl, longCandidate) ? longCandidate : shortTtl;
 }

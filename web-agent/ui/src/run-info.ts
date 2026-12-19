@@ -28,6 +28,13 @@ export interface RunInfo {
   cost: number;
   tokensIn: number;
   tokensOut: number;
+  tokensCached?: number;
+  tokensCacheMiss?: number;
+  cacheWriteTokens?: number;
+  cacheFeedback?: { reported: number; absent: number };
+  cacheGrossSaved?: number;
+  cacheNetSaved?: number;
+  cacheWritePremium?: number;
   budgetPolicy?: 'advisory' | 'enforce';
   billingNotice?: string;
   billingAcknowledgedAt?: number;

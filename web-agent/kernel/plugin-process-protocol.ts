@@ -1,4 +1,11 @@
+import type { CacheUsageMeta } from './cache-types';
 import type { ToolDef, ToolResult } from './types';
+
+/** 子进程→主进程的 L3 缓存账本增量事件（批量回传，不共享数据库）。 */
+export type CacheIpcEvent =
+  | { kind: 'usage'; hitTokens: number; missTokens: number; meta?: CacheUsageMeta }
+  | { kind: 'prefix'; tokens: number }
+  | { kind: 'saved'; cost: number };
 
 /** 子进程可序列化的工具描述：函数字段不跨界。 */
 export type ProcessToolDescriptor = Omit<ToolDef, 'handler' | 'assessApproval' | 'executionTimeoutMs'>;
@@ -58,4 +65,5 @@ export type HostToParent =
   | { type: 'subscribe'; token: number; event: string; priority?: number }
   | { type: 'unsubscribe'; token: number }
   | { type: 'emit'; event: { type: string; data?: unknown; ts?: number; traceId?: string } }
+  | { type: 'cache-event'; events: CacheIpcEvent[] }
   | { type: 'fatal'; error: string };

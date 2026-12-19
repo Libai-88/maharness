@@ -107,6 +107,12 @@ export function actualCallCost(
 }
 
 /** 盈亏平衡所需未来缓存读取次数（写入溢价 / 每次读取节省）。 */
+/** 长 TTL 决策使用的空闲时长门槛（需覆盖短 TTL 窗口才值得升级）。 */
+export function idleThresholdMs(ttl: CacheTtl): number {
+  const thresholds: Record<CacheTtl, number> = { '5m': 300_000, '30m': 1_800_000, '1h': 3_600_000, '12h': 43_200_000 };
+  return thresholds[ttl];
+}
+
 export function breakEvenReads(readMultiplier: number, writeMultiplier: number): number {
   const savingPerRead = 1 - readMultiplier;
   if (savingPerRead <= 0) return Number.POSITIVE_INFINITY;

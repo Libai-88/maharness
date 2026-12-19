@@ -116,7 +116,7 @@ export function registerStatsRoutes(app: Express, deps: RouteDeps): void {
         // L3 双口径：估算（相邻调用公共前缀 token，无 provider 反馈时的降级度量）
         // + 真实（provider usage 确认的缓存命中 token，唯一权威）。
         // 真实命中率 = realTokens / (realTokens + realMissTokens)
-        l3: cacheL3View(cache),
+        l3: cacheL3View(cache, store.runs.list(tenantId), kernel.trace.query(undefined, { type: 'llm_call' })),
         savedCost: cache.savedCost,
         // CT-07：不同缓存层的收益不可直接相加，按收益类型分别报告，
         // 并保留原始计数以便从 Trace/Provider usage 复算。

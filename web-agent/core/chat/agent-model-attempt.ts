@@ -32,6 +32,7 @@ import { isAbortError, TaskStoppedError } from './provider-health';
 import type { RunMeter, RunStats } from './agent-support';
 import type { ModelStream } from './agent-model-stream';
 import { CacheEpochTracker, computePrefixFingerprint, estimateRequestTokens, historicalAnchor } from './cache/prefix';
+import { predictReuseFromHistory } from './cache/autotune';
 import { buildCachePlan, readCachePolicyConfig } from './cache/policy';
 import { disabledHintsFor } from './cache/request-hints';
 import { accountModelCache, previewCacheSettlement } from './cache/settle-accounting';
@@ -113,6 +114,8 @@ function cachePlanForAttempt(
   if (state.cacheChangeHint) state.cacheChangeHint = undefined;
   const estimated = estimateRequestTokens(state.sendHistory, tools, provider.tokenizer);
   const disabled = [...(cap?.cacheHintsDisabled ?? []), ...disabledHintsFor(provider.id, chainModel)];
+  const historyRow = ctx.kernel.cache?.stats?.().byProvider?.find((row) => row.providerId === provider.id && row.modelId === chainModel);
+  const prediction = predictReuseFromHistory(historyRow);
   const { plan } = buildCachePlan({
     providerId: provider.id,
     protocol: provider.protocol,
@@ -121,6 +124,7 @@ function cachePlanForAttempt(
     sessionKey,
     fingerprint,
     estimatedRequestTokens: estimated,
+    ...(prediction ? { expectedReuse: prediction.expectedReuse, expectedIdleMs: prediction.expectedIdleMs } : {}),
     inputPricePerMillion: pricesFor(provider, chainModel).in,
     policy,
     disabledHints: disabled,

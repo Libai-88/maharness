@@ -19,6 +19,7 @@ import { summarizeRun } from '../run-inspector';
 import { stripTerminalControls } from '../lib/terminal-controls';
 import ExperienceReviewPanel from './ExperienceReviewPanel';
 import RunFileChanges from './RunFileChanges';
+import RunBillingCache from './RunBillingCache';
 import RunInspectorSummary from './RunInspectorSummary';
 import './run-sheet/run-sheet-theme.css';
 const purposeLabels: Record<string, string> = {
@@ -277,11 +278,7 @@ export default function RunDiagnostics({ run, onInspect }: { run: RunInfo; onIns
         </section>
       )}
       {!detail && !error && <p role="status">正在读取…</p>}
-      {run.billingNotice && (
-        <p role="status" className="text-sm">
-          {run.billingNotice}
-        </p>
-      )}
+      <RunBillingCache run={run} />
       <section aria-label="模型调用账本" className="flex flex-col gap-2">
         <h3 className="font-medium">模型调用与费用来源</h3>
         {calls.length === 0 && <p className="text-sm text-muted-foreground">尚无调用记录；历史任务可能未记录</p>}

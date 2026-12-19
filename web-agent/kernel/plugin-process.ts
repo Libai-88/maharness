@@ -15,51 +15,12 @@ import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Event, EventListener, Plugin, PluginContext, PluginManifest, ToolContext, ToolDef, ToolResult } from './types';
 import type { HostToParent, ParentToHost, ProcessCallContext, ProcessToolDescriptor } from './plugin-process-protocol';
+import { applyCacheIpcEvents } from './plugin-process-cache-events';
+import { buildProcessEnv } from './plugin-process-env';
+
+export { buildProcessEnv };
 
 const HOST_PATH = fileURLToPath(new URL('./plugin-process-host.ts', import.meta.url));
-const ENV_ALLOWLIST = new Set([
-  'path',
-  'pathext',
-  'comspec',
-  'systemroot',
-  'windir',
-  'systemdrive',
-  'home',
-  'userprofile',
-  'homedrive',
-  'homepage',
-  'temp',
-  'tmp',
-  'appdata',
-  'localappdata',
-  'allusersprofile',
-  'programdata',
-  'programfiles',
-  'programfiles(x86)',
-  'programw6432',
-  'lang',
-  'lc_all',
-  'tz',
-  'term',
-  'terminfo',
-]);
-
-export function buildProcessEnv(
-  parentEnv: Record<string, string | undefined> = process.env,
-  extra: Record<string, string> = {},
-): Record<string, string> {
-  const picked: Record<string, string> = {};
-  const seen = new Set<string>();
-  for (const [key, value] of Object.entries(parentEnv)) {
-    if (value === undefined) continue;
-    const lower = key.toLowerCase();
-    if (!ENV_ALLOWLIST.has(lower) || seen.has(lower)) continue;
-    seen.add(lower);
-    picked[key] = value;
-  }
-  return { ...picked, ...extra };
-}
-
 function childExecArgv(memoryMb: number): string[] {
   const require = createRequire(import.meta.url);
   const resolveTsx = (specifier: string): string | undefined => {
@@ -370,16 +331,7 @@ export class ProcessPluginHost {
         return;
       }
       case 'register':
-        try {
-          this.registerTool(message.tool);
-        } catch (err) {
-          const error = err instanceof Error ? err : new Error(String(err));
-          this.ready?.reject(error);
-          this.ready = undefined;
-          this.startWaiter?.reject(error);
-          this.startWaiter = undefined;
-          this.kill();
-        }
+        this.registerToolSafely(message.tool);
         return;
       case 'unregister':
         this.unregisterTool(message.name);
@@ -442,6 +394,9 @@ export class ProcessPluginHost {
       case 'emit':
         this.opts.bus.emit(message.event as Event);
         return;
+      case 'cache-event':
+        applyCacheIpcEvents(this.hostCtx?.cache, message.events);
+        return;
       case 'fatal': {
         const err = new Error(`插件 ${this.opts.manifest.id} 子进程失败: ${message.error}`);
         this.ready?.reject(err);
@@ -453,6 +408,19 @@ export class ProcessPluginHost {
       }
       default:
         return;
+    }
+  }
+
+  private registerToolSafely(tool: ProcessToolDescriptor): void {
+    try {
+      this.registerTool(tool);
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      this.ready?.reject(error);
+      this.ready = undefined;
+      this.startWaiter?.reject(error);
+      this.startWaiter = undefined;
+      this.kill();
     }
   }
 

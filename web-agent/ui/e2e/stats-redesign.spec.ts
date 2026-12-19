@@ -160,6 +160,60 @@ const richStats: StatsInfo = {
       realTokens: 12000,
       realMissTokens: 24000,
       realRate: 33.3,
+      insights: {
+        feedback: {
+          status: 'ok',
+          coverage: 82.5,
+          reportedRequests: 33,
+          absentRequests: 7,
+          message: '缓存反馈覆盖率 82.5%，账本口径可信。',
+        },
+        rateDrop: {
+          dropped: true,
+          recentRate: 12,
+          previousRate: 64,
+          delta: 52,
+          changeReason: 'prefix-change',
+          causeLabel: '系统提示、工具定义或上下文锚点变化，前缀指纹已变',
+          summary: '近期真实命中率从 64% 降至 12%（-52 个百分点）：系统提示、工具定义或上下文锚点变化，前缀指纹已变',
+          recentSamples: 5,
+          previousSamples: 5,
+        },
+      },
+      byRun: [
+        {
+          runId: 'run-20261219-a1',
+          sessionId: 's-1',
+          objective: '缓存缺陷收口验收',
+          providerId: 'deepseek',
+          model: 'deepseek-chat',
+          status: 'completed',
+          createdAt: 1766100000000,
+          tokensCached: 12000,
+          tokensCacheMiss: 3000,
+          cacheWriteTokens: 2000,
+          cacheFeedback: { reported: 4, absent: 1 },
+          cacheGrossSaved: 0.12,
+          cacheNetSaved: 0.09,
+          cacheWritePremium: 0.03,
+        },
+        {
+          runId: 'run-20261219-b2',
+          sessionId: 's-2',
+          objective: '高写入低价测试',
+          providerId: 'openai',
+          model: 'gpt-5.2',
+          status: 'failed',
+          createdAt: 1766090000000,
+          tokensCached: 1000,
+          tokensCacheMiss: 9000,
+          cacheWriteTokens: 5000,
+          cacheFeedback: { reported: 0, absent: 2 },
+          cacheGrossSaved: 0.01,
+          cacheNetSaved: -0.004,
+          cacheWritePremium: 0.014,
+        },
+      ],
     },
     savedCost: 0.128,
     overall: { served: 16, total: 32, rate: 50 },
@@ -415,6 +469,18 @@ test('算力账房桌面：总账、回水三格、省回凭条、支出账、�
     .locator('.stats-gauge-fill')
     .evaluateAll((elements) => elements.map((element) => (element as HTMLElement).style.height));
   expect(fillHeights).toEqual(['37.5%', '40%', '33.3%']);
+  const insights = recovery.locator('.stats-insights');
+  await expect(insights.locator('.stats-insight-card')).toHaveCount(2);
+  await expect(insights).toContainText('缓存反馈覆盖率 82.5%');
+  await expect(insights).toContainText('-52pt');
+  await expect(insights).toContainText('前缀指纹已变');
+  const runLedger = recovery.locator('.stats-run-ledger');
+  await expect(runLedger).toContainText('按运行下钻');
+  await expect(runLedger.locator('tbody tr')).toHaveCount(2);
+  await expect(runLedger.locator('tbody tr').nth(0)).toContainText('缓存缺陷收口验收');
+  await expect(runLedger.locator('tbody tr').nth(0)).toContainText('4 / 1');
+  await expect(runLedger.locator('tbody tr').nth(0)).toContainText('$0.090');
+  await expect(runLedger.locator('tbody tr').nth(1)).toContainText('-$0.0040');
 
   const process = page.locator('.stats-process');
   await expect(process.getByRole('heading', { level: 2, name: '进程统计' })).toBeVisible();
