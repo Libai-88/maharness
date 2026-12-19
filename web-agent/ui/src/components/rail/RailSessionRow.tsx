@@ -5,6 +5,8 @@
  * 卡片下方不再保留 `pr-9`，`⋯` 与时间共用同一格，鼠标经过也不会把标题挤窄。
  */
 import { Archive, MoreHorizontal, Pin, Trash2 } from 'lucide-react';
+import { m, useIsPresent } from 'motion/react';
+import { DURATION, EASE_SNAPPY, SPRING_SETTLE } from '../../motion/tokens';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import {
@@ -135,9 +137,30 @@ function RailRowMenu({ session, onPin, onArchive, onDelete }: RailRowProps) {
 }
 
 export default function RailSessionRow(props: RailRowProps) {
-  const { session, managing, selected, editing } = props;
+  const { session, active, managing, selected, editing } = props;
+  // 退场动画期间先让出「当前页」语义，避免出现两个 aria-current / 焦点目标。
+  const isPresent = useIsPresent();
+  const shownActive = active && isPresent;
   return (
-    <li className="ms-row" data-managing={managing} data-selected={selected}>
+    <m.li
+      className="ms-row"
+      data-managing={managing}
+      data-selected={selected}
+      data-motion="rail-row"
+      layout="position"
+      initial={{ opacity: 0, y: -4 }}
+      animate={{ opacity: 1, y: 0, transition: SPRING_SETTLE }}
+      exit={{ opacity: 0, y: -4, transition: { duration: DURATION.fast, ease: EASE_SNAPPY } }}
+    >
+      {shownActive && !managing ? (
+        <m.span
+          layoutId="rail-row-tab"
+          data-motion="rail-row-tab"
+          className="ms-row-current-tab"
+          aria-hidden="true"
+          transition={SPRING_SETTLE}
+        />
+      ) : null}
       {editing ? (
         <RailRenameField {...props} />
       ) : (
@@ -150,10 +173,10 @@ export default function RailSessionRow(props: RailRowProps) {
               aria-label={`选择会话 ${displayTitle(session.title)}`}
             />
           ) : null}
-          <RailRowMain {...props} />
+          <RailRowMain {...props} active={shownActive} />
           {managing ? null : <RailRowMenu {...props} />}
         </>
       )}
-    </li>
+    </m.li>
   );
 }

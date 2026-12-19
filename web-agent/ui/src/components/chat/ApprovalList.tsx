@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { AnimatePresence, m } from 'motion/react';
+import { rise } from '../../motion/tokens';
 import type { ApprovalItem } from '../../types';
 import { approvalOwnerLabel } from '../../approval-owner';
 import { approvalHead } from '../../voice';
@@ -93,15 +95,27 @@ export default function ApprovalList({
         待处理 {approvals.length} 项
       </p>
       <ItemGroup className="chat-approval-list gap-2">
-        {approvals.map((approval) => (
-          <ApprovalRow
-            key={approval.id}
-            approval={approval}
-            nowTick={nowTick}
-            pending={pending[approval.id]}
-            onDecision={(decision) => decide(approval.id, decision)}
-          />
-        ))}
+        <AnimatePresence initial={false}>
+          {approvals.map((approval) => (
+            <m.div
+              key={approval.id}
+              data-motion="approval-card"
+              className="min-w-0"
+              layout="position"
+              variants={rise}
+              initial="hidden"
+              animate="visible"
+              exit="exit"
+            >
+              <ApprovalRow
+                approval={approval}
+                nowTick={nowTick}
+                pending={pending[approval.id]}
+                onDecision={(decision) => decide(approval.id, decision)}
+              />
+            </m.div>
+          ))}
+        </AnimatePresence>
       </ItemGroup>
     </div>
   );

@@ -1,7 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { m } from 'motion/react';
+import { useFreshKeys } from '../../motion/useFreshKeys';
+import { rise } from '../../motion/tokens';
 import type { ChatMessage } from '../../types';
-import { anchorMessageId, resolveAnchorMessageId, type ChatMarkerItem, type ChatTimelineItem } from '../../chat/model';
+import { anchorMessageId, resolveAnchorMessageId, type ChatMarkerItem, type ChatTimelineItem, type ChatTurn } from '../../chat/model';
 import type { OutlineEntry } from '../../chat/outline';
+import type { ViewAction } from '../../generated/ui';
 import { useViewActions, ViewNotice } from './view-actions';
 import { UsersRound as IconParallel } from 'lucide-react';
 import { materialApi, type MaterialCapabilities } from '../../material-api';
@@ -65,6 +69,95 @@ function useMaterialCapabilities() {
 
 function noop() {}
 
+function useFreshTimeline(timeline: ChatTimelineItem[]) {
+  const keys = useMemo(
+    () =>
+      timeline.flatMap((item) => {
+        if (item.kind === 'marker') return [`marker:${item.id}`];
+        return [...(item.user ? [`user:${item.user.id}`] : []), ...item.runs.map((run) => `run:${run.id}`)];
+      }),
+    [timeline],
+  );
+  // 只给本次新增且追加在末尾的消息一次入场；历史首屏、前插更早消息、流式 token 更新都不动。
+  return useFreshKeys(keys, true);
+}
+
+interface TurnProps {
+  item: ChatTurn;
+  freshKeys: ReadonlySet<string>;
+  canResend: boolean;
+  onResend: (text: string, requestKey?: string) => void;
+  modelTag: string;
+  squad?: Props['squad'];
+  pattedId?: Props['pattedId'];
+  onPat: (id: string) => void;
+  onQuote: (message: ChatMessage) => void;
+  onRemove?: (id: string) => void;
+  onViewAction: (action: ViewAction, values?: Record<string, unknown>) => void;
+}
+
+function renderTimelineTurn({
+  item,
+  freshKeys,
+  canResend,
+  onResend,
+  modelTag,
+  squad,
+  pattedId,
+  onPat,
+  onQuote,
+  onRemove,
+  onViewAction,
+}: TurnProps) {
+  const userFresh = !!item.user && freshKeys.has(`user:${item.user.id}`);
+  return [
+    item.user && (
+      <MessageScrollerItem key={`user:${item.user.id}`} messageId={item.user.id} scrollAnchor>
+        <m.div
+          className="min-w-0"
+          data-motion="message-enter"
+          data-motion-fresh={userFresh ? 'true' : 'false'}
+          variants={rise}
+          initial={userFresh ? 'hidden' : false}
+          animate="visible"
+        >
+          <UserMessage message={item.user} canResend={canResend} onResend={onResend} onQuote={onQuote} onRemove={onRemove} />
+        </m.div>
+      </MessageScrollerItem>
+    ),
+    ...item.runs.map((run) => {
+      const anchorId = anchorMessageId(run.message);
+      const fresh = freshKeys.has(`run:${run.id}`);
+      return (
+        <MessageScrollerItem key={run.id} messageId={anchorId}>
+          <m.div
+            className="min-w-0"
+            data-motion="message-enter"
+            data-motion-fresh={fresh ? 'true' : 'false'}
+            variants={rise}
+            initial={fresh ? 'hidden' : false}
+            animate="visible"
+          >
+            <AssistantRun
+              run={run}
+              retryText={item.user?.content}
+              canResend={canResend}
+              onResend={onResend}
+              modelTag={modelTag}
+              squad={squad}
+              patted={pattedId === run.message.id}
+              onPat={() => onPat(run.message.id)}
+              onQuote={onQuote}
+              onRemove={onRemove}
+              onViewAction={onViewAction}
+            />
+          </m.div>
+        </MessageScrollerItem>
+      );
+    }),
+  ];
+}
+
 function TimelineMarker({ item }: { item: ChatMarkerItem }) {
   return (
     <MessageScrollerItem messageId={item.id}>
@@ -123,6 +216,7 @@ export default function ChatThread({
   const focusAnchorId = resolveAnchorMessageId(timeline, focusMessageId);
   const landingTarget = jumpRequest?.anchorId ?? focusAnchorId ?? null;
   const landingKey = jumpRequest ? `jump:${jumpRequest.nonce}` : focusAnchorId ? `focus:${focusAnchorId}` : null;
+  const freshKeys = useFreshTimeline(timeline);
   return (
     <MessageScrollerProvider defaultScrollPosition="end">
       <MessageScroller className="min-h-0 flex-1">
@@ -151,38 +245,23 @@ export default function ChatThread({
                 />
               </MessageScrollerItem>
             )}
-            {timeline.flatMap((item) => {
-              if (item.kind === 'marker') {
-                return [<TimelineMarker key={item.id} item={item} />];
-              }
-              return [
-                item.user && (
-                  <MessageScrollerItem key={`user:${item.user.id}`} messageId={item.user.id} scrollAnchor>
-                    <UserMessage message={item.user} canResend={canResend} onResend={onResend} onQuote={onQuote} onRemove={onRemove} />
-                  </MessageScrollerItem>
-                ),
-                ...item.runs.map((run) => {
-                  const anchorId = anchorMessageId(run.message);
-                  return (
-                    <MessageScrollerItem key={run.id} messageId={anchorId}>
-                      <AssistantRun
-                        run={run}
-                        retryText={item.user?.content}
-                        canResend={canResend}
-                        onResend={onResend}
-                        modelTag={modelTag}
-                        squad={squad}
-                        patted={pattedId === run.message.id}
-                        onPat={() => onPat(run.message.id)}
-                        onQuote={onQuote}
-                        onRemove={onRemove}
-                        onViewAction={handleViewAction}
-                      />
-                    </MessageScrollerItem>
-                  );
-                }),
-              ];
-            })}
+            {timeline.flatMap((item) =>
+              item.kind === 'marker'
+                ? [<TimelineMarker key={item.id} item={item} />]
+                : renderTimelineTurn({
+                    item,
+                    freshKeys,
+                    canResend,
+                    onResend,
+                    modelTag,
+                    squad,
+                    pattedId,
+                    onPat,
+                    onQuote,
+                    onRemove,
+                    onViewAction: handleViewAction,
+                  }),
+            )}
           </MessageScrollerContent>
         </MessageScrollerViewport>
         <OutlineTracker

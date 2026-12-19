@@ -4,6 +4,7 @@
  * 空态 + 置顶 / 最近 / 归档三段切签；行交给 RailSessionItem。
  * 列表只装配分区，行的状态与回调集中在 Sidebar 建好的 ctx 里。
  */
+import { AnimatePresence } from 'motion/react';
 import type { Session } from '../../types';
 import RailSection from './RailSection';
 import RailSessionItem from './RailSessionItem';
@@ -19,17 +20,17 @@ export default function RailSessionList({ sessions, groups, ctx }: { sessions: S
       {sessions.length === 0 ? <RailEmpty /> : null}
       {groups.pinned.length > 0 ? (
         <RailSection label="置顶" bucket="pinned" count={groups.pinned.length}>
-          {groups.pinned.map(row)}
+          <AnimatePresence initial={false}>{groups.pinned.map(row)}</AnimatePresence>
         </RailSection>
       ) : null}
       {groups.recent.length > 0 ? (
         <RailSection label="最近" bucket="recent" count={groups.recent.length}>
-          {groups.recent.map(row)}
+          <AnimatePresence initial={false}>{groups.recent.map(row)}</AnimatePresence>
         </RailSection>
       ) : null}
       {groups.archived.length > 0 ? (
         <RailSection label="归档" bucket="archived" count={groups.archived.length}>
-          {groups.archived.map(row)}
+          <AnimatePresence initial={false}>{groups.archived.map(row)}</AnimatePresence>
         </RailSection>
       ) : null}
     </>

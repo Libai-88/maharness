@@ -4,6 +4,8 @@
  * 行高 32px、图标 16px；当前项靠左缘苔绿竖条 + 浅苔绿洗底 + 右缘页签凸起识别，
  * 不再用旧品牌金渐变。装饰序号与页签都 aria-hidden，可访问名仍是「会话/文件/工作台/自动化」。
  */
+import { m } from 'motion/react';
+import { SPRING_SETTLE } from '../../motion/tokens';
 import { BUILTIN_TABS, type MainTab } from '../sidebar-tabs';
 
 export default function RailNav({
@@ -31,7 +33,17 @@ export default function RailNav({
                   {tab.icon}
                 </span>
                 <span className="ms-nav-label">{tab.label}</span>
-                <span className="ms-nav-tab" aria-hidden="true" />
+                {active ? (
+                  <m.span
+                    layoutId="rail-nav-tab"
+                    data-motion="rail-nav-tab"
+                    className="ms-nav-tab"
+                    aria-hidden="true"
+                    transition={SPRING_SETTLE}
+                  />
+                ) : (
+                  <span className="ms-nav-tab" aria-hidden="true" />
+                )}
               </button>
             </li>
           );

@@ -1,4 +1,5 @@
 import { memo, useCallback, useMemo, useState } from 'react';
+import { useFreshKeys } from '../../motion/useFreshKeys';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import type { RunInfo } from '../../run-api';
@@ -29,6 +30,8 @@ export default memo(function TracePanel({ steps, stats, onRefresh, run }: Props)
   const runningCount = useMemo(() => steps.filter((step) => step.status === 'running').length, [steps]);
   const now = useTraceNow(runningCount);
   const { visible, rows, maxMs } = useTraceView(steps, typeFilter, collapsed, now);
+  const stepIds = useMemo(() => steps.map((step) => step.id), [steps]);
+  const freshIds = useFreshKeys(stepIds);
 
   const toggle = useCallback((id: string) => {
     setCollapsed((current) => ({ ...current, [id]: !current[id] }));
@@ -57,7 +60,7 @@ export default memo(function TracePanel({ steps, stats, onRefresh, run }: Props)
         <div className="rt-tape">
           {run && <TraceLedger run={run} open={diagnosticsOpen} onToggle={setDiagnosticsOpen} />}
           {steps.length === 0 && <TraceEmpty pruned={!!run?.prunedAt} />}
-          <TraceSteps rows={rows} collapsed={collapsed} now={now} maxMs={maxMs} onToggle={toggle} />
+          <TraceSteps rows={rows} collapsed={collapsed} now={now} maxMs={maxMs} onToggle={toggle} freshIds={freshIds} />
           <div className="rt-tear">
             <Button
               variant="outline"

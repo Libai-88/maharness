@@ -370,6 +370,18 @@
 .ms-row-main[data-current="true"]::before {
   background: var(--ms-moss);
 }
+.ms-row-current-tab {
+  position: absolute;
+  right: -10px;
+  top: 50%;
+  translate: 0 -50%;
+  z-index: 2;
+  width: 4px;
+  height: 18px;
+  border-radius: 2px 0 0 2px;
+  background: var(--ms-moss);
+  pointer-events: none;
+}
 .ms-row[data-managing="true"] .ms-row-main {
   padding-left: 34px;
 }

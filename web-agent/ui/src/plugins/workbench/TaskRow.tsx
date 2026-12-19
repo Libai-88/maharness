@@ -1,4 +1,7 @@
 import { useRef, useState } from 'react';
+import { m } from 'motion/react';
+import { DURATION, EASE_SNAPPY, SPRING_SETTLE } from '../../motion/tokens';
+import { useJustDone } from './useJustDone';
 import { useDraggable } from '@dnd-kit/core';
 import { ChevronDown, GripVertical, Pencil, Timer, Trash2 } from 'lucide-react';
 import { day, live, shift, toggleTask, type Project, type Task } from '../../../../plugins/workbench/model';
@@ -16,6 +19,7 @@ interface RowProps {
   draggable?: boolean;
   selected?: boolean;
   select?: (checked: boolean) => void;
+  fresh?: boolean;
 }
 
 const repeatLabel = (repeat: string, L: Localize) =>
@@ -326,51 +330,59 @@ function TaskRowBody({ task, project, renaming, title, canceled, setTitle, endRe
   );
 }
 
-export function TaskRow({ task, draggable = false, selected, select }: RowProps) {
+export function TaskRow({ task, draggable = false, selected, select, fresh = false }: RowProps) {
   const { data, store, L, drag, renaming, title, setTitle, canceled, endRename, startRename } = useTaskRow(task, draggable);
   const project = data.projects.find((p) => p.id === task.pid);
+  const justDone = useJustDone(task.done);
   return (
-    <Collapsible
-      ref={drag.setNodeRef}
-      data-testid="workbench-task"
-      data-task-id={task.id}
-      data-done={task.done}
-      data-prio={task.prio}
-      data-status={task.status}
-      className={cn('wb-task', drag.isDragging && 'is-dragging')}
-    >
-      <div className="wb-task-row">
-        {draggable && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`${L('拖动', 'Drag')} ${task.title}`}
-            className="wb-task-grip touch-none"
-            {...drag.attributes}
-            {...drag.listeners}
-          >
-            <GripVertical aria-hidden />
-          </Button>
-        )}
-        <TaskCheck
-          task={task}
-          selected={selected}
-          select={select}
-          L={L}
-          onToggle={() => store.commit((draft) => toggleTask(draft, task.id))}
-        />
-        <TaskRowBody
-          task={task}
-          project={project}
-          renaming={renaming}
-          title={title}
-          canceled={canceled}
-          setTitle={setTitle}
-          endRename={endRename}
-          startRename={startRename}
-        />
-      </div>
-      {!!task.subs.length && <TaskSubtasks task={task} onToggle={(index, checked) => toggleSubtask(store, task.id, index, checked)} />}
+    <Collapsible asChild ref={drag.setNodeRef}>
+      <m.div
+        data-testid="workbench-task"
+        data-task-id={task.id}
+        data-done={task.done}
+        data-prio={task.prio}
+        data-status={task.status}
+        data-just-done={justDone ? 'true' : 'false'}
+        data-motion="task-row"
+        className={cn('wb-task', drag.isDragging && 'is-dragging')}
+        layout="position"
+        initial={fresh ? { opacity: 0, y: -4 } : false}
+        animate={{ opacity: 1, y: 0, transition: SPRING_SETTLE }}
+        exit={{ opacity: 0, y: -4, transition: { duration: DURATION.fast, ease: EASE_SNAPPY } }}
+      >
+        <div className="wb-task-row">
+          {draggable && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={`${L('拖动', 'Drag')} ${task.title}`}
+              className="wb-task-grip touch-none"
+              {...drag.attributes}
+              {...drag.listeners}
+            >
+              <GripVertical aria-hidden />
+            </Button>
+          )}
+          <TaskCheck
+            task={task}
+            selected={selected}
+            select={select}
+            L={L}
+            onToggle={() => store.commit((draft) => toggleTask(draft, task.id))}
+          />
+          <TaskRowBody
+            task={task}
+            project={project}
+            renaming={renaming}
+            title={title}
+            canceled={canceled}
+            setTitle={setTitle}
+            endRename={endRename}
+            startRename={startRename}
+          />
+        </div>
+        {!!task.subs.length && <TaskSubtasks task={task} onToggle={(index, checked) => toggleSubtask(store, task.id, index, checked)} />}
+      </m.div>
     </Collapsible>
   );
 }

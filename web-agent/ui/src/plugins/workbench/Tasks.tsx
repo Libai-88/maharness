@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from 'react';
+import { AnimatePresence } from 'motion/react';
+import { useFreshKeys } from '../../motion/useFreshKeys';
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { day, live, type Task } from '../../../../plugins/workbench/model';
 import { DropColumn, TaskMonth, TaskTimeline } from './TaskDropViews';
@@ -24,6 +26,7 @@ export interface Preferences {
 
 export default function Tasks({ prefs, setPrefs }: { prefs: Preferences; setPrefs: (patch: Partial<Preferences>) => void }) {
   const { data, store, L, english, remove } = useWorkbench();
+  const freshTaskIds = useFreshKeys(data.tasks.map((task) => task.id));
   const [filter, setFilter] = useState<TaskFilter>('today');
   const [query, setQuery] = useState('');
   const [project, setProject] = useState('all');
@@ -117,19 +120,22 @@ export default function Tasks({ prefs, setPrefs }: { prefs: Preferences; setPref
   else if (list.length)
     content = (
       <div className="wb-task-list wb-list-panel">
-        {list.map((task) => (
-          <TaskRow
-            key={task.id}
-            task={task}
-            select={
-              batch
-                ? (checked) =>
-                    setSelected((current) => (checked ? [...new Set([...current, task.id])] : current.filter((id) => id !== task.id)))
-                : undefined
-            }
-            selected={ids.includes(task.id)}
-          />
-        ))}
+        <AnimatePresence initial={false}>
+          {list.map((task) => (
+            <TaskRow
+              key={task.id}
+              task={task}
+              fresh={freshTaskIds.has(task.id)}
+              select={
+                batch
+                  ? (checked) =>
+                      setSelected((current) => (checked ? [...new Set([...current, task.id])] : current.filter((id) => id !== task.id)))
+                  : undefined
+              }
+              selected={ids.includes(task.id)}
+            />
+          ))}
+        </AnimatePresence>
       </div>
     );
   else

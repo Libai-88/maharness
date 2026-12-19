@@ -1,4 +1,6 @@
 import type { ChatComposerController } from '../../hooks/useChatComposer';
+import { AnimatePresence, m } from 'motion/react';
+import { EASE_SNAPPY } from '../../motion/tokens';
 import AttachmentControls from './AttachmentControls';
 import ComposerQuoteBar from './ComposerQuoteBar';
 import ComposerTray from './ComposerTray';
@@ -26,6 +28,24 @@ import StopRunMenu from './StopRunMenu';
 import type { RunInfo } from '../../run-api';
 
 const EMOJI = ['😊', '😂', '🥳', '👍', '🙏', '🤝', '🎉', '🔥', '💪', '🤔', '😴', '✅', '❤️', '🐑', '✨', '📌', '☕', '🌙', '👋', '🫡'];
+
+function SendGlyph({ streaming }: { streaming: boolean }) {
+  return (
+    <AnimatePresence initial={false} mode="popLayout">
+      <m.span
+        key={streaming ? 'queue' : 'send'}
+        data-motion="send-glyph"
+        className="inline-flex"
+        initial={{ opacity: 0, scale: 0.96 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.96 }}
+        transition={{ duration: streaming ? 0.18 : 0.12, ease: EASE_SNAPPY }}
+      >
+        <IconSend />
+      </m.span>
+    </AnimatePresence>
+  );
+}
 
 interface Props {
   top?: ReactNode;
@@ -238,7 +258,7 @@ export default function ChatComposer({
                       aria-label={streaming ? '排队补充' : '发送'}
                       title={streaming ? '排队补充，下一次模型调用前送达' : '发送'}
                     >
-                      <IconSend />
+                      <SendGlyph streaming={streaming} />
                     </InputGroupButton>
                     {streaming && <StopRunMenu run={run} onChanged={onRunChanged} onStop={onStop} />}
                   </div>

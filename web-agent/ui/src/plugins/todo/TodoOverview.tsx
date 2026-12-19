@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { AnimatePresence } from 'motion/react';
 import RunFiles from '../../components/RunFiles';
 import type { Material } from '../../material-api';
 import type { Row } from './types';
@@ -49,22 +50,24 @@ export default function TodoOverview({
   return (
     <div className="todo-overview">
       <OverviewSection tone="today" label="今日事项" title="今日及逾期事项" count={todayItems.length} empty="暂无今日事项">
-        {todayItems.map(renderCard)}
+        <AnimatePresence initial={false}>{todayItems.map(renderCard)}</AnimatePresence>
       </OverviewSection>
       <OverviewSection tone="running" label="正在执行" title="正在执行" count={running.length} empty="暂无执行中的事项">
-        {running.map(renderCard)}
+        <AnimatePresence initial={false}>{running.map(renderCard)}</AnimatePresence>
       </OverviewSection>
       <OverviewSection tone="recent" label="最近结果" title="最近结果与待确认事项" count={recent.length} empty="暂无最近结果">
-        {recent.map((item) => (
-          <div key={item.id} className="todo-result-row">
-            {renderCard(item)}
-            {item.executionSessionId && (
-              <div className="todo-result-files">
-                <RunFiles sessionId={item.executionSessionId} revision={item.attempts[0]?.run?.updatedAt} onOpen={onView} />
-              </div>
-            )}
-          </div>
-        ))}
+        <AnimatePresence initial={false}>
+          {recent.map((item) => (
+            <div key={item.id} className="todo-result-row">
+              {renderCard(item)}
+              {item.executionSessionId && (
+                <div className="todo-result-files">
+                  <RunFiles sessionId={item.executionSessionId} revision={item.attempts[0]?.run?.updatedAt} onOpen={onView} />
+                </div>
+              )}
+            </div>
+          ))}
+        </AnimatePresence>
       </OverviewSection>
     </div>
   );

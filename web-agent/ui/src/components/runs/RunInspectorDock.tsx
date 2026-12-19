@@ -1,5 +1,7 @@
+import { m } from 'motion/react';
 import { Button } from '@/components/ui/button';
 import type { Ref } from 'react';
+import { settleX } from '../../motion/tokens';
 import RunDiagnostics from '../RunDiagnostics';
 import type { RunInfo } from '../../run-api';
 
@@ -31,7 +33,7 @@ export default function RunInspectorDock({ run, onClose, onInspect, dockRef }: P
   return (
     <aside ref={dockRef} className="runs-dock" data-testid="run-inspector-dock" data-active={run ? 'true' : 'false'} aria-label="检视台">
       {run ? (
-        <div className="runs-dock-card">
+        <m.div key={run.id} className="runs-dock-card" data-motion="run-dock-enter" variants={settleX} initial="hidden" animate="visible">
           <header className="runs-dock-head">
             <div className="runs-dock-head-copy">
               <p className="runs-eyebrow runs-dock-eyebrow">检视台 · {run.id}</p>
@@ -44,7 +46,7 @@ export default function RunInspectorDock({ run, onClose, onInspect, dockRef }: P
           <div className="runs-dock-body">
             <RunDiagnostics run={run} onInspect={onInspect} />
           </div>
-        </div>
+        </m.div>
       ) : (
         <IdleDock />
       )}

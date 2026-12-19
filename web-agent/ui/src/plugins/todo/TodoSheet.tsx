@@ -1,4 +1,5 @@
 import type { FormEvent, ReactNode } from 'react';
+import { AnimatePresence } from 'motion/react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import type { Material } from '../../material-api';
 import TodoEmpty from './TodoEmpty';
@@ -60,7 +61,13 @@ export default function TodoSheet({
       {loaded && overview && <TodoOverview items={items} renderCard={renderCard} onView={onView} />}
       {loaded &&
         !overview &&
-        (rows.length > 0 ? <div className="todo-entries">{rows.map(renderCard)}</div> : <TodoEmpty text="暂无事项，先记一件想做的事吧" />)}
+        (rows.length > 0 ? (
+          <div className="todo-entries">
+            <AnimatePresence initial={false}>{rows.map(renderCard)}</AnimatePresence>
+          </div>
+        ) : (
+          <TodoEmpty text="暂无事项，先记一件想做的事吧" />
+        ))}
     </div>
   );
 }

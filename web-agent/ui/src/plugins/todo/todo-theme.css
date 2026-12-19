@@ -432,6 +432,32 @@
 .todo-entry:focus-within {
   background-color: color-mix(in oklab, var(--todo-paper-soft) 72%, transparent);
 }
+.todo-entry[data-just-done="true"] {
+  animation: todo-done-wash 620ms var(--ease-snappy) both;
+}
+.todo-entry-check {
+  position: absolute;
+  left: -7px;
+  top: 16px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--todo-paper);
+  color: var(--brand-moss);
+  box-shadow: 0 0 0 1px var(--todo-line-strong);
+  pointer-events: none;
+}
+@keyframes todo-done-wash {
+  from {
+    background-color: transparent;
+  }
+  to {
+    background-color: var(--todo-moss-wash);
+  }
+}
 .todo-entry[data-lifecycle="review"] {
   border-bottom-color: color-mix(in oklab, var(--brand-gold) 22%, var(--todo-line));
   background-image: linear-gradient(
@@ -1516,6 +1542,9 @@
     transition: none;
   }
   .todo-hub .todo-run-dot {
+    animation: none;
+  }
+  .todo-hub .todo-entry[data-just-done="true"] {
     animation: none;
   }
 }

@@ -436,4 +436,11 @@ test.describe('走纸带 · 运行轨迹面板', () => {
       .evaluate((el) => getComputedStyle(el).animationName);
     expect(animation).toBe('none');
   });
+
+  test('动效：恢复历史轨迹不逐条入场', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const panel = await openTrace(page);
+    await expect(panel.locator('[data-motion="trace-step-enter"]')).toHaveCount(9);
+    await expect(panel.locator('[data-motion="trace-step-enter"][data-motion-fresh="true"]')).toHaveCount(0);
+  });
 });

@@ -1,5 +1,7 @@
 import { verificationLabel } from '../run-status';
 import { useState } from 'react';
+import { m } from 'motion/react';
+import { rise } from '../motion/tokens';
 import { toast } from 'sonner';
 import { activeRun, runLabels, runsApi, type RunInfo } from '../run-api';
 import { Button } from '@/components/ui/button';
@@ -120,9 +122,13 @@ export default function RunControls({ run, onChanged, onResume, onNew }: RunCont
     }
   };
   return (
-    <div
+    <m.div
       data-testid="run-controls"
       data-status={run.status}
+      data-motion="run-strip"
+      variants={rise}
+      initial="hidden"
+      animate="visible"
       className="chat-run-strip flex min-w-0 flex-col gap-1.5 rounded-xl border border-border/70 bg-card/85 px-3 py-2 shadow-2xs"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -180,6 +186,6 @@ export default function RunControls({ run, onChanged, onResume, onNew }: RunCont
           </Button>
         </div>
       )}
-    </div>
+    </m.div>
   );
 }

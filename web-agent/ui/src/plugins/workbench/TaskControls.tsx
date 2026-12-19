@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from 'react';
+import { m } from 'motion/react';
+import { SPRING_SETTLE } from '../../motion/tokens';
 import { Plus, Search } from 'lucide-react';
 import { parseQuick, taskDefaults } from '../../../../plugins/workbench/model';
 import type { Preferences } from './Tasks';
@@ -260,6 +262,15 @@ export function TaskFilterTabs({
       <TabsList variant="line" className="wb-filter-tablist">
         {TASK_FILTERS.map((value) => (
           <TabsTrigger key={value} value={value} className="wb-filter-tab">
+            {filter === value && (
+              <m.span
+                layoutId="wb-filter-underline"
+                data-motion="wb-filter-underline"
+                className="wb-filter-underline"
+                aria-hidden="true"
+                transition={SPRING_SETTLE}
+              />
+            )}
             {L(...labels[value])}
             <span className="wb-filter-count" aria-hidden>
               {counts[value]}

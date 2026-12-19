@@ -720,3 +720,41 @@ test('长思考限制详情高度，运行中与完成后都尊重手动展开�
   await member.getByRole('button').first().click();
   await expect(member).toContainText('报告已核对');
 });
+
+test('动效：历史消息静默，新消息带入场标记且发送图标换手', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setup(page);
+  const wrappers = page.locator('[data-motion="message-enter"]');
+  await expect(wrappers).toHaveCount(2);
+  await expect(page.locator('[data-motion="message-enter"][data-motion-fresh="true"]')).toHaveCount(0);
+  await mockTaskEvents(page, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 550));
+    return route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'event: start\ndata: {"traceId":"motion"}\n\nevent: done\ndata: {"content":"动效已完成。","usage":{"input":1,"output":1},"cost":0}\n\nevent: end\ndata: {}\n\n',
+    });
+  });
+  const input = page.getByRole('textbox', { name: '消息', exact: true });
+  await input.fill('验收入场动效');
+  await expect(page.locator('[data-motion="send-glyph"]')).toHaveCount(1);
+  await page.getByTestId('send-btn').click();
+  await expect(page.getByTestId('queue-btn').locator('[data-motion="send-glyph"]')).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath('motion-chat-streaming-1440.png') });
+  await expect(page.getByTestId('msg-bubble-assistant').last()).toContainText('动效已完成。');
+  await expect(wrappers).toHaveCount(4);
+  await expect(wrappers.nth(2)).toContainText('验收入场动效');
+  await expect(wrappers.nth(3)).toContainText('动效已完成。');
+  await expect(page.locator('[data-motion="message-enter"][data-motion-fresh="true"]')).toHaveCount(0);
+  await expect(page.getByTestId('send-btn').locator('[data-motion="send-glyph"]')).toHaveCount(1);
+});
+
+test('动效：目录脊当前项页签共享且始终唯一', async ({ page }) => {
+  await setup(page);
+  await expect(page.locator('[data-motion="rail-nav-tab"]')).toHaveCount(1);
+  await expect(page.locator('[data-motion="rail-row-tab"]')).toHaveCount(1);
+  for (const label of ['文件', '工作台', '会话']) {
+    await page.getByRole('button', { name: label, exact: true }).click();
+    await expect(page.locator('.ms-nav-item[data-active="true"]')).toContainText(label);
+    await expect(page.locator('[data-motion="rail-nav-tab"]')).toHaveCount(1);
+  }
+});

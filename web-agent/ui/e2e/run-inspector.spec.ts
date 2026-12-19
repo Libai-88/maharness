@@ -143,6 +143,8 @@ test('运行检查器一屏展示状态、验收、副作用与失败归因', as
   await page.goto('/?view=runs');
   await expect(page.locator('[data-slot="card-title"]').filter({ hasText: run.objective })).toBeVisible();
   await page.getByRole('button', { name: '诊断与子任务' }).click();
+  await expect(page.locator('[data-motion="runs-inspecting"]')).toHaveCount(1);
+  await expect(page.getByTestId('run-inspector-dock').locator('[data-motion="run-dock-enter"]')).toHaveCount(1);
 
   const summary = page.getByTestId('run-inspector-summary');
   await expect(summary).toBeVisible();

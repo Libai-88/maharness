@@ -796,8 +796,9 @@ test('390px 移动端目录卡单列、索引条换行与全宽抽屉', async ({
   const box = await sheet.boundingBox();
   expect(box).toBeTruthy();
   if (box) {
-    expect(box.width).toBeLessThanOrEqual(390);
-    expect(box.width).toBeGreaterThanOrEqual(380);
+    // 抽屉宽度取 100vw，Chromium 亚像素偶发算出 390.000015，按像素取整再判未溢出。
+    expect(Math.round(box.width)).toBeLessThanOrEqual(390);
+    expect(Math.round(box.width)).toBeGreaterThanOrEqual(380);
   }
   await expect(dialog.locator('.skills-sheet-meta')).toContainText('plugin-design · plugin-assets');
   const scrollFits = await dialog

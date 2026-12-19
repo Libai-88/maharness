@@ -1,3 +1,5 @@
+import { m } from 'motion/react';
+import { SPRING_SETTLE } from '../../motion/tokens';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
@@ -101,7 +103,11 @@ export default function RunTicket({ run, index, items, selected, onSession, onIn
         <header className="runs-ticket-head">
           <div className="runs-ticket-tags">
             <span className="runs-ticket-time">{new Date(run.createdAt).toLocaleString()}</span>
-            {selected && <span className="runs-ticket-now">正在检视</span>}
+            {selected && (
+              <m.span layoutId="runs-inspecting" data-motion="runs-inspecting" className="runs-ticket-now" transition={SPRING_SETTLE}>
+                正在检视
+              </m.span>
+            )}
             <Badge variant="secondary" className="runs-status-badge">
               {runLabels[run.status]}
             </Badge>

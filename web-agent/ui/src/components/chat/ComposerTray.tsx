@@ -1,6 +1,8 @@
 import type { ChatComposerController } from '../../hooks/useChatComposer';
 import { useEffect, useId, useState, type ReactNode } from 'react';
+import { AnimatePresence, m, useReducedMotion } from 'motion/react';
 import { ChevronDown as IconChevronDown } from 'lucide-react';
+import { collapse, rise } from '../../motion/tokens';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
 import PendingInferenceCard from './PendingInferenceCard';
@@ -30,6 +32,7 @@ function TaskDetailsSection({ id, details }: { id: string; details: ReactNode })
 
 function TaskDetailsToggle({ id, details, sessionKey }: { id: string; details: ReactNode; sessionKey?: string }) {
   const [open, setOpen] = useState(false);
+  const reduceMotion = useReducedMotion();
   // biome-ignore lint/correctness/useExhaustiveDependencies: 切换会话时收起上一会话的任务详情
   useEffect(() => setOpen(false), [sessionKey]);
   return (
@@ -45,7 +48,25 @@ function TaskDetailsToggle({ id, details, sessionKey }: { id: string; details: R
         <IconChevronDown className={cn('size-3 transition-transform duration-150', open && 'rotate-180')} aria-hidden="true" />
         任务详情
       </button>
-      {open && <TaskDetailsSection id={id} details={details} />}
+      {reduceMotion ? (
+        open && <TaskDetailsSection id={id} details={details} />
+      ) : (
+        <AnimatePresence initial={false}>
+          {open && (
+            <m.div
+              key="task-details"
+              data-motion="task-details"
+              variants={collapse}
+              initial="hidden"
+              animate="visible"
+              exit="exit"
+              style={{ overflow: 'hidden' }}
+            >
+              <TaskDetailsSection id={id} details={details} />
+            </m.div>
+          )}
+        </AnimatePresence>
+      )}
     </div>
   );
 }
@@ -77,14 +98,26 @@ export default function ComposerTray({
           className="max-h-[min(11dvh,10rem)] [&_[data-slot=scroll-area-viewport]]:max-h-[min(11dvh,10rem)] [&_[data-slot=scroll-area-viewport]]:overscroll-contain"
         >
           <div className="flex min-w-0 flex-col gap-2 pr-3">
-            {pendingInference && (
-              <PendingInferenceCard
-                pendingInference={pendingInference}
-                composer={composer}
-                streaming={streaming}
-                onConfirmInference={onConfirmInference}
-              />
-            )}
+            <AnimatePresence initial={false}>
+              {pendingInference && (
+                <m.div
+                  key={pendingInference.objective}
+                  data-motion="task-card"
+                  className="min-w-0"
+                  variants={rise}
+                  initial="hidden"
+                  animate="visible"
+                  exit="exit"
+                >
+                  <PendingInferenceCard
+                    pendingInference={pendingInference}
+                    composer={composer}
+                    streaming={streaming}
+                    onConfirmInference={onConfirmInference}
+                  />
+                </m.div>
+              )}
+            </AnimatePresence>
             {blocking}
           </div>
         </ScrollArea>

@@ -3,6 +3,7 @@ import { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
+import { MotionProvider } from './motion/MotionProvider';
 import './index.css';
 
 // P0 验收台：只在 dev + ?view=ui-lab 时加载，不进生产首屏。
@@ -32,14 +33,16 @@ const root = document.getElementById('root');
 if (!root) throw new Error('ROOT_ELEMENT_MISSING');
 createRoot(root).render(
   <React.StrictMode>
-    {isViewLab && ViewLab ? (
-      <Suspense fallback={null}>
-        <ViewLab />
-      </Suspense>
-    ) : (
-      <AppErrorBoundary>
-        <App />
-      </AppErrorBoundary>
-    )}
+    <MotionProvider>
+      {isViewLab && ViewLab ? (
+        <Suspense fallback={null}>
+          <ViewLab />
+        </Suspense>
+      ) : (
+        <AppErrorBoundary>
+          <App />
+        </AppErrorBoundary>
+      )}
+    </MotionProvider>
   </React.StrictMode>,
 );

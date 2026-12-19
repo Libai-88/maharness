@@ -818,3 +818,31 @@ test('待办手账 768 与 390：无横向溢出、弹窗宽度与可访问性',
   await checkNoOverflow(page);
   await expect(page.getByRole('heading', { name: '最近结果与待确认事项' })).toBeVisible();
 });
+
+test('待办手账动效：完成时浮出对勾徽标并退出列表', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await setTheme(page, 'light');
+  await setupTodo(page);
+  await page.goto('/todo.html');
+  const target = card(page, '整理实验原始数据');
+  await expect(target).toHaveAttribute('data-motion', 'todo-row');
+  await target.getByRole('button', { name: '标记完成', exact: true }).click();
+  await expect(target).toHaveAttribute('data-just-done', 'true');
+  await expect(target.locator('[data-motion="todo-check"]')).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('motion-todo-check-1440.png') });
+  await expect(target).toHaveCount(0);
+});
+
+test('待办手账动效：减少动效偏好下完成不绘制对勾与洗底', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await setTheme(page, 'light');
+  await setupTodo(page);
+  await page.goto('/todo.html');
+  await tab(page, '全部').click();
+  const target = card(page, '整理实验原始数据');
+  await target.getByRole('button', { name: '标记完成', exact: true }).click();
+  await expect(target).toHaveAttribute('data-just-done', 'true');
+  await expect(target.locator('[data-motion="todo-check"]')).toHaveCount(0);
+  expect(await target.evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
+});

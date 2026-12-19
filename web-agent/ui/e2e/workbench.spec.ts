@@ -92,7 +92,7 @@ test('工作台记录、搜索、撤销和导入导出可用', async ({ page }) 
   await page.getByRole('option', { name: '按优先级', exact: true }).click();
   await expect(page.getByTestId('workbench-task').first()).toContainText('P1');
   await page.keyboard.press('Control+z');
-  await expect(page.getByTestId('workbench-task')).not.toContainText('验收工作台');
+  await expect(page.getByTestId('workbench-task').filter({ hasText: '验收工作台' })).toHaveCount(0);
   await page.getByRole('button', { name: '复盘', exact: true }).click();
   await expect(page.getByRole('table')).toContainText('界面重构');
   await page.getByRole('button', { name: '复制报告' }).click();

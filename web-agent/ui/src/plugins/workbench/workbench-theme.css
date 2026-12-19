@@ -1325,6 +1325,10 @@
   .wb-nav-btn[data-slot="sidebar-menu-button"] {
     transition: none;
   }
+  .wb-task-check[data-state="checked"] [data-slot="checkbox-indicator"] svg path,
+  .wb-task[data-just-done="true"] .wb-task-row {
+    animation: none;
+  }
 }
 
 /* ============================================================
@@ -1616,6 +1620,19 @@
   padding-inline: 2px;
   font-size: 12.5px;
 }
+.wb-filter-tab[data-slot="tabs-trigger"]::after {
+  opacity: 0 !important;
+}
+.wb-filter-underline {
+  position: absolute;
+  right: 0;
+  bottom: -5px;
+  left: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--wb-moss);
+  pointer-events: none;
+}
 .wb-filter-count {
   display: inline-grid;
   place-items: center;
@@ -1702,6 +1719,29 @@
 }
 .wb-task-row:hover {
   background: color-mix(in oklab, var(--wb-surface-soft) 62%, transparent);
+}
+.wb-task[data-just-done="true"] .wb-task-row {
+  animation: wb-task-done-wash 560ms var(--ease-snappy) both;
+}
+@keyframes wb-task-done-wash {
+  from {
+    background-color: transparent;
+  }
+  to {
+    background-color: color-mix(in oklab, var(--wb-moss) 6%, transparent);
+  }
+}
+.wb-task-check[data-state="checked"] [data-slot="checkbox-indicator"] svg path {
+  stroke-dasharray: 28;
+  animation: wb-check-draw 140ms var(--ease-snappy) both;
+}
+@keyframes wb-check-draw {
+  from {
+    stroke-dashoffset: 28;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 .wb-task[data-done="true"] .wb-task-title {
   color: var(--wb-faint);

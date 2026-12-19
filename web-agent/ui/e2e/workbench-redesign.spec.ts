@@ -685,3 +685,26 @@ test('工位台·390 响应式：六视图无横向溢出且可访问', async ({
   await checkAccessibility(page);
   await page.screenshot({ path: shotPath(testInfo, 'tasks-board-390.png') });
 });
+
+test('工位台动效：筛选横线共享、新任务入场与完成后一次描线', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await setup(page);
+  await goView(page, '2', '任务');
+  await expect(page.locator('[data-motion="wb-filter-underline"]')).toHaveCount(1);
+  await page.getByRole('tab', { name: '全部', exact: true }).click();
+  await expect(page.locator('[data-motion="wb-filter-underline"]')).toHaveCount(1);
+  await page.getByLabel('快速添加任务').fill('动效验收任务');
+  await page.getByRole('button', { name: '添加', exact: true }).click();
+  const added = page.getByTestId('workbench-task').filter({ hasText: '动效验收任务' });
+  await expect(added).toHaveAttribute('data-motion', 'task-row');
+  const target = page.locator('[data-testid="workbench-task"][data-task-id="t1"]');
+  await expect(target).toHaveAttribute('data-just-done', 'false');
+  await target.getByRole('checkbox', { name: /完成 核对工作台五项读数/ }).click();
+  await expect(target).toHaveAttribute('data-just-done', 'true');
+  await page.screenshot({ path: testInfo.outputPath('motion-workbench-done-1440.png') });
+  const draw = await target
+    .locator('.wb-task-check [data-slot="checkbox-indicator"] svg path')
+    .evaluate((el) => getComputedStyle(el).animationName);
+  expect(draw).toBe('wb-check-draw');
+  await expect(target).toHaveAttribute('data-just-done', 'false', { timeout: 2000 });
+});
