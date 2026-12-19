@@ -2,9 +2,10 @@
  * agent-model-settle.ts —— 一次模型调用结束后的用量入账与截断续跑判定。
  * 从 AgentRunner.callModelTurn 抽出：只搬代码，不改结算顺序与事件文案。
  */
-import type { AgentEvent, KernelLike, LLMMessage, RunOptions, StepHandle } from '../../kernel/plugin-api';
+import type { AgentEvent, ChatCachePlan, KernelLike, LLMMessage, RunOptions, StepHandle } from '../../kernel/plugin-api';
 import { capabilityConflicts, selectedCapabilityNames } from './agent-runtime';
-import { estimateCost, pricesFor } from './provider';
+import { estimateCost } from './provider';
+import { accountModelCache, cacheTraceFields } from './cache/settle-accounting';
 import type { RunMeter, RunStats } from './agent-support';
 import type { ModelStream } from './agent-model-stream';
 
@@ -20,6 +21,7 @@ export interface ModelSettleInput {
   progress: { runReasoning: string; truncationsWithoutSave: number; continuedAnswer: string };
   step: Pick<StepHandle, 'finish'>;
   reportUsageStatus: (status: 'reported' | 'estimated' | 'unknown') => void;
+  cachePlan?: ChatCachePlan;
 }
 
 /** 用量入账 + 缓存命中统计 + trace 收尾；返回本次成本供调用方使用。 */
@@ -33,12 +35,8 @@ export function settleModelUsage(input: ModelSettleInput): { tIn: number; tOut: 
   const cost = estimateCost(activeProvider, tIn, tOut, activeModel);
   meter.cost += cost;
   opts.onUsage?.({ input: meter.input, output: meter.output, cost: meter.cost });
-  // L3 真实命中核算：provider usage 确认的缓存命中 token（本地估算不可替代）。
-  if (stream.usage?.cachedInput != null && stream.usage.cachedInput > 0) {
-    kernel.cache.recordProviderCacheHit(stream.usage.cachedInput, stream.usage.missInput ?? 0);
-    const saved = (stream.usage.cachedInput / 1_000_000) * (pricesFor(activeProvider, activeModel).in ?? 0);
-    kernel.cache.recordSavedCost(saved);
-  }
+  // L3 真实命中核算：reported（含 0 命中）进入真实分母；absent 只记无反馈。
+  const cacheMeta = accountModelCache({ kernel, activeProvider, activeModel, tIn, tOut, usage: stream.usage });
   progress.runReasoning += stream.reasoning;
   step.finish({
     // failover 可能已切换 Provider/model；Trace 必须反映最终实际调用线路。
@@ -49,6 +47,7 @@ export function settleModelUsage(input: ModelSettleInput): { tIn: number; tOut: 
     tokensCached: stream.usage?.cachedInput,
     cost,
     ...(stream.usage?.cachedInput != null ? { cacheLayer: 'L3' as const } : {}),
+    ...cacheTraceFields(cacheMeta, input.cachePlan),
   });
   return { tIn, tOut, cost };
 }

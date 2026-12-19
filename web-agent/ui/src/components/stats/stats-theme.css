@@ -1752,3 +1752,108 @@
     transition: none;
   }
 }
+
+/* 按线路缓存对账：折在回收账下方的可展开明细，沿用账房纸面与苔绿/金色墨色 */
+.stats-hub .stats-receipt-note {
+  margin: 4px 0 0;
+  font-family: var(--stats-mono);
+  font-size: 9.5px;
+  color: var(--stats-gold-ink);
+  letter-spacing: 0.02em;
+}
+.stats-hub .stats-cache-providers {
+  margin-top: 12px;
+  border-top: 1px dashed var(--stats-border-strong);
+  padding-top: 10px;
+}
+.stats-hub .stats-cache-providers > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--stats-moss-ink);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.stats-hub .stats-cache-providers > summary::-webkit-details-marker {
+  display: none;
+}
+.stats-hub .stats-cache-providers > summary::before {
+  content: "+";
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--stats-border-strong);
+  border-radius: 5px;
+  font-family: var(--stats-mono);
+  font-size: 11px;
+  line-height: 1;
+  background: var(--stats-paper);
+}
+.stats-hub .stats-cache-providers[open] > summary::before {
+  content: "−";
+}
+.stats-hub .stats-cache-providers > summary small {
+  font-weight: 400;
+  font-size: 10px;
+  color: var(--muted-foreground);
+  letter-spacing: 0.02em;
+}
+.stats-hub .stats-cache-provider-scroll {
+  margin-top: 10px;
+  overflow-x: auto;
+  border: 1px solid var(--stats-border);
+  border-radius: 10px;
+  background: var(--stats-card);
+}
+.stats-hub .stats-cache-provider-table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  font-family: var(--stats-mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.stats-hub .stats-cache-provider-table th {
+  padding: 8px 10px;
+  text-align: right;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  border-bottom: 1px solid var(--stats-border);
+  white-space: nowrap;
+}
+.stats-hub .stats-cache-provider-table th:first-child,
+.stats-hub .stats-cache-provider-table td:first-child {
+  text-align: left;
+}
+.stats-hub .stats-cache-provider-table td {
+  padding: 8px 10px;
+  text-align: right;
+  border-bottom: 1px solid color-mix(in oklab, var(--stats-border) 62%, transparent);
+  white-space: nowrap;
+}
+.stats-hub .stats-cache-provider-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.stats-hub .stats-cache-provider-table td:first-child b {
+  display: block;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.stats-hub .stats-cache-provider-table td:first-child span {
+  display: block;
+  margin-top: 2px;
+  font-size: 9.5px;
+  color: var(--muted-foreground);
+}
+.stats-hub .stats-cache-provider-table td[data-tone="good"] {
+  color: var(--stats-moss-ink);
+  font-weight: 600;
+}
+.stats-hub .stats-cache-provider-table td[data-tone="warn"] {
+  color: var(--stats-danger-ink);
+  font-weight: 600;
+}

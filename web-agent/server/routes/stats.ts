@@ -5,6 +5,7 @@ import type { Express } from 'express';
 import { tenantIdOf, type RouteDeps } from './shared';
 import { tenantStorageBytes } from '../tenant-quota';
 import { DEFAULT_CONTEXT_TOKENS } from '../../kernel/config';
+import { cacheL3View } from './stats-cache';
 
 export function registerStatsRoutes(app: Express, deps: RouteDeps): void {
   const { kernel, store } = deps;
@@ -115,17 +116,7 @@ export function registerStatsRoutes(app: Express, deps: RouteDeps): void {
         // L3 双口径：估算（相邻调用公共前缀 token，无 provider 反馈时的降级度量）
         // + 真实（provider usage 确认的缓存命中 token，唯一权威）。
         // 真实命中率 = realTokens / (realTokens + realMissTokens)
-        l3: {
-          hits: cache.l3Hits,
-          tokens: cache.l3Tokens,
-          realHits: cache.l3RealHits,
-          realTokens: cache.l3RealTokens,
-          realMissTokens: cache.l3RealMissTokens,
-          realRate: (() => {
-            const total = cache.l3RealTokens + cache.l3RealMissTokens;
-            return total > 0 ? Math.round((cache.l3RealTokens / total) * 1000) / 10 : 0;
-          })(),
-        },
+        l3: cacheL3View(cache),
         savedCost: cache.savedCost,
         // CT-07：不同缓存层的收益不可直接相加，按收益类型分别报告，
         // 并保留原始计数以便从 Trace/Provider usage 复算。

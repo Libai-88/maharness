@@ -83,7 +83,6 @@ export function annotateToolDef(t: ToolDef): ToolDef {
   const tail = t.output ? `\n输出格式: ${t.output}` : '';
   return { ...base, description: `${head}${t.description}${tail}` };
 }
-
 /** 能力发现与历史净化由 agent-support 提供；这里 re-export 保持既有导入路径可用。 */
 export {
   detectNarratedToolCall,
@@ -92,13 +91,10 @@ export {
   stripThinking,
   ThinkTagStreamSplitter,
 } from './agent-support';
-
 export { assessToolApproval } from './tool-approval';
-
 /** 包裹工具执行：超时保护，防止工具挂起卡死整轮对话。
  *  超时时调用 onTimeout 发起取消信号（执行器为每次工具调用绑定独立 AbortController，
  *  支持 signal 的工具据此真正中断；fs 类不响应 signal 的工具仍会跑完——JS 无法强杀）。 */
-
 /** 跨轮推进量：由主循环与模型阶段共同维护。 */
 interface RunProgress {
   lastHistory: { role?: string; content?: string | null }[] | null;
@@ -336,7 +332,8 @@ export class AgentRunner {
     const step = startLlmStep(trace, opts, provider, model, traceId, turn);
 
     let overflowCompacted = false;
-    const stream = new ModelStream();
+    const stream = new ModelStream(),
+      cachePlanRef: { current?: NonNullable<Parameters<typeof settleModelUsage>[0]['cachePlan']> } = {};
     try {
       // 发送序列保留 OpenAI 工具协议：assistant.tool_calls 与 tool.tool_call_id 原样传递，
       // 让模型能看见真实工具结果；跨 run 组装侧同样不做二次转换。
@@ -379,6 +376,7 @@ export class AgentRunner {
           const outcome = yield* runModelAttempt({
             ctx: {
               opts,
+              kernel: this.kernel,
               traceId,
               turn,
               llmCtx,
@@ -392,6 +390,8 @@ export class AgentRunner {
               stream,
               contextWindow: () => this.contextWindow(opts),
               buildSendHistory,
+              finalTurn,
+              cachePlanRef,
             },
             state,
             chainModel,
@@ -459,6 +459,7 @@ export class AgentRunner {
       progress,
       step,
       reportUsageStatus,
+      cachePlan: cachePlanRef.current,
     });
     const truncated = yield* continueIfTruncated({
       kernel: this.kernel,

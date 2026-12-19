@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Notice, SettingsHeading } from '../settings-common';
 import type { ContextSettings } from './useContextSettings';
 import { useContextSettings } from './useContextSettings';
+import L3CacheControls from './L3CacheControls';
 
 function NumberInput({
   id,
@@ -180,8 +181,9 @@ function L2TtlInput({
 }
 
 function CacheCard({ settings }: { settings: ContextSettings }) {
-  const { stats, cfg, saving, l2TtlMin, patch } = settings;
+  const { stats, cfg, saving, l2TtlMin, l3Policy, patch } = settings;
   const rates = cacheRates(stats);
+  const policyLabel = l3Policy === 'off' ? '关闭' : l3Policy === 'economy' ? '经济' : l3Policy === 'aggressive' ? '积极' : '自动';
   return (
     <Card className="settings-card settings-cache-card">
       <CardHeader>
@@ -222,13 +224,14 @@ function CacheCard({ settings }: { settings: ContextSettings }) {
             code="L3"
             side={
               <>
-                <Badge variant="outline">自动</Badge>
+                <Badge variant="outline">{policyLabel}</Badge>
                 <CacheMeter percent={rates.l3} />
+                <L3CacheControls settings={settings} />
               </>
             }
           >
             <FieldTitle>L3 · prompt 前缀复用</FieldTitle>
-            <FieldDescription>由 Provider 自动处理，命中情况见统计面板。</FieldDescription>
+            <FieldDescription>按供应商/模型自动选择缓存提示与 TTL；前缀过短不发写入提示，网关不认识字段会自动降级并记住。</FieldDescription>
           </CacheRow>
         </FieldGroup>
       </CardContent>

@@ -17,5 +17,6 @@
 | [0011](0011-complexity-budget.md) | 热点度量改用复杂度预算（基线只降不升） | accepted |
 | [0012](0012-framework-charter.md) | 框架宪章、插件 API 分层与公共面预算 | accepted |
 | [0013](0013-kernel-tool-usability-budget.md) | 内核工具易用性原语的边界预算（usage 示例、参数建议、结果别名） | accepted |
+| [0014](0014-kernel-cache-ledger.md) | Prompt 缓存账本与契约类型的内核登记 | accepted |
 
 与本文关联的既有权威文档：威胁模型 [threat-model-v1.md](../threat-model-v1.md)、版本与兼容策略 [release-policy-v1.md](../release-policy-v1.md)、插件 manifest 兼容 [manifest-v1-compatibility.md](../manifest-v1-compatibility.md)、API 契约 [api-contract-v1.md](../api-contract-v1.md)、供应链策略 [supply-chain-policy-v1.md](../supply-chain-policy-v1.md)。

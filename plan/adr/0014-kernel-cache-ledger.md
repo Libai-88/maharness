@@ -1,0 +1,23 @@
+# ADR 0014：Prompt 缓存账本与契约类型的内核登记
+
+## 背景
+
+2026-12-19 缓存适配与高命中率优化（`plan/cache-optimization-2026-12-19.md`）需要让 L3 账本记录跨层反馈覆盖、按 TTL 写入明细、净节省与按线路对账，并让 `kernel/types.ts` 与 `kernel/cache.ts` 维持复杂度基线不恶化。为此从既有内核文件中抽出两块：
+
+- `kernel/cache-types.ts`：缓存反馈 / TTL / 写入明细 / 战略计划 / Trace 附笺等契约类型（由 `kernel/types.ts` 再导出）。
+- `kernel/cache-ledger.ts`：L3 账本进程级状态与持久化快照（WeakMap 计数、reported / absent 分母、byProvider 对账、序列化与恢复）。
+
+## 决策
+
+1. `kernel/cache-types.ts` 属于 ADR 0006 的「契约」类；`kernel/cache-ledger.ts` 属于「跨插件机制 / 进程级状态」类（缓存实例与统计接口共用账本）。
+2. 两文件从 `kernel/types.ts`、`kernel/cache.ts` 抽离，是为把两个既有超标文件压回复杂度基线，不新增运行时能力。
+3. 依 ADR 0012 第 5 条显式登记边界成本：`plan/framework-baseline.json` 的 `kernel.files` 68 → 70，`kernel.lines` 13595 → 13906。只增这两项，其余基线不动；复杂度基线不升。
+
+## 后果
+
+- 内核文件数 +2、行数 +311（账本实现 + 类型声明），`check:framework` 与 `check:complexity` 均可通过。
+- 后续若继续扩缓存账本，应先考虑把纯函数下沉 `core/chat/cache/`，或偿还既有内核债务后再下调基线。
+
+## 回滚
+
+删除 `kernel/cache-ledger.ts`、`kernel/cache-types.ts` 并把内容并回 `kernel/types.ts`、`kernel/cache.ts`，同时恢复 `framework-baseline.json` 两项数字即可；不涉及数据迁移或外部契约变更。

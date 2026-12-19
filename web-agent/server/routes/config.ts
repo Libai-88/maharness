@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { openInExplorer, type RouteDeps } from './shared';
 import { stopAllWarmups } from './warmup';
 import { DEFAULT_CONTEXT_TOKENS } from '../../kernel/config';
+import { persistCacheL3, readCacheL3Config } from './config-l3';
 
 export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
   const { kernel } = deps;
@@ -38,6 +39,7 @@ export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
         l1Threshold: kernel.config.get<number>('cache.l1Threshold', 0.58),
         l2TtlMin: kernel.config.get<number>('cache.l2TtlMin', 30),
         warmup: kernel.config.get<'off' | 'light' | 'auto'>('cache.warmup', 'auto'),
+        l3: readCacheL3Config(kernel.config),
       },
       agent: {
         maxTurns: kernel.config.get<number>('agent.maxTurns', 30),
@@ -139,6 +141,7 @@ export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
         persist('cache.warmup', warmup);
         warmupOff = warmup === 'off';
       }
+      persistCacheL3(cache?.l3, persist, boundedNumber);
       if (agent?.fallbackProviders !== undefined) {
         const ids = agent.fallbackProviders;
         if (
@@ -150,18 +153,16 @@ export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
           throw new Error('备用线路必须为已启用 Provider 的不重复标识');
         persist('agent.fallbackProviders', ids);
       }
-      if (provider?.circuitBreakerThreshold !== undefined) {
+      if (provider?.circuitBreakerThreshold !== undefined)
         persist(
           'provider.circuitBreakerThreshold',
           boundedNumber(provider.circuitBreakerThreshold, 'circuitBreakerThreshold', 1, 20, true),
         );
-      }
-      if (provider?.circuitBreakerResetMs !== undefined) {
+      if (provider?.circuitBreakerResetMs !== undefined)
         persist(
           'provider.circuitBreakerResetMs',
           boundedNumber(provider.circuitBreakerResetMs, 'circuitBreakerResetMs', 1_000, 3_600_000, true),
         );
-      }
       if (checkpoint?.retentionDays !== undefined) {
         const days = boundedNumber(checkpoint.retentionDays, 'checkpoint.retentionDays', 1, 3650, true);
         persist('checkpoint.retentionDays', days);

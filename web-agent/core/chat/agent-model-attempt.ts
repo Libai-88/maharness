@@ -2,7 +2,17 @@
  * agent-model-attempt.ts —— 单条 provider 线路的一次模型尝试（含失败结算与重试判定）。
  * 从 AgentRunner.callModelTurn 抽出；控制流、事件文案与计费顺序保持不变。
  */
-import type { AgentEvent, LLMMessage, ProviderDef, RunOptions, StepHandle, ToolDef, TraceStepInit } from '../../kernel/plugin-api';
+import type {
+  AgentEvent,
+  ChatCachePlan,
+  KernelLike,
+  LLMMessage,
+  ProviderDef,
+  RunOptions,
+  StepHandle,
+  ToolDef,
+  TraceStepInit,
+} from '../../kernel/plugin-api';
 import {
   ContextCapacityError,
   callModel,
@@ -14,11 +24,16 @@ import {
   modelOutputBudget,
   shouldRetry,
 } from './agent-runtime';
-import { estimateCost } from './provider';
+import { estimateCost, pricesFor } from './provider';
 import { abortableDelay } from './tool-executor';
 import { isAbortError, TaskStoppedError } from './provider-health';
 import type { RunMeter, RunStats } from './agent-support';
 import type { ModelStream } from './agent-model-stream';
+import { CacheEpochTracker, computePrefixFingerprint, estimateRequestTokens, historicalAnchor } from './cache/prefix';
+import { buildCachePlan, readCachePolicyConfig } from './cache/policy';
+import { disabledHintsFor } from './cache/request-hints';
+
+const cacheEpochTracker = new CacheEpochTracker();
 
 export interface ModelChainState {
   sendHistory: LLMMessage[];
@@ -26,10 +41,13 @@ export interface ModelChainState {
   activeModel: string;
   lastErr: unknown;
   overflowCompacted: boolean;
+  /** 前缀为什么变的显式提示（如 compaction），由下一次 attempt 消费 */
+  cacheChangeHint?: string;
 }
 
 export interface AttemptContext {
   opts: RunOptions;
+  kernel: KernelLike;
   traceId: string;
   turn: number;
   llmCtx: { history: LLMMessage[] };
@@ -43,6 +61,10 @@ export interface AttemptContext {
   stream: ModelStream;
   contextWindow: () => number;
   buildSendHistory: () => LLMMessage[];
+  /** 最后一轮：支持 tool_choice 的适配器保留工具目录、用 tool_choice:'none' 禁用调用 */
+  finalTurn: boolean;
+  /** 最近一次 attempt 实际使用的缓存计划，供结算写入 Trace */
+  cachePlanRef: { current?: ChatCachePlan };
 }
 
 export interface AttemptInput {
@@ -54,6 +76,57 @@ export interface AttemptInput {
   schemasForCall: { name: string; description: string; parameters: ToolDef['parameters'] }[];
 }
 
+/** 为本次尝试构造缓存计划：统一指纹、路由 key、TTL 门控与网关降级记忆。 */
+function cachePlanForAttempt(
+  ctx: AttemptContext,
+  state: ModelChainState,
+  chainModel: string,
+  tools: AttemptInput['schemasForCall'],
+): ChatCachePlan {
+  const provider = state.activeProvider;
+  const policy = readCachePolicyConfig((key, fallback) => ctx.kernel.config?.get(key, fallback));
+  const cap = provider.models?.find((m) => m.modelId === chainModel);
+  const system = state.sendHistory
+    .filter((m) => m.role === 'system')
+    .map((m) => m.content ?? '')
+    .join('\n\n');
+  const anchor = historicalAnchor(state.sendHistory, system);
+  const fingerprint = computePrefixFingerprint({
+    providerId: provider.id,
+    protocol: provider.protocol,
+    model: chainModel,
+    system,
+    tools,
+    anchor,
+  });
+  const sessionKey = ctx.opts.sessionId ?? ctx.traceId;
+  const routeKey = `${provider.id}|${chainModel}`;
+  const observation = cacheEpochTracker.observe({
+    sessionKey,
+    routeKey,
+    fingerprint,
+    hintReason: state.cacheChangeHint,
+  });
+  if (state.cacheChangeHint) state.cacheChangeHint = undefined;
+  const estimated = estimateRequestTokens(state.sendHistory, tools, provider.tokenizer);
+  const disabled = [...(cap?.cacheHintsDisabled ?? []), ...disabledHintsFor(provider.id, chainModel)];
+  const { plan } = buildCachePlan({
+    providerId: provider.id,
+    protocol: provider.protocol,
+    model: chainModel,
+    cap,
+    sessionKey,
+    fingerprint,
+    estimatedRequestTokens: estimated,
+    inputPricePerMillion: pricesFor(provider, chainModel).in,
+    policy,
+    disabledHints: disabled,
+  });
+  plan.epoch = observation.epoch;
+  if (observation.changeReason) plan.changeReason = observation.changeReason;
+  return plan;
+}
+
 /** 一次尝试：拿执行位 → 调模型 → 流式下发；失败交给 settleAttemptError 判定下一步。 */
 export async function* runModelAttempt(input: AttemptInput): AsyncGenerator<AgentEvent, 'ok' | 'retry' | 'fail'> {
   const { ctx, state, chainModel, toolsForCall, schemasForCall } = input;
@@ -63,14 +136,20 @@ export async function* runModelAttempt(input: AttemptInput): AsyncGenerator<Agen
     try {
       const window = ctx.contextWindow();
       const outputBudget = modelOutputBudget(state.activeProvider, chainModel, window);
+      const supportsToolChoice = state.activeProvider.toolChoiceNone === true;
+      const keepTools = !ctx.finalTurn || supportsToolChoice;
+      const effectiveTools = keepTools ? toolsForCall : [];
+      const effectiveSchemas = keepTools ? schemasForCall : [];
+      const cachePlan = cachePlanForAttempt(ctx, state, chainModel, effectiveSchemas);
+      ctx.cachePlanRef.current = cachePlan;
       opts.onModelInput?.({
         diagnostics: {
-          ...describeModelInput(state.sendHistory, schemasForCall, state.activeProvider.tokenizer),
+          ...describeModelInput(state.sendHistory, effectiveSchemas, state.activeProvider.tokenizer),
           capabilityRevision: opts.capabilityRevision?.(),
         },
         usage: {
           inputTokens:
-            countMessageTokens(state.sendHistory, state.activeProvider.tokenizer) + estimateTokens(JSON.stringify(schemasForCall)),
+            countMessageTokens(state.sendHistory, state.activeProvider.tokenizer) + estimateTokens(JSON.stringify(effectiveSchemas)),
           window,
           outputReserve: outputBudget.limit,
           outputLimitSource: outputBudget.source,
@@ -79,14 +158,16 @@ export async function* runModelAttempt(input: AttemptInput): AsyncGenerator<Agen
         providerId: state.activeProvider.id,
         model: chainModel,
         messages: state.sendHistory,
-        tools: schemasForCall,
+        tools: effectiveSchemas,
       });
       for await (const chunk of callModel(state.activeProvider, state.sendHistory, {
         model: chainModel,
-        tools: toolsForCall,
+        tools: effectiveTools,
         signal: opts.signal,
         responseFormat: opts.responseFormat,
         maxTokens: outputBudget.limit,
+        ...(ctx.finalTurn && supportsToolChoice && effectiveTools.length > 0 ? { toolChoice: 'none' as const } : {}),
+        cachePlan,
       })) {
         for (const ev of stream.push(chunk)) yield ev;
       }
@@ -163,6 +244,7 @@ export async function* compactOnOverflow(input: AttemptInput & { err: unknown })
     ctx.llmCtx.history.splice(0, ctx.llmCtx.history.length, ...compacted);
     ctx.sync.count = ctx.llmCtx.history.length;
     state.sendHistory = ctx.buildSendHistory();
+    state.cacheChangeHint = 'compaction';
     ctx.progress.lastHistory = state.sendHistory.map((message) => ({ role: message.role, content: message.content }));
     stream.resetAll();
     trace

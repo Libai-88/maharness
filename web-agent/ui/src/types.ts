@@ -1,4 +1,5 @@
 // ui/src/types.ts —— 前端共享类型
+import type { CacheL3Stats, CacheTraceFields } from './cache-types';
 // 服务端同名的线上类型不再手写第二份：单一来源是 contracts/api.ts（ADR 0009），
 // 下面这行 re-export 指向生成物；本文件只保留 UI 专有类型与纯前端工具函数。
 export type {
@@ -219,20 +220,13 @@ export interface StatsInfo {
     l1: { hits: number; misses: number; rate: number };
     l2: { hits: number; misses: number; rate: number };
     /** L3 双口径：hits/tokens 为本地估算（相邻调用公共前缀）；real* 为 provider usage 确认的真实命中 */
-    l3: {
-      hits: number;
-      tokens: number;
-      realHits: number;
-      realTokens: number;
-      realMissTokens: number;
-      realRate: number;
-    };
+    l3: CacheL3Stats;
     savedCost: number;
     overall: { served: number; total: number; rate: number };
   };
 }
 
-export interface TraceStep {
+export interface TraceStep extends CacheTraceFields {
   id: string;
   traceId: string;
   turn: number;
@@ -246,6 +240,7 @@ export interface TraceStep {
   cost?: number;
   cacheKey?: string;
   cacheLayer?: string;
+  tokensCached?: number;
   /** 父步骤 id（span 树）：子代理/并行子任务挂到调用方工具步骤下，可跨 traceId 下钻 */
   parentId?: string;
   pluginId?: string;

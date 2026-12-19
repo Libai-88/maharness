@@ -1485,3 +1485,47 @@
     transition: none;
   }
 }
+
+/* L3 缓存策略控件：与三层缓存账行共用右侧读数区，窄屏自动换行 */
+.settings-cache-l3-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 6px;
+}
+.settings-cache-select {
+  height: 28px;
+  padding: 0 22px 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1;
+  cursor: pointer;
+}
+.settings-cache-select:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.settings-cache-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  user-select: none;
+}
+.settings-cache-check input {
+  width: 13px;
+  height: 13px;
+  accent-color: var(--brand-moss);
+  cursor: pointer;
+}
+.settings-cache-check input:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}

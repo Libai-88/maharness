@@ -9,7 +9,9 @@
  * 说明：工具轮保留 OpenAI 兼容的 tool/tool_result 消息形态，由这里统一映射成
  * Anthropic 的 tool_use / tool_result 块。
  */
-import type { LLMChunk, LLMMessage, ToolCall, ToolDef } from '../../kernel/plugin-api';
+import type { ChatCachePlan, LLMChunk, LLMMessage, ToolCall, ToolDef } from '../../kernel/plugin-api';
+import { sortedTools } from './cache/prefix';
+import { applyAnthropicCachePlan, applyMessageStartUsage, type AnthropicCacheControl } from './anthropic-cache';
 
 export interface AnthropicContentBlock {
   type: string;
@@ -20,6 +22,7 @@ export interface AnthropicContentBlock {
   tool_use_id?: string;
   content?: unknown;
   source?: { type: string; media_type?: string; data?: string; url?: string };
+  cache_control?: AnthropicCacheControl;
 }
 
 export interface AnthropicMessage {
@@ -90,9 +93,20 @@ export function mapMessages(messages: LLMMessage[]): { system?: string; messages
   return { system: systemParts.join('\n\n') || undefined, messages: out };
 }
 
-/** 工具声明：OpenAI function schema → Anthropic input_schema */
-export function mapTools(tools: ToolDef[]): { name: string; description?: string; input_schema: Record<string, unknown> }[] {
-  return tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters ?? { type: 'object', properties: {} } }));
+interface AnthropicTool {
+  name: string;
+  description?: string;
+  input_schema: Record<string, unknown>;
+  cache_control?: AnthropicCacheControl;
+}
+
+/** 工具声明：OpenAI function schema → Anthropic input_schema（按名称排序固定前缀） */
+export function mapTools(tools: ToolDef[]): AnthropicTool[] {
+  return sortedTools(tools).map((t) => ({
+    name: t.name,
+    description: t.description,
+    input_schema: t.parameters ?? { type: 'object', properties: {} },
+  }));
 }
 
 export interface AnthropicRequestBody {
@@ -102,13 +116,16 @@ export interface AnthropicRequestBody {
   system?: string;
   stream: true;
   temperature?: number;
-  tools?: ReturnType<typeof mapTools>;
+  tools?: AnthropicTool[];
+  tool_choice?: { type: 'auto' | 'none' | 'any' };
+  /** 顶层自动缓存断点（Claude 新版 API）；未知网关 400 时由 compat 降级 */
+  cache_control?: AnthropicCacheControl;
 }
 
 export function buildBody(
   model: string,
   messages: LLMMessage[],
-  opts: { maxTokens?: number; temperature?: number; tools?: ToolDef[] },
+  opts: { maxTokens?: number; temperature?: number; tools?: ToolDef[]; toolChoice?: 'auto' | 'none'; cachePlan?: ChatCachePlan },
 ): AnthropicRequestBody {
   const mapped = mapMessages(messages);
   const body: AnthropicRequestBody = {
@@ -119,7 +136,11 @@ export function buildBody(
   };
   if (mapped.system) body.system = mapped.system;
   if (opts.temperature !== undefined) body.temperature = opts.temperature;
-  if (opts.tools?.length) body.tools = mapTools(opts.tools);
+  if (opts.tools?.length) {
+    body.tools = mapTools(opts.tools);
+    if (opts.toolChoice === 'none') body.tool_choice = { type: 'none' };
+  }
+  applyAnthropicCachePlan(body, opts.cachePlan);
   return body;
 }
 
@@ -127,7 +148,7 @@ export function buildBody(
 export interface AnthropicStreamState {
   stopReason?: string;
   tools: Map<number, { id: string; name: string; json: string }>;
-  usage: { input: number; output: number; cachedInput: number; creation: number };
+  usage: { input: number; output: number; cachedInput: number; creation: number; creation5m: number; creation1h: number };
   inputReported?: boolean;
   outputReported?: boolean;
   finished: boolean;
@@ -135,7 +156,12 @@ export interface AnthropicStreamState {
 }
 
 export function createStreamState(): AnthropicStreamState {
-  return { tools: new Map(), usage: { input: 0, output: 0, cachedInput: 0, creation: 0 }, finished: false, errored: null };
+  return {
+    tools: new Map(),
+    usage: { input: 0, output: 0, cachedInput: 0, creation: 0, creation5m: 0, creation1h: 0 },
+    finished: false,
+    errored: null,
+  };
 }
 
 /** Anthropic SSE 事件 → maharness LLMChunk（纯归约，不产生副作用） */
@@ -144,11 +170,7 @@ export function reduceEvent(json: Record<string, unknown>, st: AnthropicStreamSt
   const type = String(json.type ?? '');
   if (type === 'message_start') {
     const msg = json.message as Record<string, unknown> | undefined;
-    const u = (msg?.usage ?? {}) as Record<string, unknown>;
-    st.inputReported = typeof u.input_tokens === 'number';
-    st.usage.input = Number(u.input_tokens ?? 0) || 0;
-    st.usage.cachedInput = Number(u.cache_read_input_tokens ?? 0) || 0;
-    st.usage.creation = Number(u.cache_creation_input_tokens ?? 0) || 0;
+    applyMessageStartUsage(st, (msg?.usage ?? {}) as Record<string, unknown>);
     return out;
   }
   if (type === 'content_block_start') {
@@ -207,6 +229,9 @@ export function reduceEvent(json: Record<string, unknown>, st: AnthropicStreamSt
 export function usageChunks(st: AnthropicStreamState): Extract<LLMChunk, { type: 'usage' }> {
   const total = st.usage.input + st.usage.cachedInput + st.usage.creation;
   const miss = st.usage.input + st.usage.creation;
+  const byTtl: { '5m'?: number; '1h'?: number } = {};
+  if (st.usage.creation5m > 0) byTtl['5m'] = st.usage.creation5m;
+  if (st.usage.creation1h > 0) byTtl['1h'] = st.usage.creation1h;
   return {
     type: 'usage',
     ...(!st.inputReported || !st.outputReported ? { incomplete: true } : {}),
@@ -214,5 +239,8 @@ export function usageChunks(st: AnthropicStreamState): Extract<LLMChunk, { type:
     output: st.usage.output,
     cachedInput: st.usage.cachedInput || undefined,
     missInput: miss || undefined,
+    ...(st.usage.creation > 0 ? { cacheWrite: st.usage.creation } : {}),
+    ...(Object.keys(byTtl).length ? { cacheWriteByTtl: byTtl } : {}),
+    ...(st.inputReported ? { cacheFeedback: 'reported' as const } : {}),
   };
 }

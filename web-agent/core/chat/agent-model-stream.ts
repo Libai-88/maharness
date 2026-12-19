@@ -3,7 +3,7 @@
  * 把正文/思考/tool_calls/usage/done 的拼接与 `think` 标签分流从 callModelTurn 里独立出来，
  * 重试与 failover 只需 reset，不再手写五六个局部变量。
  */
-import type { LLMChunk, ToolCall } from '../../kernel/plugin-api';
+import type { CacheFeedback, CacheWriteByTtl, LLMChunk, ToolCall } from '../../kernel/plugin-api';
 import { ThinkTagStreamSplitter } from './agent-support';
 
 export type StreamEvent = { type: 'delta' | 'reasoning'; text: string };
@@ -13,6 +13,9 @@ export type ModelUsage = {
   output: number;
   cachedInput?: number;
   missInput?: number;
+  cacheWrite?: number;
+  cacheWriteByTtl?: CacheWriteByTtl;
+  cacheFeedback?: CacheFeedback;
   estimated?: boolean;
   incomplete?: boolean;
 };
@@ -60,6 +63,9 @@ export class ModelStream {
         output: chunk.output,
         cachedInput: chunk.cachedInput,
         missInput: chunk.missInput,
+        cacheWrite: chunk.cacheWrite,
+        cacheWriteByTtl: chunk.cacheWriteByTtl,
+        cacheFeedback: chunk.cacheFeedback,
         estimated: chunk.estimated,
         incomplete: chunk.incomplete,
       };

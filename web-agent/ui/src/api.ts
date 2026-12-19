@@ -402,7 +402,7 @@ export interface RoutingTarget {
 export interface RuntimeConfig {
   revision?: string;
   context: { maxTokens: number };
-  cache: { l1Threshold: number; l2TtlMin: number };
+  cache: import('./cache-types').RuntimeCacheConfig;
   agent: {
     maxTurns: number;
     fallbackProviders?: string[];

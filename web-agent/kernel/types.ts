@@ -4,6 +4,15 @@
  */
 import type { TokenizerAdapter } from './tokens';
 import type { SecretBox } from './secret-box';
+import type {
+  CacheCapabilityOverride,
+  CacheFeedback,
+  CacheStats,
+  CacheUsageMeta,
+  CacheWriteByTtl,
+  ChatCachePlan,
+  TraceCacheMeta,
+} from './cache-types';
 // ============ 事件 ============
 export interface Event<T = unknown> {
   type: string; // 域.对象.动作，如 agent.turn.started
@@ -92,9 +101,7 @@ export interface PluginManifest {
   /** v3 task-facing capability groups. These describe discoverability; tools still enforce permissions. */
   capabilityIndex?: CapabilityDescriptor[];
 }
-
 export type ToolSideEffect = 'none' | 'read' | 'write' | 'external' | 'irreversible';
-
 export interface CapabilityDescriptor {
   id: string;
   name: string;
@@ -109,7 +116,6 @@ export interface CapabilityDescriptor {
   sideEffect?: ToolSideEffect;
   examples?: string[];
 }
-
 export interface CapabilityConflict {
   capabilityId: string;
   shadowedBy: string;
@@ -445,7 +451,7 @@ export interface CacheLike {
   recordPrefixRepeat(tokens: number): void;
   /** L3 真实命中统计：provider usage 确认的缓存命中/未命中 token（归一化后）
    *  ——真实命中率只能由 provider 说了算，本地估算不可替代 */
-  recordProviderCacheHit(hitTokens: number, missTokens: number): void;
+  recordProviderCacheHit(hitTokens: number, missTokens: number, meta?: CacheUsageMeta): void;
   /** 累计缓存节省成本（由命中方按 provider 价格估算报告） */
   recordSavedCost(cost: number): void;
   clear(): void;
@@ -714,9 +720,8 @@ export interface CommandDef {
 }
 
 // ---------- LLM Provider（v1 内置 OpenAI 兼容，预留多实现） ----------
-
 /** 运行时模型能力（由 models 表 + modelCatalog 推断合并而来，选路与预算的事实源） */
-export interface ModelCapability {
+export interface ModelCapability extends CacheCapabilityOverride {
   modelId: string;
   contextWindow: number;
   maxOutput: number;
@@ -748,6 +753,8 @@ export interface ProviderDef {
   tokenizer?: TokenizerAdapter;
   priceSource?: 'configured' | 'catalog' | 'unknown';
   outputLimitGuaranteed?: boolean;
+  /** 适配器是否支持 tool_choice:'none'（为 true 时最后一轮保留 tools 以稳住前缀缓存）。 */
+  toolChoiceNone?: boolean;
   inputTokenUpperBound?: (messages: LLMMessage[], options: ChatOptions) => number;
   prices?: { in: number; out: number }; // USD / 百万 token，用于成本核算
   chat(messages: LLMMessage[], opts: ChatOptions): AsyncIterable<LLMChunk>;
@@ -807,8 +814,12 @@ export type LLMChunk =
       cachedInput?: number;
       /** 本次请求中未命中缓存的输入 token（真实命中率 = cachedInput/(cachedInput+missInput)） */
       missInput?: number;
-      /** Provider 明确报告的缓存写入 token。该值仅供参考，不重复计入 input/cost。 */
+      /** Provider 明确报告的缓存写入 token。该值不计入 input 增量，但参与写入成本核算。 */
       cacheWrite?: number;
+      /** 按 TTL 拆分的缓存写入 token（Anthropic 5m/1h、GPT-5.6+ 30m/12h 等）。 */
+      cacheWriteByTtl?: CacheWriteByTtl;
+      /** provider 是否返回了缓存字段：reported 表示哪怕是 0 命中也要进入真实统计分母。 */
+      cacheFeedback?: CacheFeedback;
     }
   | { type: 'model'; model: string }
   | { type: 'done'; reason?: import('./model-response').FinishReason; rawReason?: string; toolCallsTruncated?: boolean };
@@ -823,6 +834,10 @@ export interface ChatOptions {
   reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
   /** 请求 Provider 返回结构化 JSON；不支持该能力的适配器可忽略。 */
   responseFormat?: ResponseFormat;
+  /** 最后一轮禁用工具时仍保留 tools 数组（不破坏前缀缓存），由适配器转 tool_choice。 */
+  toolChoice?: 'auto' | 'none';
+  /** 缓存请求计划（由 agent/cache policy 生成；缺省时适配器按 profile 自动生成）。 */
+  cachePlan?: ChatCachePlan;
 }
 
 // ============ Trace ============
@@ -852,8 +867,7 @@ export interface TraceStepInit {
   toolVersion?: string;
   sideEffect?: ToolDef['sideEffect'];
 }
-
-export interface TraceStep extends TraceStepInit {
+export interface TraceStep extends TraceStepInit, TraceCacheMeta {
   id: string;
   status: StepStatus;
   ts: number; // 开始时间
@@ -975,22 +989,8 @@ export interface KernelEvents {
 
 // ============ 缓存 ============
 
-export interface CacheStats {
-  l2Hits: number;
-  l2Misses: number;
-  l1Hits: number;
-  l1Misses: number;
-  /** L3 前缀复用（本地估算口径）：相邻 LLM 调用公共前缀的 token 数——无 provider 反馈时的降级度量 */
-  l3Hits: number;
-  l3Tokens: number;
-  /** L3 前缀缓存（真实口径）：provider usage 确认的缓存命中 token 数。
-   *  真实命中率 = l3RealTokens / (l3RealTokens + l3RealMissTokens)；
-   *  与估算口径(l3Tokens)的差距 = provider TTL 过期 / 路由抖动 / 不支持缓存 造成的损耗。 */
-  l3RealHits: number;
-  l3RealTokens: number;
-  l3RealMissTokens: number;
-  savedCost: number;
-}
+export * from './cache-types';
+
 // ============ 会话/消息（数据模型） ============
 export interface Session {
   workspace?: string;

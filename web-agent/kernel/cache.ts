@@ -19,7 +19,15 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { CacheStats } from './types';
+import {
+  createCacheCounter,
+  hydrateL3Ledger,
+  type PersistedL3,
+  recordCacheHit,
+  serializeL3Ledger,
+  snapshotL3Providers,
+} from './cache-ledger';
+import type { CacheStats, CacheUsageMeta } from './types';
 
 type EmbeddingFn = (text: string) => Promise<number[]>;
 
@@ -349,18 +357,7 @@ export class Cache {
   /** 同一类告警只说一次（B9：向量召回失败 / 维度不一致都属于"配置问题"，
    *  刷屏没有价值，但完全静默又会让人以为缓存在正常工作） */
   private readonly warned = new Set<string>();
-  private counter: CacheStats = {
-    l2Hits: 0,
-    l2Misses: 0,
-    l1Hits: 0,
-    l1Misses: 0,
-    l3Hits: 0,
-    l3Tokens: 0,
-    l3RealHits: 0,
-    l3RealTokens: 0,
-    l3RealMissTokens: 0,
-    savedCost: 0,
-  };
+  private counter: CacheStats = createCacheCounter();
 
   constructor(
     private embeddingFn?: EmbeddingFn,
@@ -411,6 +408,7 @@ export class Cache {
           vector: e.vector ? [...e.vector] : undefined,
         })),
         l2: [...this.l2.entries()].map(([k, e]) => ({ k, value: e.value, createdAt: e.createdAt, expiresAt: e.expiresAt, hits: e.hits })),
+        l3: serializeL3Ledger(this, this.counter),
       });
       // 写入临时文件再原子替换，防止写入中途崩溃导致文件损坏
       const tmp = this.persistFile + '.tmp';
@@ -443,6 +441,7 @@ export class Cache {
           vector?: number[];
         }[];
         l2?: { k: string; value: unknown; createdAt?: number; expiresAt: number; hits: number }[];
+        l3?: PersistedL3;
       };
       try {
         data = JSON.parse(raw) as typeof data;
@@ -463,6 +462,7 @@ export class Cache {
         console.warn(`[cache] 忽略不兼容的缓存 schema v${String(data.v ?? 'unknown')}，从空缓存开始`);
         return;
       }
+      hydrateL3Ledger(this, this.counter, data.l3);
       const now = Date.now();
       let l1Restored = 0,
         l2Restored = 0,
@@ -944,12 +944,9 @@ export class Cache {
    *  - missTokens：本次请求未命中、实际重算的输入 token。
    *  真实命中率 = hit / (hit + miss)。本地估算（recordPrefixRepeat）只用于预测与对照。
    */
-  recordProviderCacheHit(hitTokens: number, missTokens: number): void {
-    if (hitTokens > 0) {
-      this.counter.l3RealHits++;
-      this.counter.l3RealTokens += hitTokens;
-    }
-    if (missTokens > 0) this.counter.l3RealMissTokens += missTokens;
+  recordProviderCacheHit(hitTokens: number, missTokens: number, meta?: CacheUsageMeta): void {
+    recordCacheHit(this, this.counter, hitTokens, missTokens, meta);
+    this.scheduleSave();
   }
 
   /** 累计缓存节省成本（按 provider 价格 × 估算 token；由命中方报告） */
@@ -958,7 +955,7 @@ export class Cache {
   }
 
   stats(): CacheStats {
-    return { ...this.counter };
+    return { ...this.counter, byProvider: snapshotL3Providers(this) };
   }
 
   statsSnapshot(): CacheStats {

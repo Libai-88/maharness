@@ -679,3 +679,13 @@
     transition: none;
   }
 }
+
+/* 缓存检视附笺：在步骤展开详情里补一行前缀命中/写入/净省与代变更 */
+.rt-step-details .rt-detail-cache,
+.rt-detail-cache {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in oklab, var(--brand-moss, #5b7a55) 55%, var(--foreground));
+  letter-spacing: 0.01em;
+}

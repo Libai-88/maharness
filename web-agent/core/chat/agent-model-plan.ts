@@ -17,7 +17,11 @@ export interface ToolPlan {
   finalTurn: boolean;
 }
 
-/** 本轮工具面：最后一次可用调用禁工具（预算只有一次调用时除外）。 */
+/**
+ * 本轮工具面：最后一轮用 tool_choice:'none' 禁用工具，但工具目录/schema 仍随请求发送，
+ * 避免把已经缓存好的 tools 前缀整体改掉（前缀稳定工程的最后一处关键改动）。
+ * 不支持 tool_choice 的旧 Provider 测试替身由 runModelAttempt 按能力回退为空目录。
+ */
 export function resolveToolPlan(llmCtx: { tools: ToolDef[] }, opts: RunOptions, turn: number, maxTurns: number): ToolPlan {
   const issuedTools = [...llmCtx.tools];
   const issuedAuthorizedTools = [...(opts.resolveTools?.() ?? opts.tools ?? issuedTools)];
@@ -27,8 +31,8 @@ export function resolveToolPlan(llmCtx: { tools: ToolDef[] }, opts: RunOptions, 
     issuedTools,
     issuedAuthorizedTools,
     schemas,
-    schemasForCall: finalTurn ? [] : schemas,
-    toolsForCall: finalTurn ? [] : llmCtx.tools,
+    schemasForCall: schemas,
+    toolsForCall: llmCtx.tools,
     finalTurn,
   };
 }

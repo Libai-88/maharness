@@ -10,7 +10,6 @@ import { callEmbedding, estimateTokens, inferCapabilities, ModelResponseError, n
  * Anthropic cache_read_input_tokens），此处统一归一化为 cachedInput/missInput——
  * 真实命中率只能由 provider 说了算，本地估算不可替代。
  */
-import { LLMHttpError, parseRetryAfterMs } from './provider-health';
 import { openAIRequestBody } from './openai-body';
 export { openAIResponseFormat, serializeMessages } from './openai-body';
 import {
@@ -19,6 +18,9 @@ import {
   reduceEvent as reduceAnthropicEvent,
   usageChunks,
 } from './anthropic';
+import { normalizeLegacyUsage, normalizeUsageDetailed, usageChunkFields } from './cache/usage';
+import { degradeAnthropicHints, degradeOpenAIHints } from './cache/request-hints';
+import { postWithCacheRetry } from './cache/provider-request';
 import type {
   ChatOptions,
   LLMChunk,
@@ -42,42 +44,7 @@ export function normalizeUsage(raw: Record<string, unknown>): {
   cacheWrite?: number;
   incomplete?: boolean;
 } {
-  let input = Number(raw.prompt_tokens ?? raw.input_tokens ?? 0) || 0;
-  const output = Number(raw.completion_tokens ?? raw.output_tokens ?? 0) || 0;
-  const details = raw.prompt_tokens_details as Record<string, unknown> | undefined;
-  let cachedInput: number | undefined;
-  let missInput: number | undefined;
-  let cacheWrite: number | undefined;
-  const anthropicCache =
-    raw.prompt_tokens === undefined &&
-    (typeof raw.cache_read_input_tokens === 'number' || typeof raw.cache_creation_input_tokens === 'number');
-  if (anthropicCache) {
-    // Anthropic 的 input_tokens 只含普通未缓存输入。总输入必须加上缓存读写，
-    // 但费用按这个总数只计算一次；cacheWrite 仅用于诊断，不能再次计费。
-    const uncached = input;
-    cachedInput = typeof raw.cache_read_input_tokens === 'number' ? raw.cache_read_input_tokens : undefined;
-    cacheWrite = typeof raw.cache_creation_input_tokens === 'number' ? raw.cache_creation_input_tokens : undefined;
-    input = uncached + (cachedInput ?? 0) + (cacheWrite ?? 0);
-    missInput = uncached + (cacheWrite ?? 0);
-  } else if (typeof raw.prompt_cache_hit_tokens === 'number') {
-    // DeepSeek 风格：命中 + 未命中 = 全部输入
-    cachedInput = raw.prompt_cache_hit_tokens;
-    missInput = typeof raw.prompt_cache_miss_tokens === 'number' ? raw.prompt_cache_miss_tokens : Math.max(0, input - cachedInput);
-  } else if (details && typeof details.cached_tokens === 'number') {
-    // OpenAI / 智谱 风格：cached_tokens 单独报告，未命中 = 总输入 - 命中
-    cachedInput = details.cached_tokens;
-    missInput = Math.max(0, input - cachedInput);
-  }
-  return {
-    input,
-    output,
-    cachedInput,
-    missInput,
-    cacheWrite,
-    ...(!Number.isFinite(raw.prompt_tokens ?? raw.input_tokens) || !Number.isFinite(raw.completion_tokens ?? raw.output_tokens)
-      ? { incomplete: true }
-      : {}),
-  };
+  return normalizeLegacyUsage(raw);
 }
 
 export interface ProviderConfig {
@@ -207,6 +174,8 @@ export function createProvider(cfg: ProviderConfig): ProviderDef {
     prices: resolvedPrices,
     priceSource: priceGuessed ? 'unknown' : cfg.inputPrice !== undefined && cfg.outputPrice !== undefined ? 'configured' : 'catalog',
     outputLimitGuaranteed: true,
+    // 两条内置协议适配器都把 toolChoice:'none' 转为协议的 tool_choice 字段（保留 tools 目录以稳住前缀）。
+    toolChoiceNone: true,
     async *chat(messages: LLMMessage[], opts: ChatOptions): AsyncIterable<LLMChunk> {
       const requestSignal = providerRequestSignal(opts.signal, cfg.requestTimeoutMs ?? PROVIDER_REQUEST_TIMEOUT_MS);
       try {
@@ -238,33 +207,16 @@ export function createProvider(cfg: ProviderConfig): ProviderDef {
             /* ignore */
           }
         }
-        const body = openAIRequestBody(messages, { ...effectiveOpts, signal: requestSignal }, modelCap);
-        if (process.env.TRACE_LLM_BODY === 'on') {
-          const { appendFileSync } = await import('node:fs');
-          try {
-            appendFileSync('llm-full.log', JSON.stringify(body) + '\n');
-          } catch {
-            /* ignore */
-          }
-        }
-
-        const res = await fetch(`${baseUrl}/chat/completions`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${cfg.apiKey}`,
-          },
-          body: JSON.stringify(body),
+        const res = await postWithCacheRetry(effectiveOpts, {
+          url: `${baseUrl}/chat/completions`,
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
           signal: requestSignal,
+          traceLog: 'llm-full.log',
+          providerId: cfg.id,
+          model: opts.model,
+          buildBody: (attemptOpts) => openAIRequestBody(messages, { ...attemptOpts, signal: requestSignal }, modelCap),
+          degrade: degradeOpenAIHints,
         });
-        if (!res.ok) {
-          const text = await res.text().catch(() => '');
-          throw new LLMHttpError(
-            res.status,
-            `LLM 请求失败 [${cfg.id}] ${res.status}: ${text.slice(0, 400)}`,
-            parseRetryAfterMs(res.headers.get('retry-after')),
-          );
-        }
         if (!res.body) throw new Error('LLM 响应无 body');
 
         // ---- SSE 流式解析（自研，逐行） ----
@@ -331,16 +283,11 @@ export function createProvider(cfg: ProviderConfig): ProviderDef {
                 }
                 if (json.usage) {
                   usageSeen = true;
-                  const u = normalizeUsage(json.usage);
-                  yield {
-                    type: 'usage',
-                    input: u.input,
-                    output: u.output,
-                    cachedInput: u.cachedInput,
-                    missInput: u.missInput,
-                    cacheWrite: u.cacheWrite,
-                    ...(u.incomplete ? { incomplete: true } : {}),
-                  };
+                  const u = normalizeUsageDetailed(json.usage as Record<string, unknown>, {
+                    ...(modelCap.cacheUsageDialect ? { dialect: modelCap.cacheUsageDialect } : {}),
+                    ...(modelCap.cacheUsagePaths?.length ? { customPaths: modelCap.cacheUsagePaths } : {}),
+                  });
+                  yield { type: 'usage', ...usageChunkFields(u) };
                 }
               } catch {
                 /* 非 JSON 行（keep-alive 等）跳过 */
@@ -390,38 +337,23 @@ async function* anthropicStream(
   opts: ChatOptions,
   timeoutMs: number,
 ): AsyncGenerator<LLMChunk> {
-  const body = buildAnthropicBody(opts.model, messages, {
-    maxTokens: opts.maxTokens,
-    temperature: opts.temperature,
-    tools: opts.tools,
-  });
-  if (process.env.TRACE_LLM_BODY === 'on') {
-    const { appendFileSync } = await import('node:fs');
-    try {
-      appendFileSync('llm-body.log', JSON.stringify(body) + '\n');
-    } catch {
-      /* ignore */
-    }
-  }
-  const res = await fetch(`${baseUrl}/v1/messages`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'text/event-stream',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify(body),
+  const res = await postWithCacheRetry(opts, {
+    url: `${baseUrl}/v1/messages`,
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
     signal: providerRequestSignal(opts.signal, timeoutMs),
+    traceLog: 'llm-body.log',
+    providerId,
+    model: opts.model,
+    buildBody: (attemptOpts) =>
+      buildAnthropicBody(opts.model, messages, {
+        maxTokens: attemptOpts.maxTokens,
+        temperature: attemptOpts.temperature,
+        tools: attemptOpts.tools,
+        toolChoice: attemptOpts.toolChoice,
+        cachePlan: attemptOpts.cachePlan,
+      }),
+    degrade: degradeAnthropicHints,
   });
-  if (!res.ok) {
-    const text = await res.text().catch(() => '');
-    throw new LLMHttpError(
-      res.status,
-      `LLM 请求失败 [${providerId}] ${res.status}: ${text.slice(0, 400)}`,
-      parseRetryAfterMs(res.headers.get('retry-after')),
-    );
-  }
   if (!res.body) throw new Error('LLM 响应无 body');
 
   const reader = res.body.getReader();

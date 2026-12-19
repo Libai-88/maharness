@@ -1,0 +1,65 @@
+/**
+ * core/chat/cache/provider-request.ts —— 带缓存提示 400 自动降级的统一 POST 请求。
+ * 两条内置协议（OpenAI 兼容 / Anthropic）共用：先按 cachePlan 发提示，被 400 拒绝就剥一层重试，最多 4 次。
+ */
+import type { ChatCachePlan, ChatOptions } from '../../../kernel/plugin-api';
+import { LLMHttpError, parseRetryAfterMs } from '../provider-health';
+import { rememberDisabledHint } from './request-hints';
+
+interface CacheRetryRequest {
+  url: string;
+  headers: Record<string, string>;
+  signal: AbortSignal;
+  traceLog?: string;
+  providerId: string;
+  model: string;
+  buildBody: (opts: ChatOptions) => object;
+  degrade: (plan: ChatCachePlan | undefined, errorText: string) => ChatCachePlan | null;
+}
+
+async function traceBody(traceLog: string | undefined, body: object): Promise<void> {
+  if (!traceLog || process.env.TRACE_LLM_BODY !== 'on') return;
+  const { appendFileSync } = await import('node:fs');
+  try {
+    appendFileSync(traceLog, `${JSON.stringify(body)}\n`);
+  } catch {
+    /* ignore */
+  }
+}
+
+function rememberNewHints(providerId: string, model: string, before: ChatCachePlan, after: ChatCachePlan): void {
+  const already = new Set(before.disabledHints ?? []);
+  for (const hint of after.disabledHints ?? []) {
+    if (!already.has(hint) && hint !== 'all') rememberDisabledHint(providerId, model, hint);
+  }
+}
+
+/** 发送请求；若 400 且缓存提示可降级则剥一层继续重试。 */
+export async function postWithCacheRetry(initialOpts: ChatOptions, request: CacheRetryRequest): Promise<Response> {
+  let attemptOpts = initialOpts;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const body = request.buildBody(attemptOpts);
+    await traceBody(request.traceLog, body);
+    const candidate = await fetch(request.url, {
+      method: 'POST',
+      headers: request.headers,
+      body: JSON.stringify(body),
+      signal: request.signal,
+    });
+    if (candidate.ok) return candidate;
+    const text = await candidate.text().catch(() => '');
+    const plan = attemptOpts.cachePlan;
+    const degraded = candidate.status === 400 && plan ? request.degrade(plan, text) : null;
+    if (plan && degraded) {
+      rememberNewHints(request.providerId, request.model, plan, degraded);
+      attemptOpts = { ...attemptOpts, cachePlan: degraded };
+      continue;
+    }
+    throw new LLMHttpError(
+      candidate.status,
+      `LLM 请求失败 [${request.providerId}] ${candidate.status}: ${text.slice(0, 400)}`,
+      parseRetryAfterMs(candidate.headers.get('retry-after')),
+    );
+  }
+  throw new Error(`LLM 请求失败 [${request.providerId}]：缓存降级重试次数用尽`);
+}
