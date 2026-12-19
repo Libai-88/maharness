@@ -298,6 +298,28 @@ async function setupStatsPage(page: Page, options: FixtureOptions = {}) {
     clearDelayMs: options.clearDelayMs ?? 0,
     statsCalls: 0,
     clears: [] as Record<string, unknown>[],
+    configPatches: [] as Record<string, unknown>[],
+    config: {
+      revision: 'config-1',
+      context: { maxTokens: 60000 },
+      cache: {
+        l1Threshold: 0.58,
+        l2TtlMin: 30,
+        l3: { policy: 'auto', longTtl: false, retention: false, gpt56Explicit: false, explicitResources: false },
+      },
+      agent: { fallbackProviders: [], maxTurns: 30 },
+      provider: {},
+      taskTypes: ['默认'],
+      routingTargets: [],
+    } as {
+      revision: string;
+      context: { maxTokens: number };
+      cache: Record<string, unknown>;
+      agent: { fallbackProviders: string[]; maxTurns: number };
+      provider: Record<string, unknown>;
+      taskTypes: string[];
+      routingTargets: unknown[];
+    },
   };
   await page.route('**/api/**', async (route) => {
     const request = route.request();
@@ -327,17 +349,20 @@ async function setupStatsPage(page: Page, options: FixtureOptions = {}) {
     if (path === '/api/plugins') return route.fulfill({ json: [] });
     if (path === '/api/plugins/diagnostics') return route.fulfill({ json: [] });
     if (path === '/api/config') {
-      return route.fulfill({
-        json: {
-          revision: 'config-1',
-          context: { maxTokens: 60000 },
-          cache: { l1Threshold: 0.58, l2TtlMin: 30 },
-          agent: { fallbackProviders: [], maxTurns: 30 },
-          provider: {},
-          taskTypes: ['默认'],
-          routingTargets: [],
-        },
-      });
+      if (method === 'PATCH') {
+        const patch = body as { cache?: Record<string, unknown> };
+        fixture.configPatches.push(body);
+        fixture.config = {
+          ...fixture.config,
+          ...body,
+          cache: { ...fixture.config.cache, ...(patch.cache ?? {}) },
+        };
+        return route.fulfill({ json: { ok: true, revision: 'config-2' } });
+      }
+      return route.fulfill({ json: fixture.config });
+    }
+    if (path === '/api/cache/hints') {
+      return route.fulfill({ json: method === 'GET' ? { hints: [] } : { ok: true, hints: [] } });
     }
     return route.fulfill({ json: {} });
   });
@@ -602,6 +627,40 @@ test('算力账房桌面：总账、回水三格、省回凭条、支出账、�
   await page.screenshot({ path: testInfo.outputPath('stats-1440-dark.png') });
   await scrollStats(page, 'bottom');
   await page.screenshot({ path: testInfo.outputPath('stats-1440-dark-lower.png') });
+});
+
+test('缓存与成本页统一管理缓存策略，默认折叠', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const fixture = await setupStatsPage(page);
+  await openStats(page);
+  const panel = page.getByTestId('cache-policy-panel');
+  await expect(panel.getByRole('heading', { level: 2, name: '缓存策略' })).toBeVisible();
+  const details = panel.getByTestId('cache-policy-details');
+  const summary = details.locator('summary').first();
+  await expect(details).not.toHaveAttribute('open', '');
+  await expect(summary).toContainText('当前：L2 30 分钟 · L3 自动');
+  await expect(panel.getByLabel('L2 · 工具结果 TTL', { exact: true })).not.toBeVisible();
+  await panel.scrollIntoViewIfNeeded();
+  await panel.screenshot({ path: testInfo.outputPath('cache-policy-collapsed-1440.png') });
+
+  await summary.click();
+  const ttl = panel.getByLabel('L2 · 工具结果 TTL', { exact: true });
+  await expect(ttl).toBeEnabled();
+  await expect(ttl).toHaveValue('30');
+  await ttl.fill('45');
+  await ttl.press('Tab');
+  await expect.poll(() => (fixture.configPatches.at(-1)?.cache as { l2TtlMin?: number } | undefined)?.l2TtlMin).toBe(45);
+  await expect(summary).toContainText('L2 45 分钟');
+
+  const policy = panel.getByLabel('L3 缓存策略', { exact: true });
+  await policy.selectOption('economy');
+  await expect.poll(() => (fixture.configPatches.at(-1)?.cache as { l3?: { policy?: string } } | undefined)?.l3?.policy).toBe('economy');
+  await expect(summary).toContainText('L3 经济');
+  await panel.getByText(/自动降级记忆/).click();
+  await expect(panel.getByText('暂无被记住的降级路由')).toBeVisible();
+  await panel.screenshot({ path: testInfo.outputPath('cache-policy-expanded-1440.png') });
+  await checkNoOverflow(page);
+  await checkAccessibility(page);
 });
 
 test('L1 关闭与 L3 无真实反馈时显示空槽而非假柱', async ({ page }, testInfo) => {

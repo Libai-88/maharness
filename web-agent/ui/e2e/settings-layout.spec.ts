@@ -482,7 +482,13 @@ test('周期自动化创建后待确认，确认后才启用', async ({ page }) 
   await page.getByLabel('要执行的任务').fill('整理本周新增文件并生成进展摘要。');
   await page.getByRole('combobox', { name: '触发方式' }).click();
   await page.getByRole('option', { name: '周期时间' }).click();
+  const browserZone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const zoneDetails = page.getByTestId('automation-timezone-advanced');
+  await expect(zoneDetails).not.toHaveAttribute('open', '');
+  await expect(zoneDetails.locator('summary')).toContainText(`默认跟随浏览器：${browserZone}`);
+  await expect(page.getByLabel('时区', { exact: true })).not.toBeVisible();
   await page.getByRole('button', { name: '创建自动化', exact: true }).click();
+  await expect.poll(() => (automation?.trigger as { timeZone?: string } | undefined)?.timeZone).toBe(browserZone);
 
   await expect(page.getByText('待确认', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '确认', exact: true }).click();
@@ -778,9 +784,12 @@ test('首次配置流程只在用户检测后请求模型，再选择工作区�
   expect(mutations.filter((item) => item.path.endsWith('/tool-check')).length).toBe(1);
 });
 
-test('备用线路由用户显式开启并保存顺序', async ({ page }) => {
+test('备用线路默认折叠，由用户显式开启并保存顺序', async ({ page }) => {
   const mutations = await setup(page);
   await openSettings(page, '模型');
+  const details = page.getByTestId('routing-details');
+  await expect(details).not.toHaveAttribute('open', '');
+  await details.locator('summary').click();
   await page.getByRole('switch', { name: '设计模型', exact: true }).click();
   await expect
     .poll(() => (mutations.find((item) => item.path === '/api/config')?.body.agent as { fallbackProviders?: string[] })?.fallbackProviders)
@@ -820,7 +829,7 @@ test('Provider 表单有标签、可搜索拉取模型并保留并发版本', as
   await expect.poll(() => mutations.find((item) => item.path === '/api/providers/design')?.body.expectedUpdatedAt).toBe(8);
 });
 
-test('上下文容量提交设置且相似答案缓存默认关闭', async ({ page }) => {
+test('上下文容量提交设置，缓存策略归口缓存与成本', async ({ page }) => {
   const mutations = await setup(page);
   await openSettings(page, '对话与上下文');
   await expect(page.getByText('默认平衡配置')).toBeVisible();
@@ -830,8 +839,9 @@ test('上下文容量提交设置且相似答案缓存默认关闭', async ({ pa
   await capacity.press('Tab');
   await expect.poll(() => mutations.filter((item) => item.path === '/api/config').length).toBe(1);
   await expect(capacity).toHaveValue('48000');
-  await page.getByTestId('context-advanced-cache').locator('summary').first().click();
-  await expect(page.getByText(/cache\.semanticAnswers 控制是否参与对话（默认关闭，本页不提供开关）/)).toBeVisible();
+  await expect(page.getByTestId('context-advanced-cache')).toHaveCount(0);
+  await expect(page.getByLabel('L2 · 工具结果 TTL', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('按供应商与模型自动选择；高级策略在「缓存与成本」统一管理')).toBeVisible();
   await checkAccessibility(page);
 });
 

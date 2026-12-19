@@ -78,3 +78,19 @@
 - 验收截图：`D:\Temp\config-simplification-p0-2026-12-20\`。
 
 - 全量 E2E：278/279 直接通过；唯一失败是 `experience-review.spec.ts` 仍断言旧版默认可见的 Rubric 区域，已改为先展开折叠后复跑 `experience-review.spec.ts` 5/5 通过（即 279/279 覆盖通过）。
+
+## 第二轮减法 P1 实施记录（2026-12-20）
+
+- **备用线路默认折叠**（`ui/src/components/settings/RoutingSection.tsx`）：无启用备用线路时折叠成一行「02.1 备用线路 · 可选 · 未启用（主线路正常时不调用）」；点开后才展示主备链与 Provider 开关；配置已有备用线路时自动展开并显示「已启用 N 条」；继续使用原生 `details` 保留键盘与读屏可达性，保存逻辑不变。
+- **缓存策略归口「缓存与成本」**（`ui/src/components/settings/ContextSection.tsx`、`ui/src/components/stats/CachePolicyPanel.tsx`、`ui/src/components/StatsView.tsx`、`ui/src/components/settings/useContextSettings.ts`、`ui/src/components/stats/stats-theme.css`）：上下文页删除缓存行、L2 TTL、L3 控件、命中率与降级记忆入口，「高级参数」只保留上下文上限与单次任务轮数；三层缓存下方新增「缓存策略」面板，默认折叠并显示当前 `L2 30 分钟 · L3 自动` 摘要，展开统一管理 L2 有效期、L3 策略与四个复选、自动降级记忆；`useContextSettings` 支持 `pollStats: false` 避免统计页重复轮询；算力账房内补齐局部样式，上下文页缓存卡文案指向「缓存与成本」。
+- **安全卡专家字段折叠**（`ui/src/components/SettingsSecuritySection.tsx`）：保留监听地址、变更策略、审批一次性凭据、主密钥状态与告警；当前租户输入/切换与变更凭据输入收进默认折叠的「开发者 / 专家设置：当前租户与变更凭据（一般不用改）」，服务端未要求凭据时只显示说明。
+- **通用页删除只读伪设置**（`ui/src/components/settings/GeneralSection.tsx`）：移除只读「流式输出 · 已开启」，保留真正可操作的自动滚动；卡片说明改为「消息显示与对话阅读偏好。」。
+- **自动化时区默认本机并折叠**（`ui/src/components/automations/TriggerFields.tsx`、`ui/src/automation-form.ts`）：时区输入收进「高级：时区（默认跟随浏览器：…）」折叠；`emptyDraft()` 对浏览器时区增加 `Asia/Shanghai` 兜底，默认不再要求手填；预览提示改为「填好周期和时间后…」；E2E 验证提交的 `trigger.timeZone` 等于浏览器时区。
+
+### 验证记录
+
+- `npm run typecheck`、`npm run ui:typecheck`、`npm run lint`、`npm run check:complexity`（拆分 `RoutingBody`、`L2TtlRow`、`CachePolicyBody` 后通过）、`npm run check:framework`、`npm run check:boundaries`、`npm run check:contracts`、`npm run check:coverage` 全部通过。
+- UI 单测：35 files / 161 passed。
+- 定向 E2E：`settings-redesign.spec.ts` 9/9、`settings-layout.spec.ts` 31/31、`stats-redesign.spec.ts` 8/8（新增「缓存与成本页统一管理缓存策略，默认折叠」覆盖 L2 TTL、L3 策略与降级记忆）；测试更新覆盖备用线路折叠、上下文页缓存入口移除、安全专家字段折叠、只读伪设置移除、自动化时区默认与折叠。
+- 全量 E2E：280/280 passed（8.6m，日志 `D:\Temp\config-simplification-p1-e2e.log`）。
+- 验收截图：`D:\Temp\config-simplification-p1-2026-12-20\`（含设置页 1440 明暗与四个页签、`security-expert-1440.png`、`cache-policy-collapsed-1440.png`、`cache-policy-expanded-1440.png`、统计页 1440/768/390 明暗与空态）。

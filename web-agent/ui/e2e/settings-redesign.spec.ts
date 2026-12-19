@@ -300,6 +300,8 @@ test('设置页工作间 1440 明暗视觉、索引切换与总览', async ({ pa
   await expect(page.getByTestId('getting-started')).toBeVisible();
   await expect(page.getByTestId('getting-started')).toHaveAttribute('data-state', 'ready');
   await expect(page.locator('.settings-onboarding-rail li')).toHaveCount(0);
+  await expect(page.getByText('流式输出')).toHaveCount(0);
+  await expect(page.getByRole('switch', { name: '自动滚动' })).toBeVisible();
   await page.getByRole('button', { name: '继续配置' }).click();
   await expect(page.locator('.settings-onboarding-rail li')).toHaveCount(4);
   await expect(page.getByText('1 · 配置模型', { exact: true })).toBeVisible();
@@ -407,6 +409,7 @@ test('自动模式摘要与高级折叠内保留真实统计', async ({ page }) 
   await openSettings(page, '对话与上下文');
   await expect(page.getByText('默认平衡配置')).toBeVisible();
   await expect(page.getByText('跟随模型窗口（自动）')).toBeVisible();
+  await expect(page.getByText('按供应商与模型自动选择；高级策略在「缓存与成本」统一管理')).toBeVisible();
   await page.getByTestId('context-advanced-params').locator('summary').click();
   await expect(page.locator('.settings-capacity-cell')).toHaveText([
     /60,000\s*tokens · 输入容量/,
@@ -415,23 +418,25 @@ test('自动模式摘要与高级折叠内保留真实统计', async ({ page }) 
   ]);
   await expect(page.getByLabel('context.maxTokens', { exact: true })).toHaveValue('60000');
   await expect(page.getByLabel('agent.maxTurns', { exact: true })).toHaveValue('30');
-  await page.getByTestId('context-advanced-cache').locator('summary').first().click();
-  await expect(page.locator('.settings-cache-row')).toHaveCount(3);
-  await expect(page.locator('.settings-cache-rate')).toHaveText(['命中率 20%', '命中率 40%', '命中率 —']);
-  await expect(page.locator('.settings-cache-row').first()).toContainText('可用');
-  await expect(page.locator('.settings-cache-row').last()).toContainText('自动');
-  await expect(page.getByText(/cache\.semanticAnswers 控制是否参与对话（默认关闭，本页不提供开关）/)).toBeVisible();
-  await expect(page.getByLabel('L2 · 工具结果 TTL', { exact: true })).toHaveValue('30');
+  await expect(page.getByTestId('context-advanced-cache')).toHaveCount(0);
+  await expect(page.getByLabel('L2 · 工具结果 TTL', { exact: true })).toHaveCount(0);
 });
 
-test('备用线路接替链按开启顺序渲染并持久化', async ({ page }) => {
+test('备用线路默认折叠，按开启顺序渲染并持久化', async ({ page }) => {
   const mutations = await setup(page);
   await openSettings(page, '模型');
+  const details = page.getByTestId('routing-details');
   const chain = page.locator('.settings-routing-chain');
+  await expect(details).not.toHaveAttribute('open', '');
+  await expect(details.locator('summary')).toContainText('可选 · 未启用（主线路正常时不调用）');
+  await expect(page.getByRole('switch', { name: '设计模型', exact: true })).not.toBeVisible();
+  await details.locator('summary').click();
+  await expect(details).toHaveAttribute('open', '');
   await expect(chain).toContainText('尚未启用备用线路');
   await page.getByRole('switch', { name: '设计模型', exact: true }).click();
   await expect(chain).toContainText('备用 01');
   await expect(chain).toContainText('设计模型');
+  await expect(details.locator('summary')).toContainText('已启用 1 条');
   await expect(page.locator('.settings-route-row[data-on="true"]')).toContainText('备用顺序 1');
   await page.getByRole('switch', { name: '备用模型', exact: true }).click();
   await expect(chain).toContainText('备用 02');
@@ -471,7 +476,7 @@ test('人设签计数、编辑弹窗字数与规则稿纸', async ({ page }) => 
   await expect(page.getByRole('button', { name: '保存策略', exact: true })).toBeVisible();
 });
 
-test('技能页单一标题与高级入口签、权限开关', async ({ page }) => {
+test('技能页单一标题与高级入口签、权限开关', async ({ page }, testInfo) => {
   await setup(page);
   await openSettings(page, '规则与技能');
   await expect(page.getByRole('heading', { name: '技能系统', level: 1 })).toHaveCount(1);
@@ -485,6 +490,15 @@ test('技能页单一标题与高级入口签、权限开关', async ({ page }) 
   await expect(page.getByText('AI 用户复盘', { exact: true })).toBeVisible();
   await expect(page.locator('.settings-review-budget-details')).not.toHaveAttribute('open', '');
   await expect(page.getByText('OCR 引擎配置', { exact: true })).toBeVisible();
+  const securityExpert = page.getByTestId('security-expert-settings');
+  await expect(securityExpert).not.toHaveAttribute('open', '');
+  await expect(page.getByLabel('当前租户', { exact: true })).not.toBeVisible();
+  await expect(page.getByLabel('变更凭据', { exact: true })).not.toBeVisible();
+  await securityExpert.locator('summary').click();
+  await expect(page.getByLabel('当前租户', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('变更凭据', { exact: true })).toBeVisible();
+  await securityExpert.scrollIntoViewIfNeeded();
+  await securityExpert.screenshot({ path: testInfo.outputPath('security-expert-1440.png') });
   for (const name of ['插件管理', '运行记录', '缓存与成本']) {
     await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
   }

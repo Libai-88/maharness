@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import CachePolicyPanel from './stats/CachePolicyPanel';
 import CacheRecoveryPanel from './stats/CacheRecoveryPanel';
 import ClearCacheDialog from './stats/ClearCacheDialog';
 import ContextLedger from './stats/ContextLedger';
@@ -30,6 +31,7 @@ export default function StatsView() {
               <CacheRecoveryPanel cache={stats.cache} />
               <ProcessLedger process={stats.process} />
             </div>
+            <CachePolicyPanel />
             <TaskProfileLedger profile={stats.taskProfile} />
             <ContextLedger context={stats.context} />
             <EcosystemLedger ecosystem={stats.ecosystem} />

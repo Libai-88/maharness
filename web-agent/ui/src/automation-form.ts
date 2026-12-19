@@ -78,7 +78,7 @@ export function emptyDraft(): AutomationDraft {
     at: '',
     recurrence: 'daily',
     time: '09:00',
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Shanghai',
     dayOfWeek: '1',
     dayOfMonth: '1',
     path: '',
@@ -176,7 +176,7 @@ function previewOnce(form: AutomationDraft): { ready: boolean; text: string } {
 }
 
 function previewSchedule(form: AutomationDraft): { ready: boolean; text: string } {
-  if (!form.time || !form.timeZone.trim()) return { ready: false, text: '填好周期、时间和时区后，这里会显示值守方式。' };
+  if (!form.time || !form.timeZone.trim()) return { ready: false, text: '填好周期和时间后，这里会显示值守方式。' };
   const trigger = buildTrigger(form);
   if (trigger.type !== 'schedule') return { ready: false, text: '填好触发条件后，这里会显示值守方式。' };
   return { ready: true, text: `${triggerSummary(trigger)} · 确认后开始计时` };

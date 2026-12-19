@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import type { Brand, Theme } from '../../app-shell';
-import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldTitle } from '@/components/ui/field';
 import { Switch } from '@/components/ui/switch';
@@ -112,17 +111,10 @@ function DialogueCard() {
     <Card className="settings-card">
       <CardHeader>
         <CardTitle>对话</CardTitle>
-        <CardDescription>消息输出与阅读偏好。</CardDescription>
+        <CardDescription>消息显示与对话阅读偏好。</CardDescription>
       </CardHeader>
       <CardContent>
         <FieldGroup>
-          <Field orientation="horizontal">
-            <FieldContent>
-              <FieldTitle>流式输出</FieldTitle>
-              <FieldDescription>SSE 逐字呈现回复，由服务端控制。</FieldDescription>
-            </FieldContent>
-            <Badge variant="secondary">已开启</Badge>
-          </Field>
           <Field orientation="horizontal">
             <FieldContent>
               <FieldLabel htmlFor="auto-scroll">自动滚动</FieldLabel>

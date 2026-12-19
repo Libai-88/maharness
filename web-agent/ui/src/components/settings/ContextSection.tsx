@@ -1,16 +1,12 @@
-import type { ReactNode } from 'react';
-import type { StatsInfo } from '../../types';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldTitle } from '@/components/ui/field';
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Notice, SettingsHeading } from '../settings-common';
 import type { ContextSettings } from './useContextSettings';
 import { useContextSettings } from './useContextSettings';
-import L3CacheControls from './L3CacheControls';
-import CacheHintsPanel from './CacheHintsPanel';
 
 function NumberInput({
   id,
@@ -121,127 +117,6 @@ function CapacityCard({ settings }: { settings: ContextSettings }) {
   );
 }
 
-function CacheRow({ code, children, side }: { code: string; children: ReactNode; side: ReactNode }) {
-  return (
-    <Field orientation="responsive" className="settings-cache-row">
-      <span className="settings-cache-code" aria-hidden="true">
-        {code}
-      </span>
-      <FieldContent className="min-w-0">{children}</FieldContent>
-      <div className="settings-cache-side">{side}</div>
-    </Field>
-  );
-}
-
-function CacheMeter({ percent }: { percent: number | null }) {
-  const value = percent === null ? null : Math.max(0, Math.min(100, Math.round(percent)));
-  return (
-    <span className="settings-cache-metric">
-      <span className="settings-cache-rate">{value === null ? '命中率 —' : `命中率 ${value}%`}</span>
-      <span className="settings-cache-meter" aria-hidden="true">
-        <i style={{ width: `${value ?? 0}%` }} />
-      </span>
-    </span>
-  );
-}
-
-function cacheRates(stats: StatsInfo | null) {
-  const l3Known = !!stats && stats.cache.l3.realTokens + stats.cache.l3.realMissTokens > 0;
-  return {
-    l1: stats ? stats.cache.l1.rate : null,
-    l2: stats ? stats.cache.l2.rate : null,
-    l3: stats && l3Known ? stats.cache.l3.realRate : null,
-  };
-}
-
-function L2TtlInput({
-  value,
-  percent,
-  disabled,
-  onPatch,
-}: {
-  value: number;
-  percent: number | null;
-  disabled: boolean;
-  onPatch: (minutes: number) => void;
-}) {
-  return (
-    <>
-      <NumberInput
-        id="l2-ttl"
-        value={value}
-        unit="分钟"
-        disabled={disabled}
-        min={1}
-        onBlur={(next) => {
-          if (next !== value) onPatch(next);
-        }}
-      />
-      <CacheMeter percent={percent} />
-    </>
-  );
-}
-
-function CacheCard({ settings }: { settings: ContextSettings }) {
-  const { stats, cfg, saving, l2TtlMin, l3Policy, patch } = settings;
-  const rates = cacheRates(stats);
-  const policyLabel = l3Policy === 'off' ? '关闭' : l3Policy === 'economy' ? '经济' : l3Policy === 'aggressive' ? '积极' : '自动';
-  return (
-    <Card className="settings-card settings-cache-card">
-      <CardHeader>
-        <CardTitle>三层缓存</CardTitle>
-        <CardDescription>工具缓存保留状态范围；Provider 可复用稳定前缀。命中率来自最近统计数据。</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <FieldGroup className="settings-cache-shelf">
-          <CacheRow
-            code="L1"
-            side={
-              <>
-                <Badge variant="outline">{stats?.cache.l1Enabled ? '可用' : '不可用'}</Badge>
-                <CacheMeter percent={rates.l1} />
-              </>
-            }
-          >
-            <FieldTitle>L1 · 相似答案缓存</FieldTitle>
-            <FieldDescription>
-              运行时始终可用；文件高级配置 cache.semanticAnswers 控制是否参与对话（默认关闭，本页不提供开关）。
-            </FieldDescription>
-          </CacheRow>
-          <CacheRow
-            code="L2"
-            side={
-              <L2TtlInput
-                value={l2TtlMin}
-                percent={rates.l2}
-                disabled={!cfg || saving}
-                onPatch={(next) => void patch({ cache: { l2TtlMin: next } }, `L2 TTL → ${next} min`)}
-              />
-            }
-          >
-            <FieldLabel htmlFor="l2-ttl">L2 · 工具结果 TTL</FieldLabel>
-            <FieldDescription>缓存有效期（分钟），文件变更立即失效。</FieldDescription>
-          </CacheRow>
-          <CacheRow
-            code="L3"
-            side={
-              <>
-                <Badge variant="outline">{policyLabel}</Badge>
-                <CacheMeter percent={rates.l3} />
-                <L3CacheControls settings={settings} />
-              </>
-            }
-          >
-            <FieldTitle>L3 · prompt 前缀复用</FieldTitle>
-            <FieldDescription>按供应商/模型自动选择缓存提示与 TTL；前缀过短不发写入提示，网关不认识字段会自动降级并记住。</FieldDescription>
-          </CacheRow>
-        </FieldGroup>
-        <CacheHintsPanel />
-      </CardContent>
-    </Card>
-  );
-}
-
 const REASONING_LABELS: Record<string, string> = { auto: '自动', none: '关闭', low: '低', medium: '中', high: '高' };
 
 function describeContext(cfg: ContextSettings['cfg'], maxTokens: number): string {
@@ -253,7 +128,7 @@ function describeContext(cfg: ContextSettings['cfg'], maxTokens: number): string
   return '跟随模型窗口（自动）';
 }
 
-/** 首屏只讲三件自动生效的事；手动参数与缓存诊断收进下方高级折叠。 */
+/** 首屏只讲自动生效的事；手动容量参数收进下方高级折叠，缓存策略归口「缓存与成本」。 */
 function AutoSummaryCard({ settings }: { settings: ContextSettings }) {
   const { cfg, saving, maxTokens, patch } = settings;
   const preset = cfg?.context.preset ?? 'auto';
@@ -290,7 +165,7 @@ function AutoSummaryCard({ settings }: { settings: ContextSettings }) {
           <div className="rounded-lg border border-border/70 bg-secondary/20 px-3 py-2.5">
             <p className="text-[11px] text-muted-foreground">缓存</p>
             <p className="mt-0.5 text-sm font-medium">自动策略</p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">按供应商与模型自动选择前缀缓存与 TTL</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">按供应商与模型自动选择；高级策略在「缓存与成本」统一管理</p>
           </div>
         </div>
         {customized && (
@@ -318,21 +193,19 @@ export default function ContextSection() {
   const settings = useContextSettings();
   return (
     <>
-      <SettingsHeading index="03" title="对话与上下文" description="默认全自动：跟随模型窗口、自动压缩历史、自动选择缓存策略。" />
+      <SettingsHeading
+        index="03"
+        title="对话与上下文"
+        description="默认全自动：跟随模型窗口、自动压缩历史、自动选择缓存策略；手动容量参数在下方高级折叠。"
+      />
       {settings.savedTip && <Notice>{settings.savedTip}</Notice>}
       {settings.error && <Notice ok={false}>{settings.error}</Notice>}
       {!settings.cfg && !settings.error && <Skeleton className="h-32" />}
       {settings.cfg && <AutoSummaryCard settings={settings} />}
       <details data-testid="context-advanced-params" className="rounded-xl border border-border/70 bg-card px-4 py-3">
-        <summary className="cursor-pointer select-none text-sm text-muted-foreground">高级参数：手动指定上下文上限、轮数与历史容量</summary>
+        <summary className="cursor-pointer select-none text-sm text-muted-foreground">高级参数：手动指定上下文上限与单次任务轮数</summary>
         <div className="flex flex-col gap-4 pt-4">
           <CapacityCard settings={settings} />
-        </div>
-      </details>
-      <details data-testid="context-advanced-cache" className="rounded-xl border border-border/70 bg-card px-4 py-3">
-        <summary className="cursor-pointer select-none text-sm text-muted-foreground">高级诊断：三层缓存策略与命中率</summary>
-        <div className="flex flex-col gap-4 pt-4">
-          <CacheCard settings={settings} />
         </div>
       </details>
     </>

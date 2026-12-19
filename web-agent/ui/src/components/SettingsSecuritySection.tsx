@@ -214,11 +214,25 @@ export default function SettingsSecuritySection() {
           {posture && (
             <>
               <SecurityBinding posture={posture} />
-              <TenantField />
               <MutationPolicy posture={posture} />
-              <MutationTokenField posture={posture} onSaved={() => void load()} />
               <SecurityAuxFields posture={posture} />
               <SecurityAlerts posture={posture} />
+              <details
+                className="settings-security-expert rounded-lg border border-border/70 bg-secondary/15 px-3 py-2"
+                data-testid="security-expert-settings"
+              >
+                <summary className="cursor-pointer select-none text-xs text-muted-foreground">
+                  开发者 / 专家设置：当前租户与变更凭据（一般不用改）
+                </summary>
+                <div className="flex flex-col gap-4 pt-4">
+                  <TenantField />
+                  {posture.mutationAuthRequired ? (
+                    <MutationTokenField posture={posture} onSaved={() => void load()} />
+                  ) : (
+                    <p className="text-xs text-muted-foreground">当前服务端未要求变更凭据，无需填写。</p>
+                  )}
+                </div>
+              </details>
             </>
           )}
         </FieldGroup>

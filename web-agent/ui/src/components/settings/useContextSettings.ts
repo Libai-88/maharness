@@ -25,12 +25,13 @@ async function patchConfig(p: Parameters<typeof configApi.patch>[0], tip: string
   }
 }
 
-export function useContextSettings() {
+export function useContextSettings(options: { pollStats?: boolean } = {}) {
   const [stats, setStats] = useState<StatsInfo | null>(null);
   const [cfg, setCfg] = useState<RuntimeConfig | null>(null);
   const [savedTip, setSavedTip] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pollStats = options.pollStats ?? true;
 
   useEffect(() => {
     let alive = true;
@@ -53,14 +54,14 @@ export function useContextSettings() {
         if (alive) setError(err instanceof Error ? err.message : String(err));
       }
     };
-    void loadStats();
+    if (pollStats) void loadStats();
     void loadCfg();
-    const timer = setInterval(loadStats, 5000);
+    const timer = pollStats ? setInterval(loadStats, 5000) : undefined;
     return () => {
       alive = false;
-      clearInterval(timer);
+      if (timer) clearInterval(timer);
     };
-  }, []);
+  }, [pollStats]);
 
   // E3：默认值由 kernel/config.ts 提供；60000 仅作首屏尚未返回时的兜底。
   // E1：L2 TTL 优先取后端真实生效值，其次才落到代码默认 30 分钟。

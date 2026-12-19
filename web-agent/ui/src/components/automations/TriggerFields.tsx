@@ -77,15 +77,24 @@ function ScheduleFields({ form, onChange }: { form: AutomationDraft; onChange: (
       </div>
       {form.recurrence === 'weekly' && <WeekdaySelect value={form.dayOfWeek} onChange={(dayOfWeek) => onChange({ ...form, dayOfWeek })} />}
       {form.recurrence === 'monthly' && <MonthDayField form={form} onChange={onChange} />}
-      <div className="flex flex-col gap-1.5 sm:col-span-2">
-        <Label htmlFor="automation-zone">时区</Label>
-        <Input
-          id="automation-zone"
-          value={form.timeZone}
-          onChange={(event) => onChange({ ...form, timeZone: event.target.value })}
-          placeholder="Asia/Shanghai"
-        />
-      </div>
+      <details
+        className="rounded-lg border border-border/70 bg-secondary/15 px-3 py-2 sm:col-span-2"
+        data-testid="automation-timezone-advanced"
+      >
+        <summary className="cursor-pointer select-none text-xs text-muted-foreground">
+          高级：时区（默认跟随浏览器：{form.timeZone.trim() || '未设置'}）
+        </summary>
+        <div className="flex flex-col gap-1.5 pt-3">
+          <Label htmlFor="automation-zone">时区</Label>
+          <Input
+            id="automation-zone"
+            value={form.timeZone}
+            onChange={(event) => onChange({ ...form, timeZone: event.target.value })}
+            placeholder="Asia/Shanghai"
+          />
+          <p className="text-xs text-muted-foreground">默认读取当前浏览器时区；只有跨时区安排时才需要修改。</p>
+        </div>
+      </details>
     </div>
   );
 }
