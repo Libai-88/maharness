@@ -179,7 +179,7 @@ interface VendorMatcher {
 
 const VENDOR_MATCHERS: VendorMatcher[] = [
   { model: /deepseek/, provider: /deepseek/, profile: DEEPSEEK },
-  { model: /gpt-5[.-](?:6|[7-9])|gpt-5\.6|gpt-[6-9]\b/, profile: OPENAI_GPT56, cloneHints: true },
+  { model: /gpt-5[.-](?:6|[7-9]|\d{2,})|gpt-[6-9]\b/, profile: OPENAI_GPT56, cloneHints: true },
   {
     model: /gpt-|chatgpt-|(?:^|[-_/])o[134](?:[-_.]|$)/,
     provider: /^(openai|azure|azure-openai)$/,

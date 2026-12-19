@@ -11,7 +11,7 @@
  */
 import type { ChatCachePlan, LLMChunk, LLMMessage, ToolCall, ToolDef } from '../../kernel/plugin-api';
 import { sortedTools } from './cache/prefix';
-import { applyAnthropicCachePlan, applyMessageStartUsage, type AnthropicCacheControl } from './anthropic-cache';
+import { applyAnthropicCachePlan, applyMessageStartUsage, type AnthropicCacheControl, type AnthropicSystem } from './anthropic-cache';
 
 export interface AnthropicContentBlock {
   type: string;
@@ -113,7 +113,7 @@ export interface AnthropicRequestBody {
   model: string;
   messages: AnthropicMessage[];
   max_tokens: number;
-  system?: string;
+  system?: AnthropicSystem;
   stream: true;
   temperature?: number;
   tools?: AnthropicTool[];

@@ -274,6 +274,33 @@ describe('Cache 持久化', () => {
     }
   });
 
+  it('持久化保留租户标记：重启后租户条目仍只对同租户可见且可按租户清理', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const dir = mkdtempSync(join(tmpdir(), 'cache-tenant-persist-'));
+    const file = join(dir, 'cache.json');
+    try {
+      const cache = new Cache(undefined, {}, file);
+      await cache.l1Set('请分析这个配置文件的内容', '这是租户 A 的详细答案，包含完整的配置说明。', 'pk', undefined, 'tenant-a');
+      cache.l2Set('read_file:shared', 'tenant-a-value', undefined, 'tenant-a');
+      cache.save();
+      const restarted = new Cache(undefined, {}, file);
+      assert.equal((await restarted.l1Get('请分析这个配置文件的内容', 'pk', undefined, 'tenant-a')).hit, true);
+      assert.equal((await restarted.l1Get('请分析这个配置文件的内容', 'pk', undefined, 'default')).hit, false);
+      assert.equal((await restarted.l1Get('请分析这个配置文件的内容', 'pk', undefined, 'tenant-b')).hit, false);
+      const own = await restarted.l2GetOrLoad('read_file:shared', async () => 'unexpected', { tenantId: 'tenant-a' });
+      assert.equal(own.hit, true);
+      assert.equal(own.value, 'tenant-a-value');
+      const other = await restarted.l2GetOrLoad('read_file:shared', async () => 'fresh', { tenantId: 'default' });
+      assert.equal(other.hit, false);
+      assert.equal(other.value, 'fresh');
+      assert.deepEqual(restarted.clearScope({ tenantId: 'tenant-a' }), { l1: 1, l2: 1 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('忽略未知持久化 schema，避免跨版本误命中', async () => {
     const { writeFileSync, mkdtempSync, rmSync } = await import('node:fs');
     const { join } = await import('node:path');

@@ -2,7 +2,7 @@
  * core/chat/cache/settle-accounting.ts —— 模型调用结束后的缓存入账（从 agent-model-settle 抽出）。
  * 统一处理 reported（含 0 命中）/ absent、真实缓存价核算与 trace 字段。
  */
-import type { CacheFeedback, ChatCachePlan, KernelLike, ProviderDef } from '../../../kernel/plugin-api';
+import type { CacheFeedback, CacheWriteByTtl, ChatCachePlan, KernelLike, ProviderDef } from '../../../kernel/plugin-api';
 import { calculateCacheCost } from './pricing';
 import { resolveCacheProfile } from './profiles';
 import type { ModelStream } from '../agent-model-stream';
@@ -26,6 +26,14 @@ interface AccountInput {
   tIn: number;
   tOut: number;
   usage: ModelStream['usage'];
+  cachePlan?: ChatCachePlan;
+}
+
+/** 供应商未回报写入 TTL 明细时，用本次请求实际使用的 TTL 兜底，避免错按默认短 TTL 计价。 */
+function writeByTtlFor(usage: ModelStream['usage'], plan: ChatCachePlan | undefined): CacheWriteByTtl | undefined {
+  if (usage?.cacheWriteByTtl) return usage.cacheWriteByTtl;
+  const write = usage?.cacheWrite ?? 0;
+  return write > 0 && plan?.ttl ? { [plan.ttl]: write } : undefined;
 }
 
 const EMPTY_META: Omit<SettlementCacheMeta, 'feedback' | 'uncached' | 'actualCost'> = {
@@ -43,10 +51,11 @@ function accountReported(input: AccountInput, profile: ReturnType<typeof resolve
   const read = usage?.cachedInput && usage.cachedInput > 0 ? usage.cachedInput : 0;
   const uncached = Math.max(0, tIn - read - write);
   const miss = usage?.missInput ?? uncached + write;
+  const cacheWriteByTtl = writeByTtlFor(usage, input.cachePlan);
   const breakdown = calculateCacheCost(
     activeProvider,
     activeModel,
-    { input: tIn, output: tOut, cacheRead: read, uncachedInput: uncached, cacheWriteTotal: write, cacheWriteByTtl: usage?.cacheWriteByTtl },
+    { input: tIn, output: tOut, cacheRead: read, uncachedInput: uncached, cacheWriteTotal: write, cacheWriteByTtl },
     profile,
   );
   kernel.cache.recordProviderCacheHit(read, miss, {
@@ -56,7 +65,7 @@ function accountReported(input: AccountInput, profile: ReturnType<typeof resolve
     inputTokens: tIn,
     uncachedInput: uncached,
     ...(write > 0 ? { cacheWrite: write } : {}),
-    ...(usage?.cacheWriteByTtl ? { cacheWriteByTtl: usage.cacheWriteByTtl } : {}),
+    ...(cacheWriteByTtl ? { cacheWriteByTtl } : {}),
     savedCostUsd: breakdown.grossSaved,
     netSavedUsd: breakdown.netSaved,
     writePremiumUsd: breakdown.writePremium,

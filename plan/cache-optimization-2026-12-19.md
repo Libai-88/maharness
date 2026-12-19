@@ -508,3 +508,42 @@ N_break_even = (w - 1) / (1 - r)
 - 模型画像缓存字段的数据库持久化与设置页高级编辑 UI、网关 `usagePaths` 自定义配置 UI 尚未接入；当前可通过 `ModelCapability` 代码配置与 `UsageNormalizeOptions.customPaths` 纯函数覆盖。
 - 400 降级提示记忆目前为进程内 Map，重启会重新探测；`RunRecord`/`server/run/usage.ts` 尚未累计 cacheFeedback/净节省；预算仍按全价 input 估算；`plugin-process-host.ts` 的 CachePort 仍保留旧空方法兼容桩。
 - 真实供应商 smoke 为手动可选脚本，不纳入 CI；本批未读取真实 API Key 运行外部计费请求。
+---
+
+## 十五、第二轮质量审查与修复（2026-12-19）
+
+### 审查方法与依据
+
+对照 Anthropic prompt caching 官方文档（顶层/显式断点、最多 4 个断点、5m/1h TTL）、OpenAI prompt caching 指南（最小 1024 token、`prompt_cache_key`、`prompt_cache_retention`、GPT-5.6+ `prompt_cache_options` 隐式/显式断点）以及 Claude Code / OpenCode 的静态前缀顺序、tools→system→messages 断点布局与长 TTL 显式 opt-in 实践，逐项复核本仓库 L1/L2/L3、usage 归一、定价结算、策略、请求侧提示、账本与 UI。以下为代码事实与修复结果，未读取真实 API Key 发起计费请求。
+
+### 已修复问题
+
+| # | 原问题 | 位置 | 修复 |
+|---|---|---|---|
+| 1 | L1/L2 持久化丢失 `tenantId`（L2 同时丢 `lastAccess`），重启后租户条目对 default 可见、对原租户不可见；同 key 跨租户 `l2Set` 会覆盖已有条目 | `kernel/cache.ts` | 持久化 schema 升至 v3（旧 v2 冷启动避免旧文件泄漏）；L1 存 `tenantId`，L2 用 `l2Meta` 副表存 `lastAccess/tenantId` 并恢复；`l2Set` 拒绝覆盖其他租户的同 key 条目。保持文件 1016 行（未触碰复杂度/框架基线） |
+| 2 | `RunMeter.cost` 与预算仍按全价 `estimateCost`，未采用真实缓存价 | `core/chat/agent-model-settle.ts` | 先执行 `accountModelCache`，`feedback === 'reported'` 时用 `actualCost` 入账，absent/无 usage 保持全价回退 |
+| 3 | OpenAI 写入缺 TTL 明细时硬编码 `30m`，非 GPT-5.6 / 自定义 profile 计错 | `core/chat/cache/usage.ts` | 保留 `cacheWriteByTtl` 缺省；结算侧用本次 `cachePlan.ttl` 兜底（`settle-accounting.ts`，`cachePlan` 已透传） |
+| 4 | `prompt_tokens_details` 存在但无缓存字段时会遮蔽 `input_tokens_details`/`prompt_cache_details` 中的真实字段 | `core/chat/cache/usage.ts` | 遍历候选 details，取首个含 `cached_tokens`/`cache_write_tokens` 的对象；补遮蔽用例 |
+| 5 | 设置页“积极 + 长 TTL”因运行时未传 `expectedReuse/expectedIdleMs` 永不生效 | `core/chat/cache/policy.ts` | 两项估计均缺省时，将 `aggressive + longTtl` 视为用户显式授权（仍受 `maxWritePremiumUsd` 门控）；有预测时仍做 ROI 门控 |
+| 6 | Anthropic 显式断点回退只有末消息块与末工具，缺 system 前缀断点 | `core/chat/anthropic-cache.ts`、`anthropic.ts` | message→tool→system 顺序打标，预算默认 4、按 `plan.breakpoints` 收敛；system 转为 text block 数组挂 `cache_control`；限制为 2 时保持原行为 |
+| 7 | 400 降级 4 次耗尽后抛出普通 Error，丢失 HTTP 状态/响应体/retry-after；降级记忆永久有效且无容量上限 | `core/chat/cache/provider-request.ts`、`request-hints.ts` | 保留最后一次失败并抛 `LLMHttpError`（含状态码/响应体/retry-after）；降级记忆加 24h TTL、LRU 容量 200 路由；`gpt56Options` 被禁用时同步把 `anthropicMode` 置 `none` |
+| 8 | 前缀工具排序依赖 locale；epoch 变更原因用 `model` 前缀判断对真实 `provider\|model` 路由失效；超 500 条每次全量排序；历史锚点忽略首个真实用户前的上下文消息 | `core/chat/cache/prefix.ts` | 工具名改码点确定性排序；按 `provider\|model` 解析区分 model-switch / provider-switch（兼容旧 `model:` 键）；Map 删除重插实现 O(1) LRU；锚点纳入首个真实用户前最多 8 条上下文消息 |
+| 9 | GPT-5.6+ 画像正则漏掉 `gpt-5.10` 等未来版本 | `core/chat/cache/profiles.ts` | 扩展为 `gpt-5[.-](6|[7-9]|\d{2,})` 并补断言 |
+| 10 | 统计页 `hasNet` 依赖 API 永远返回的 `netSaved`（路由默认 0），无真实反馈时仍显示“净节省（已扣写入溢价）” | `ui/src/components/stats/CacheRecoveryPanel.tsx` | 仅当 `reportedRequests > 0` 且真实 token 分母 > 0 时才视为有净省；同时修正 L3 明细行 |
+
+### 对第十四节的修正说明
+
+- “预算仍按全价 input 估算”修正为：`reported` 且 provider 返回 usage 时按真实缓存价进入 `RunMeter.cost`；仅 `absent` / 无 usage 保留全价估算回退。
+- “400 降级记忆为进程内 Map”仍成立，但已增加 24h TTL 与容量上限；跨重启持久化仍留作后续事项。
+- `settle-accounting` 在写 TTL 明细缺失时以 `cachePlan.ttl` 兜底，与用量归一化不变量一致。
+
+### 未在本轮修改 / 待真实验证
+
+- GPT-5.6+ 隐式断点是否需要在 `economy` 或写入溢价超限时发送 `prompt_cache_options: { mode: 'explicit' }` 来关闭默认隐式断点：官方文档与网关支持形态尚未通过真实请求验证，当前保留省略 options 的行为，待 live smoke 后再接入。
+- 上节“尚未启用 / 后续事项”中未列出的遗留项（Gemini/Qwen/Kimi 显式 `cachedContents`、模型画像/usagePaths UI、RunRecord 聚合 cacheFeedback/netSaved、`plugin-process-host.ts` CachePort 桩、真实供应商 live smoke）本轮未改。
+
+### 第二轮验收
+
+- `npm run check:quality` EXIT=0（lint / typecheck / boundaries / complexity / framework / contracts / coverage；复杂度基线 141、框架基线 70 文件 / 13906 行均未上调）。
+- 后端全量 `npm test`：**1852 例（1850 passed / 2 skipped / 0 failed）**，较上轮 +3 例；`cache-optimization.spec.ts` 23 例、`kernel/tests/cache.spec.ts` 24 例通过。
+- UI 单测 33 文件 / 154 例通过；`npm run ui:build` 通过；`e2e/stats-redesign.spec.ts` 7 passed。

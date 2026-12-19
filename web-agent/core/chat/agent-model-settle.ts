@@ -32,11 +32,20 @@ export function settleModelUsage(input: ModelSettleInput): { tIn: number; tOut: 
   const tOut = stream.usage?.output ?? 0;
   meter.input += tIn;
   meter.output += tOut;
-  const cost = estimateCost(activeProvider, tIn, tOut, activeModel);
+  // L3 真实命中核算先算：有 provider 反馈时按真实缓存价入账，预算/展示不再按全价高估；
+  // absent / 无 usage 时仍回退全价估算，保持旧口径兼容。
+  const cacheMeta = accountModelCache({
+    kernel,
+    activeProvider,
+    activeModel,
+    tIn,
+    tOut,
+    usage: stream.usage,
+    ...(input.cachePlan ? { cachePlan: input.cachePlan } : {}),
+  });
+  const cost = cacheMeta?.feedback === 'reported' ? cacheMeta.actualCost : estimateCost(activeProvider, tIn, tOut, activeModel);
   meter.cost += cost;
   opts.onUsage?.({ input: meter.input, output: meter.output, cost: meter.cost });
-  // L3 真实命中核算：reported（含 0 命中）进入真实分母；absent 只记无反馈。
-  const cacheMeta = accountModelCache({ kernel, activeProvider, activeModel, tIn, tOut, usage: stream.usage });
   progress.runReasoning += stream.reasoning;
   step.finish({
     // failover 可能已切换 Provider/model；Trace 必须反映最终实际调用线路。

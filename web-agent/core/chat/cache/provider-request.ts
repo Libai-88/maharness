@@ -34,9 +34,14 @@ function rememberNewHints(providerId: string, model: string, before: ChatCachePl
   }
 }
 
+function httpFailure(providerId: string, status: number, text: string, retryAfter: string | null): LLMHttpError {
+  return new LLMHttpError(status, `LLM 请求失败 [${providerId}] ${status}: ${text.slice(0, 400)}`, parseRetryAfterMs(retryAfter));
+}
+
 /** 发送请求；若 400 且缓存提示可降级则剥一层继续重试。 */
 export async function postWithCacheRetry(initialOpts: ChatOptions, request: CacheRetryRequest): Promise<Response> {
   let attemptOpts = initialOpts;
+  let lastFailure: { status: number; text: string; retryAfter: string | null } | undefined;
   for (let attempt = 0; attempt < 4; attempt++) {
     const body = request.buildBody(attemptOpts);
     await traceBody(request.traceLog, body);
@@ -52,14 +57,12 @@ export async function postWithCacheRetry(initialOpts: ChatOptions, request: Cach
     const degraded = candidate.status === 400 && plan ? request.degrade(plan, text) : null;
     if (plan && degraded) {
       rememberNewHints(request.providerId, request.model, plan, degraded);
+      lastFailure = { status: candidate.status, text, retryAfter: candidate.headers.get('retry-after') };
       attemptOpts = { ...attemptOpts, cachePlan: degraded };
       continue;
     }
-    throw new LLMHttpError(
-      candidate.status,
-      `LLM 请求失败 [${request.providerId}] ${candidate.status}: ${text.slice(0, 400)}`,
-      parseRetryAfterMs(candidate.headers.get('retry-after')),
-    );
+    throw httpFailure(request.providerId, candidate.status, text, candidate.headers.get('retry-after'));
   }
-  throw new Error(`LLM 请求失败 [${request.providerId}]：缓存降级重试次数用尽`);
+  const last = lastFailure ?? { status: 0, text: '缓存降级重试次数用尽', retryAfter: null };
+  throw httpFailure(request.providerId, last.status, last.text, last.retryAfter);
 }

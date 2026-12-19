@@ -20,7 +20,8 @@ export function canonicalJson(value: unknown): string {
 
 /** 按名称排序的工具声明，供请求体与指纹共用（不改变工具语义，只固定顺序）。 */
 export function sortedTools<T extends Pick<ToolDef, 'name'>>(tools: T[] | undefined): T[] {
-  return [...(tools ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  // 码点比较，不依赖运行环境 locale，保证跨机器前缀稳定。
+  return [...(tools ?? [])].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
 export function canonicalTools(tools: Pick<ToolDef, 'name' | 'description' | 'parameters'>[] | undefined): string {
@@ -70,9 +71,25 @@ export function estimateRequestTokens(
 }
 
 export function historicalAnchor(messages: LLMMessage[], systemPrompt?: string): string {
-  const firstNonSystem = messages.find((m) => m.role !== 'system');
-  if (!firstNonSystem) return systemPrompt ?? '';
-  return `${firstNonSystem.role}:${firstNonSystem.content ?? ''}`;
+  // 压缩锚点需覆盖“首个真实用户消息之前”的上下文消息（persona/rules/记忆注入等），
+  // 否则这类上下文更新不会改变指纹，旧缓存前缀被误判复用。最多取前 8 条，避免长历史抖动。
+  const parts: string[] = [];
+  for (const message of messages) {
+    if (message.role === 'system') continue;
+    parts.push(`${message.role}:${message.content ?? ''}`);
+    const isUser = message.context ? message.context.source === 'user' : message.role === 'user';
+    if (isUser || parts.length >= 8) break;
+  }
+  return parts.length ? parts.join('\n') : (systemPrompt ?? '');
+}
+
+function routeSwitchReason(prevRoute: string, nextRoute: string): string {
+  if (prevRoute.includes('|') && nextRoute.includes('|')) {
+    const [prevProvider, prevModel] = prevRoute.split('|');
+    const [nextProvider, nextModel] = nextRoute.split('|');
+    return prevProvider === nextProvider && prevModel !== nextModel ? 'model-switch' : 'provider-switch';
+  }
+  return prevRoute.startsWith('model') ? 'model-switch' : 'provider-switch';
 }
 
 export interface CacheEpochObservation {
@@ -107,16 +124,19 @@ export class CacheEpochTracker {
         changed = false;
         changeReason = '';
       } else if (prev.route !== input.routeKey) {
-        changeReason = input.hintReason ?? (prev.route.startsWith('model') ? 'model-switch' : 'provider-switch');
+        changeReason = input.hintReason ?? routeSwitchReason(prev.route, input.routeKey);
       } else {
         changeReason = input.hintReason ?? 'prefix-change';
       }
     }
     const epoch = createHash('sha256').update(`${input.routeKey}|${input.fingerprint}`).digest('hex').slice(0, 12);
+    // Map 插入顺序即 LRU 顺序：命中/更新先删后插，超限时直接淘汰队首。
+    this.states.delete(input.sessionKey);
     this.states.set(input.sessionKey, { fingerprint: input.fingerprint, route: input.routeKey, epoch, lastSeen: now });
-    if (this.states.size > this.maxEntries) {
-      const oldest = [...this.states.entries()].sort((a, b) => a[1].lastSeen - b[1].lastSeen)[0];
-      if (oldest) this.states.delete(oldest[0]);
+    while (this.states.size > this.maxEntries) {
+      const oldest = this.states.keys().next().value;
+      if (oldest === undefined) break;
+      this.states.delete(oldest);
     }
     return { epoch, fingerprint: input.fingerprint, changed, changeReason };
   }

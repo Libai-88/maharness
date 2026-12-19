@@ -80,6 +80,9 @@ export function routingKeyFor(input: { providerId: string; model: string; sessio
 }
 
 function longTtlWorthIt(profile: CacheProfile, input: BuildCachePlanInput, shortTtl: CacheTtl, longCandidate: CacheTtl): boolean {
+  // 未提供会话复用预测时，aggressive + longTtl 视为用户显式授权（仍受写入溢价上限约束）；
+  // 有预测（复用次数 / 空闲时长）时按其做 ROI 门控。auto 模式不会进入此分支。
+  if (input.expectedReuse === undefined && input.expectedIdleMs === undefined) return true;
   const reuse = input.expectedReuse ?? 1;
   const writeMult = profile.pricing.writeMultipliers[longCandidate] ?? 1;
   const needed = breakEvenReads(profile.pricing.readMultiplier, writeMult);

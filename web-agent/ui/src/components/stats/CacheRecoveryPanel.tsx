@@ -60,9 +60,16 @@ function l3FeedbackNote(cache: StatsInfo['cache']): string {
   return ` · 有反馈 ${format(reported)} 次（覆盖 ${percent(cache.l3.feedbackCoverage ?? 0)}）· 0 命中 ${format(zeroHits)} 次`;
 }
 
+/** 仅当确有带 usage 的 provider 反馈时才展示“净节省（已扣写入溢价）”，
+ *  否则路由层默认 netSaved:0 会被误读成真实净省。 */
+function hasNetSaving(cache: StatsInfo['cache']): boolean {
+  const hasReal = (cache.l3.realTokens ?? 0) + (cache.l3.realMissTokens ?? 0) > 0;
+  return cache.l3.netSaved !== undefined && hasReal && (cache.l3.reportedRequests ?? 0) > 0;
+}
+
 function l3DetailText(cache: StatsInfo['cache'], hasReal: boolean): string {
   if (!hasReal) return `暂无真实反馈 · 本地估算 ${format(cache.l3.tokens)} tokens`;
-  const saved = cache.l3.netSaved !== undefined ? ` · 净省 ${money(cache.l3.netSaved)}` : '';
+  const saved = hasNetSaving(cache) ? ` · 净省 ${money(cache.l3.netSaved ?? 0)}` : '';
   return `真实命中 ${format(cache.l3.realTokens)} tokens${l3FeedbackNote(cache)}${saved}`;
 }
 
@@ -140,7 +147,7 @@ function CacheLayer({ layer }: { layer: LayerView }) {
 export default function CacheRecoveryPanel({ cache }: { cache: StatsInfo['cache'] }) {
   const layers = layerViews(cache);
   const providers = cache.l3.byProvider ?? [];
-  const hasNet = cache.l3.netSaved !== undefined;
+  const hasNet = hasNetSaving(cache);
   return (
     <section className="stats-panel stats-recovery" aria-labelledby="stats-recovery-title">
       <header className="stats-panel-head">

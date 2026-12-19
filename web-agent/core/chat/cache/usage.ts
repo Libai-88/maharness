@@ -123,7 +123,6 @@ function normalizeOpenAI(raw: Raw, details: Raw, input: number, output: number, 
   const read = num(details.cached_tokens) ?? 0;
   const write = num(details.cache_write_tokens) ?? num(raw.cache_write_tokens) ?? 0;
   const byTtl = parseWriteTtlDetails(details.cache_write_tokens_details ?? raw.cache_write_tokens_details);
-  const effectiveByTtl = byTtl ?? (write > 0 ? { '30m': write } : undefined);
   const total = Math.max(input, read + write);
   const uncached = Math.max(0, total - read - write);
   return {
@@ -134,7 +133,7 @@ function normalizeOpenAI(raw: Raw, details: Raw, input: number, output: number, 
     cacheRead: read,
     uncachedInput: uncached,
     cacheWriteTotal: write,
-    ...(effectiveByTtl ? { cacheWriteByTtl: effectiveByTtl } : {}),
+    ...(byTtl ? { cacheWriteByTtl: byTtl } : {}),
     ...(write > 0 ? { cacheWrite: write } : {}),
     cacheFeedback: 'reported',
     cacheDialect: 'openai',
@@ -231,10 +230,13 @@ function hasAnthropicUsage(raw: Raw, promptTokens: number | undefined): boolean 
 }
 
 function openAiCacheDetails(raw: Raw): Raw | undefined {
-  const details = record(raw.prompt_tokens_details) ?? record(raw.input_tokens_details) ?? record(raw.prompt_cache_details);
-  if (!details) return undefined;
-  const hasField = typeof details.cached_tokens === 'number' || typeof details.cache_write_tokens === 'number';
-  return hasField ? details : undefined;
+  const hasField = (details: Raw): boolean => typeof details.cached_tokens === 'number' || typeof details.cache_write_tokens === 'number';
+  const candidates = [raw.prompt_tokens_details, raw.input_tokens_details, raw.prompt_cache_details];
+  for (const candidate of candidates) {
+    const details = record(candidate);
+    if (details && hasField(details)) return details;
+  }
+  return undefined;
 }
 
 function normalizeTopLevel(raw: Raw, baseInput: number, output: number, incomplete: boolean): NormalizedUsageDetailed | null {

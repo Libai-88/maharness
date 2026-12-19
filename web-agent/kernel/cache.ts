@@ -28,7 +28,6 @@ import {
   snapshotL3Providers,
 } from './cache-ledger';
 import type { CacheStats, CacheUsageMeta } from './types';
-
 type EmbeddingFn = (text: string) => Promise<number[]>;
 
 interface L2Entry {
@@ -66,7 +65,6 @@ const L1_THRESHOLD = 0.95; // 向量余弦相似度命中阈值
 const L1_TTL = 24 * 3600_000; // L1 答案 TTL 24h：时效性内容（天气/新闻/用户数据）不永久缓存
 const MAX_L1_ANSWER = 4000; // 超过该长度的答案不进 L1 缓存
 const MIN_L1_ANSWER = 4; // 低于该长度的答案不进 L1（"好的""完成"等无信息量）
-
 /**
  * L1 入队质量过滤：低质量/不确定/无信息量的答案不进缓存，避免污染语义空间。
  * 返回 true = 允许入队，false = 拒绝。
@@ -75,7 +73,6 @@ function isAnswerCacheable(answer: string, question: string): boolean {
   const trimmed = answer.trim();
   // 1. 长度门槛：过短无信息量，过长可能包含大量工具输出（不适合语义匹配）
   if (trimmed.length < MIN_L1_ANSWER || trimmed.length > MAX_L1_ANSWER) return false;
-
   // 2. 不确定性模式：LLM 承认不确定/无法完成的回答不缓存
   const uncertainPatterns = [
     /我不(确定|知道|清楚|了解)/,
@@ -93,7 +90,6 @@ function isAnswerCacheable(answer: string, question: string): boolean {
   for (const p of uncertainPatterns) {
     if (p.test(trimmed)) return false;
   }
-
   // 3. 纯工具输出不缓存（包含 JSON 代码块或大量技术日志）
   const toolOutputPatterns = [
     /^\s*```/, // 以代码块开头
@@ -105,10 +101,8 @@ function isAnswerCacheable(answer: string, question: string): boolean {
   for (const p of toolOutputPatterns) {
     if (p.test(trimmed)) return false;
   }
-
   // 4. 问答对质量比对：答案应该比问题长（纯重复问题的无信息量回答不缓存）
   if (trimmed.length < question.length * 0.3) return false;
-
   return true;
 }
 
@@ -123,7 +117,6 @@ function tenantEntryVisible(entryTenant: string | undefined, tenantId: string | 
 function l1EntryKey(promptKey: string, norm: string, tenantId?: string): string {
   return tenantId ? `${promptKey}|tenant:${tenantId}|${norm}` : `${promptKey}|${norm}`;
 }
-
 /**
  * 中文功能词（虚词/祈使词）：语义缓存的「内容词过滤」——忽略表面措辞，保留内容词。
  * 借鉴 GPTCache 的归一化思想：同一含义的提问在措辞上差异大，但在内容词上高度重合；
@@ -370,7 +363,6 @@ export class Cache {
     if (cfg.maxL2 !== undefined) this.maxL2 = cfg.maxL2;
     if (persistFile) this.load();
   }
-
   /** 同类告警只打印一次 */
   private warnOnce(kind: string, msg: string): void {
     if (this.warned.has(kind)) return;
@@ -385,7 +377,6 @@ export class Cache {
     if (cfg.maxL1 !== undefined) this.maxL1 = cfg.maxL1;
     if (cfg.maxL2 !== undefined) this.maxL2 = cfg.maxL2;
   }
-
   // ---------- 持久化（防抖落盘 / 启动加载） ----------
 
   /** 立即落盘（进程退出前调用；常规写入走防抖） */
@@ -394,13 +385,14 @@ export class Cache {
     try {
       mkdirSync(dirname(this.persistFile), { recursive: true });
       const payload = JSON.stringify({
-        v: 2, // 版本号：升级时可做迁移
+        v: 3, // 版本号：升级时可做迁移（v3 起 L1/L2 显式保存 tenantId/lastAccess）
         l1: [...this.l1.entries()].map(([k, e]) => ({
           k,
           answer: e.answer,
           hits: e.hits,
           promptKey: e.promptKey,
           scope: e.scope,
+          tenantId: e.tenantId,
           createdAt: e.createdAt,
           expiresAt: e.expiresAt,
           bigrams: [...e.bigrams],
@@ -408,6 +400,7 @@ export class Cache {
           vector: e.vector ? [...e.vector] : undefined,
         })),
         l2: [...this.l2.entries()].map(([k, e]) => ({ k, value: e.value, createdAt: e.createdAt, expiresAt: e.expiresAt, hits: e.hits })),
+        l2Meta: [...this.l2.entries()].map(([k, e]) => [k, e.lastAccess ?? 0, e.tenantId ?? ''] as const),
         l3: serializeL3Ledger(this, this.counter),
       });
       // 写入临时文件再原子替换，防止写入中途崩溃导致文件损坏
@@ -434,6 +427,7 @@ export class Cache {
           hits: number;
           promptKey: string;
           scope?: string;
+          tenantId?: string;
           createdAt?: number;
           expiresAt: number;
           bigrams: string[];
@@ -441,6 +435,7 @@ export class Cache {
           vector?: number[];
         }[];
         l2?: { k: string; value: unknown; createdAt?: number; expiresAt: number; hits: number }[];
+        l2Meta?: [string, number, string][];
         l3?: PersistedL3;
       };
       try {
@@ -458,7 +453,7 @@ export class Cache {
       }
       // Cache keys and entry metadata are versioned together. Unknown formats
       // cold-start instead of risking a cross-version false hit.
-      if (data.v !== 2) {
+      if (data.v !== 3) {
         console.warn(`[cache] 忽略不兼容的缓存 schema v${String(data.v ?? 'unknown')}，从空缓存开始`);
         return;
       }
@@ -483,6 +478,7 @@ export class Cache {
             hits: item.hits ?? 0,
             promptKey: item.promptKey ?? '',
             scope: item.scope,
+            tenantId: item.tenantId,
             createdAt: item.createdAt ?? now,
             expiresAt: item.expiresAt,
             bigrams: new Set(item.bigrams),
@@ -494,6 +490,7 @@ export class Cache {
           l1Skipped++;
         }
       }
+      const l2Meta = new Map((data.l2Meta ?? []).map(([k, a, t]) => [k, { a, t }] as const));
       for (const item of data.l2 ?? []) {
         try {
           if (item.expiresAt < now) {
@@ -509,7 +506,8 @@ export class Cache {
             createdAt: item.createdAt ?? now,
             expiresAt: item.expiresAt,
             hits: item.hits ?? 0,
-            lastAccess: now,
+            lastAccess: l2Meta.get(item.k)?.a || now,
+            tenantId: l2Meta.get(item.k)?.t || undefined,
           });
           l2Restored++;
         } catch {
@@ -587,7 +585,9 @@ export class Cache {
 
   l2Set(key: string, value: unknown, ttlMs = this.l2TtlMs, tenantId?: string): void {
     const now = Date.now();
-    // LRU O(1)：已有 key 先 delete 再 set（移到尾部）；新 key 直接 set
+    // LRU O(1)：已有 key 先 delete 再 set（移到尾部）；新 key 直接 set。
+    // 隔离兜底：同 key 已属于其他租户时拒绝覆盖，避免跨租户挤掉/污染条目。
+    if (this.l2.has(key) && (this.l2.get(key)?.tenantId ?? 'default') !== (tenantId || 'default')) return;
     if (this.l2.has(key)) this.l2.delete(key);
     this.l2.set(key, {
       value,

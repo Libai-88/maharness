@@ -5,8 +5,10 @@ import type { AddressInfo } from 'node:net';
 import { buildCachePlan, readCachePolicyConfig } from '../cache/policy';
 import { builtinCacheProfile, resolveCacheProfile } from '../cache/profiles';
 import { breakEvenReads, calculateCacheCost } from '../cache/pricing';
-import { CacheEpochTracker, canonicalJson, computePrefixFingerprint, sortedTools } from '../cache/prefix';
+import { CacheEpochTracker, canonicalJson, computePrefixFingerprint, historicalAnchor, sortedTools } from '../cache/prefix';
+import { accountModelCache } from '../cache/settle-accounting';
 import {
+  HINT_DISABLE_TTL_MS,
   applyHintDisables,
   clearDisabledHints,
   degradeAnthropicHints,
@@ -53,6 +55,7 @@ describe('缓存画像/策略', () => {
     assert.equal(builtinCacheProfile({ providerId: 'anth', protocol: 'anthropic', model: 'claude-sonnet-4-5' }).family, 'anthropic');
     assert.equal(builtinCacheProfile({ providerId: 'oai', protocol: 'openai', model: 'gpt-5.6' }).hints.gpt56Options, true);
     assert.equal(builtinCacheProfile({ providerId: 'oai', protocol: 'openai', model: 'gpt-4o' }).mechanism, 'automatic');
+    assert.equal(builtinCacheProfile({ providerId: 'oai', protocol: 'openai', model: 'gpt-5.10' }).hints.gpt56Options, true);
     assert.equal(builtinCacheProfile({ providerId: 'ds', protocol: 'openai', model: 'deepseek-chat' }).family, 'deepseek');
     assert.equal(builtinCacheProfile({ providerId: 'x', protocol: 'openai', model: 'totally-unknown' }).pricing.confidence, 'unknown');
   });
@@ -147,6 +150,9 @@ describe('缓存画像/策略', () => {
     assert.equal(noReuse.ttl, '30m');
     const enough = buildCachePlan({ ...base, expectedReuse: 5, expectedIdleMs: 2_000_000 }).plan;
     assert.equal(enough.ttl, '12h');
+    // 无会话复用预测时，aggressive + longTtl 视为用户显式授权（设置页开关真实生效）
+    const opted = buildCachePlan(base).plan;
+    assert.equal(opted.ttl, '12h');
   });
 
   it('写入溢价上限超限时先退到最便宜 TTL，仍超限则关闭写入提示', () => {
@@ -222,6 +228,31 @@ describe('缓存定价', () => {
     assert.equal(zero.netSaved, 0);
     assert.ok(Math.abs(breakEvenReads(0.1, 1.25) - 0.25 / 0.9) < 1e-12);
   });
+
+  it('写入缺 TTL 明细时按 cachePlan.ttl 兜底计价并入账', () => {
+    const cache = new Cache();
+    const provider = {
+      id: 'anth',
+      name: 'Anthropic',
+      protocol: 'anthropic',
+      baseUrl: 'http://127.0.0.1',
+      prices: { in: 3, out: 15 },
+    } as unknown as ProviderDef;
+    const meta = accountModelCache({
+      kernel: { cache } as unknown as Parameters<typeof accountModelCache>[0]['kernel'],
+      activeProvider: provider,
+      activeModel: 'claude-sonnet-4-5',
+      tIn: 1_000_000,
+      tOut: 0,
+      usage: { input: 1_000_000, output: 0, missInput: 1_000_000, cacheWrite: 400_000, cacheFeedback: 'reported' },
+      cachePlan: { anthropicMode: 'explicit', ttl: '1h' },
+    });
+    // uncached 0.6M*3=1.8，1h 写入 0.4M*3*2=2.4，总 4.2；baseline 3 → 写入溢价 1.2
+    assert.ok(meta);
+    assert.ok(Math.abs(meta.writePremium - 1.2) < 1e-9);
+    assert.ok(Math.abs(meta.actualCost - 4.2) < 1e-9);
+    assert.deepEqual(cache.stats().byProvider?.[0]?.writeByTtl, { '1h': 400_000 });
+  });
 });
 
 describe('前缀指纹与缓存代', () => {
@@ -249,6 +280,41 @@ describe('前缀指纹与缓存代', () => {
     assert.equal(prefix.changeReason, 'prefix-change');
     const route = tracker.observe({ sessionKey: 's', routeKey: 'model:b', fingerprint: fp2 });
     assert.equal(route.changeReason, 'model-switch');
+
+    const realRoute = new CacheEpochTracker(10);
+    realRoute.observe({ sessionKey: 's', routeKey: 'p1|m1', fingerprint: fp1 });
+    const sameProvider = realRoute.observe({ sessionKey: 's', routeKey: 'p1|m2', fingerprint: fp1 });
+    assert.equal(sameProvider.changeReason, 'model-switch');
+    const otherProvider = realRoute.observe({ sessionKey: 's', routeKey: 'p2|m2', fingerprint: fp1 });
+    assert.equal(otherProvider.changeReason, 'provider-switch');
+
+    // 容量按 LRU 淘汰：s1 被访问后保留，最久未用的 s2 被淘汰
+    const lru = new CacheEpochTracker(2);
+    lru.observe({ sessionKey: 's1', routeKey: 'p|m', fingerprint: fp1 });
+    lru.observe({ sessionKey: 's2', routeKey: 'p|m', fingerprint: fp1 });
+    lru.observe({ sessionKey: 's1', routeKey: 'p|m', fingerprint: fp1 });
+    lru.observe({ sessionKey: 's3', routeKey: 'p|m', fingerprint: fp1 });
+    assert.equal(lru.observe({ sessionKey: 's1', routeKey: 'p|m', fingerprint: fp1 }).changed, false);
+    assert.equal(lru.observe({ sessionKey: 's2', routeKey: 'p|m', fingerprint: fp1 }).changeReason, 'initial');
+  });
+
+  it('压缩锚点纳入首个真实用户前的上下文消息，上下文更新会改变指纹', () => {
+    const ctx = (content: string): LLMMessage =>
+      ({
+        role: 'user',
+        content,
+        context: { id: 'mem', source: 'memory', scope: 'run', trust: 'reference', retention: 'required' },
+      }) as LLMMessage;
+    const real: LLMMessage = {
+      role: 'user',
+      content: 'hi',
+      context: { id: 'u', source: 'user', scope: 'history', trust: 'user', retention: 'summarize' },
+    };
+    const a = historicalAnchor([ctx('记忆 A'), real]);
+    const b = historicalAnchor([ctx('记忆 B'), real]);
+    assert.notEqual(a, b);
+    assert.ok(a.includes('记忆 A'));
+    assert.ok(a.endsWith('user:hi'));
   });
 });
 
@@ -293,6 +359,18 @@ describe('usage 方言归一化', () => {
     );
     assert.equal(custom.cacheRead, 42);
     assert.equal(custom.cacheDialect, 'custom');
+
+    // prompt_tokens_details 存在但无缓存字段时，不能遮蔽后面的真实明细；写入缺 TTL 明细不硬编码 30m
+    const masked = normalizeUsageDetailed({
+      prompt_tokens: 100,
+      completion_tokens: 5,
+      prompt_tokens_details: {},
+      input_tokens_details: { cached_tokens: 70, cache_write_tokens: 10 },
+    });
+    assert.equal(masked.cacheRead, 70);
+    assert.equal(masked.cacheWrite, 10);
+    assert.equal(masked.cacheWriteByTtl, undefined);
+    assert.equal(masked.cacheFeedback, 'reported');
   });
 
   it('旧包装保持旧字段形状', () => {
@@ -355,6 +433,21 @@ describe('请求侧缓存字段与降级', () => {
     const lastMsg = explicit.messages[explicit.messages.length - 1] as { content: { cache_control?: unknown }[] };
     assert.ok(lastMsg.content[lastMsg.content.length - 1].cache_control);
 
+    // 默认最多 4 个断点：system 一并转换并挂 marker；限制为 2 时 system 保持原样
+    const explicitWithSystem = buildBody('claude-sonnet-4-5', [{ role: 'system', content: 'sys' }, user('hi')], {
+      tools,
+      cachePlan: { anthropicMode: 'explicit', ttl: '5m', breakpoints: 4 },
+    });
+    assert.ok(Array.isArray(explicitWithSystem.system));
+    const systemBlocks = explicitWithSystem.system as { type: string; text: string; cache_control?: unknown }[];
+    assert.equal(systemBlocks[0].text, 'sys');
+    assert.ok(systemBlocks[0].cache_control);
+    const limited = buildBody('claude-sonnet-4-5', [{ role: 'system', content: 'sys' }, user('hi')], {
+      tools,
+      cachePlan: { anthropicMode: 'explicit', ttl: '5m', breakpoints: 2 },
+    });
+    assert.equal(limited.system, 'sys');
+
     const st = createStreamState();
     reduceEvent(
       {
@@ -402,6 +495,10 @@ describe('请求侧缓存字段与降级', () => {
     const applied = applyHintDisables(plan, 'p-hints', 'm');
     assert.equal(applied.promptCacheKey, false);
     assert.deepEqual(disabledHintsFor('p-hints', 'm'), ['promptCacheKey']);
+    clearDisabledHints('p-hints', 'm');
+    rememberDisabledHint('p-hints', 'm', 'promptCacheKey', 1000);
+    assert.deepEqual(disabledHintsFor('p-hints', 'm', 1000 + HINT_DISABLE_TTL_MS - 1), ['promptCacheKey']);
+    assert.deepEqual(disabledHintsFor('p-hints', 'm', 1000 + HINT_DISABLE_TTL_MS), []);
     clearDisabledHints('p-hints', 'm');
   });
 });

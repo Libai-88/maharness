@@ -5,21 +5,44 @@
  */
 import type { ChatCachePlan } from '../../../kernel/plugin-api';
 
-const disabledByRoute = new Map<string, Set<string>>();
+interface DisabledEntry {
+  hints: Set<string>;
+  expiresAt: number;
+}
+
+const disabledByRoute = new Map<string, DisabledEntry>();
+export const HINT_DISABLE_TTL_MS = 24 * 3600_000;
+const MAX_DISABLED_ROUTES = 200;
 
 function routeKey(providerId: string, model: string): string {
   return `${providerId}|${model}`;
 }
 
-export function disabledHintsFor(providerId: string, model: string): string[] {
-  return [...(disabledByRoute.get(routeKey(providerId, model)) ?? [])];
+function routeEntry(key: string, now: number): DisabledEntry | undefined {
+  const entry = disabledByRoute.get(key);
+  if (!entry) return undefined;
+  if (entry.expiresAt > now) return entry;
+  disabledByRoute.delete(key);
+  return undefined;
 }
 
-export function rememberDisabledHint(providerId: string, model: string, hint: string): void {
+/** 读取尚未过期的降级记忆（默认 24h，过期自动遗忘；跨重启仍不保留）。 */
+export function disabledHintsFor(providerId: string, model: string, now = Date.now()): string[] {
+  return [...(routeEntry(routeKey(providerId, model), now)?.hints ?? [])];
+}
+
+export function rememberDisabledHint(providerId: string, model: string, hint: string, now = Date.now()): void {
   const key = routeKey(providerId, model);
-  const set = disabledByRoute.get(key) ?? new Set<string>();
-  set.add(hint);
-  disabledByRoute.set(key, set);
+  const prev = routeEntry(key, now);
+  const hints = prev?.hints ?? new Set<string>();
+  hints.add(hint);
+  disabledByRoute.delete(key);
+  disabledByRoute.set(key, { hints, expiresAt: now + HINT_DISABLE_TTL_MS });
+  while (disabledByRoute.size > MAX_DISABLED_ROUTES) {
+    const oldest = disabledByRoute.keys().next().value;
+    if (oldest === undefined) break;
+    disabledByRoute.delete(oldest);
+  }
 }
 
 export function clearDisabledHints(providerId?: string, model?: string): void {
@@ -125,7 +148,10 @@ export function applyHintDisables(plan: ChatCachePlan, providerId: string, model
     if (!hidden.includes(hint)) hidden.push(hint);
     if (hint === 'promptCacheKey') next.promptCacheKey = false;
     if (hint === 'retention') delete next.retention;
-    if (hint === 'gpt56Options') next.gpt56Options = false;
+    if (hint === 'gpt56Options') {
+      next.gpt56Options = false;
+      next.anthropicMode = 'none';
+    }
     if (hint === 'anthropicTopLevel' && next.anthropicMode === 'top-level') next.anthropicMode = 'explicit';
     if (hint === 'anthropicExplicit' && next.anthropicMode !== 'none') next.anthropicMode = 'none';
   }
