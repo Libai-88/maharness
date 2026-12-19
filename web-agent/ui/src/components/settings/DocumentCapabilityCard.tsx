@@ -81,7 +81,7 @@ interface OcrPanelProps {
 function OcrPanel({ command, args, pdfCommand, pdfArgs, busy, setCommand, setArgs, setPdfCommand, setPdfArgs, onSave }: OcrPanelProps) {
   return (
     <details className="settings-ocr-details">
-      <summary>配置可选 OCR</summary>
+      <summary>配置 OCR 引擎与参数（高级）</summary>
       <form
         className="settings-ocr-form"
         onSubmit={(event) => {
@@ -128,6 +128,7 @@ function OcrPanel({ command, args, pdfCommand, pdfArgs, busy, setCommand, setArg
 }
 
 export interface DocumentCapabilityProps {
+  mode: 'summary' | 'config';
   state?: MaterialCapabilities;
   error: string;
   command: string;
@@ -142,20 +143,17 @@ export interface DocumentCapabilityProps {
   onSave: () => void;
 }
 
-export default function DocumentCapabilityCard(props: DocumentCapabilityProps) {
+function OcrConfigCard(props: DocumentCapabilityProps) {
   const { state, error } = props;
   const message = error.replace(/^Error:\s*/, '');
   return (
     <Card className="settings-card settings-document-card">
       <CardHeader>
-        <CardTitle>文件与资料处理</CardTitle>
-        <CardDescription>文件处理与联网能力状态；OCR 需要本机已经安装的外部引擎。</CardDescription>
+        <CardTitle>OCR 引擎配置</CardTitle>
+        <CardDescription>只有使用本机外部 OCR 引擎时才需要填写；未配置时文档阅读与联网能力仍正常工作。</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <CapabilityGrid state={state} />
-        <p className="settings-step-note">
-          导入副本保存到当前工作区 imports/，生成文件保存到 outputs/任务ID/。Office 为内容预览，复杂格式有支持边界。
-        </p>
+        {state && <CapabilityGrid state={state} />}
         <OcrPanel
           command={props.command}
           args={props.args}
@@ -168,6 +166,31 @@ export default function DocumentCapabilityCard(props: DocumentCapabilityProps) {
           setPdfArgs={props.setPdfArgs}
           onSave={props.onSave}
         />
+        {error && (
+          <p role="alert" className="settings-inline-error">
+            {message}
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+export default function DocumentCapabilityCard(props: DocumentCapabilityProps) {
+  if (props.mode === 'config') return <OcrConfigCard {...props} />;
+  const { state, error } = props;
+  const message = error.replace(/^Error:\s*/, '');
+  return (
+    <Card className="settings-card settings-document-card">
+      <CardHeader>
+        <CardTitle>文件与资料处理</CardTitle>
+        <CardDescription>文件处理与联网能力状态；OCR 使用本机引擎时可在「高级」中配置。</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <CapabilityGrid state={state} />
+        <p className="settings-step-note">
+          导入副本保存到当前工作区 imports/，生成文件保存到 outputs/任务ID/。Office 为内容预览，复杂格式有支持边界。
+        </p>
         {error && (
           <p role="alert" className="settings-inline-error">
             {message}

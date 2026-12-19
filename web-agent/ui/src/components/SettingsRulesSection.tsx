@@ -20,6 +20,40 @@ function switchScope(
   deps.pickFile(next === 'global' ? (view.globalFiles[0]?.name ?? 'maharness.md') : 'AGENTS.md', next);
 }
 
+function PolicyDetails({
+  scope,
+  view,
+  policy,
+  actions,
+}: {
+  scope: Scope;
+  view: RulesView;
+  policy: ReturnType<typeof usePolicyDraft>;
+  actions: ReturnType<typeof usePolicyActions>;
+}) {
+  return (
+    <details className="settings-policy-details" data-testid="rule-policy-advanced">
+      <summary className="cursor-pointer select-none rounded-lg border border-border/70 bg-secondary/15 px-3 py-2 text-sm text-muted-foreground">
+        审批策略（高级）：按工具配置 allow / deny / 需审批
+      </summary>
+      <div className="pt-3">
+        <RulePolicyCard
+          scope={scope}
+          policy={policy.policyDraft ?? view.policy}
+          dirty={policy.policyDraft !== null}
+          preview={policy.policyPreview}
+          busy={actions.policyBusy}
+          togglePolicy={policy.togglePolicy}
+          addPolicy={policy.addPolicy}
+          removePolicy={policy.removePolicy}
+          previewPolicy={actions.previewPolicy}
+          savePolicy={actions.savePolicy}
+        />
+      </div>
+    </details>
+  );
+}
+
 export default function SettingsRulesSection() {
   const [view, setView] = useState<RulesView | null>(null);
   const load = useCallback(async () => {
@@ -65,18 +99,7 @@ export default function SettingsRulesSection() {
         onScopeChange={changeScope}
         save={files.save}
       />
-      <RulePolicyCard
-        scope={files.scope}
-        policy={policy.policyDraft ?? view.policy}
-        dirty={policy.policyDraft !== null}
-        preview={policy.policyPreview}
-        busy={actions.policyBusy}
-        togglePolicy={policy.togglePolicy}
-        addPolicy={policy.addPolicy}
-        removePolicy={policy.removePolicy}
-        previewPolicy={actions.previewPolicy}
-        savePolicy={actions.savePolicy}
-      />
+      <PolicyDetails scope={files.scope} view={view} policy={policy} actions={actions} />
     </>
   );
 }

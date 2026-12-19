@@ -1,9 +1,16 @@
-import { Check, Trash2, X } from 'lucide-react';
+import { Check, MoreHorizontal, X } from 'lucide-react';
 import type { ProviderDiagnostic, ProviderInfo } from '../../types';
 import { ToolCapabilityBadge, ToolCapabilityDetails } from '../ProviderToolCapability';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Switch } from '@/components/ui/switch';
 import { Spinner } from '@/components/ui/spinner';
 import { Notice } from '../settings-common';
@@ -28,7 +35,7 @@ function ProviderHeader({ provider, toggling, onToggle }: Pick<ProviderCardProps
   return (
     <CardHeader className="provider-head">
       <CardTitle>{provider.label}</CardTitle>
-      <CardDescription className="provider-base-url break-all">{provider.baseUrl}</CardDescription>
+      <CardDescription className="truncate">默认模型 · {provider.model}</CardDescription>
       <CardAction>
         <div className="flex items-center gap-3">
           {provider.health?.authFailed && (
@@ -51,44 +58,40 @@ function ProviderHeader({ provider, toggling, onToggle }: Pick<ProviderCardProps
 
 function ProviderBadges({ provider, isDefault }: Pick<ProviderCardProps, 'provider' | 'isDefault'>) {
   const connected = provider.enabled && (provider.hasKey || provider.protocol === 'ollama');
-  const modelCount = provider.models?.length ?? 0;
   return (
     <div className="provider-badges flex flex-wrap gap-2">
       <Badge variant={connected ? 'secondary' : 'outline'}>
         {connected ? (isDefault ? '已配置 · 默认' : '已配置') : !provider.enabled ? '已停用' : '未配置密钥'}
       </Badge>
-      <Badge variant="outline">{provider.protocol ?? 'openai'}</Badge>
-      {modelCount > 0 && <Badge variant="outline">{modelCount} 模型</Badge>}
       {(provider.models ?? []).some((model) => !!model.vision) && <Badge variant="outline">视觉资料</Badge>}
-      <Badge variant="outline">协议支持工具调用</Badge>
       <ToolCapabilityBadge provider={provider} />
     </div>
   );
 }
 
-function ProviderDetails({ provider, diagnostic }: Pick<ProviderCardProps, 'provider' | 'diagnostic'>) {
+/** 主卡只露状态；密钥、地址、协议、价格与工具说明统一收进「详情与诊断」。 */
+function ProviderDetails({ provider }: Pick<ProviderCardProps, 'provider'>) {
   return (
-    <>
-      <dl className="provider-param-grid">
-        {[
-          ['API Key', provider.apiKeyMasked || '—'],
-          ['模型', provider.model],
-          ['输入价格 / 1M tokens', `$${provider.priceIn ?? '?'}`],
-          ['输出价格 / 1M tokens', `$${provider.priceOut ?? '?'}`],
-        ].map(([label, value]) => (
-          <div key={label} className="provider-param">
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-      {diagnostic && (
-        <Notice ok={diagnostic.issues.length === 0}>
-          配置：{diagnostic.configured.baseUrl && diagnostic.configured.apiKey && diagnostic.configured.defaultModel ? '完整' : '不完整'} ·
-          模型 {diagnostic.models.length} 个 · {diagnostic.issues.length ? diagnostic.issues.join('；') : '未发现问题'}
-        </Notice>
-      )}
-    </>
+    <details className="provider-details rounded-lg border border-border/70 bg-secondary/15 px-3 py-2">
+      <summary className="cursor-pointer select-none text-xs text-muted-foreground">详情与诊断（密钥、地址、价格、工具能力）</summary>
+      <div className="flex flex-col gap-3 pt-3">
+        <p className="break-all font-mono text-xs text-muted-foreground">{provider.baseUrl}</p>
+        <dl className="provider-param-grid">
+          {[
+            ['API Key', provider.apiKeyMasked || '—'],
+            ['协议', provider.protocol ?? 'openai'],
+            ['输入价格 / 1M tokens', `$${provider.priceIn ?? '?'}`],
+            ['输出价格 / 1M tokens', `$${provider.priceOut ?? '?'}`],
+          ].map(([label, value]) => (
+            <div key={label} className="provider-param">
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <ToolCapabilityDetails provider={provider} />
+      </div>
+    </details>
   );
 }
 
@@ -104,30 +107,36 @@ function ProviderActions({
 }: Pick<ProviderCardProps, 'provider' | 'testResult' | 'checking' | 'onCheckTools' | 'onTest' | 'onDiagnostic' | 'onEdit' | 'onRemove'>) {
   return (
     <CardFooter className="provider-actions flex-wrap gap-2">
-      <div className="provider-test-group flex flex-wrap items-center gap-2">
-        <Button variant="outline" size="sm" disabled={testResult?.pending} onClick={onTest}>
-          {testResult?.pending && <Spinner data-icon="inline-start" />}验证密钥
-        </Button>
-        <Button variant="outline" size="sm" disabled={checking} onClick={onCheckTools}>
-          {checking && <Spinner data-icon="inline-start" />}检测工具调用（一次模型请求）
-        </Button>
-        <Button variant="ghost" size="sm" onClick={onDiagnostic}>
-          诊断
-        </Button>
+      <div className="ml-auto flex items-center gap-2">
         {testResult && !testResult.pending && (
           <Badge variant={testResult.ok ? 'secondary' : 'destructive'} className="provider-test-result">
             {testResult.ok ? <Check /> : <X />}
             {testResult.ms ? `${testResult.ms}ms` : testResult.ok ? '成功' : '失败'}
           </Badge>
         )}
-      </div>
-      <div className="ml-auto flex items-center gap-2">
         <Button variant="outline" size="sm" onClick={onEdit}>
           编辑
         </Button>
-        <Button variant="destructive" size="icon-sm" aria-label={`删除 Provider ${provider.label}`} onClick={onRemove}>
-          <Trash2 />
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label={`更多操作 ${provider.label}`}>
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuItem disabled={testResult?.pending} onSelect={onTest}>
+              {testResult?.pending && <Spinner data-icon="inline-start" />}验证密钥
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={checking} onSelect={onCheckTools}>
+              {checking && <Spinner data-icon="inline-start" />}检测工具调用（一次模型请求）
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onDiagnostic}>诊断</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={onRemove}>
+              删除
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </CardFooter>
   );
@@ -135,13 +144,19 @@ function ProviderActions({
 
 export function ProviderCard(props: ProviderCardProps) {
   const state = props.provider.health?.authFailed ? 'error' : !props.provider.enabled ? 'off' : 'ready';
+  const diagnostic = props.diagnostic;
   return (
     <Card className="settings-card provider-card" data-state={state}>
       <ProviderHeader provider={props.provider} toggling={props.toggling} onToggle={props.onToggle} />
-      <CardContent className="flex flex-col gap-4">
+      <CardContent className="flex flex-col gap-3">
         <ProviderBadges provider={props.provider} isDefault={props.isDefault} />
-        <ToolCapabilityDetails provider={props.provider} />
-        <ProviderDetails provider={props.provider} diagnostic={props.diagnostic} />
+        {diagnostic && (
+          <Notice ok={diagnostic.issues.length === 0}>
+            配置：{diagnostic.configured.baseUrl && diagnostic.configured.apiKey && diagnostic.configured.defaultModel ? '完整' : '不完整'}{' '}
+            · 模型 {diagnostic.models.length} 个 · {diagnostic.issues.length ? diagnostic.issues.join('；') : '未发现问题'}
+          </Notice>
+        )}
+        <ProviderDetails provider={props.provider} />
       </CardContent>
       <ProviderActions
         provider={props.provider}

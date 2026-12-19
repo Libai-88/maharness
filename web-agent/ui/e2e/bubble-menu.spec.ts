@@ -176,7 +176,12 @@ test.describe('Provider 诊断', () => {
     await page.getByRole('button', { name: '设置' }).click();
     await page.getByRole('tab', { name: '模型', exact: true }).click();
     await expect(page.getByText('E2E Provider', { exact: true }).first()).toBeVisible();
-    await page.getByRole('button', { name: '诊断' }).click();
+    await page
+      .locator('.provider-card')
+      .first()
+      .getByRole('button', { name: /更多操作/ })
+      .click();
+    await page.getByRole('menuitem', { name: '诊断', exact: true }).click();
     await expect(page.getByRole('status')).toContainText('配置：不完整');
     await expect(page.getByRole('status')).toContainText('模型 0 个');
     await expect(page.getByRole('status')).toContainText('缺少 API Key');

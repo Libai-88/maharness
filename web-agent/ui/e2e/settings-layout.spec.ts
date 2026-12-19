@@ -761,6 +761,8 @@ test('首次配置流程只在用户检测后请求模型，再选择工作区�
   const mutations = await setup(page);
   await openSettings(page);
   const guide = page.getByTestId('getting-started');
+  await expect(guide).toHaveAttribute('data-state', 'ready');
+  await guide.getByRole('button', { name: '继续配置' }).click();
   await expect(guide).toContainText('1 · 配置模型');
   expect(mutations.some((item) => item.path.endsWith('/tool-check'))).toBe(false);
   await guide.getByRole('button', { name: '下一步' }).click();
@@ -789,9 +791,13 @@ test('备用线路由用户显式开启并保存顺序', async ({ page }) => {
 test('Provider 卡片把未探测的工具能力标成未验证', async ({ page }) => {
   await setup(page);
   await openSettings(page, '模型');
-  await expect(page.getByText('默认模型工具能力：未验证')).toBeVisible();
-  await expect(page.getByText(/默认模型尚未检测/)).toBeVisible();
-  await expect(page.getByRole('button', { name: /检测工具调用/ })).toBeVisible();
+  const card = page.locator('.provider-card').first();
+  await expect(card.getByText('默认模型工具能力：未验证')).toBeVisible();
+  await expect(card.getByText(/默认模型尚未检测/)).not.toBeVisible();
+  await card.locator('.provider-details summary').click();
+  await expect(card.getByText(/默认模型尚未检测/)).toBeVisible();
+  await card.getByRole('button', { name: /更多操作/ }).click();
+  await expect(page.getByRole('menuitem', { name: /检测工具调用/ })).toBeVisible();
 });
 
 test('Provider 表单有标签、可搜索拉取模型并保留并发版本', async ({ page }) => {

@@ -4,6 +4,7 @@ import { providersApi, workspacesApi } from '../api';
 import { runsApi, type WorkspacePermission } from '../run-api';
 import type { ProviderInfo } from '../types';
 import type { WorkspaceInfo } from '../workspace-types';
+import { workspaceLabel } from '../workspace-label';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { StepConfigure, StepConnect, StepPermission, StepRail, StepWorkspace } from './settings/OnboardingSteps';
@@ -26,7 +27,10 @@ export default function GettingStarted({
   const [permission, setPermission] = useState<WorkspacePermission>();
   const [path, setPath] = useState('');
   const [busy, setBusy] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const provider = providers.find((item) => item.id === selected) ?? providers.find((item) => item.enabled);
+  const currentWorkspace = workspaces.find((item) => item.current);
+  const ready = Boolean(provider && (provider.hasKey || provider.protocol === 'ollama') && currentWorkspace && permission);
   useEffect(() => {
     setConnection(undefined);
   }, [provider?.id, provider?.updatedAt]);
@@ -60,8 +64,28 @@ export default function GettingStarted({
       setPath('');
       await refreshWorkspace();
     });
+  if (ready && !expanded) {
+    return (
+      <Card data-testid="getting-started" data-state="ready" className="settings-card settings-onboarding settings-onboarding-ready">
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <CardTitle>开始使用 · 已就绪</CardTitle>
+              <CardDescription>
+                {provider?.label}
+                {currentWorkspace ? ` · ${workspaceLabel(currentWorkspace)}` : ''} · 需要改配置时再展开四步清单
+              </CardDescription>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => setExpanded(true)}>
+              继续配置
+            </Button>
+          </div>
+        </CardHeader>
+      </Card>
+    );
+  }
   return (
-    <Card data-testid="getting-started" className="settings-card settings-onboarding">
+    <Card data-testid="getting-started" data-state={ready ? 'expanded' : 'setup'} className="settings-card settings-onboarding">
       <CardHeader>
         <CardTitle>开始使用</CardTitle>
         <CardDescription>按四步完成启用清单；每一步都可以随时回来调整。</CardDescription>
@@ -93,6 +117,11 @@ export default function GettingStarted({
           {step === 3 && <StepPermission permission={permission} />}
         </div>
         <div className="settings-onboarding-foot">
+          {ready && (
+            <Button variant="ghost" disabled={busy} onClick={() => setExpanded(false)}>
+              收起清单
+            </Button>
+          )}
           {step > 0 && (
             <Button variant="ghost" disabled={busy} onClick={() => setStep((value) => value - 1)}>
               上一步

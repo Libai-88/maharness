@@ -298,6 +298,9 @@ test('设置页工作间 1440 明暗视觉、索引切换与总览', async ({ pa
   await expect(page.locator('.settings-nav-group')).toHaveText(['日常', '扩展', '系统']);
   await expect(page.getByRole('tab', { name: '通用', exact: true })).toHaveAttribute('data-state', 'active');
   await expect(page.getByTestId('getting-started')).toBeVisible();
+  await expect(page.getByTestId('getting-started')).toHaveAttribute('data-state', 'ready');
+  await expect(page.locator('.settings-onboarding-rail li')).toHaveCount(0);
+  await page.getByRole('button', { name: '继续配置' }).click();
   await expect(page.locator('.settings-onboarding-rail li')).toHaveCount(4);
   await expect(page.getByText('1 · 配置模型', { exact: true })).toBeVisible();
   await expect(page.locator('.settings-capability-tile')).toHaveText([
@@ -320,6 +323,8 @@ test('设置页工作间 1440 明暗视觉、索引切换与总览', async ({ pa
     }
   }
   await goTab(page, '通用');
+  await expect(page.getByTestId('getting-started')).toHaveAttribute('data-state', 'ready');
+  await page.getByRole('button', { name: '继续配置' }).click();
   await page.getByRole('switch', { name: '切换深色主题' }).check();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await expect
@@ -342,6 +347,7 @@ test('设置页工作间 1440 明暗视觉、索引切换与总览', async ({ pa
 test('通用页启用清单与色点、Provider 线路卡与配置单', async ({ page }, testInfo) => {
   await setup(page);
   await openSettings(page);
+  await page.getByRole('button', { name: '继续配置' }).click();
   await page.getByRole('button', { name: '下一步' }).click();
   await expect(page.locator('.settings-onboarding-rail li').nth(1)).toHaveAttribute('aria-current', 'step');
   await expect(page.getByRole('button', { name: '上一步' })).toBeVisible();
@@ -354,10 +360,15 @@ test('通用页启用清单与色点、Provider 线路卡与配置单', async ({
   const cards = page.locator('.provider-card');
   await expect(cards).toHaveCount(2);
   await expect(cards.first()).toHaveAttribute('data-state', 'ready');
+  await expect(cards.first().locator('.provider-details')).not.toHaveAttribute('open', '');
   await expect(cards.first().locator('.provider-param')).toHaveCount(4);
-  await expect(cards.first()).toContainText('API Key');
-  await expect(cards.first()).toContainText('输入价格 / 1M tokens');
   await expect(cards.first()).toContainText('默认模型工具能力：未验证');
+  await expect(cards.first().getByRole('button', { name: '编辑', exact: true })).toBeVisible();
+  await expect(cards.first().getByRole('button', { name: /更多操作/ })).toBeVisible();
+  await cards.first().locator('.provider-details summary').click();
+  await expect(cards.first().locator('.provider-details')).toHaveAttribute('open', '');
+  await expect(cards.first().locator('.provider-param').first()).toContainText('API Key');
+  await expect(cards.first()).toContainText('输入价格 / 1M tokens');
   await cards.first().getByRole('button', { name: '编辑', exact: true }).click();
   await expect(page.locator('.provider-form-card')).toBeVisible();
   await page.locator('.settings-scroll [data-slot="scroll-area-viewport"]').evaluate((element) => element.scrollTo({ top: 0 }));
@@ -454,6 +465,9 @@ test('人设签计数、编辑弹窗字数与规则稿纸', async ({ page }) => 
   await expect(page.getByLabel('规则正文')).toHaveValue('全局规则正文');
   await expect(page.getByRole('button', { name: '新建 .md', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '保存规则', exact: true })).toBeVisible();
+  await expect(page.getByTestId('rule-policy-advanced')).not.toHaveAttribute('open', '');
+  await expect(page.getByRole('button', { name: '保存策略', exact: true })).not.toBeVisible();
+  await page.getByTestId('rule-policy-advanced').locator('summary').click();
   await expect(page.getByRole('button', { name: '保存策略', exact: true })).toBeVisible();
 });
 
@@ -466,7 +480,11 @@ test('技能页单一标题与高级入口签、权限开关', async ({ page }) 
 
   await goTab(page, '高级');
   await expect(page.locator('.settings-segment')).toHaveCount(3);
-  await expect(page.locator('.settings-segment-title')).toHaveText(['运行与诊断', '扩展入口', '审计、存储与权限']);
+  await expect(page.locator('.settings-segment-title')).toHaveText(['运行与复盘', '扩展入口', '文件、审计与安全']);
+  await expect(page.locator('.settings-mode-card')).toHaveCount(0);
+  await expect(page.getByText('AI 用户复盘', { exact: true })).toBeVisible();
+  await expect(page.locator('.settings-review-budget-details')).not.toHaveAttribute('open', '');
+  await expect(page.getByText('OCR 引擎配置', { exact: true })).toBeVisible();
   for (const name of ['插件管理', '运行记录', '缓存与成本']) {
     await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
   }

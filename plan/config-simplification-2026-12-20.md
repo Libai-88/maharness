@@ -44,3 +44,37 @@
 - `npm run ui:build` 通过。
 - E2E 更新与新增：`settings-redesign` 9 例（含新增「模型卡把模型、思考强度与上下文收进同一张卡」+改造后的自动模式摘要/高级折叠用例）、`settings-layout` 31 例、`skills-redesign`+`bubble-menu` 相关回归；`settings-redesign` + `settings-layout` 40/40 通过，`skills-redesign` 全过，Provider 诊断用例通过。
 - 兼容性修正：`RoutingSection` 对旧配置缺失 `agent` 做可选链兜底，避免模型页因老配置崩溃；旧 `context.maxTokens` 无 preset 视为 custom。
+
+## 第二轮减法候选清单（2026-12-20 盘点，待拍板）
+
+| 优先级 | 位置 | 现状 | 减法建议 |
+|---|---|---|---|
+| P0 | 模型页 Provider 卡片（ProviderCard.tsx） | 每张卡常驻「验证密钥 / 检测工具调用 / 诊断 / 编辑 / 删除」5 个动作，协议、工具、密钥、价格、模型全铺开 | 主卡只留名称、状态、默认模型与启停；主按钮「编辑」，其余动作收进「更多」；价格/密钥/诊断折叠或移入编辑页；保存时已自动测试，避免重复验证入口 |
+| P0 | 通用页「开始使用」（GettingStarted.tsx） | 四步启用清单长期占据设置首屏，配置完成后仍像待办 | 配置完成后自动折叠为一行「已就绪 · 继续配置」摘要，只保留未完成步骤的引导 |
+| P0 | 通用页「文件与资料处理」（DocumentSettings.tsx / DocumentCapabilityCard.tsx） | OCR 原始命令、4 个 JSON 参数文本与能力格子放在通用首屏 | 首屏只留四项能力状态；OCR 参数折叠进「文件处理高级」或移入高级页，后续可提供常见引擎预设 |
+| P0 | 高级页 Agent 模式与 AI 复盘（ExperienceSettings.tsx / AgentModeControl.tsx） | 「Agent 模式」在输入区和高级页重复出现；AI 复盘展示 rubric、三档 token 上限等固定技术读数 | 只保留输入区一个 Agent 模式入口；高级页改为复盘入口与最近状态，rubric/预算读数折叠或移入运行记录 |
+| P0 | 规则页「策略规则」（RulePolicyCard.tsx） | allow/deny/正则、预览影响、npm 示例直接铺在「规则与技能」 | 默认折叠为「审批策略（高级）」并保留现有能力，首屏聚焦人设与规则正文；或整体迁到高级页 |
+| P1 | 模型页「备用线路」（RoutingSection.tsx） | 默认就展示主备链路与所有 Provider 的备用开关 | 无备用线路时折叠成一行「备用线路（可选）」；启用后再展开顺序与开关 |
+| P1 | 上下文页高级缓存诊断（ContextSection.tsx / L3CacheControls.tsx / CacheHintsPanel.tsx） | 容量、轮数、L2 TTL、L3 策略+4 个复选、降级记忆都塞在同一高级折叠 | 上下文页只留容量与轮数；L2/L3 与降级记忆迁到「缓存与成本」统一管理，并保留自动策略 |
+| P1 | 高级页安全卡（SettingsSecuritySection.tsx） | 租户 ID、变更凭据输入框与状态信息同级暴露 | 保留状态徽标与告警；租户/变更凭据收进「开发者/专家设置」折叠，默认只看安全是否正常 |
+| P1 | 通用页「对话」卡（GeneralSection.tsx） | 「流式输出：已开启」是只读伪设置项 | 删除或并入说明文字；保留真正可操作的自动滚动 |
+| P1 | 自动化时间表单（TriggerFields.tsx） | 每次周期任务都要手填时区文本 | 默认自动读取浏览器时区，时区输入收进高级选项 |
+
+保留边界：Provider 新增三步、输入区模型卡三选一、上下文自动摘要、工作区权限与审批安全门、技能锁文件/提案能力保留，只做入口收敛与默认值，不删除能力。
+
+## 第二轮减法 P0 实施记录（2026-12-20）
+
+- **Provider 卡片主次分离**（`ui/src/components/providers/ProviderCard.tsx`）：主卡只保留名称、默认模型、启停、状态/视觉/工具能力徽标；密钥、地址、协议、输出价格、工具能力说明全部收进默认折叠的「详情与诊断」；主按钮保留「编辑」，验证密钥 / 检测工具调用 / 诊断 / 删除收进「更多」菜单；保留诊断结果提示与全部原有动作。
+- **开始使用自动折叠**（`ui/src/components/GettingStarted.tsx`）：当已选可用 Provider、当前工作区与权限就绪时，默认显示「开始使用 · 已就绪」一行摘要与「继续配置」按钮；点开后恢复四步清单，可「收起清单」；未配置完时仍直接显示完整四步。
+- **OCR 技术表单迁入高级**（`ui/src/components/settings/DocumentCapabilityCard.tsx`、`DocumentSettings.tsx`、`GeneralTab.tsx`、`AdvancedSection.tsx`）：通用页只保留四格能力状态与说明；OCR 引擎/参数配置归到「高级 → 文件、审计与安全」中的「OCR 引擎配置」，原配置能力与 JSON 校验完整保留。
+- **高级页去重与复盘折叠**（`ui/src/components/ExperienceSettings.tsx`、`AdvancedSection.tsx`）：删除高级页重复的 Agent 模式卡，只保留输入区入口；「AI 用户复盘」只显示最近状态与入口，「评分口径与 Token 预算（固定）」默认折叠；分段改为「运行与复盘 / 扩展入口 / 文件、审计与安全」。
+- **策略规则默认折叠**（`ui/src/components/SettingsRulesSection.tsx`）：审批策略编辑器默认折叠在「审批策略（高级）」details 中，保留 allow/deny/需审批、预览影响与保存全部能力；规则页首屏聚焦人设与规则正文。
+
+### 验证记录
+
+- `npm run typecheck`、`npm run ui:typecheck`、`npm run lint`、`npm run check:complexity`（重构 `DocumentSettings` 与 `SettingsRulesSection` 拆分 helper 后通过）、`npm run check:framework`、`npm run check:boundaries`、`npm run check:contracts`、`npm run check:coverage` 全部通过。
+- UI 单测 35 files / 161 pass；后端覆盖率门禁全达标。
+- 定向 E2E：`settings-redesign` + `settings-layout` 40/40 pass；`bubble-menu` Provider 诊断与 `file-workbench` OCR 空配置回归 2/2 pass；全量 E2E 结果见后续记录。
+- 验收截图：`D:\Temp\config-simplification-p0-2026-12-20\`。
+
+- 全量 E2E：278/279 直接通过；唯一失败是 `experience-review.spec.ts` 仍断言旧版默认可见的 Rubric 区域，已改为先展开折叠后复跑 `experience-review.spec.ts` 5/5 通过（即 279/279 覆盖通过）。

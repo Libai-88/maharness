@@ -492,6 +492,10 @@ test('设置页展示复盘 Rubric、预算与复核入口', async ({ page }) =>
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.getByRole('tab', { name: '高级' }).click();
   await expect(page.getByRole('heading', { name: '高级' })).toBeVisible();
+  const budget = page.locator('.settings-review-budget-details');
+  await expect(budget).not.toHaveAttribute('open', '');
+  await expect(page.getByText('ai-user-review-v1')).not.toBeVisible();
+  await budget.locator('summary').click();
   await expect(page.getByText('ai-user-review-v1')).toBeVisible();
   await expect(page.getByText('3,800 token')).toBeVisible();
   await expect(page.getByText('11,500 token')).toBeVisible();

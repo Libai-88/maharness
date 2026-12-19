@@ -3,6 +3,7 @@ import { Activity, Coins, Plug, Puzzle } from 'lucide-react';
 import { toast } from 'sonner';
 import { metaApi } from '../../api';
 import type { PluginNavItem } from '../../types';
+import DocumentSettings from '../DocumentSettings';
 import ExperienceSettings from '../ExperienceSettings';
 import SettingsSecuritySection from '../SettingsSecuritySection';
 import WorkspacePermissions from '../WorkspacePermissions';
@@ -125,9 +126,9 @@ interface AdvancedProps {
 export default function AdvancedSection({ onOpenPlugins, onOpenRuns, onOpenStats, pluginNav = [], onOpenPluginNav }: AdvancedProps) {
   return (
     <div className="settings-advanced flex flex-col gap-5">
-      <SettingsHeading index="05" title="高级" description="审计日志、本地存储与安全。" />
+      <SettingsHeading index="05" title="高级" description="执行复盘、文件处理、本地存储与安全。" />
       <section className="settings-segment">
-        <SegmentHeading index="01" title="运行与诊断" note="执行边界与复盘预算" />
+        <SegmentHeading index="01" title="运行与复盘" note="复盘入口与最近状态" />
         <ExperienceSettings onOpenRuns={onOpenRuns} />
       </section>
       <section className="settings-segment">
@@ -141,7 +142,8 @@ export default function AdvancedSection({ onOpenPlugins, onOpenRuns, onOpenStats
         />
       </section>
       <section className="settings-segment">
-        <SegmentHeading index="03" title="审计、存储与权限" note="本地数据、授权与安全姿态" />
+        <SegmentHeading index="03" title="文件、审计与安全" note="OCR 引擎、本地数据、授权与安全姿态" />
+        <DocumentSettings mode="config" />
         <AuditStorageCard />
         <WorkspacePermissions />
         <SettingsSecuritySection />
