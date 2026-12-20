@@ -7,6 +7,7 @@ import type { RunCheckpoint, RunEvent, RunRecord, RunStatus } from '../kernel/ru
 import type { LLMMessage, ToolResult } from '../kernel/types';
 import { defaultWriteQueue } from './store/write-queue';
 import { applyUsageDelta, type RunUsageDelta } from './run/usage-delta';
+import { saveEvidenceArtifacts } from './run/evidence-artifacts';
 
 export interface ModelToolCheck {
   status: 'confirmed' | 'not_confirmed';
@@ -241,28 +242,7 @@ export class RunRepository {
   }
   finishTool(runId: string, id: string, result: ToolResult): void {
     const evidenceItems = (result.ok ? (result.evidence ?? []) : []).filter((evidence) => evidence.artifact && evidence.ref);
-    const existingByRef = new Map<string, RunArtifact>();
-    if (evidenceItems.length) {
-      for (const item of this.artifacts(runId)) existingByRef.set(item.ref, item);
-    }
-    const saveArtifact = this.db.prepare('INSERT OR REPLACE INTO run_artifacts_v2 VALUES(?,?,?,?)');
-    for (const evidence of evidenceItems) {
-      if (!evidence.ref) continue;
-      const existing = existingByRef.get(evidence.ref);
-      const now = Date.now();
-      const artifact: RunArtifact = {
-        id: existing?.id ?? randomUUID(),
-        runId,
-        callId: id,
-        kind: evidence.kind,
-        label: evidence.label,
-        ref: evidence.ref,
-        createdAt: now,
-        ...(evidence.value && typeof evidence.value === 'object' ? { metadata: evidence.value as RunArtifact['metadata'] } : {}),
-      };
-      saveArtifact.run(artifact.id, runId, artifact.ref, JSON.stringify(artifact));
-      existingByRef.set(artifact.ref, artifact);
-    }
+    if (evidenceItems.length) saveEvidenceArtifacts(this.db, runId, id, evidenceItems, () => this.artifacts(runId));
     const call = this.db.prepare('SELECT side_effect AS sideEffect FROM run_tool_calls_v2 WHERE run_id=? AND call_id=?').get(runId, id) as
       | { sideEffect: string | null }
       | undefined;
