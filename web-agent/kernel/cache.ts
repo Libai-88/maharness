@@ -755,6 +755,8 @@ export class Cache {
             this.l1.delete(key);
             continue;
           }
+          const a1 = new Set(entry.actions);
+          if (a1.size !== qActions.size || [...qActions].some((x) => !a1.has(x))) continue;
           const ev = entry.vector ?? [];
           if (!ev.length) continue;
           if (ev.length !== vec.length) {
@@ -771,15 +773,6 @@ export class Cache {
         }
         if (best && best.score >= L1_THRESHOLD) {
           const entry = best.entry;
-          // B5 修复：向量路径此前**不做动作方向校验**（只有 Dice 路径做），于是
-          // "读文件 A" 与 "写文件 A" 这类语义相反的问答可能互串答案——而 L1 命中会
-          // 直接结束本轮、跳过 LLM 与工具调用，即"要写的东西没写"。方向校验补上。
-          const a1 = new Set(entry.actions);
-          const sameAction = a1.size === qActions.size && [...qActions].every((x) => a1.has(x));
-          if (!sameAction) {
-            this.counter.l1Misses++;
-            return { hit: false };
-          }
           entry.hits++;
           this.counter.l1Hits++;
           return { hit: true, answer: entry.answer, key: best.key, hitScope: best.scope, meta: this.l1Meta(best.key, entry, 'vector') };
@@ -817,18 +810,14 @@ export class Cache {
         this.l1.delete(key);
         continue;
       }
+      // 动作方向不一致的条目先排除，避免被高分异类条目遮蔽真正可命中的同类条目。
+      const a1 = new Set(entry.actions);
+      if (a1.size !== qActions.size || [...qActions].some((x) => !a1.has(x))) continue;
       const score = dice(qBigrams, entry.bigrams);
       if (score > (best?.score ?? 0)) best = { key, score, scope: entry.scope, entry };
     }
     if (best && best.score >= this.l1TextThreshold) {
       const entry = best.entry;
-      // 动作方向校验：写/读/删等类别不一致 = 不同任务，不串答案（防内容词过滤导致的误命中）
-      const a1 = new Set(entry.actions);
-      const sameAction = a1.size === qActions.size && [...qActions].every((x) => a1.has(x));
-      if (!sameAction) {
-        this.counter.l1Misses++;
-        return { hit: false };
-      }
       entry.hits++;
       // LRU：命中重插到尾部
       this.l1.delete(best.key);

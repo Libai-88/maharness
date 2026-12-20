@@ -353,6 +353,15 @@ describe('Cache 作用域与命名空间隔离', () => {
     assert.equal((await cache.l1Get('请分析这个配置文件的内容', 'provider-a', 'session-a')).hit, true);
   });
 
+  it('动作类别不匹配的高分条目不会遮蔽可命中的同类条目', async () => {
+    const cache = new Cache();
+    await cache.l1Set('查看写项目配置文件内容说明', '带写动作的答案', 'pk');
+    await cache.l1Set('查看项目配置文件说明', '纯查看动作的答案', 'pk');
+    const r = await cache.l1Get('查看项目配置文件内容说明', 'pk');
+    assert.equal(r.hit, true);
+    assert.equal(r.answer, '纯查看动作的答案');
+  });
+
   it('L1 显式租户隔离：跨租户不命中，default 兼容旧全局条目', async () => {
     const cache = new Cache();
     await cache.l1Set('请分析这个配置文件的内容', '这是租户 A 的详细答案，包含完整的配置说明。', 'pk', undefined, 'tenant-a');
