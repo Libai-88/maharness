@@ -18,6 +18,7 @@ import { createSecretBox } from '../kernel/secret-box';
 import { assertTenantStorage, invalidateTenantStorage } from './tenant-quota';
 import { assertTenantToolCall } from './tenant-limits';
 import { registerRoutes, refreshChatProviders, refreshChatPersonas } from './routes';
+import { requestErrorHandler } from './http/error-handler';
 import { isSafeWorkspaceRoot } from './routes/workspaces';
 import { policyPosture } from './routes/rules';
 import { approvalTokenRequired } from './routes/approvals';
@@ -663,10 +664,7 @@ export async function startServer(): Promise<{
   });
 
   // 兜底错误处理：handler 异常返回 500 而非进程崩溃（安装/卸载/文件操作等异步路径）
-  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    console.error('[server] 请求处理异常:', err instanceof Error ? err.message : err);
-    if (!res.headersSent) res.status(500).json({ error: '服务器内部错误' });
-  });
+  app.use(requestErrorHandler);
 
   // 生产：托管前端构建产物（SPA fallback；/api 未命中仍走 404）
   mountUi(app, join(rootDir, 'ui', 'dist'));
