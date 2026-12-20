@@ -1,20 +1,8 @@
 /**
- * kernel/cache.ts —— 三层缓存
- *
- * 第一性原理：重复计算是浪费的本质——同一问题的答案、同一工具的结果、同一段 prompt，
- * 都是已被观察过的现实，不值得再次付出代价。缓存不是优化，是「不重复劳动」的纪律。
- * 三层各司其职，因为「重复」有三种本质不同的形态：
- *  - L1 语义缓存：问题的重复（同一含义的提问，无需再问 LLM）——内容词 bigram Dice（轻量语义归一化），免外部 API 始终可用；
- *  - L2 工具结果缓存：观察的重复（同一工具+同一参数+文件未变 = 同一事实）——hash(工具名+参数)+mtime/size 校验；
- *  - L3 prompt 前缀缓存：token 的重复（多轮对话前缀不变，吃 provider KV cache 折扣）——无显式键，靠消息组装策略。
- *
- * 真实命中原则：provider 侧前缀缓存是逐 token 精确匹配（非语义匹配），命中率完全由
- * 请求序列稳定性决定；其真实命中数只能从 usage 字段读取（DeepSeek prompt_cache_hit_tokens /
- * OpenAI·智谱 prompt_tokens_details.cached_tokens / Anthropic cache_read_input_tokens），
- * 本地估算（sharedPrefixTokens）仅作无反馈时的降级度量。
- *
- * 持久化：L1/L2 落盘 data/cache.json（防抖 5s 保存、启动加载）——跨重启保留，
- * 命中率不因进程重启归零（逼近 100% 的前提：缓存必须比进程活得久）。
+ * kernel/cache.ts —— 三层缓存（第一性原理：重复计算是浪费，不重复劳动是纪律）
+ * L1 语义缓存：内容词 bigram Dice；L2 工具结果缓存：hash(工具+参数)+mtime/size 校验；
+ * L3 prompt 前缀缓存：逐 token 精确匹配，靠消息组装稳定命中，真实命中数以 usage 为准（本地估算仅无反馈时降级）。
+ * 持久化 data/cache.json：防抖 5s 落盘、启动加载，跨重启保留命中率。
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -22,10 +10,14 @@ import { dirname } from 'node:path';
 import {
   createCacheCounter,
   hydrateL3Ledger,
+  l1EntryKey,
   type PersistedL3,
   recordCacheHit,
+  sameActionSet,
   serializeL3Ledger,
   snapshotL3Providers,
+  tenantEntryVisible,
+  trimOldest,
 } from './cache-ledger';
 import type { CacheStats, CacheUsageMeta } from './types';
 type EmbeddingFn = (text: string) => Promise<number[]>;
@@ -65,10 +57,7 @@ const L1_THRESHOLD = 0.95; // 向量余弦相似度命中阈值
 const L1_TTL = 24 * 3600_000; // L1 答案 TTL 24h：时效性内容（天气/新闻/用户数据）不永久缓存
 const MAX_L1_ANSWER = 4000; // 超过该长度的答案不进 L1 缓存
 const MIN_L1_ANSWER = 4; // 低于该长度的答案不进 L1（"好的""完成"等无信息量）
-/**
- * L1 入队质量过滤：低质量/不确定/无信息量的答案不进缓存，避免污染语义空间。
- * 返回 true = 允许入队，false = 拒绝。
- */
+/** L1 入队质量过滤：低质量/不确定/无信息量答案不入缓存，true = 允许入队。 */
 function isAnswerCacheable(answer: string, question: string): boolean {
   const trimmed = answer.trim();
   // 1. 长度门槛：过短无信息量，过长可能包含大量工具输出（不适合语义匹配）
@@ -106,24 +95,7 @@ function isAnswerCacheable(answer: string, question: string): boolean {
   return true;
 }
 
-/** 租户可见性：显式租户只能读同租户条目；default 额外兼容旧的无租户全局条目。 */
-function tenantEntryVisible(entryTenant: string | undefined, tenantId: string | undefined): boolean {
-  if (!tenantId) return true;
-  if (entryTenant === tenantId) return true;
-  return tenantId === 'default' && entryTenant === undefined;
-}
-
-/** 条目独立键：租户与 scope 都参与键空间，同一问题的全局答案与会话自产答案并存不互相覆盖。 */
-function l1EntryKey(promptKey: string, norm: string, tenantId?: string, scope?: string): string {
-  const base = tenantId ? `${promptKey}|tenant:${tenantId}|${norm}` : `${promptKey}|${norm}`;
-  return scope ? `${base}|scope:${scope}` : base;
-}
-/**
- * 中文功能词（虚词/祈使词）：语义缓存的「内容词过滤」——忽略表面措辞，保留内容词。
- * 借鉴 GPTCache 的归一化思想：同一含义的提问在措辞上差异大，但在内容词上高度重合；
- * 动词与名词保留（「写文件」≠「读文件」，动作词是语义的一部分）。
- * 多字词单独成组：单字剔除按字符、多字词按整词剔除（否则永远匹配不上）。
- */
+/** 中文功能词（虚词/祈使词）：语义缓存内容词过滤；动词名词保留，多字词整词剔除（借鉴 GPTCache）。 */
 const STOPWORDS_SINGLE = new Set([
   '的',
   '了',
@@ -243,11 +215,7 @@ export function normalizeText(text: string): string {
   return text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 }
 
-/**
- * 动作方向校验：内容相似但动作不同（写 vs 读）绝不能串答案。
- * 动词是任务方向的本质：过滤后长文本会让单字动词差异被稀释（bigram 相似度虚高），
- * 故命中前必须比对动作类别。动词先归一到语义类别（列出≈查看≈读），再比较类别集合。
- */
+/** 动作方向校验：内容相似但动作不同（写 vs 读）绝不能串答案；动词归一到语义类别后比较集合。 */
 const ACTION_GROUPS: [string, string[]][] = [
   ['query', ['读', '查看', '列出', '查询', '搜索', '查', '打开', '统计', '分析', '比较', '解释', '显示', '浏览', '获取']],
   [
@@ -382,20 +350,9 @@ export class Cache {
 
   /** 容量不变量：无论来自启动加载、热更新还是写入，L1/L2 都不得超过配置上限。 */
   private trimCaches(): boolean {
-    let trimmed = false;
-    while (this.l1.size > this.maxL1) {
-      const oldest = this.l1.keys().next().value;
-      if (oldest === undefined) break;
-      this.l1.delete(oldest);
-      trimmed = true;
-    }
-    while (this.l2.size > this.maxL2) {
-      const oldest = this.l2.keys().next().value;
-      if (oldest === undefined) break;
-      this.l2.delete(oldest);
-      trimmed = true;
-    }
-    return trimmed;
+    const l1 = trimOldest(this.l1, this.maxL1);
+    const l2 = trimOldest(this.l2, this.maxL2);
+    return l1 || l2;
   }
   // ---------- 持久化（防抖落盘 / 启动加载） ----------
 
@@ -677,10 +634,7 @@ export class Cache {
     this.scheduleSave();
   }
 
-  /**
-   * 按命名空间批量失效（key 前缀 = parts[0]，惯例为工具名）：
-   * 如写操作后失效 list_dir/read_file 的缓存，而不误伤 web_search 等其他工具的缓存。
-   */
+  /** 按命名空间批量失效（key 前缀 = parts[0]，如写操作后失效 list_dir/read_file，不误伤其他工具）。 */
   l2DeleteNamespace(ns: string): void {
     if (!ns) return;
     const prefix = `${ns}:`;
@@ -733,13 +687,10 @@ export class Cache {
   }
 
   /**
-   * 查询语义缓存：相同/近似问题命中直接返回缓存答案（跳过 LLM 调用）
-   *  promptKey：systemPrompt 指纹。LLM 输出依赖完整输入（system + 历史），
-   *  人设/插件规则变更后 systemPrompt 不同 → 按 promptKey 隔离缓存空间，不串用旧答案。
-   *  scope：会话级隔离键（如 traceId）。作用域规则——全局条目（scope 为空）对所有
-   *  会话可见（纯问答产物，不依赖工具观察）；会话条目只对本会话可见（答案依赖本会话
-   *  工具结果，跨会话复用会串「看过的东西」，即陈旧事实）。
-   *  返回 hitScope：命中条目的作用域，供命中学习回填时沿用（保持同域扩展）。 */
+   * 查询语义缓存：相同/近似问题命中直接返回缓存答案。promptKey（systemPrompt 指纹）隔离缓存空间；
+   * scope：全局条目对所有会话可见，会话条目只对本会话可见（防陈旧工具观察串用）。
+   * 返回 hitScope：命中条目的作用域，供命中学习回填沿用。
+   */
   async l1Get(
     question: string,
     promptKey = '',
@@ -777,8 +728,7 @@ export class Cache {
             this.l1.delete(key);
             continue;
           }
-          const a1 = new Set(entry.actions);
-          if (a1.size !== qActions.size || [...qActions].some((x) => !a1.has(x))) continue;
+          if (!sameActionSet(entry.actions, qActions)) continue;
           const ev = entry.vector ?? [];
           if (!ev.length) continue;
           if (ev.length !== vec.length) {
@@ -835,8 +785,7 @@ export class Cache {
         continue;
       }
       // 动作方向不一致的条目先排除，避免被高分异类条目遮蔽真正可命中的同类条目。
-      const a1 = new Set(entry.actions);
-      if (a1.size !== qActions.size || [...qActions].some((x) => !a1.has(x))) continue;
+      if (!sameActionSet(entry.actions, qActions)) continue;
       const score = dice(qBigrams, entry.bigrams);
       if (score > (best?.score ?? 0)) best = { key, score, scope: entry.scope, entry };
     }

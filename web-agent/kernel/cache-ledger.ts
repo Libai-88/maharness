@@ -201,3 +201,32 @@ export function snapshotL3Providers(owner: object): ProviderCacheStats[] {
     .map((row) => ({ ...row, ...(row.writeByTtl ? { writeByTtl: { ...row.writeByTtl } } : {}) }))
     .sort((a, b) => b.inputTokens - a.inputTokens);
 }
+
+/** 租户可见性：显式租户只能读同租户条目；default 额外兼容旧的无租户全局条目。 */
+export function tenantEntryVisible(entryTenant: string | undefined, tenantId: string | undefined): boolean {
+  return !tenantId || entryTenant === tenantId || (tenantId === 'default' && entryTenant === undefined);
+}
+
+/** 条目独立键：租户与 scope 都参与键空间，同一问题的全局答案与会话自产答案并存不互相覆盖。 */
+export function l1EntryKey(promptKey: string, norm: string, tenantId?: string, scope?: string): string {
+  const base = tenantId ? `${promptKey}|tenant:${tenantId}|${norm}` : `${promptKey}|${norm}`;
+  return scope ? `${base}|scope:${scope}` : base;
+}
+
+/** 动作方向集合完全一致（类别和数量都相同），用于 L1 命中前防读/写等相反任务串答案。 */
+export function sameActionSet(actions: readonly string[], query: ReadonlySet<string>): boolean {
+  const set = new Set(actions);
+  return set.size === query.size && [...query].every((action) => set.has(action));
+}
+
+/** 超出容量时从 Map 队首淘汰最旧条目；命中/写入前通过 delete+set 维持 LRU 顺序。 */
+export function trimOldest<K, V>(map: Map<K, V>, max: number): boolean {
+  let trimmed = false;
+  while (map.size > max) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+    trimmed = true;
+  }
+  return trimmed;
+}
