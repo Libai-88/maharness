@@ -227,8 +227,11 @@ export class SqliteSessionRepo implements SessionPort {
 
   deleteSessions(ids: string[], tenantId?: string): number {
     if (ids.length === 0) return 0;
-    const allowed = tenantId ? ids.filter((id) => !!this.getSession(id, tenantId)) : ids;
+    const allowedTenant = tenantId ? this.db.prepare('SELECT 1 AS ok FROM sessions WHERE id = ? AND tenant_id = ?') : undefined;
+    const allowed = allowedTenant ? ids.filter((id) => Boolean(allowedTenant.get(id, tenantId))) : ids;
     if (allowed.length === 0) return 0;
+    const selRunIds = this.db.prepare('SELECT id FROM runs_v2 WHERE session_id=?');
+    const delRuns = this.db.prepare('DELETE FROM runs_v2 WHERE session_id=?');
     const delMsg = this.db.prepare('DELETE FROM messages WHERE session_id = ?');
     const delCp = this.db.prepare('DELETE FROM agent_checkpoints WHERE session_id = ?');
     const delApprovals = this.db.prepare('DELETE FROM approval_requests WHERE session_id = ?');
@@ -237,13 +240,13 @@ export class SqliteSessionRepo implements SessionPort {
     const tx = this.db.transaction((list: string[]) => {
       for (const id of list) this.deps.assertIdle(id);
       for (const id of list) {
-        const runs = this.db.prepare('SELECT id FROM runs_v2 WHERE session_id=?').all(id) as { id: string }[];
+        const runs = selRunIds.all(id) as { id: string }[];
         deleteRunDetailRows(
           this.db,
           runs.map((run) => run.id),
         );
         // automation_occurrences_v3 是独立审计：保留原 run_id，让历史用 runMissing 表示运行已删。
-        this.db.prepare('DELETE FROM runs_v2 WHERE session_id=?').run(id);
+        delRuns.run(id);
         removeSessionSearchDocs(this.db, id);
         delMsg.run(id);
         delCp.run(id);
