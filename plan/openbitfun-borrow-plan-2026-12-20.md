@@ -390,3 +390,41 @@ maharness 当前对应实现：
 - `web-agent/server/framework-changes.ts`、`server/experience.ts`、`contracts/api.ts`
 - `web-agent/core/subagent/`、`core/parallel/`、`server/run/delegate.ts`
 - `web-agent/docs/ARCHITECTURE.md`、`RUNTIME-V2.md`、`WORKBENCH.md`
+
+---
+
+## 11. 连续优化台账（2026-12-20，20 处缺陷修复 + 门禁收口）
+
+推进原则（第一性原理）：**正确性/数据一致性/协议可靠性 → N+1/全表扫描/重复查询 → 缓存命中率与内存约束**。每处独立修复、独立测试、独立本地提交；禁止通过抬高基线绕过质量门禁。
+
+| # | 问题与第一性原理 | 修复 | 验证 | 提交 |
+|---|------------------|------|------|------|
+| 1 | UI SSE 分块拆开 CRLF 时丢帧边界 | `run-subscription.ts` 保留原始换行并按 `/\r?\n\r?\n/` 匹配 | vitest 10/10 | `aae3980` |
+| 2 | SDK SSE 结束未 flush 解码器、abort 无法打断挂起读取 | `sdk/sse.ts` 增加 abortReason/readChunk 与尾部 flush | sdk 8/8 | `f4f4d5a` |
+| 3 | `res.write=false` 时把已入缓冲事件判失败，drain 后重复投递 | `run-events.ts` 改 `DrainResult{cursor,blocked}`，已写成功即推进游标 | 背压测试 9/9 | `c7bed8b` |
+| 4 | 创建 run 时重复查询活动 run，并无条件聚合全租户费用 | `run/create.ts` 复用 guardSession 结果，仅设置费用上限时聚合 | run-service 通过 | `872391e` |
+| 5 | 校验失败前提前退出计划模式，留下副作用 | 校验返回 `exitPlan`，状态更新移入 `persistCreate` 事务 | run-service/run-harness-profile 通过 | `673bb02` |
+| 6 | `finishTool` 对每条 artifact evidence 全量反序列化产物表（O(k×n)） | 一次读取构建 Map 复用更新，复用预编译 INSERT | model-tool-check 8/8 | `6e61033` |
+| 7 | 审批路由每次全量构造会话 Set | 按 sessionId 去重缓存单次租户校验；POST 仅查目标会话 | approvals 2/2、auth A6-c 通过 | `d2d0f07` |
+| 8 | 过期审批在凭据比对前返回 `expired`，泄露状态 | `verify` 先恒时比对凭据，再判过期与消费 | approvals 2/2、auth A6-c 通过 | `9e2ef5e` |
+| 9 | 每个审批事件都全表扫描挂起列表 | `drainEvents` 内惰性 memo `ApprovalSnapshot` | 背压测试 2/2 | `cfe127d` |
+| 10 | 维护接口重复执行两次 `integrityCheck` | 单次取 issues 同时计算状态 | typecheck 通过 | `4b92eb9` |
+| 11 | 已发响应头后兜底错误中间件既不响应也不 next，流悬挂 | 新建 `requestErrorHandler`，已发头交回 Express 终止 | error-handler 2/2 | `dad8fcc` |
+| 12 | `updateSession` 调 `getSession` 触发多余消息补水查询 | 直查会话行并 `mapSessionRow` | session-search 2/2 | `80628b8` |
+| 13 | 删除会话逐个补水查询且事务内重复 prepare | 轻量存在性校验 + 预编译复用 runs 语句 | db 39/39 | `1d7b7de` |
+| 14 | L1 写入 embedding 抛错导致未处理 rejection 并丢缓存 | try/catch 降级纯文本条目并 warnOnce | cache 25/25 | `a2b31d5` |
+| 15 | 向量/Dice 先选最高分再验动作，异类高分遮蔽同类可命中条目 | 评分前按动作集合过滤 | cache 26/26 | `9a842e6` |
+| 16 | 向量路径命中未刷新 L1 LRU | 补齐 delete+set 刷新 | cache 27/27 | `1d1f402` |
+| 17 | 启动加载/热更新不做容量截断 | 统一 `trimCaches` 并在 load/setConfig/写入调用 | cache 28/28 | `9e47de7` |
+| 18 | L1 条目键未含 scope，全局与会话答案互相覆盖 | 键纳入 scope 并迁移旧 scoped 条目 | cache 29/29 | `9b6bf77` |
+| 19 | OpenAI/Anthropic 自研 SSE 结束未 flush、无尾换行末行漏解析 | 抽出行处理并在结束时 flush 尾字节与尾行 | anthropic 26/26 | `c108d05` |
+| 20 | `scheduleSave` 防抖定时器阻止 CLI/测试进程退出 | `saveTimer.unref?.()` | cache 30/30、耗时 5.7s→0.7s | `e268dbb` |
+
+门禁收口（未抬高基线）：
+
+- `0594828` 修正错误处理中间件 `noVoidTypeReturn` lint。
+- `3cbad4c` 抽取缓存匹配辅助函数到 `kernel/cache-ledger.ts`、收紧 `cache.ts` 注释并确保 kernel 行数不增长。
+- `86447dd` 抽取 `core/chat/sse-lines.ts` 与 `usage-normalize.ts`，`provider.ts` 行数/函数行数回到基线内。
+- `c2106ff` 抽取 `server/routes/approval-tenant.ts`，审批路由函数行数回到基线内。
+- `b37e7c9` 抽取 `server/run/evidence-artifacts.ts`，`run-store.ts` 行数与圈复杂度回到基线内。
+- 最终全量 `npm run check:quality` **EXIT=0**：lint、typecheck、boundaries、complexity、framework（kernel 14338 < 基线 14340）、contracts、coverage（关键文件全部达标）均通过。日志：`D:\Temp\maharness-quality-final.txt`。
