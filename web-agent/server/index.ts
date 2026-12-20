@@ -602,10 +602,11 @@ export async function startServer(): Promise<{
 
   // ---- 数据库维护端点：schema 版本 / 完整性 / 启动备份清单 + 手动热备份 ----
   app.get('/api/maintenance/db', (_req, res) => {
+    const issues = store.integrityCheck();
     res.json({
       schemaVersion: store.schemaVersion,
-      integrityOk: store.integrityCheck().length === 0,
-      issues: store.integrityCheck(),
+      integrityOk: issues.length === 0,
+      issues,
       backups: Store.listBackups(kernel.paths.dbFile),
     });
   });
