@@ -240,9 +240,16 @@ export class RunRepository {
       .run(runId, id, name, argsSummary, 'started', Date.now(), meta?.version ?? null, meta?.sideEffect ?? null);
   }
   finishTool(runId: string, id: string, result: ToolResult): void {
-    for (const evidence of result.ok ? (result.evidence ?? []) : []) {
-      if (!evidence.artifact || !evidence.ref) continue;
-      const existing = this.artifacts(runId).find((item) => item.ref === evidence.ref);
+    const evidenceItems = (result.ok ? (result.evidence ?? []) : []).filter((evidence) => evidence.artifact && evidence.ref);
+    const existingByRef = new Map<string, RunArtifact>();
+    if (evidenceItems.length) {
+      for (const item of this.artifacts(runId)) existingByRef.set(item.ref, item);
+    }
+    const saveArtifact = this.db.prepare('INSERT OR REPLACE INTO run_artifacts_v2 VALUES(?,?,?,?)');
+    for (const evidence of evidenceItems) {
+      if (!evidence.ref) continue;
+      const existing = existingByRef.get(evidence.ref);
+      const now = Date.now();
       const artifact: RunArtifact = {
         id: existing?.id ?? randomUUID(),
         runId,
@@ -250,12 +257,11 @@ export class RunRepository {
         kind: evidence.kind,
         label: evidence.label,
         ref: evidence.ref,
-        createdAt: Date.now(),
+        createdAt: now,
         ...(evidence.value && typeof evidence.value === 'object' ? { metadata: evidence.value as RunArtifact['metadata'] } : {}),
       };
-      this.db
-        .prepare('INSERT OR REPLACE INTO run_artifacts_v2 VALUES(?,?,?,?)')
-        .run(artifact.id, runId, artifact.ref, JSON.stringify(artifact));
+      saveArtifact.run(artifact.id, runId, artifact.ref, JSON.stringify(artifact));
+      existingByRef.set(artifact.ref, artifact);
     }
     const call = this.db.prepare('SELECT side_effect AS sideEffect FROM run_tool_calls_v2 WHERE run_id=? AND call_id=?').get(runId, id) as
       | { sideEffect: string | null }

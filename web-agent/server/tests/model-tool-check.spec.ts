@@ -52,6 +52,33 @@ test('tool checks drive runtime tools unless the model row is manual', () => {
   assert.equal(applyToolCheck('manual', true, 'not_confirmed'), true);
 });
 
+test('一次工具结果里的多条 artifact 只读取一次既有产物表', () => {
+  const store = new Store(':memory:');
+  try {
+    let artifactScans = 0;
+    const scan = store.runs.artifacts.bind(store.runs);
+    store.runs.artifacts = (runId: string) => {
+      artifactScans += 1;
+      return scan(runId);
+    };
+    store.runs.finishTool('run', 'call-many', {
+      ok: true,
+      evidence: [
+        { kind: 'file', label: '一', ref: 'a.md', artifact: true },
+        { kind: 'file', label: '二', ref: 'b.md', artifact: true },
+        { kind: 'file', label: '三', ref: 'c.md', artifact: true },
+      ],
+    });
+    assert.equal(artifactScans, 1);
+    assert.deepEqual(
+      scan('run').map((item) => item.ref),
+      ['a.md', 'b.md', 'c.md'],
+    );
+  } finally {
+    store.close();
+  }
+});
+
 test('artifact identities survive updates and full tool results remain paged', () => {
   const store = new Store(':memory:');
   try {
