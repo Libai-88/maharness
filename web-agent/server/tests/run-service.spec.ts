@@ -96,6 +96,36 @@ test('freehand 下一轮复用上一轮 run checkpoint 的完整 transcript', as
   }
 });
 
+test('完全访问退出计划模式的校验失败时不会提前修改会话模式', () => {
+  const { service, store, session } = setup({
+    approveApproval: () => false,
+    async *run() {
+      yield done;
+    },
+  });
+  try {
+    store.updateSession(session.id, { mode: 'plan', planPending: 1 });
+    const source = store.getSession(session.id);
+    assert.ok(source);
+    assert.throws(
+      () =>
+        service.create(source, {
+          message: 'plan full invalid',
+          agentMode: 'full',
+          confirmFullAccess: true,
+          acceptFullAccessRisk: true,
+          overrideReadOnly: true,
+          frameworkChange: { id: 'no-permission', workspace: process.cwd() },
+        }),
+      /开发者权限|DEVELOPER_AUTHORIZATION_REQUIRED|框架修改/,
+    );
+    assert.equal(store.getSession(session.id)?.mode, 'plan');
+    assert.equal(store.getSession(session.id)?.planPending, 1);
+  } finally {
+    store.close();
+  }
+});
+
 test('未配置租户费用上限时创建 Run 不执行全量费用聚合', async () => {
   const { service, store, session } = setup({
     approveApproval: () => false,

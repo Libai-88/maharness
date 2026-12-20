@@ -319,8 +319,10 @@ function persistCreate(
   record: RunRecord,
   materials: Materials,
   history: LLMMessage[],
+  exitPlan: boolean,
 ) {
   return host.env.store.runs.transaction(() => {
+    if (exitPlan) host.env.store.updateSession(session.id, { mode: 'normal', planPending: 0 });
     record.usageMessageId = host.env.store.addMessage({
       sessionId: session.id,
       role: 'user',
@@ -344,18 +346,15 @@ function selectMode(session: Session, input: CreateRunInput, rework?: RunRecord)
   return modeFromLegacy(rework?.harnessProfile);
 }
 
-/** full 的确认清单；缺项直接拒绝，不创建 run。 */
-function guardFullAccess(host: Host, session: Session, input: CreateRunInput, mode: AgentMode): void {
-  if (mode !== 'full') return;
+/** full 的确认清单；缺项直接拒绝，不创建 run。退出计划模式延后到创建事务内，避免校验失败后留下副作用。 */
+function guardFullAccess(session: Session, input: CreateRunInput, mode: AgentMode): boolean {
+  if (mode !== 'full') return false;
   if (input.principalRole === 'readonly') throw new RunError(403, 'FULL_ACCESS_IDENTITY_RESTRICTED', '只读身份不能被完全访问覆盖');
   if (input.confirmFullAccess !== true || input.acceptFullAccessRisk !== true)
     throw new RunError(400, 'FULL_ACCESS_RISK_NOT_ACCEPTED', '完全访问需要同时确认风险和承担责任');
   if (session.mode === 'plan' && input.overrideReadOnly !== true)
     throw new RunError(409, 'FULL_ACCESS_PLAN_CONFLICT', '完全访问与计划模式互斥；如确认退出计划模式，请显式 overrideReadOnly');
-  if (session.mode === 'plan' && input.overrideReadOnly === true) {
-    host.env.store.updateSession(session.id, { mode: 'normal', planPending: 0 });
-    session.mode = 'normal';
-  }
+  return session.mode === 'plan' && input.overrideReadOnly === true;
 }
 
 /** 任务创建（校验、指纹、幂等、预算/授权落库）——从 RunService 迁出的执行前置（ADR 0008） */
@@ -370,7 +369,7 @@ export function createRun(host: Host, session: Session, input: CreateRunInput): 
   const workspace = input.authorization?.workspace ?? input.frameworkChange?.workspace ?? session.workspace ?? host.env.workspace(tenantId);
   const rework = loadRework(host, input, tenantId, session, workspace);
   const mode = resolveAgentMode(selectMode(session, input, rework));
-  guardFullAccess(host, session, input, mode.id);
+  const exitPlan = guardFullAccess(session, input, mode.id);
   const materials = host.env.store.materials.validate(input.materials, tenantId, workspace, host.env.projectRoot ?? workspace);
   const permission = host.env.store.runs.permission(tenantId, workspace);
   if (input.frameworkChange && (permission.profile !== 'developer' || (input.principalRole && input.principalRole !== 'admin')))
@@ -393,7 +392,8 @@ export function createRun(host: Host, session: Session, input: CreateRunInput): 
     now,
   });
   const history = buildHistory(host, session, input, record, materials);
-  const event = persistCreate(host, session, input, record, materials, history);
+  const event = persistCreate(host, session, input, record, materials, history, exitPlan);
+  if (exitPlan) session.mode = 'normal';
   host.publish(event);
   host.launch(record);
   return record;
