@@ -1,7 +1,8 @@
 import type { RunEvidencePack } from './generated/contracts';
 import type { MaterialRef } from './material-api';
-import { api, authHeaders, type ChatHandlers, type ErrorKind } from './api';
+import { api, type ChatHandlers, type ErrorKind } from './api';
 import { fullAccessRiskAccepted, harnessProfileOf, readAgentMode, type AgentMode, type HarnessProfile } from './harness-profile';
+import { subscribeRunWithProjection, type RunProjectionOptions } from './run-subscription';
 export type RunStatus = 'queued' | 'running' | 'waiting_approval' | 'stopping' | 'interrupted' | 'completed' | 'failed' | 'cancelled';
 export type RuleSource = 'runtime' | 'user' | 'project' | 'skill' | 'plugin' | 'example';
 export interface RuleDescriptor {
@@ -239,90 +240,14 @@ function dispatch(event: string, d: Record<string, unknown>, h: Partial<ChatHand
   }
 }
 /** Each connection resumes from its last delivered sequence, without creating an execution. */
-export async function subscribeRun(id: string, h: Partial<ChatHandlers>, signal?: AbortSignal, after = 0): Promise<void> {
-  let cursor = after;
-  let errors = 0;
-  let doneSeen = false;
-  while (!signal?.aborted) {
-    try {
-      const response = await fetch(`/api/v2/runs/${id}/events`, { headers: { ...authHeaders(), 'Last-Event-ID': String(cursor) }, signal });
-      if (!response.ok || !response.body) throw new Error(`任务事件订阅失败（${response.status}）`);
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      try {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
-          let boundary = buffer.indexOf('\n\n');
-          while (boundary >= 0) {
-            const block = buffer.slice(0, boundary);
-            buffer = buffer.slice(boundary + 2);
-            boundary = buffer.indexOf('\n\n');
-            const lines = block.split('\n');
-            const seq = Number(lines.find((line) => line.startsWith('id:'))?.slice(3));
-            if (!Number.isSafeInteger(seq) || seq <= cursor) continue;
-            const event =
-              lines
-                .find((line) => line.startsWith('event:'))
-                ?.slice(6)
-                .trim() ?? '';
-            const json = lines
-              .filter((line) => line.startsWith('data:'))
-              .map((line) => line.slice(5).trim())
-              .join('\n');
-            const data = JSON.parse(json) as Record<string, unknown>;
-            dispatch(event, data, h);
-            cursor = seq;
-            errors = 0;
-            if (event === 'done') doneSeen = true;
-            if (h.onRun && ['state', 'usage', 'usage_status', 'message_queued', 'message_delivered'].includes(event))
-              h.onRun(await runsApi.get(id));
-          }
-        }
-      } finally {
-        await reader.cancel().catch(() => undefined);
-        reader.releaseLock();
-      }
-      const run = await runsApi.get(id);
-      h.onRun?.(run);
-      if (!activeRun(run)) {
-        if (!doneSeen && run.status === 'completed')
-          h.onDone?.({ content: run.answer ?? '', usage: { input: run.tokensIn, output: run.tokensOut }, cost: run.cost });
-        else if (run.status !== 'completed')
-          h.onError?.(
-            run.error ?? runLabels[run.status],
-            run.status === 'cancelled'
-              ? 'aborted'
-              : run.problem?.code === 'DEADLINE_EXCEEDED'
-                ? 'deadline'
-                : run.problem?.code === 'REQUEST_TIMEOUT' || run.problem?.code === 'STREAM_INTERRUPTED'
-                  ? 'transient'
-                  : 'upstream',
-          );
-        h.onEnd?.();
-        return;
-      }
-    } catch (error) {
-      if (signal?.aborted) return;
-      if (++errors >= 8) {
-        h.onError?.(`订阅已断开，任务仍保存在任务列表：${error instanceof Error ? error.message : String(error)}`, 'network');
-        return;
-      }
-    }
-    h.onStatus?.('正在重新连接任务…');
-    await new Promise<void>((resolve) => {
-      const stop = () => {
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', stop);
-        resolve();
-      };
-      const timer = setTimeout(stop, Math.min(10000, 1000 * 2 ** Math.min(errors, 3)));
-      signal?.addEventListener('abort', stop, { once: true });
-      if (signal?.aborted) stop();
-    });
-  }
+export async function subscribeRun(
+  id: string,
+  h: Partial<ChatHandlers>,
+  signal?: AbortSignal,
+  after = 0,
+  projection?: RunProjectionOptions,
+): Promise<void> {
+  return subscribeRunWithProjection(id, h, { getRun: runsApi.get, activeRun, runLabels, dispatch }, signal, after, projection);
 }
 export async function streamChat(
   session: string,
@@ -346,6 +271,7 @@ export async function streamChat(
   },
   h: ChatHandlers,
   signal?: AbortSignal,
+  projection?: RunProjectionOptions,
 ) {
   try {
     const requestedMode =
@@ -374,7 +300,7 @@ export async function streamChat(
           )
         ).run;
     h.onRun?.(record);
-    await subscribeRun(record.id, h, signal, record.eventCursor ?? 0);
+    await subscribeRun(record.id, h, signal, record.eventCursor ?? 0, projection);
   } catch (error) {
     if (!signal?.aborted) h.onError?.(error instanceof Error ? error.message : String(error));
   }

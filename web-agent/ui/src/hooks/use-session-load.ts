@@ -5,6 +5,7 @@ import { runsApi } from '../run-api';
 import type { RunInfo } from '../run-api';
 import { activeRun, subscribeRun } from '../run-api';
 import { replayMessages } from '../replay';
+import { runProjection } from '../run-projection';
 import { toast } from 'sonner';
 import type { ChatMessage, PlanState } from '../types';
 import type { useMessagePage } from './use-message-page';
@@ -33,6 +34,7 @@ export function useSessionLoad(deps: SessionLoadDeps) {
     setStreaming(false);
     paging.reset();
     const ac = new AbortController();
+    const surface = runProjection.openSession(activeId);
     setStreaming(true);
     void Promise.all([runsApi.list(activeId), paging.loadInitial(activeId, focusMessageId), planApi.get(activeId).catch(() => null)])
       .then(async ([rows, page, plan]) => {
@@ -62,7 +64,7 @@ export function useSessionLoad(deps: SessionLoadDeps) {
             view: existing?.view,
           };
           setMessages(existing ? history.map((message) => (message.id === assistantId ? bubble : message)) : [...history, bubble]);
-          await subscribeRun(run.id, handlerRef.current(assistantId), ac.signal);
+          await subscribeRun(run.id, handlerRef.current(assistantId), ac.signal, 0, { store: runProjection, surface });
         } else {
           setMessages(history);
           setStreaming(false);
@@ -77,6 +79,7 @@ export function useSessionLoad(deps: SessionLoadDeps) {
     return () => {
       ac.abort();
       abortRef.current?.abort();
+      runProjection.fence(surface);
     };
   }, [activeId, focusMessageId]);
 }

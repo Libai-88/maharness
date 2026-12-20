@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { activeRun, runsApi, streamChat, subscribeRun } from '../run-api';
 import type { RunInfo } from '../run-api';
+import { runProjection } from '../run-projection';
 import { toast } from 'sonner';
 import type { ChatHandlers } from '../api';
 import type { StreamHandlerContext } from '../chat/stream-handlers';
@@ -47,7 +48,8 @@ async function resumeTask(deps: Deps) {
   setStreaming(true);
   const ac = new AbortController();
   abortRef.current = ac;
-  void subscribeRun(run.id, makeStreamHandlers(assistantMsg.id), ac.signal, run.eventCursor ?? 0);
+  const surface = runProjection.openSession(run.sessionId);
+  void subscribeRun(run.id, makeStreamHandlers(assistantMsg.id), ac.signal, run.eventCursor ?? 0, { store: runProjection, surface });
 }
 
 function stop(deps: Deps) {
@@ -88,11 +90,13 @@ async function newTask(deps: Deps, message: string) {
   ]);
   const ac = new AbortController();
   abortRef.current = ac;
+  const surface = runProjection.openSession(run.sessionId);
   await streamChat(
     run.sessionId,
     { message, model: sel?.model, provider: sel?.provider, reworkOfRunId: activeRun(run) ? undefined : run.id },
     makeStreamHandlers(assistantMsg.id),
     ac.signal,
+    { store: runProjection, surface },
   );
 }
 

@@ -59,6 +59,7 @@ export function streamRunEvents(req: Request, res: Response, run: RunRecord, dep
     'Cache-Control': 'no-cache',
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no',
+    'X-Maharness-Stream-Id': run.id,
   });
   res.write('retry: 2000\n\n');
   let disposed = false;

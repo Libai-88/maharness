@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import type { MaterialRef } from '../material-api';
 import { streamChat } from '../run-api';
+import { runProjection } from '../run-projection';
 import type { ChatHandlers } from '../api';
 import { createStreamHandlers } from '../chat/stream-handlers';
 import type { PendingStream, StreamHandlerContext } from '../chat/stream-handlers';
@@ -97,6 +98,14 @@ export function useStreamHandlers(deps: ChatSendDeps) {
   );
 }
 
+async function refreshAfterSend(deps: ChatSendDeps) {
+  try {
+    await deps.refreshSessionPage();
+  } catch {
+    /* 会话列表刷新失败不影响本次回复 */
+  }
+}
+
 async function dispatchSend(
   deps: ChatSendDeps,
   handlers: (id: string) => ChatHandlers,
@@ -135,6 +144,7 @@ async function dispatchSend(
   deps.setStreaming(true);
   const ac = new AbortController();
   deps.abortRef.current = ac;
+  const surface = runProjection.openSession(sid);
   await streamChat(
     sid,
     {
@@ -149,12 +159,9 @@ async function dispatchSend(
     },
     handlers(assistantMsg.id),
     ac.signal,
+    { store: runProjection, surface },
   );
-  try {
-    await deps.refreshSessionPage();
-  } catch {
-    /* 会话列表刷新失败不影响本次回复 */
-  }
+  await refreshAfterSend(deps);
 }
 
 export function useChatSend(deps: ChatSendDeps) {

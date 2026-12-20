@@ -310,6 +310,17 @@ OpenBitFun `session-projection.md` 解决的正是“多写入者（实时流、
 
 落地建议：先给现有 UI run 事件 store 补 `streamId/cursor` 与 per-session read fence，并写断线重连/乱序/恢复竞争测试；这比先做多端同步或重写 UI 便宜得多。
 
+### 7.1 实施记录（2026-12-20）
+
+- 投影仓库：新增 `ui/src/run-projection.ts`：
+  - `ProjectionSurface` 提供 per-session `epoch` 读栅栏；`openSession()` 只递增目标会话 epoch，`fence(surface)` 仅在该 surface 仍为当前代时失效，避免旧清理误伤新视图。
+  - `RunProjectionStore` 为每个 Run 维护单写者租约 `RuntimeStreamLease`：写入携带 `(streamId, cursor)`，重复/乱序 cursor 返回 `stale_cursor` 并丢弃；新租约立即让旧租约返回 `stale_stream`；切换 streamId 也不倒退已应用游标。
+  - 持久化交接 `handoff()` 只允许一次，租约未关闭时返回 `runtime_active`；交接后运行时写入返回 `handoff`，`applyPersisted()` 按 turn 单调写入（不高于已应用值丢弃）。导出默认单例 `runProjection`。
+- 订阅接线：新增 `ui/src/run-subscription.ts`，`run-api.ts` 的 `subscribeRun` 变为薄封装并保留原签名，`streamChat` 新增可选第 5 参数透传 `{ store, surface }`。订阅每次连接读取 SSE 响应头 `X-Maharness-Stream-Id`（缺失回退 `run:${id}`），断线重连复用租约与 `Last-Event-ID` 已应用游标；流结束由宿主 `getRun` 读取权威终态，`completed/failed/cancelled` 在交接栅栏内只触发一次 `onDone/onError`，`interrupted` 保留可恢复语义不交接。切换/恢复会话后旧 surface 的迟到事件返回 `fenced` 并终止消费。
+- 服务端与 UI 接入：`server/routes/run-events.ts` 的 SSE 响应头补 `X-Maharness-Stream-Id: run.id`；`use-session-load` 装载时开启会话 surface 并在清理时按代 fence，`use-run-control` 的恢复/换题重开与 `use-chat-send` 发送路径均改用共享 `runProjection` 并传入 surface。
+- 验证：`ui/src/tests/run-projection.spec.ts` 9 项（会话栅栏隔离、乱序/重复丢弃、重连游标、单写者、交接一次与持久 turn 单调、终态丢失宿主兜底、done 不重复、过期 surface 不请求、切换后迟到事件拦截）；连同 `run-api.spec.ts` 9 项、`stream-handlers.spec.ts` 5 项共 23/23；服务端 `events-tenant.spec.ts` + `api-contract.spec.ts` 7/7；`npm run check:quality` 全绿（日志 `D:\Temp\maharness-quality-e2.txt`）。
+- 诚实边界：宿主当前未返回独立 turn 序号，交接位置暂用已落盘 `run.eventCursor` 作为单调序号占位，接口字段仍表示为 turn，后续若后端暴露 turn 可直接替换；SSE 的 `streamId` 目前只在响应头，未写入每个事件的 JSON 载荷，SDK/CLI 也尚未暴露该字段；未实现多端同步或历史分页重构，只加固当前标签页内的运行时/持久历史单写者边界。
+
 ---
 
 ## 8. 路线图与优先级
