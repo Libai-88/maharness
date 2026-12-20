@@ -4,7 +4,7 @@ import express from 'express';
 import type { Kernel } from '../../kernel';
 import type { Store } from '../db';
 import type { RouteDeps } from '../routes/shared';
-import { registerApprovalRoutes } from '../routes/approvals';
+import { ApprovalTokenRegistry, registerApprovalRoutes } from '../routes/approvals';
 
 const approval = (id: string, sessionId?: string) => ({
   id,
@@ -13,6 +13,13 @@ const approval = (id: string, sessionId?: string) => ({
   ...(sessionId ? { sessionId } : {}),
   createdAt: 1,
   expiresAt: Date.now() + 60_000,
+});
+
+test('过期审批先比对凭据：错值仍判 invalid，不向持错值者泄露挂起状态', () => {
+  const registry = new ApprovalTokenRegistry();
+  const expired = registry.issue('a-expired', 's1', Date.now() - 1);
+  assert.equal(registry.verify('a-expired', '0'.repeat(32)), 'invalid');
+  assert.equal(registry.verify('a-expired', expired), 'expired');
 });
 
 test('GET /api/approvals 单次取审批并按唯一会话校验租户，不再全量列举会话', async () => {

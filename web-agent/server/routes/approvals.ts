@@ -73,10 +73,10 @@ export class ApprovalTokenRegistry {
     const rec = this.map.get(approvalId);
     if (!rec) return 'invalid'; // 没列举过就直接 POST：无凭据可依
     if (rec.used) return 'invalid'; // 重放
-    if (rec.expiresAt <= Date.now()) return 'expired';
     const a = Buffer.from(provided, 'utf8');
     const b = Buffer.from(rec.token, 'utf8');
     if (a.length !== b.length || !timingSafeEqual(a, b)) return 'invalid';
+    if (rec.expiresAt <= Date.now()) return 'expired';
     rec.used = true;
     return 'ok';
   }
