@@ -116,16 +116,28 @@ export function registerApprovalRoutes(app: Express, deps: RouteDeps): void {
     if (!chat) return res.json({ pending: [] });
     const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
     const runId = typeof req.query.runId === 'string' ? req.query.runId.trim() : undefined;
-    const tenantSessions = new Set(deps.store.listSessions(tenantIdOf(req)).map((session) => session.id));
-    const pending = chat
-      .listApprovals(sessionId)
-      .filter((approval) => (!approval.sessionId || tenantSessions.has(approval.sessionId)) && (!runId || approval.runId === runId))
+    const tenantId = tenantIdOf(req);
+    const all = chat.listApprovals();
+    approvalTokens.prune(new Set(all.map((approval) => approval.id)));
+    const tenantChecks = new Map<string, boolean>();
+    const belongsToTenant = (approvalSessionId?: string): boolean => {
+      if (!approvalSessionId) return true;
+      const cached = tenantChecks.get(approvalSessionId);
+      if (cached !== undefined) return cached;
+      const allowed = Boolean(deps.store.getSession(approvalSessionId, tenantId));
+      tenantChecks.set(approvalSessionId, allowed);
+      return allowed;
+    };
+    const pending = all
+      .filter(
+        (approval) =>
+          (!sessionId || approval.sessionId === sessionId) && belongsToTenant(approval.sessionId) && (!runId || approval.runId === runId),
+      )
       .map((a) => ({
         ...a,
         // A6-1：本次挂起的回答凭据（一次性）。前端接线 = 存下它并在 POST 里回带。
         approvalToken: approvalTokens.issue(a.id, a.sessionId, a.expiresAt),
       }));
-    approvalTokens.prune(new Set(chat.listApprovals().map((a) => a.id)));
     res.json({ pending });
   });
 
@@ -140,11 +152,11 @@ export function registerApprovalRoutes(app: Express, deps: RouteDeps): void {
   app.post('/api/approvals/:id', (req, res) => {
     const approved = req.body?.approved === true;
     const id = req.params.id;
-    const tenantSessions = new Set(deps.store.listSessions(tenantIdOf(req)).map((session) => session.id));
+    const tenantId = tenantIdOf(req);
     const target = getChatRuntime(kernel)
       ?.listApprovals()
       .find((approval) => approval.id === id);
-    if (target?.sessionId && !tenantSessions.has(target.sessionId)) {
+    if (target?.sessionId && !deps.store.getSession(target.sessionId, tenantId)) {
       return res.status(404).json({ error: '这个请求已经过期了' });
     }
     const provided = providedApprovalToken(req);
@@ -195,7 +207,7 @@ export function registerApprovalRoutes(app: Express, deps: RouteDeps): void {
         },
         deps.store,
       );
-    // expired：交给挂起判定；已过期的审批会按既有语义被拒绝并清理。
+    // 过期凭据已在上面按 invalid 拒绝；这里只处理未设 token 门时的本地兼容告警。
     if (!approvalTokenRequired() && !warnedLooseMode) {
       warnedLooseMode = true;
       console.warn('[approvals] MAHARNESS_APPROVAL_TOKEN=0：本地兼容模式未强制一次性审批凭据；' + '远程或受信部署仍会强制。');
