@@ -23,6 +23,7 @@
 import type { Express, Request } from 'express';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { getChatRuntime, getRunner, tenantIdOf, type RouteDeps } from './shared';
+import { pendingApprovalsForTenant } from './approval-tenant';
 import { auditAuthorizationDenial, auditAuthorizationGrant, decideCredentialAuthorization } from '../security-policy';
 
 /** 一次性审批凭据的请求头名（也可以放 body 的 approvalToken 字段） */
@@ -119,25 +120,13 @@ export function registerApprovalRoutes(app: Express, deps: RouteDeps): void {
     const tenantId = tenantIdOf(req);
     const all = chat.listApprovals();
     approvalTokens.prune(new Set(all.map((approval) => approval.id)));
-    const tenantChecks = new Map<string, boolean>();
-    const belongsToTenant = (approvalSessionId?: string): boolean => {
-      if (!approvalSessionId) return true;
-      const cached = tenantChecks.get(approvalSessionId);
-      if (cached !== undefined) return cached;
-      const allowed = Boolean(deps.store.getSession(approvalSessionId, tenantId));
-      tenantChecks.set(approvalSessionId, allowed);
-      return allowed;
-    };
-    const pending = all
-      .filter(
-        (approval) =>
-          (!sessionId || approval.sessionId === sessionId) && belongsToTenant(approval.sessionId) && (!runId || approval.runId === runId),
-      )
-      .map((a) => ({
-        ...a,
-        // A6-1：本次挂起的回答凭据（一次性）。前端接线 = 存下它并在 POST 里回带。
-        approvalToken: approvalTokens.issue(a.id, a.sessionId, a.expiresAt),
-      }));
+    const pending = pendingApprovalsForTenant(all, {
+      sessionId,
+      runId,
+      tenantId,
+      lookup: (id, tenant) => deps.store.getSession(id, tenant),
+      issueToken: (a) => approvalTokens.issue(a.id, a.sessionId, a.expiresAt),
+    });
     res.json({ pending });
   });
 
