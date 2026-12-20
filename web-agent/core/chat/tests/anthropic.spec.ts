@@ -372,6 +372,28 @@ describe('Anthropic 原生端点端到端', () => {
     await assert.rejects(() => collect(p, [user('hi')], 'gpt-4o'), /未收到 \[DONE\]/);
   });
 
+  it('OpenAI 流最后一行没有尾随换行时仍解析末尾 delta 与 [DONE]', async () => {
+    const base = await startMock();
+    httpStatus = 200;
+    sseFrames = ['data: {"choices":[{"delta":{"content":"尾行"}}]}\n', 'data: [DONE]'];
+    const p = createProvider({ id: 'oai-tail', baseUrl: base, apiKey: 'sk-x', model: 'gpt-4o', protocol: 'openai' });
+    const chunks = await collect(p, [user('hi')], 'gpt-4o');
+    assert.equal(chunks.find((c) => c.type === 'delta')?.type, 'delta');
+    assert.equal(chunks.at(-1)?.type, 'done');
+  });
+
+  it('Anthropic 流最后一行 message_stop 没有尾随换行时仍判定正常结束', async () => {
+    const base = await startMock();
+    httpStatus = 200;
+    sseFrames = [
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"收尾"}}\n',
+      'data: {"type":"message_stop"}',
+    ];
+    const p = createProvider({ id: 'anth-tail', baseUrl: base, apiKey: 'k', model: 'claude-sonnet-4-5', protocol: 'anthropic' });
+    const chunks = await collect(p, [sys, user('在吗')], 'claude-sonnet-4-5');
+    assert.equal(chunks.at(-1)?.type, 'done');
+  });
+
   it('OpenAI 流取消后关闭底层 SSE 连接', async () => {
     let closed = false;
     const server = createServer((_req, res) => {

@@ -286,6 +286,47 @@ async function* chatStream(ctx: ChatRunContext, messages: LLMMessage[], opts: Ch
       }
       toolAcc.clear();
     };
+    const processLine = function* (line: string): Generator<LLMChunk> {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) return;
+      const payload = trimmed.slice(5).trim();
+      if (payload === '[DONE]') {
+        finished = true;
+        return;
+      }
+      try {
+        const json = JSON.parse(payload);
+        if (typeof json.model === 'string') yield { type: 'model', model: json.model };
+        const delta = json.choices?.[0]?.delta;
+        if (typeof json.choices?.[0]?.finish_reason === 'string') rawReason = json.choices[0].finish_reason;
+        outText += (delta?.content ?? '') + (delta?.reasoning_content ?? delta?.reasoning ?? '');
+        if (delta?.content) yield { type: 'delta', text: delta.content };
+        // 推理模型思考过程：DeepSeek 系 reasoning_content / OpenAI o1 系 reasoning
+        const reasoning = delta?.reasoning_content ?? delta?.reasoning;
+        if (reasoning) yield { type: 'reasoning', text: reasoning };
+        if (delta?.tool_calls) {
+          for (const tc of delta.tool_calls) {
+            const idx = tc.index ?? 0;
+            const acc = toolAcc.get(idx) ?? { id: '', name: '', args: '' };
+            if (tc.id) acc.id = tc.id;
+            if (tc.function?.name) acc.name += tc.function.name;
+            if (tc.function?.arguments) acc.args += tc.function.arguments;
+            outText += tc.function?.arguments ?? '';
+            toolAcc.set(idx, acc);
+          }
+        }
+        if (json.usage) {
+          usageSeen = true;
+          const u = normalizeUsageDetailed(json.usage as Record<string, unknown>, {
+            ...(modelCap.cacheUsageDialect ? { dialect: modelCap.cacheUsageDialect } : {}),
+            ...(modelCap.cacheUsagePaths?.length ? { customPaths: modelCap.cacheUsagePaths } : {}),
+          });
+          yield { type: 'usage', ...usageChunkFields(u) };
+        }
+      } catch {
+        /* 非 JSON 行（keep-alive 等）跳过 */
+      }
+    };
 
     try {
       while (!finished) {
@@ -295,47 +336,16 @@ async function* chatStream(ctx: ChatRunContext, messages: LLMMessage[], opts: Ch
         const lines = buf.split('\n');
         buf = lines.pop() ?? '';
         for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed.startsWith('data:')) continue;
-          const payload = trimmed.slice(5).trim();
-          if (payload === '[DONE]') {
-            finished = true;
-            break;
-          }
-          try {
-            const json = JSON.parse(payload);
-            if (typeof json.model === 'string') yield { type: 'model', model: json.model };
-            const delta = json.choices?.[0]?.delta;
-            if (typeof json.choices?.[0]?.finish_reason === 'string') rawReason = json.choices[0].finish_reason;
-            outText += (delta?.content ?? '') + (delta?.reasoning_content ?? delta?.reasoning ?? '');
-            if (delta?.content) yield { type: 'delta', text: delta.content };
-            // 推理模型思考过程：DeepSeek 系 reasoning_content / OpenAI o1 系 reasoning
-            const reasoning = delta?.reasoning_content ?? delta?.reasoning;
-            if (reasoning) yield { type: 'reasoning', text: reasoning };
-            if (delta?.tool_calls) {
-              for (const tc of delta.tool_calls) {
-                const idx = tc.index ?? 0;
-                const acc = toolAcc.get(idx) ?? { id: '', name: '', args: '' };
-                if (tc.id) acc.id = tc.id;
-                if (tc.function?.name) acc.name += tc.function.name;
-                if (tc.function?.arguments) acc.args += tc.function.arguments;
-                outText += tc.function?.arguments ?? '';
-                toolAcc.set(idx, acc);
-              }
-            }
-            if (json.usage) {
-              usageSeen = true;
-              const u = normalizeUsageDetailed(json.usage as Record<string, unknown>, {
-                ...(modelCap.cacheUsageDialect ? { dialect: modelCap.cacheUsageDialect } : {}),
-                ...(modelCap.cacheUsagePaths?.length ? { customPaths: modelCap.cacheUsagePaths } : {}),
-              });
-              yield { type: 'usage', ...usageChunkFields(u) };
-            }
-          } catch {
-            /* 非 JSON 行（keep-alive 等）跳过 */
-          }
+          for (const chunk of processLine(line)) yield chunk;
+          if (finished) break;
         }
       }
+      // 流结束时 flush 多字节尾字节，并处理没有尾随换行的最后一行（常见于直接关闭的 [DONE]/finish_reason）。
+      buf += decoder.decode();
+      if (!finished && buf.trim()) {
+        for (const chunk of processLine(buf)) yield chunk;
+      }
+      buf = '';
     } finally {
       await reader.cancel().catch(() => {
         /* fetch abort/流已结束时忽略 */
@@ -414,6 +424,24 @@ async function* anthropicStream(
   const st = createAnthropicState();
   let buf = '';
   let outText = '';
+  const processLine = function* (line: string): Generator<LLMChunk> {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('data:')) return;
+    const payload = trimmed.slice(5).trim();
+    if (!payload || payload === '[DONE]') return;
+    let json: Record<string, unknown>;
+    try {
+      json = JSON.parse(payload) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    if (json.type === 'message_start' && typeof (json.message as { model?: unknown })?.model === 'string')
+      yield { type: 'model', model: (json.message as { model: string }).model };
+    const delta = json.delta as { text?: string; thinking?: string; partial_json?: string } | undefined;
+    outText += delta?.text ?? delta?.thinking ?? delta?.partial_json ?? '';
+    for (const chunk of reduceAnthropicEvent(json, st)) yield chunk;
+    if (st.errored) throw new Error(`Anthropic 流错误 [${providerId}]: ${st.errored}`);
+  };
   try {
     while (!st.finished) {
       const { done, value } = await reader.read();
@@ -422,25 +450,16 @@ async function* anthropicStream(
       const lines = buf.split('\n');
       buf = lines.pop() ?? '';
       for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith('data:')) continue;
-        const payload = trimmed.slice(5).trim();
-        if (!payload || payload === '[DONE]') continue;
-        let json: Record<string, unknown>;
-        try {
-          json = JSON.parse(payload) as Record<string, unknown>;
-        } catch {
-          continue;
-        }
-        if (json.type === 'message_start' && typeof (json.message as { model?: unknown })?.model === 'string')
-          yield { type: 'model', model: (json.message as { model: string }).model };
-        const delta = json.delta as { text?: string; thinking?: string; partial_json?: string } | undefined;
-        outText += delta?.text ?? delta?.thinking ?? delta?.partial_json ?? '';
-        for (const chunk of reduceAnthropicEvent(json, st)) yield chunk;
-        if (st.errored) throw new Error(`Anthropic 流错误 [${providerId}]: ${st.errored}`);
+        for (const chunk of processLine(line)) yield chunk;
         if (st.finished) break;
       }
     }
+    // 流结束时 flush 多字节尾字节，并处理没有尾随换行的最后一行（如 message_stop）。
+    buf += decoder.decode();
+    if (!st.finished && buf.trim()) {
+      for (const chunk of processLine(buf)) yield chunk;
+    }
+    buf = '';
   } finally {
     await reader.cancel().catch(() => {
       /* fetch abort/流已结束时忽略 */
