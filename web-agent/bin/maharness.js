@@ -21,6 +21,16 @@ const url = `http://localhost:${port}`;
 const pidFile = join(homedir(), '.maharness.pid');
 const localVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf-8')).version;
 
+// headless 子命令：exec / run → 交给 TypeScript CLI（与启动器共用 tsx 运行时）
+if (['exec', 'run'].includes(process.argv[2])) {
+  const child = spawn(process.execPath, [join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs'), join(root, 'scripts', 'headless-cli.ts'), ...process.argv.slice(2)], {
+    cwd: root,
+    stdio: 'inherit',
+  });
+  child.on('exit', (code) => process.exit(code ?? 1));
+  await new Promise(() => {});
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** 健康探测：返回 /api/health 的 JSON（服务不可达/异常 → null） */

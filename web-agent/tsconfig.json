@@ -14,6 +14,6 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["kernel", "core", "server", "scripts", "plugins"],
+  "include": ["kernel", "core", "server", "scripts", "plugins", "sdk"],
   "exclude": ["node_modules", "**/*@*"]
 }

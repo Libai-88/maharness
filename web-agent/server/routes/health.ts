@@ -6,6 +6,7 @@ import type { ClientTracker } from '../client-tracker';
 import pkg from '../../package.json';
 import { getChatRuntime } from './shared';
 import { activeWarmupCount } from './warmup';
+import { capabilitiesSnapshot } from '../capabilities';
 
 export interface ReadinessChecks {
   kernel: boolean;
@@ -114,6 +115,10 @@ export function registerHealthRoutes(
   const { kernel, store, dataDir, tracker } = ctx;
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, version: pkg.version, pid: process.pid });
+  });
+
+  app.get('/api/v2/capabilities', (_req, res) => {
+    res.json(capabilitiesSnapshot());
   });
 
   app.get('/api/ready', (_req, res) => {

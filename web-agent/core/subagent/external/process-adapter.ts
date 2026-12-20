@@ -62,6 +62,47 @@ function parseLastJsonLine(stdout: string): Record<string, unknown> | undefined 
   return undefined;
 }
 
+function failedResult(
+  failure: 'timeout' | 'cancelled' | 'spawn_error' | 'nonzero_exit' | 'invalid_output',
+  error: string,
+  durationMs: number,
+  extra: { exitCode?: number | null; cancelled?: boolean } = {},
+): ExternalAgentResult {
+  return {
+    ok: false,
+    failure,
+    error,
+    costStatus: 'unknown',
+    durationMs,
+    cancelled: extra.cancelled ?? false,
+    ...(extra.exitCode !== undefined ? { exitCode: extra.exitCode } : {}),
+  };
+}
+
+function closeResult(code: number | null, stdout: string, stderr: string, started: number): ExternalAgentResult {
+  const durationMs = Date.now() - started;
+  const parsed = parseLastJsonLine(stdout);
+  if (code !== 0) {
+    return failedResult('nonzero_exit', `外部代理退出码 ${code}${stderr ? `: ${stderr.slice(0, 200)}` : ''}`, durationMs, {
+      exitCode: code,
+    });
+  }
+  if (!parsed || typeof parsed.answer !== 'string') {
+    return failedResult('invalid_output', '外部代理未返回合法 JSON 结果', durationMs, { exitCode: code });
+  }
+  const { usage, costStatus } = parseUsage(parsed.usage);
+  return {
+    ok: true,
+    answer: parsed.answer,
+    exitCode: code,
+    ...(typeof parsed.sessionId === 'string' ? { externalSessionId: parsed.sessionId } : {}),
+    ...(usage ? { usage } : {}),
+    costStatus,
+    durationMs,
+    cancelled: false,
+  };
+}
+
 export class JsonlExternalAgentAdapter implements ExternalAgentAdapter {
   readonly protocol = 'jsonl' as const;
   readonly id: string;
@@ -76,11 +117,10 @@ export class JsonlExternalAgentAdapter implements ExternalAgentAdapter {
 
   run(request: ExternalAgentRunRequest): Promise<ExternalAgentResult> {
     const started = Date.now();
+    if (!request.objective.trim()) {
+      return Promise.resolve(failedResult('invalid_output', '目标不能为空', 0));
+    }
     return new Promise((resolve) => {
-      if (!request.objective.trim()) {
-        resolve({ ok: false, failure: 'invalid_output', error: '目标不能为空', costStatus: 'unknown', durationMs: 0, cancelled: false });
-        return;
-      }
       const child = spawn(this.config.command, this.config.args ?? [], {
         cwd: request.workspace,
         env: sanitizedEnv(),
@@ -91,94 +131,34 @@ export class JsonlExternalAgentAdapter implements ExternalAgentAdapter {
       let stdout = '';
       let stderr = '';
       let settled = false;
-      const timeout = setTimeout(
-        () => {
-          terminate(child);
-          finish({
-            ok: false,
-            failure: 'timeout',
-            error: '外部代理执行超时',
-            costStatus: 'unknown',
-            durationMs: Date.now() - started,
-            cancelled: false,
-          });
-        },
-        Math.min(request.timeoutMs ?? this.timeoutMs, this.timeoutMs),
-      );
-      const onAbort = () => {
-        terminate(child);
-        finish({
-          ok: false,
-          failure: 'cancelled',
-          error: '外部代理已取消',
-          costStatus: 'unknown',
-          durationMs: Date.now() - started,
-          cancelled: true,
-        });
-      };
+      let timeout: ReturnType<typeof setTimeout> | undefined;
       const finish = (result: ExternalAgentResult) => {
         if (settled) return;
         settled = true;
-        clearTimeout(timeout);
+        if (timeout) clearTimeout(timeout);
         request.signal?.removeEventListener('abort', onAbort);
         resolve(result);
       };
+      const onAbort = () => {
+        terminate(child);
+        finish(failedResult('cancelled', '外部代理已取消', Date.now() - started, { cancelled: true }));
+      };
+      timeout = setTimeout(
+        () => {
+          terminate(child);
+          finish(failedResult('timeout', '外部代理执行超时', Date.now() - started));
+        },
+        Math.min(request.timeoutMs ?? this.timeoutMs, this.timeoutMs),
+      );
       request.signal?.addEventListener('abort', onAbort, { once: true });
-      child.on('error', (error) => {
-        finish({
-          ok: false,
-          failure: 'spawn_error',
-          error: error.message,
-          costStatus: 'unknown',
-          durationMs: Date.now() - started,
-          cancelled: false,
-        });
-      });
+      child.on('error', (error) => finish(failedResult('spawn_error', error.message, Date.now() - started)));
       child.stdout?.on('data', (chunk: Buffer) => {
         stdout = boundedAppend(stdout, chunk);
       });
       child.stderr?.on('data', (chunk: Buffer) => {
         stderr = boundedAppend(stderr, chunk);
       });
-      child.on('close', (code) => {
-        const parsed = parseLastJsonLine(stdout);
-        const durationMs = Date.now() - started;
-        if (code !== 0) {
-          finish({
-            ok: false,
-            failure: 'nonzero_exit',
-            error: `外部代理退出码 ${code}${stderr ? `: ${stderr.slice(0, 200)}` : ''}`,
-            exitCode: code,
-            costStatus: 'unknown',
-            durationMs,
-            cancelled: false,
-          });
-          return;
-        }
-        if (!parsed || typeof parsed.answer !== 'string') {
-          finish({
-            ok: false,
-            failure: 'invalid_output',
-            error: '外部代理未返回合法 JSON 结果',
-            exitCode: code,
-            costStatus: 'unknown',
-            durationMs,
-            cancelled: false,
-          });
-          return;
-        }
-        const { usage, costStatus } = parseUsage(parsed.usage);
-        finish({
-          ok: true,
-          answer: parsed.answer,
-          exitCode: code,
-          ...(typeof parsed.sessionId === 'string' ? { externalSessionId: parsed.sessionId } : {}),
-          ...(usage ? { usage } : {}),
-          costStatus,
-          durationMs,
-          cancelled: false,
-        });
-      });
+      child.on('close', (code) => finish(closeResult(code, stdout, stderr, started)));
       child.stdin?.end(`${JSON.stringify({ objective: request.objective, mode: request.mode, workspace: request.workspace })}\n`);
     });
   }

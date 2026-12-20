@@ -285,6 +285,18 @@ maharness 不需要新 Runtime；以现有 `RunService` + `contracts/api.ts` + H
 - CLI 非交互模式永远不会自动批准写操作；SSE 重连不重复展示已完成工具结果；协议升级遇未知字段按前向兼容处理。
 - 回滚：CLI/SDK 是纯附加入口，删除不影响现有 Web 服务。
 
+### 6.4 实施记录（2026-12-20）
+
+- 能力握手：新增 `server/capabilities.ts`（`AGENT_PROTOCOL_VERSION = '2026-12-20.1'`）并在 `server/routes/health.ts` 注册 `GET /api/v2/capabilities`；显式声明 9 个 supported 高层用例、`streamCursor: 'Last-Event-ID'`、宿主能力，以及 `python-sdk` / `multi-device-relay` / `mcp-loopback-bridge` 三项 unsupported。
+- TS SDK：新增 `sdk/`（`client.ts`、`sse.ts`、`headless.ts`、`index.ts`），零 UI/服务端依赖：
+  - `MaharnessClient` 封装 capabilities / createSession / startRun（自动 `Idempotency-Key`）/ getRun / cancelRun / resumeRun / respondApproval / events(afterCursor)，错误统一抛带状态码与 `code` 的 `MaharnessApiError`。
+  - `readSse` 支持分块、CRLF、注释、多行 data；`events` 显式发送 `Last-Event-ID`，只产出带合法整数 seq 的事件。
+  - `runHeadless` 结构上不依赖 `respondApproval`：遇到 active `approval_required` 立即中断消费并返回 `waiting_approval`（不批准、不取消、不重放）；流结束后用 `getRun` 兜底权威终态；支持 `sessionId` 复用与 `maxEvents` 上限。
+- Headless CLI：新增 `scripts/headless-cli.ts`，并在 `bin/maharness.js` 增加 `exec` / `run` 子命令转发。参数：`--message/-m`、`--model`、`--provider`、`--session`、`--workspace-id`、`--agent-mode`、`--url`、`--json`、`--no-spawn`。连接不上且允许启动时通过现有 launcher 以 `MAHARNESS_NO_OPEN=1` 启动本地服务并轮询能力握手，随后复用不关闭；`--json` 输出逐行事件与终态 Result；退出码：completed=0、waiting_approval=2、其他=1。
+- 工程修正：`biome.jsonc` / `tsconfig.json` 纳入 `sdk`；`core/subagent/external/process-adapter.ts` 拆分结果构造函数以满足复杂度门禁（C1 行为不变）。
+- 验证：`sdk/tests/sdk.spec.ts` + `server/tests/capabilities.spec.ts` 7/7；连带外部代理回归 11/11；`npm run check:quality` 全绿（日志 `D:\Temp\maharness-quality-d3.txt`）。
+- 诚实边界：SDK 尚未提供审批/用户输入的 typed callback 与 `answerUserInput` 高层方法；CLI 尚无 `--max-turns` / `--budget` / `--workspace` 别名与交互式终端审批；UI 与 SDK 共用同一协议 fixture 的对照测试未做；Python binding、公网认证网关、跨进程 Shared App Server 按非目标未做。
+
 ---
 
 ## 7. 工程原则 E：单写者 Turn 投影与位置游标（随 D/多端前置）
