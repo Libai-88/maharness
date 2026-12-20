@@ -248,6 +248,16 @@ describe('Cache 质量过滤', () => {
     const r = await cache.l1Get('什么是 TypeScript 的泛型', 'pk');
     assert.equal(r.hit, true, '正常答案应命中');
   });
+
+  it('embedding 写入失败时降级存文本条目，不抛未处理 rejection', async () => {
+    const cache = new Cache(async () => {
+      throw new Error('embedding 401');
+    });
+    await cache.l1Set('什么是 TypeScript 的泛型', '泛型是 TypeScript 中一种参数化类型的机制，允许创建可复用的组件', 'pk');
+    const r = await cache.l1Get('什么是 TypeScript 的泛型', 'pk');
+    assert.equal(r.hit, true, '降级后的文本条目仍应精确命中');
+    assert.equal(r.meta?.match, 'exact');
+  });
 });
 
 describe('Cache 持久化', () => {

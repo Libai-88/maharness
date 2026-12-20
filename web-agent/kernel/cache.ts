@@ -864,7 +864,17 @@ export class Cache {
       createdAt,
       expiresAt: createdAt + L1_TTL,
     };
-    if (this.embeddingFn) entry.vector = await this.embeddingFn(norm);
+    if (this.embeddingFn) {
+      try {
+        entry.vector = await this.embeddingFn(norm);
+      } catch (err) {
+        // 写入侧与读取侧同样降级：embedding 故障不能让 void l1Set 变成未处理 rejection，文本条目仍可精确/Dice 命中。
+        this.warnOnce(
+          'embedding-write-failed',
+          `[cache] L1 向量写入失败，降级为纯文本缓存：${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
     // LRU 修复：已有 key 必须先 delete 再 set，否则 Map 保留原位置（频繁写入的条目
     // 停在队首，被误认为最久未访问而淘汰——这是高频问答命中率下降的根因）
     if (this.l1.has(entryKey)) this.l1.delete(entryKey);
