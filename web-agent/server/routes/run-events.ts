@@ -34,17 +34,23 @@ function eventPayload(event: RunEvent, run: RunRecord, deps: RouteDeps) {
   };
 }
 
-/** 有界批量写出事件；返回最新游标，返回 undefined 表示客户端背压或连接已断。 */
-function drainEvents(run: RunRecord, deps: RouteDeps, res: Response, after: number): number | undefined {
+interface DrainResult {
+  cursor: number;
+  blocked: boolean;
+}
+
+/** 有界批量写出事件；res.write 返回 false 只表示进入背压，该帧已被 Node 接收，游标必须前进。 */
+function drainEvents(run: RunRecord, deps: RouteDeps, res: Response, after: number): DrainResult {
   let cursor = after;
   for (;;) {
     const batch = deps.store.runs.events(run.id, cursor, BATCH);
     for (const event of batch) {
-      cursor = event.seq;
       const data = eventPayload(event, run, deps);
-      if (!res.write(`id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify(data)}\n\n`)) return undefined;
+      const writable = res.write(`id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify(data)}\n\n`);
+      cursor = event.seq;
+      if (!writable) return { cursor, blocked: true };
     }
-    if (batch.length < BATCH) return cursor;
+    if (batch.length < BATCH) return { cursor, blocked: false };
   }
 }
 
@@ -66,9 +72,9 @@ export function streamRunEvents(req: Request, res: Response, run: RunRecord, dep
   const drain = () => {
     if (disposed || res.writableEnded || res.destroyed || res.writableNeedDrain) return;
     // Bounded batches and drain notifications keep slow readers from growing server memory.
-    const next = drainEvents(run, deps, res, after);
-    if (next === undefined) return;
-    after = next;
+    const result = drainEvents(run, deps, res, after);
+    after = result.cursor;
+    if (result.blocked) return;
     if (RUN_TERMINAL.has(service.get(run.id, run.tenantId).status)) res.end();
   };
   const unsubscribe = service.subscribe(run.id, drain);
