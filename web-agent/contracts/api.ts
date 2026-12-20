@@ -60,6 +60,100 @@ export interface TaskVerification {
   evidence: { source: string; detail: string; traceStepId?: string }[];
 }
 
+/** 证据包状态：缺证据不伪装 fresh，输入变化先 stale，必要验证失败 blocked。 */
+export type EvidenceStatus = 'fresh' | 'partial' | 'stale' | 'blocked' | 'superseded';
+export type EvidenceDisplayTier = 'none' | 'summary' | 'evidence_refs' | 'full_pack';
+export type EvidenceRefKind = 'material' | 'artifact' | 'tool' | 'verification' | 'trace' | 'diff' | 'review' | 'run';
+export type EvidenceRiskTag =
+  | 'framework_kernel'
+  | 'security_sensitive'
+  | 'external_side_effect'
+  | 'material_mutation'
+  | 'prompt_injection_sensitive'
+  | 'generated_large_diff'
+  | 'docs_only'
+  | 'ui_behavior'
+  | 'unknown';
+
+export interface EvidenceReference {
+  id: string;
+  kind: EvidenceRefKind;
+  label: string;
+  locator?: string;
+  version?: string;
+  hash?: string;
+  freshness: 'fresh' | 'stale' | 'unknown';
+}
+
+export interface EvidenceCheck {
+  name: string;
+  status: 'passed' | 'failed' | 'partial' | 'skipped' | 'missing';
+  required: boolean;
+  reason?: string;
+}
+
+export interface EvidenceSkippedCheck {
+  name: string;
+  reason: string;
+}
+
+export interface EvidenceOpenRisk {
+  code: string;
+  summary: string;
+  severity: 'low' | 'medium' | 'high' | 'unknown';
+  tag?: EvidenceRiskTag;
+}
+
+/** 风险接受只记录责任边界，不代表安全放行，也不能覆盖 blocked。 */
+export interface EvidenceRiskAcceptance {
+  id: string;
+  subjectKey: string;
+  scope: string;
+  remainingRisk: string;
+  acceptedBy: string;
+  acceptedAt: number;
+}
+
+/** 确定性风险画像建议：只做提示，不改变权限、审批或安全边界结论。 */
+export interface RiskPolicyHint {
+  version: string;
+  level: 'low' | 'medium' | 'high' | 'unknown';
+  tags: EvidenceRiskTag[];
+  reasons: string[];
+  evidenceRefs: string[];
+  confidence: number;
+  recommendedChecks: string[];
+  requiredChecks: string[];
+  reviewProfile: 'none' | 'targeted' | 'full';
+  evidenceDisplayHint: EvidenceDisplayTier;
+}
+
+export interface RunEvidencePack {
+  id: string;
+  version: number;
+  runId?: string;
+  changeId?: string;
+  generatedAt: number;
+  status: EvidenceStatus;
+  displayTier: EvidenceDisplayTier;
+  sourceVersion: string;
+  summary: {
+    done: string[];
+    notDone: string[];
+    verified: string[];
+    unverified: string[];
+  };
+  artifacts: EvidenceReference[];
+  checks: EvidenceCheck[];
+  skippedChecks: EvidenceSkippedCheck[];
+  openRisks: EvidenceOpenRisk[];
+  riskAcceptances: EvidenceRiskAcceptance[];
+  riskHint: RiskPolicyHint;
+  sourceEvents: string[];
+  evidenceRefs: EvidenceReference[];
+  supersededAt?: number;
+}
+
 /** 会话消息行（/api/sessions/:id/messages）。 */
 export interface Message {
   id: string;

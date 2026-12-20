@@ -1,9 +1,6 @@
 /**
  * server/db.ts —— SQLite 持久化（better-sqlite3，同步 API，零配置）
- * 表（与 CREATE TABLE 一致）：sessions / messages / providers / models / personas
- *   / workspaces / agent_checkpoints / plugin_state
- * 注：plugin_state 是预留位（建表但全仓无读写——插件状态现由内核注册表与 plugin.json 承载）；
- *     缓存**不落库**，落 data/cache.json（见 kernel/cache.ts 的 save/load）。
+ * 表（与 CREATE TABLE 一致）：sessions / messages / providers / models / personas / workspaces / agent_checkpoints / plugin_state；plugin_state 预留（插件状态由内核注册表与 plugin.json 承载），缓存落 data/cache.json。
  */
 import {
   type AuthorizationAuditRow,
@@ -25,6 +22,7 @@ import { MaterialRepository } from './materials';
 import { AutomationRepository } from './automations';
 import { ScheduleRepository } from './schedule-store';
 import { ExperienceRepository } from './experience-store';
+import { EvidenceRepository } from './evidence/repository';
 import { SqliteModelRepo } from './store/sqlite/models';
 import { SqliteProviderRepo } from './store/sqlite/providers';
 import { SqliteSessionRepo, type SessionCursorPage, type SessionMessagePage } from './store/sqlite/sessions';
@@ -48,6 +46,7 @@ export class Store {
   readonly automations: AutomationRepository;
   readonly schedules: ScheduleRepository;
   readonly experience: ExperienceRepository;
+  readonly evidence: EvidenceRepository; // 证据包与风险接受
   /** 聚合根仓库：SQL 已搬到 server/store/sqlite/*，Store 只做装配与门面（ADR 0007） */
   private readonly providerRepo: SqliteProviderRepo;
   private readonly modelRepo: SqliteModelRepo;
@@ -105,6 +104,7 @@ export class Store {
       throw err;
     }
     this.runs = new RunRepository(this.db);
+    this.evidence = new EvidenceRepository(this.db);
     this.materials = new MaterialRepository(this.db);
     this.automations = new AutomationRepository(this.db);
     this.schedules = new ScheduleRepository(this.db);

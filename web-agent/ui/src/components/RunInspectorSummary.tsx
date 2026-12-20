@@ -2,6 +2,7 @@ import { Badge } from '@/components/ui/badge';
 import type { RunInfo } from '../run-api';
 import { runLabels } from '../run-api';
 import type { RunInspectorSummary as RunInspectorSummaryData } from '../run-inspector';
+import RunEvidenceSummary from './RunEvidenceSummary';
 
 const resumedLabel = (turn?: number): string => {
   if (turn === undefined) return '未记录';
@@ -118,6 +119,7 @@ export default function RunInspectorSummary({ run, summary }: { run: RunInfo; su
       <FullBoundariesNote run={run} />
       <ResolutionLine summary={summary} />
       <SummaryMetrics summary={summary} />
+      <RunEvidenceSummary key={run.status} runId={run.id} />
       <p className="rd-ctx mt-2 break-words text-xs text-muted-foreground">
         上下文：
         {summary.context

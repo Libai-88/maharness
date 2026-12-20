@@ -5,6 +5,7 @@ import type { FrameworkChanges } from '../framework-changes';
 import { taskPluginService } from '../../kernel/task-plugins';
 import type { RouteDeps } from './shared';
 import { tenantIdOf } from './shared';
+import { registerEvidenceRoutes } from './evidence';
 
 type Wrap = (fn: (req: Request, res: Response) => unknown) => (req: Request, res: Response, next: NextFunction) => void;
 type Ctx = { wrap: Wrap; id: (req: Request) => string; changes: FrameworkChanges };
@@ -188,4 +189,5 @@ export function registerWorkspaceRoutes(
   registerRunPlugins(app, deps, service, helpers);
   registerWorkspacePermission(app, deps, service, helpers);
   registerFrameworkChanges(app, deps, service, helpers);
+  registerEvidenceRoutes(app, deps, service, helpers);
 }

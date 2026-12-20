@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 25,
+  "schemaVersion": 26,
   "minSupportedVersion": 15,
   "migrations": [
     {
@@ -67,6 +67,12 @@
       "file": "011_v25_automation_delivery.sql",
       "description": "automation result delivery policy, proposals, and per-generation receipts",
       "sha256": "a6eb40f3cceeb3dd5961da6c1a104c16c672159fef69e3af5d1d017a076191cc"
+    },
+    {
+      "version": 26,
+      "file": "012_v26_evidence_pack.sql",
+      "description": "delivery evidence pack snapshots and risk acceptance records",
+      "sha256": "0351655817ecc2711e18ceef93a483c03c970080245db7217466d521074dc242"
     }
   ]
 }

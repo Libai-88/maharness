@@ -161,6 +161,21 @@ OpenBitFun 的 EvidencePack / 风险分类器有两个值得借的核心思想�
 - 功能开关可按端点/UI 灰度；新 schema 为附加字段/端点，不改既有 Run/验收记录语义。
 - 风险规则可能误升级：记录分类来源与规则版本，后续按用户确认/返工数据校准；P0 不因提示自动阻塞。
 
+### 4.5 实施记录（2026-12-20）
+
+**状态：P0 证据包底座 + 确定性风险画像 v1 + 运行检查器摘要已落地；体验复盘深引用与自动化确认风险提示留待后续补强。**
+
+- 契约：`contracts/api.ts` 新增 `EvidenceStatus`、`EvidenceDisplayTier`、`EvidenceReference`、`EvidenceCheck`、`EvidenceSkippedCheck`、`EvidenceOpenRisk`、`EvidenceRiskAcceptance`、`RiskPolicyHint`、`RunEvidencePack`；生成物已同步。
+- 数据层：迁移 `012_v26_evidence_pack.sql`（schema 25 → 26）新增 `evidence_packs_v1`（按 tenant + subject + version 保存不可变快照，新版本生成时旧包标 `superseded_at`）与 `evidence_risk_acceptances_v1`（风险接受独立留存）。
+- 服务：
+  - `server/evidence/collect.ts`：Run 证据包确定性收集（机器验收、产物引用、失败/未知副作用工具风险、跳过项；不保存原始 prompt/大日志）。
+  - `server/evidence/collect-change.ts`：框架修改 full pack（审阅 diff 指纹、文件 hash、验证命令、审阅/验证摘要不一致判 `stale`）。
+  - `server/evidence/risk.ts`：`risk-rules-v1` 规则分类器，输出 level/tags/reasons/evidenceRefs/recommendedChecks/requiredChecks/reviewProfile；`unknown` 不降级为 low，分类器只给建议。
+  - `server/evidence/service.ts` + `repository.ts`：相同源版本复用当前包；输入/风险接受变化生成新版本并取代旧包；`acceptRisk` 只记录责任边界，不改变 `blocked` 状态。
+- 路由：`GET /api/v2/runs/:id/evidence`、`POST /api/v2/runs/:id/evidence/risk-acceptances`、`GET /api/v2/framework/changes/:id/evidence`、`POST /api/v2/framework/changes/:id/evidence/risk-acceptances`（框架端点需要开发者权限）。
+- UI：`RunEvidenceSummary` 在运行检查器展示证据状态、版本、风险等级/标签、已验证与未验证项、未关闭风险与跳过检查；证据读取失败只降级提示，不阻塞任务结果。
+- 测试与门禁：新增 `server/tests/evidence.spec.ts` 6/6（fresh/partial/blocked、风险接受不越权与版本取代、同源复用、框架修改 stale/fresh、风险未知不降级/高危升级）；`db.spec.ts` 39/39；`npm run check:quality` 全绿（含迁移校验、复杂度、框架边界、契约）。
+
 ---
 
 ## 5. 主线 C：外部 Agent 互操作（P1，长线差异化）
