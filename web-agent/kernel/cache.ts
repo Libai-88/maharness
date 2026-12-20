@@ -113,9 +113,10 @@ function tenantEntryVisible(entryTenant: string | undefined, tenantId: string | 
   return tenantId === 'default' && entryTenant === undefined;
 }
 
-/** 租户条目独立键：同一问题在不同租户下并存，不互相覆盖。 */
-function l1EntryKey(promptKey: string, norm: string, tenantId?: string): string {
-  return tenantId ? `${promptKey}|tenant:${tenantId}|${norm}` : `${promptKey}|${norm}`;
+/** 条目独立键：租户与 scope 都参与键空间，同一问题的全局答案与会话自产答案并存不互相覆盖。 */
+function l1EntryKey(promptKey: string, norm: string, tenantId?: string, scope?: string): string {
+  const base = tenantId ? `${promptKey}|tenant:${tenantId}|${norm}` : `${promptKey}|${norm}`;
+  return scope ? `${base}|scope:${scope}` : base;
 }
 /**
  * 中文功能词（虚词/祈使词）：语义缓存的「内容词过滤」——忽略表面措辞，保留内容词。
@@ -492,7 +493,9 @@ export class Cache {
             l1Skipped++;
             continue;
           } // 必填字段缺失
-          this.l1.set(item.k, {
+          // 旧版作用域条目 key 未编码 scope：加载时就地迁移，保留命中并避免与新版全局条目碰撞。
+          const migratedKey = item.scope && !item.k.endsWith(`|scope:${item.scope}`) ? `${item.k}|scope:${item.scope}` : item.k;
+          this.l1.set(migratedKey, {
             answer: item.answer,
             hits: item.hits ?? 0,
             promptKey: item.promptKey ?? '',
@@ -802,7 +805,7 @@ export class Cache {
     }
     // 自研文本相似度：内容词 bigram Dice（轻量语义归一化——忽略表面措辞，保留内容词）
     // 精确匹配优先：归一化后全等（同句重复提问）直接命中，不走相似度
-    const exactKey = l1EntryKey(promptKey, norm, tenantId);
+    const exactKey = l1EntryKey(promptKey, norm, tenantId, scope);
     const entry = this.l1.get(exactKey);
     if (entry) {
       if (entry.scope && entry.scope !== scope) {
@@ -859,7 +862,7 @@ export class Cache {
     if (!norm || norm.length < 8) return;
     // 质量门槛：低质量/不确定/无信息量的答案不入队
     if (!isAnswerCacheable(answer, norm)) return;
-    const entryKey = l1EntryKey(promptKey, norm, tenantId);
+    const entryKey = l1EntryKey(promptKey, norm, tenantId, scope);
     const createdAt = Date.now();
     const entry: L1Entry = {
       bigrams: bigramSet(contentWords(norm)),

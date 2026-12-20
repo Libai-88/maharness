@@ -396,6 +396,23 @@ describe('Cache 作用域与命名空间隔离', () => {
     assert.equal(after.answer, '答案甲足够详细可以使用');
   });
 
+  it('同一问题的全局答案与会话作用域答案并存，互不覆盖也不串用', async () => {
+    const cache = new Cache();
+    const question = '请分析这个配置文件的内容';
+    await cache.l1Set(question, '这是可跨会话复用的全局答案，内容完整。', 'pk');
+    await cache.l1Set(question, '这是依赖会话工具观察的局部答案，内容完整。', 'pk', 'session-a');
+    const globalHit = await cache.l1Get(question, 'pk');
+    assert.equal(globalHit.hit, true);
+    assert.equal(globalHit.answer, '这是可跨会话复用的全局答案，内容完整。');
+    const scopedA = await cache.l1Get(question, 'pk', 'session-a');
+    assert.equal(scopedA.hit, true);
+    assert.equal(scopedA.answer, '这是依赖会话工具观察的局部答案，内容完整。');
+    assert.equal((await cache.l1Get(question, 'pk', 'session-b')).answer, '这是可跨会话复用的全局答案，内容完整。');
+    cache.l1InvalidateSession('session-a');
+    assert.equal((await cache.l1Get(question, 'pk')).hit, true, '失效会话条目不应误删全局条目');
+    assert.equal((await cache.l1Get(question, 'pk', 'session-a')).answer, '这是可跨会话复用的全局答案，内容完整。');
+  });
+
   it('动作类别不匹配的高分条目不会遮蔽可命中的同类条目', async () => {
     const cache = new Cache();
     await cache.l1Set('查看写项目配置文件内容说明', '带写动作的答案', 'pk');
