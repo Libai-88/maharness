@@ -87,22 +87,25 @@ function priorRequest(host: Host, tenantId: string, sessionId: string, input: Cr
   return prior;
 }
 
-/** 进程关闭与会话并发：同一会话只允许一个主任务在跑。 */
-function guardSession(host: Host, tenantId: string, session: Session): void {
+/** 进程关闭与会话并发：同一会话只允许一个主任务在跑；返回租户活动任务供配额检查复用。 */
+function guardSession(host: Host, tenantId: string, session: Session): RunRecord[] {
   if (host.closing) throw new RunError(503, 'RUNTIME_STOPPING', '运行服务正在关闭');
-  const running = host.env.store.runs.active(tenantId, session.id).find((run) => !run.parentId);
+  const active = host.env.store.runs.active(tenantId);
+  const running = active.find((run) => run.sessionId === session.id && !run.parentId);
   if (running) throw new RunError(409, 'SESSION_BUSY', `该会话已有任务 ${running.id}，请补充当前任务或停止后新建`);
+  return active;
 }
 
-/** 供应商可用性与租户配额（活动任务数、累计费用）。 */
-function guardQuota(host: Host, tenantId: string, session: Session, input: CreateRunInput) {
+/** 供应商可用性与租户配额（活动任务数、累计费用）；只在租户确实配置了配额时做聚合统计。 */
+function guardQuota(host: Host, tenantId: string, session: Session, input: CreateRunInput, active: RunRecord[]) {
   const provider = host.env.provider(session, input.provider);
   if (!provider) throw new RunError(400, 'PROVIDER_UNAVAILABLE', '所选模型供应商不可用');
   const tenant = host.env.store.getTenant(tenantId);
-  if (tenant?.maxActiveRuns && host.env.store.runs.active(tenantId).length >= tenant.maxActiveRuns)
-    throw new RunError(429, 'TENANT_CAPACITY', '租户活动任务配额已用尽');
-  const spent = host.env.store.aggregateSessions(tenantId).reduce((total, row) => total + row.cost, 0);
-  if (tenant?.maxCostUsd && spent >= tenant.maxCostUsd) throw new RunError(429, 'TENANT_BUDGET', '租户费用配额已用尽');
+  if (tenant?.maxActiveRuns && active.length >= tenant.maxActiveRuns) throw new RunError(429, 'TENANT_CAPACITY', '租户活动任务配额已用尽');
+  if (tenant?.maxCostUsd) {
+    const spent = host.env.store.aggregateSessions(tenantId).reduce((total, row) => total + row.cost, 0);
+    if (spent >= tenant.maxCostUsd) throw new RunError(429, 'TENANT_BUDGET', '租户费用配额已用尽');
+  }
   return provider;
 }
 
@@ -362,8 +365,8 @@ export function createRun(host: Host, session: Session, input: CreateRunInput): 
   const fingerprint = fingerprintOf(input);
   const prior = priorRequest(host, tenantId, session.id, input, fingerprint);
   if (prior) return prior;
-  guardSession(host, tenantId, session);
-  const provider = guardQuota(host, tenantId, session, input);
+  const active = guardSession(host, tenantId, session);
+  const provider = guardQuota(host, tenantId, session, input, active);
   const workspace = input.authorization?.workspace ?? input.frameworkChange?.workspace ?? session.workspace ?? host.env.workspace(tenantId);
   const rework = loadRework(host, input, tenantId, session, workspace);
   const mode = resolveAgentMode(selectMode(session, input, rework));

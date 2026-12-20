@@ -96,6 +96,29 @@ test('freehand 下一轮复用上一轮 run checkpoint 的完整 transcript', as
   }
 });
 
+test('未配置租户费用上限时创建 Run 不执行全量费用聚合', async () => {
+  const { service, store, session } = setup({
+    approveApproval: () => false,
+    async *run() {
+      yield done;
+    },
+  });
+  let aggregateCalls = 0;
+  const aggregate = store.aggregateSessions.bind(store);
+  store.aggregateSessions = (...args) => {
+    aggregateCalls += 1;
+    return aggregate(...args);
+  };
+  try {
+    const run = service.create(session, { message: '无费用配额' });
+    assert.equal(aggregateCalls, 0);
+    await terminal(service, run.id);
+  } finally {
+    await service.shutdown();
+    store.close();
+  }
+});
+
 test('forced final answer is marked interrupted instead of completed', async () => {
   const { service, store, session } = setup({
     approveApproval: () => false,
