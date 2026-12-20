@@ -774,6 +774,8 @@ export class Cache {
         if (best && best.score >= L1_THRESHOLD) {
           const entry = best.entry;
           entry.hits++;
+          this.l1.delete(best.key);
+          this.l1.set(best.key, entry);
           this.counter.l1Hits++;
           return { hit: true, answer: entry.answer, key: best.key, hitScope: best.scope, meta: this.l1Meta(best.key, entry, 'vector') };
         }

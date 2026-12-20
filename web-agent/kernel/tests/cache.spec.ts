@@ -353,6 +353,19 @@ describe('Cache 作用域与命名空间隔离', () => {
     assert.equal((await cache.l1Get('请分析这个配置文件的内容', 'provider-a', 'session-a')).hit, true);
   });
 
+  it('向量命中刷新 LRU 访问位，避免刚命中的条目被下一次写入淘汰', async () => {
+    const cache = new Cache(async () => [1, 0], { maxL1: 2 });
+    await cache.l1Set('问题甲：什么是缓存机制', '答案甲足够详细可以使用', 'pk');
+    await cache.l1Set('问题乙：什么是事件总线', '答案乙足够详细可以使用', 'pk');
+    const hit = await cache.l1Get('问题甲：什么是缓存机制', 'pk');
+    assert.equal(hit.hit, true);
+    assert.equal(hit.answer, '答案甲足够详细可以使用');
+    await cache.l1Set('问题丙：什么是插件系统', '答案丙足够详细可以使用', 'pk');
+    const after = await cache.l1Get('问题甲：什么是缓存机制', 'pk');
+    assert.equal(after.hit, true);
+    assert.equal(after.answer, '答案甲足够详细可以使用');
+  });
+
   it('动作类别不匹配的高分条目不会遮蔽可命中的同类条目', async () => {
     const cache = new Cache();
     await cache.l1Set('查看写项目配置文件内容说明', '带写动作的答案', 'pk');
