@@ -3,12 +3,19 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import type { MaterialRef } from '../kernel/material';
-import { RUN_TERMINAL, type RunRecord } from '../kernel/run';
+import type { RunRecord } from '../kernel/run';
 import { resolveInSandbox } from '../kernel/sandbox';
 import type { ToolContext, ToolDef } from '../kernel/types';
 import type { RunService } from './run-service';
 import type { Store } from './db';
 import { fetchWithPublicRedirects } from './routes/shared';
+import { AutomationDeliveryCoordinator } from './automation-delivery/coordinator';
+import { AutomationDeliveryRepository } from './automation-delivery/repository';
+import { AUTOMATION_DELIVERY_SCHEMA, AUTOMATION_POLICY_SELECT } from './automation-delivery/schema';
+import { nextScheduleOccurrence, nextTriggerTime } from './automation-schedule';
+import { AUTOMATION_TOOL_CAPABILITY, createReportDeliveryTool } from './automation-delivery/tool';
+import { normalizeDeliveryPolicy, type AutomationDeliveryReceipt, type AutomationDeliveryView } from './automation-delivery/types';
+export { nextScheduleOccurrence, nextTriggerTime };
 
 export type AutomationTrigger =
   | { type: 'manual' }
@@ -44,6 +51,7 @@ export interface AutomationDefinition {
   model?: string;
   budgetUsd?: number;
   budgetPolicy?: 'advisory' | 'enforce';
+  deliveryPolicy?: string;
   materials: MaterialRef[];
   itemId?: string;
   sourceSessionId?: string;
@@ -75,6 +83,7 @@ export interface AutomationOccurrence {
 export interface AutomationRunSummary extends AutomationOccurrence {
   run?: RunRecord;
   runMissing?: boolean;
+  delivery?: AutomationDeliveryReceipt;
 }
 
 interface TriggerBaseline {
@@ -158,6 +167,7 @@ export const AUTOMATION_SCHEMA = `
     updated_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS automation_trigger_baselines_v3_tenant ON automation_trigger_baselines_v3(tenant_id);
+  ${AUTOMATION_DELIVERY_SCHEMA}
 `;
 
 function parseAutomation(row: Record<string, unknown>): AutomationDefinition {
@@ -176,6 +186,7 @@ function parseAutomation(row: Record<string, unknown>): AutomationDefinition {
     model: row.model ? String(row.model) : undefined,
     budgetUsd: row.budget_usd === null || row.budget_usd === undefined ? undefined : Number(row.budget_usd),
     budgetPolicy: row.budget_policy === 'enforce' ? 'enforce' : row.budget_policy === 'advisory' ? 'advisory' : undefined,
+    deliveryPolicy: normalizeDeliveryPolicy(row.delivery_policy),
     materials: row.materials_json ? (JSON.parse(String(row.materials_json)) as MaterialRef[]) : [],
     itemId: row.item_id ? String(row.item_id) : undefined,
     sourceSessionId: row.source_session_id ? String(row.source_session_id) : undefined,
@@ -208,16 +219,23 @@ function parseOccurrence(row: Record<string, unknown>): AutomationOccurrence {
 }
 
 export class AutomationRepository {
-  constructor(private readonly db: Database.Database) {}
+  readonly delivery: AutomationDeliveryRepository;
+
+  constructor(private readonly db: Database.Database) {
+    this.delivery = new AutomationDeliveryRepository(db);
+  }
 
   list(tenantId: string): AutomationDefinition[] {
     return (
-      this.db.prepare('SELECT * FROM automations_v3 WHERE tenant_id=? ORDER BY updated_at DESC').all(tenantId) as Record<string, unknown>[]
+      this.db.prepare(`${AUTOMATION_POLICY_SELECT} WHERE a.tenant_id=? ORDER BY a.updated_at DESC`).all(tenantId) as Record<
+        string,
+        unknown
+      >[]
     ).map(parseAutomation);
   }
 
   get(tenantId: string, id: string): AutomationDefinition | undefined {
-    const row = this.db.prepare('SELECT * FROM automations_v3 WHERE tenant_id=? AND id=?').get(tenantId, id) as
+    const row = this.db.prepare(`${AUTOMATION_POLICY_SELECT} WHERE a.tenant_id=? AND a.id=?`).get(tenantId, id) as
       | Record<string, unknown>
       | undefined;
     return row ? parseAutomation(row) : undefined;
@@ -259,7 +277,9 @@ export class AutomationRepository {
         item.createdAt,
         item.updatedAt,
       );
-    return item;
+    const policy = normalizeDeliveryPolicy(item.deliveryPolicy);
+    this.delivery.setPolicy(item.id, item.tenantId, policy, item.updatedAt);
+    return { ...item, deliveryPolicy: policy };
   }
 
   update(item: AutomationDefinition, expectedRevision: number): AutomationDefinition {
@@ -297,14 +317,17 @@ export class AutomationRepository {
         expectedRevision,
       );
     if (result.changes !== 1) throw new AutomationError(409, 'AUTOMATION_VERSION_CONFLICT', '自动化已变化，请重新读取后修改');
+    if (item.deliveryPolicy !== undefined) this.delivery.setPolicy(item.id, item.tenantId, item.deliveryPolicy, item.updatedAt);
     return item;
   }
 
   due(now: number): AutomationDefinition[] {
     return (
       this.db
-        .prepare(`SELECT * FROM automations_v3 WHERE state='active' AND approval='confirmed'
-      AND next_due_at IS NOT NULL AND next_due_at<=? ORDER BY next_due_at`)
+        .prepare(
+          `${AUTOMATION_POLICY_SELECT} WHERE a.state='active' AND a.approval='confirmed'
+           AND a.next_due_at IS NOT NULL AND a.next_due_at<=? ORDER BY a.next_due_at`,
+        )
         .all(now) as Record<string, unknown>[]
     ).map(parseAutomation);
   }
@@ -312,8 +335,10 @@ export class AutomationRepository {
   triggerPolled(): AutomationDefinition[] {
     return (
       this.db
-        .prepare(`SELECT * FROM automations_v3 WHERE state='active' AND approval='confirmed'
-      AND json_extract(trigger_json,'$.type') IN ('file','url') ORDER BY updated_at`)
+        .prepare(
+          `${AUTOMATION_POLICY_SELECT} WHERE a.state='active' AND a.approval='confirmed'
+           AND json_extract(a.trigger_json,'$.type') IN ('file','url') ORDER BY a.updated_at`,
+        )
         .all() as Record<string, unknown>[]
     ).map(parseAutomation);
   }
@@ -490,88 +515,13 @@ export class AutomationRepository {
       >[]
     ).map(parseOccurrence);
   }
-}
 
-interface ZonedParts {
-  year: number;
-  month: number;
-  day: number;
-  hour: number;
-  minute: number;
-  weekday: number;
-}
-
-function zonedParts(timestamp: number, timeZone: string): ZonedParts {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    weekday: 'short',
-  }).formatToParts(new Date(timestamp));
-  const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
-  const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(String(value.weekday));
-  return {
-    year: Number(value.year),
-    month: Number(value.month),
-    day: Number(value.day),
-    hour: Number(value.hour),
-    minute: Number(value.minute),
-    weekday,
-  };
-}
-
-/**
- * Resolve local wall-clock time with deterministic DST policy: gaps shift
- * forward by the skipped interval (for example 02:30 to 03:30); overlaps use
- * the earlier occurrence.
- */
-function localToUtc(parts: Omit<ZonedParts, 'weekday'>, timeZone: string): number {
-  const target = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
-  let guess = target;
-  for (let i = 0; i < 3; i++) {
-    const actual = zonedParts(guess, timeZone);
-    const rendered = Date.UTC(actual.year, actual.month - 1, actual.day, actual.hour, actual.minute);
-    const delta = target - rendered;
-    if (!delta) break;
-    guess += delta;
+  getOccurrence(tenantId: string, id: string): AutomationOccurrence | undefined {
+    const row = this.db.prepare('SELECT * FROM automation_occurrences_v3 WHERE tenant_id=? AND id=?').get(tenantId, id) as
+      | Record<string, unknown>
+      | undefined;
+    return row ? parseOccurrence(row) : undefined;
   }
-  return guess;
-}
-
-function dateKey(parts: ZonedParts): string {
-  return `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`;
-}
-
-export function nextScheduleOccurrence(trigger: Extract<AutomationTrigger, { type: 'schedule' }>, after: number): number {
-  if (trigger.startAt !== undefined && trigger.startAt > after) return trigger.startAt;
-  const [hour, minute] = trigger.time.split(':').map(Number);
-  const start = new Date(`${dateKey(zonedParts(after, trigger.timeZone))}T00:00:00Z`);
-  for (let offset = 0; offset < 370; offset++) {
-    const localDate = new Date(start.getTime() + offset * 86_400_000);
-    const year = localDate.getUTCFullYear(),
-      month = localDate.getUTCMonth() + 1,
-      day = localDate.getUTCDate();
-    const weekday = localDate.getUTCDay();
-    if (trigger.recurrence === 'weekdays' && (weekday === 0 || weekday === 6)) continue;
-    if (trigger.recurrence === 'weekly' && weekday !== (trigger.dayOfWeek ?? 1) % 7) continue;
-    if (trigger.recurrence === 'monthly') {
-      const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
-      if (day !== Math.min(trigger.dayOfMonth ?? 1, lastDay)) continue;
-    }
-    const candidate = localToUtc({ year, month, day, hour, minute }, trigger.timeZone);
-    if (candidate > after) return candidate;
-  }
-  throw new AutomationError(400, 'INVALID_RECURRENCE', '无法计算下一次运行时间');
-}
-
-export function nextTriggerTime(trigger: AutomationTrigger, after: number): number | undefined {
-  if (trigger.type === 'once') return trigger.at > after ? trigger.at : undefined;
-  if (trigger.type === 'schedule') return nextScheduleOccurrence(trigger, after);
-  return undefined;
 }
 
 const RECURRENCE_ALIASES: Record<string, Extract<AutomationTrigger, { type: 'schedule' }>['recurrence']> = {
@@ -846,34 +796,24 @@ function failure(error: unknown): {
 export class AutomationService {
   private runs?: Pick<RunService, 'create' | 'get' | 'cancel' | 'subscribe'>;
   private readonly checking = new Set<string>();
+  private readonly delivery: AutomationDeliveryCoordinator;
 
   constructor(
     private readonly store: Store,
     private readonly workspace: (tenantId: string) => string,
     private readonly now: () => number = Date.now,
     private readonly opts: { filePollMs?: number; urlPollMs?: number } = {},
-  ) {}
+  ) {
+    this.delivery = new AutomationDeliveryCoordinator(
+      store,
+      () => this.runs,
+      () => this.now(),
+    );
+  }
 
   attach(runs: Pick<RunService, 'create' | 'get' | 'cancel' | 'subscribe'>): void {
     this.runs = runs;
-    for (const occurrence of this.store.automations.runningOccurrences()) {
-      let run: RunRecord | undefined;
-      try {
-        run = occurrence.runId ? runs.get(occurrence.runId, occurrence.tenantId) : undefined;
-      } catch {
-        run = undefined;
-      }
-      if (run && !RUN_TERMINAL.has(run.status)) continue;
-      const state: AutomationOccurrenceState =
-        run?.status === 'completed' ? 'completed' : run?.status === 'cancelled' ? 'cancelled' : 'failed';
-      this.store.automations.finishOccurrence(
-        occurrence.id,
-        state,
-        run?.id,
-        run ? (run.error ?? (run.status === 'interrupted' ? '服务重启，任务由用户恢复' : undefined)) : '关联任务不存在',
-        this.now(),
-      );
-    }
+    this.delivery.attach();
   }
 
   list(tenantId: string): AutomationDefinition[] {
@@ -911,6 +851,7 @@ export class AutomationService {
       model: provider?.model ?? (typeof input.model === 'string' ? input.model : undefined),
       budgetUsd: this.budget(input.budgetUsd),
       budgetPolicy: input.budgetPolicy === 'enforce' ? 'enforce' : input.budgetPolicy === 'advisory' ? 'advisory' : undefined,
+      deliveryPolicy: normalizeDeliveryPolicy(input.deliveryPolicy),
       materials,
       itemId: typeof input.itemId === 'string' && input.itemId.trim() ? input.itemId.trim() : undefined,
       sourceSessionId,
@@ -958,6 +899,7 @@ export class AutomationService {
                   : undefined,
           }
         : {}),
+      ...(patch.deliveryPolicy !== undefined ? { deliveryPolicy: normalizeDeliveryPolicy(patch.deliveryPolicy) } : {}),
       revision: current.revision + 1,
       updatedAt: this.now(),
     };
@@ -1056,7 +998,8 @@ export class AutomationService {
 
   occurrences(tenantId: string, id?: string): AutomationRunSummary[] {
     return this.store.automations.occurrences(tenantId, id).map((occurrence) => {
-      if (!occurrence.runId || !this.runs) return occurrence;
+      let delivery = this.store.automations.delivery.latest(occurrence.id);
+      if (!occurrence.runId || !this.runs) return { ...occurrence, ...(delivery ? { delivery } : {}) };
       try {
         const run = this.runs.get(occurrence.runId, tenantId);
         const state: AutomationOccurrenceState =
@@ -1071,11 +1014,20 @@ export class AutomationService {
           state === 'failed' ? (run.error ?? (run.status === 'interrupted' ? '服务重启，任务由用户恢复' : undefined)) : undefined;
         const updatedAt = occurrence.state === state && occurrence.reason === reason ? occurrence.updatedAt : this.now();
         if (updatedAt !== occurrence.updatedAt) this.store.automations.finishOccurrence(occurrence.id, state, run.id, reason, updatedAt);
-        return { ...occurrence, state, reason, updatedAt, run };
+        delivery = this.delivery.reconcile({ ...occurrence, state, reason, updatedAt }, run) ?? delivery;
+        return { ...occurrence, state, reason, updatedAt, run, ...(delivery ? { delivery } : {}) };
       } catch {
-        return { ...occurrence, runMissing: true };
+        return { ...occurrence, runMissing: true, ...(delivery ? { delivery } : {}) };
       }
     });
+  }
+
+  deliveries(tenantId: string, opts: { unreadOnly?: boolean; limit?: number } = {}): AutomationDeliveryView[] {
+    return this.delivery.deliveries(tenantId, opts);
+  }
+
+  markDeliveryRead(tenantId: string, id: string): AutomationDeliveryView {
+    return this.delivery.markDeliveryRead(tenantId, id);
   }
 
   async tick(now = this.now()): Promise<void> {
@@ -1118,27 +1070,6 @@ export class AutomationService {
   }
 
   tools(): ToolDef[] {
-    const capability = {
-      id: 'automation',
-      name: '任务自动化',
-      description: '按时间、文件变化或公开 URL 变化创建并运行可追踪任务。',
-      tools: [
-        'automation_list',
-        'automation_get',
-        'automation_create',
-        'automation_update',
-        'automation_pause',
-        'automation_resume',
-        'automation_run',
-        'automation_cancel',
-        'automation_cancel_run',
-      ],
-      aliases: ['定时任务', '周期任务', '文件监控', '网址监控'],
-      inputs: ['prompt', 'schedule', 'workspace-file', 'public-url'],
-      outputs: ['run', 'result', 'history'],
-      risk: 'medium' as const,
-      sideEffect: 'external' as const,
-    };
     const make = (
       name: string,
       description: string,
@@ -1161,7 +1092,7 @@ export class AutomationService {
         pluginId: 'server.automations',
         pluginVersion: '3.0.0',
         keywords: ['自动化', '定时', '排期', 'trigger', 'automation'],
-        capabilities: [capability],
+        capabilities: [AUTOMATION_TOOL_CAPABILITY],
       },
       async handler(toolArgs, ctx) {
         try {
@@ -1223,6 +1154,7 @@ export class AutomationService {
         model: { type: 'string' },
         budgetUsd: { type: 'number', minimum: 0 },
         budgetPolicy: { type: 'string', enum: ['advisory', 'enforce'] },
+        deliveryPolicy: { type: 'string', enum: ['inherit', 'report', 'conditional'] },
       },
       additionalProperties: false,
     };
@@ -1259,6 +1191,12 @@ export class AutomationService {
           itemId: { type: 'string' },
           budgetUsd: { type: 'number', minimum: 0 },
           budgetPolicy: { type: 'string', enum: ['advisory', 'enforce'] },
+          deliveryPolicy: {
+            type: 'string',
+            enum: ['inherit', 'report', 'conditional'],
+            description:
+              '结果投递策略：inherit 默认每次汇报；report 每次汇报；conditional 允许任务通过 report_delivery 提议静默，未提议时保守汇报。',
+          },
         },
         ['name', 'prompt', 'trigger'],
         (args, ctx) =>
@@ -1308,6 +1246,7 @@ export class AutomationService {
         ['id', 'runId'],
         (args, ctx) => this.cancelRun(ctx.tenantId ?? 'default', String(args.id), String(args.runId)),
       ),
+      createReportDeliveryTool((args, ctx) => this.delivery.recordDeliveryProposal(args, ctx)),
     ];
   }
 
@@ -1366,14 +1305,8 @@ export class AutomationService {
       return { ...occurrence, state: 'failed', reason, updatedAt: now };
     }
     this.store.automations.finishOccurrence(occurrence.id, 'running', run.id, occurrence.reason, now);
-    const stop = this.runs.subscribe(run.id, (_event) => {
-      const current = this.runs?.get(run.id, item.tenantId);
-      if (!current || !RUN_TERMINAL.has(current.status)) return;
-      const state: AutomationOccurrenceState =
-        current.status === 'completed' ? 'completed' : current.status === 'cancelled' ? 'cancelled' : 'failed';
-      this.store.automations.finishOccurrence(occurrence.id, state, run.id, current.error, this.now());
-      stop();
-    });
+    const watching = { ...occurrence, runId: run.id };
+    this.delivery.start(item, watching, run);
     return { ...occurrence, runId: run.id };
   }
 

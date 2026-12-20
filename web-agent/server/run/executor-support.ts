@@ -36,6 +36,11 @@ export function mergeChildReceipts(options: RunOptions, children: RunRecord[], r
   ];
 }
 
+/** 自动化运行专用工具只允许出现在 automation origin 的 Run 中，避免普通聊天暴露投递提议面。 */
+function toolVisibleForRun(tool: { name: string }, run: RunRecord): boolean {
+  return tool.name !== 'report_delivery' || run.origin?.kind === 'automation';
+}
+
 /** 工具集在每次调用时按最新 Run 的 toolNames 与组织授权重算。 */
 export function resolveToolsFor(runtime: ExecutorRuntime, repo: RunRepo, record: RunRecord, options: RunOptions) {
   return () => {
@@ -43,7 +48,7 @@ export function resolveToolsFor(runtime: ExecutorRuntime, repo: RunRepo, record:
     const mode = modeOfRecord(current);
     const allowed = current.toolNames ? new Set(current.toolNames) : undefined;
     return (runtime.env.tools?.() ?? options.tools ?? []).filter(
-      (tool) => toolAllowedByMode(mode, tool) && (!allowed || allowed.has(tool.name)),
+      (tool) => toolAllowedByMode(mode, tool) && (!allowed || allowed.has(tool.name)) && toolVisibleForRun(tool, current),
     );
   };
 }
@@ -71,6 +76,7 @@ export function overlayPluginSession(
     const seen = new Set<string>();
     return merged.filter((tool) => {
       if (seen.has(tool.name)) return false;
+      if (!toolVisibleForRun(tool, current)) return false;
       seen.add(tool.name);
       return true;
     });

@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
-import { automationApi, type Automation, type AutomationCreateInput, type AutomationOccurrence } from '../automation-api';
+import { automationApi, type Automation, type AutomationOccurrence } from '../automation-api';
 import { groupOccurrences, orderAutomations } from '../automation-view';
-import { buildTrigger, emptyDraft, missingFormFields, toForm, type AutomationDraft, type AutomationTemplate } from '../automation-form';
+import {
+  draftToCreateInput,
+  emptyDraft,
+  missingFormFields,
+  toForm,
+  type AutomationDraft,
+  type AutomationTemplate,
+} from '../automation-form';
 import AutomationDraftPanel from './automations/AutomationDraftPanel';
 import AutomationSchedule from './automations/AutomationSchedule';
 import AutomationsHeader from './automations/AutomationsHeader';
@@ -51,12 +58,7 @@ export default function AutomationsView({ onSession }: { onSession: (id: string)
   const save = async () => {
     setBusy('save');
     try {
-      const input: AutomationCreateInput = {
-        name: form.name.trim(),
-        prompt: form.prompt.trim(),
-        trigger: buildTrigger(form),
-      };
-      if (!input.name || !input.prompt) throw new Error('请填写名称和要执行的任务');
+      const input = draftToCreateInput(form);
       if (editing) await automationApi.update(editing.id, editing.revision, input);
       else await automationApi.create(input);
       setForm(emptyDraft());

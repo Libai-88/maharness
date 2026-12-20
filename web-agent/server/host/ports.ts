@@ -30,7 +30,9 @@ export type AutomationWritePort = Pick<AutomationService, 'create' | 'update' | 
 
 export type AutomationRunPort = Pick<AutomationService, 'runNow' | 'cancelRun'>;
 
-export type AutomationPort = AutomationReadPort & AutomationWritePort & AutomationRunPort;
+export type AutomationDeliveryPort = Pick<AutomationService, 'deliveries' | 'markDeliveryRead'>;
+
+export type AutomationPort = AutomationReadPort & AutomationWritePort & AutomationRunPort & AutomationDeliveryPort;
 
 export interface HostPorts {
   automations?: AutomationPort;

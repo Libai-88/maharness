@@ -262,3 +262,38 @@ export interface BusEvent {
   data?: unknown;
   ts: number;
 }
+
+/** 自动化结果投递策略：inherit=默认按任务设置（保守汇报）；report=每次汇报；conditional=符合条件才汇报。未知字符串原样保留。 */
+export type AutomationDeliveryPolicy = 'inherit' | 'report' | 'conditional';
+
+export type AutomationDeliveryState = 'pending' | 'quiet' | 'report' | 'attention';
+
+export interface AutomationDeliveryProposalWire {
+  intent: 'quiet' | 'report';
+  reason?: string;
+}
+
+export interface AutomationDeliveryReceiptWire {
+  id: string;
+  tenantId: string;
+  automationId: string;
+  occurrenceId: string;
+  runId: string;
+  generation: number;
+  policy: string;
+  state: AutomationDeliveryState;
+  reason?: string;
+  decidedBy: 'rule' | 'model' | 'user';
+  proposal?: AutomationDeliveryProposalWire;
+  decisionUsage?: unknown;
+  createdAt: number;
+  updatedAt: number;
+  readAt?: number;
+}
+
+export interface AutomationDeliveryViewWire extends AutomationDeliveryReceiptWire {
+  automationName: string;
+  sessionId?: string;
+  answerPreview?: string;
+  unread: boolean;
+}

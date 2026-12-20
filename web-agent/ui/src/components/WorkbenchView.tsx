@@ -2,15 +2,16 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, subscribeEvents } from '../api';
-import { automationApi } from '../automation-api';
 import { materialApi } from '../material-api';
-import { workbenchApi, type WorkbenchItem, type WorkbenchSummary } from '../workbench-api';
+import { workbenchApi, type WorkbenchSummary } from '../workbench-api';
 import { focusCandidates } from '../workbench';
 import type { RunArtifact } from '../run-api';
+import { useWorkbenchActions } from './workbench/useWorkbenchActions';
 import { Button } from './ui/button';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from './ui/empty';
 import { ScrollArea } from './ui/scroll-area';
 import { Skeleton } from './ui/skeleton';
+import AutomationDeliveries from './workbench/AutomationDeliveries';
 import AutomationQueue from './workbench/AutomationQueue';
 import DeskCollections from './workbench/DeskCollections';
 import FocusStrip from './workbench/FocusStrip';
@@ -89,6 +90,8 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
     };
   }, [load]);
 
+  const { execute, complete, confirmAutomation, markDeliveryRead } = useWorkbenchActions({ load, setBusy, onSession });
+
   const addItem = async () => {
     const title = quick.trim();
     if (!title || busy) return;
@@ -101,47 +104,6 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
       setQuick('');
       await load();
       toast.success('已加入工作台');
-    } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const execute = async (item: WorkbenchItem) => {
-    setBusy(item.id);
-    try {
-      const { sessionId } = await workbenchApi.execute(item);
-      onSession(sessionId);
-    } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const complete = async (item: WorkbenchItem) => {
-    setBusy(item.id);
-    try {
-      await api(`/api/items/${encodeURIComponent(item.id)}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ revision: item.revision, lifecycle: 'done' }),
-      });
-      await load();
-      toast.success('已完成一件');
-    } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const confirmAutomation = async (id: string, revision: number) => {
-    setBusy(id);
-    try {
-      await automationApi.confirm(id, revision);
-      await load();
-      toast.success('自动化已确认');
     } catch (reason) {
       toast.error(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -195,6 +157,12 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
               busy={busy}
               onConfirm={(id, revision) => void confirmAutomation(id, revision)}
               onAutomations={onAutomations}
+            />
+            <AutomationDeliveries
+              items={summary.automationDeliveries ?? []}
+              busy={busy}
+              onOpenSession={onSession}
+              onRead={(item) => void markDeliveryRead(item)}
             />
             <RunLedger runs={summary.recentRuns} onSession={onSession} />
           </div>

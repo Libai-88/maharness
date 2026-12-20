@@ -1,4 +1,5 @@
 import { api } from './api';
+import type { AutomationDeliveryViewWire } from './generated/contracts';
 import type { RunArtifact, RunInfo } from './run-api';
 import type { ExperienceFinding, ExperienceReviewStatus, ExperienceVerdict } from './experience-api';
 
@@ -52,6 +53,7 @@ export interface WorkbenchSummary {
   unscheduled: WorkbenchItem[];
   pendingAutomations: WorkbenchAutomation[];
   automations: WorkbenchAutomation[];
+  automationDeliveries?: AutomationDeliveryViewWire[];
   recentRuns: RunInfo[];
   artifacts: RunArtifact[];
   projects: WorkbenchProject[];

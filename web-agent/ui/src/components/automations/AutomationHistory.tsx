@@ -1,8 +1,37 @@
 import { ChevronRight, Square } from 'lucide-react';
 import type { Automation, AutomationOccurrence } from '../../automation-api';
+import { DELIVERY_STATE_LABELS } from '../../automation-delivery-view';
 import { formatTime, occurrenceView, STATE_LABELS } from '../../automation-view';
 import { runLabels, type RunStatus } from '../../run-api';
 import { Button } from '../ui/button';
+
+interface DeliveryMetaProps {
+  delivery: NonNullable<AutomationOccurrence['delivery']>;
+  answer?: string;
+}
+
+function DeliveryMeta({ delivery, answer }: DeliveryMetaProps) {
+  if (delivery.state === 'pending') return null;
+  const tone = delivery.state === 'attention' ? 'text-state-danger' : delivery.state === 'quiet' ? 'text-muted-foreground' : '';
+  return (
+    <>
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+        <span className={tone}>{DELIVERY_STATE_LABELS[delivery.state] ?? delivery.state}</span>
+        {delivery.reason && (
+          <span className="truncate" title={delivery.reason}>
+            {delivery.reason}
+          </span>
+        )}
+      </div>
+      {delivery.state === 'quiet' && answer && (
+        <details className="mt-1 text-[11px] text-muted-foreground">
+          <summary className="cursor-pointer select-none hover:text-foreground">静默完成 · 展开结果</summary>
+          <p className="mt-1 whitespace-pre-wrap rounded-lg bg-muted/50 px-2 py-1.5 text-foreground/80">{answer.slice(0, 1200)}</p>
+        </details>
+      )}
+    </>
+  );
+}
 
 interface Props {
   item: Automation;
@@ -34,6 +63,7 @@ function HistoryItem({
 }) {
   const view = occurrenceView(occurrence);
   const stopBusy = busy === `${item.id}:${occurrence.runId}`;
+  const delivery = occurrence.delivery;
   return (
     <div className="relative flex items-start gap-2.5 pb-2.5 last:pb-0">
       <span className={`relative z-10 mt-1.5 size-2 shrink-0 rounded-full ring-2 ring-card ${TONE_DOTS[view.tone]}`} aria-hidden="true" />
@@ -55,6 +85,7 @@ function HistoryItem({
             </span>
           )}
         </button>
+        {delivery && <DeliveryMeta delivery={delivery} answer={occurrence.run?.answer} />}
       </div>
       {view.running && (
         <Button

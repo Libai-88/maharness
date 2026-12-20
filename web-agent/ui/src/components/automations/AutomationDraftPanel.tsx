@@ -77,6 +77,29 @@ function TriggerSection({ form, onChange }: { form: AutomationDraft; onChange: (
   );
 }
 
+function DeliveryField({ form, onChange }: { form: AutomationDraft; onChange: (next: AutomationDraft) => void }) {
+  const known = ['inherit', 'report', 'conditional'].includes(form.deliveryPolicy);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor="automation-delivery-policy">结果汇报方式</Label>
+      <Select value={form.deliveryPolicy} onValueChange={(value) => onChange({ ...form, deliveryPolicy: value })}>
+        <SelectTrigger id="automation-delivery-policy" aria-label="结果汇报方式">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="inherit">默认汇报（每次显示结果）</SelectItem>
+          <SelectItem value="report">每次汇报</SelectItem>
+          <SelectItem value="conditional">按条件汇报（允许任务提议静默）</SelectItem>
+          {!known && <SelectItem value={form.deliveryPolicy}>{`未知策略（${form.deliveryPolicy}）`}</SelectItem>}
+        </SelectContent>
+      </Select>
+      <p className="text-[11px] leading-relaxed text-muted-foreground">
+        按条件汇报时，任务只有在运行中提交有效静默提议才会免打扰；失败、中断、待审批、验收失败和未知状态始终会提醒。
+      </p>
+    </div>
+  );
+}
+
 function DraftPreview({ form }: { form: AutomationDraft }) {
   const preview = triggerPreview(form);
   return (
@@ -159,10 +182,13 @@ export default function AutomationDraftPanel({ form, editing, saving, missing, o
         </fieldset>
         <DraftPreview form={form} />
         <fieldset className="min-w-0 border-0 p-0">
-          <SectionTitle index="03">边界提示</SectionTitle>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            周期、文件和网址监控会在任务真正启用前要求确认。每次运行沿用当前模型、任务权限与审批边界。
-          </p>
+          <SectionTitle index="03">边界与汇报</SectionTitle>
+          <div className="flex flex-col gap-3">
+            <DeliveryField form={form} onChange={onChange} />
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              周期、文件和网址监控会在任务真正启用前要求确认。每次运行沿用当前模型、任务权限与审批边界。
+            </p>
+          </div>
         </fieldset>
         <DraftFooter editing={editing} saving={saving} missing={missing} onCancelEdit={onCancelEdit} />
       </form>

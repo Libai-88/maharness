@@ -29,6 +29,7 @@ export function registerWorkbenchRoutes(app: Express, deps: RouteDeps): void {
     const rows = items.list(tenantId);
     const active = rows.filter((item) => !['done', 'archived'].includes(item.lifecycle));
     const automations = deps.automations?.list(tenantId) ?? [];
+    const automationDeliveries = deps.automations?.deliveries(tenantId, { unreadOnly: true, limit: 8 }) ?? [];
     const allRuns = deps.store.runs.list(tenantId);
     const recentRuns = [...allRuns].sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt).slice(0, 12);
     const artifacts = allRuns
@@ -47,6 +48,7 @@ export function registerWorkbenchRoutes(app: Express, deps: RouteDeps): void {
       unscheduled: active.filter((item) => !item.due).slice(0, 20),
       pendingAutomations: automations.filter((item) => item.approval === 'pending'),
       automations: automations.slice(0, 12),
+      automationDeliveries,
       recentRuns,
       artifacts,
       projects: workspace.projects ?? [],

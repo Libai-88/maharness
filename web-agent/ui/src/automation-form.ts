@@ -1,4 +1,4 @@
-import type { Automation, AutomationTrigger } from './automation-api';
+import type { Automation, AutomationCreateInput, AutomationTrigger } from './automation-api';
 import { triggerSummary } from './automation-view';
 
 export interface AutomationDraft {
@@ -13,6 +13,7 @@ export interface AutomationDraft {
   dayOfMonth: string;
   path: string;
   url: string;
+  deliveryPolicy: string;
 }
 
 export interface AutomationTemplate {
@@ -83,6 +84,7 @@ export function emptyDraft(): AutomationDraft {
     dayOfMonth: '1',
     path: '',
     url: '',
+    deliveryPolicy: 'inherit',
   };
 }
 
@@ -143,6 +145,17 @@ function buildTargetTrigger(form: AutomationDraft): AutomationTrigger {
   return { type: 'url', url: form.url.trim() };
 }
 
+export function draftToCreateInput(form: AutomationDraft): AutomationCreateInput {
+  const input: AutomationCreateInput = {
+    name: form.name.trim(),
+    prompt: form.prompt.trim(),
+    trigger: buildTrigger(form),
+    deliveryPolicy: form.deliveryPolicy,
+  };
+  if (!input.name || !input.prompt) throw new Error('请填写名称和要执行的任务');
+  return input;
+}
+
 export function buildTrigger(form: AutomationDraft): AutomationTrigger {
   if (form.kind === 'manual') return { type: 'manual' };
   if (form.kind === 'once') return buildOnceTrigger(form);
@@ -155,6 +168,7 @@ export function toForm(item: Automation): AutomationDraft {
   form.name = item.name;
   form.prompt = item.prompt;
   form.kind = item.trigger.type;
+  form.deliveryPolicy = item.deliveryPolicy ?? 'inherit';
   if (item.trigger.type === 'once') {
     const value = new Date(item.trigger.at);
     form.at = new Date(item.trigger.at - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);

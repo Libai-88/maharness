@@ -1,4 +1,5 @@
 import { api } from './api';
+import type { AutomationDeliveryReceiptWire, AutomationDeliveryViewWire } from './generated/contracts';
 import type { WorkbenchAutomation } from './workbench-api';
 
 export type AutomationTrigger =
@@ -26,6 +27,7 @@ export interface AutomationOccurrence {
   updatedAt: number;
   run?: { status: string; sessionId: string; answer?: string; error?: string };
   runMissing?: boolean;
+  delivery?: AutomationDeliveryReceiptWire;
 }
 
 export type AutomationRunSummary = AutomationOccurrence;
@@ -35,6 +37,7 @@ export interface Automation extends WorkbenchAutomation {
   createdBy: 'user' | 'agent';
   materials: { id: string; version: string }[];
   trigger: AutomationTrigger;
+  deliveryPolicy?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -43,10 +46,12 @@ export interface AutomationCreateInput {
   name: string;
   prompt: string;
   trigger: AutomationTrigger;
+  deliveryPolicy?: string;
 }
 
 export const automationApi = {
-  list: () => api<{ automations: Automation[]; occurrences: AutomationOccurrence[] }>('/api/automations'),
+  list: () =>
+    api<{ automations: Automation[]; occurrences: AutomationOccurrence[]; deliveries?: AutomationDeliveryViewWire[] }>('/api/automations'),
   create: (input: AutomationCreateInput) =>
     api<{ automation: Automation }>('/api/automations', { method: 'POST', body: JSON.stringify(input) }),
   update: (id: string, revision: number, patch: Partial<AutomationCreateInput>) =>
@@ -81,4 +86,9 @@ export const automationApi = {
     ),
   cancel: (id: string, revision: number) =>
     api<{ automation: Automation }>(`/api/automations/${encodeURIComponent(id)}`, { method: 'DELETE', body: JSON.stringify({ revision }) }),
+  markDeliveryRead: (id: string, receiptId: string) =>
+    api<{ delivery: AutomationDeliveryViewWire }>(
+      `/api/automations/${encodeURIComponent(id)}/deliveries/${encodeURIComponent(receiptId)}/read`,
+      { method: 'POST' },
+    ),
 };

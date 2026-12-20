@@ -60,6 +60,7 @@ function setup(nowValue = Date.UTC(2026, 2, 1, 12, 0, 0)) {
         ...(input.origin ? { origin: input.origin } : {}),
       };
       store.runs.create(record);
+      store.runs.append(id, 'start', { runId: id });
       return record;
     },
     get(id: string, tenantId: string) {
@@ -82,9 +83,23 @@ function setup(nowValue = Date.UTC(2026, 2, 1, 12, 0, 0)) {
       };
     },
   } satisfies Pick<RunService, 'create' | 'get' | 'cancel' | 'subscribe'>;
-  const finishRun = (id: string, status: 'completed' | 'failed' = 'completed') => {
+  const emitRun = (id: string, patch: Partial<RunRecord>, eventType = 'state') => {
     const run = store.runs.get(id, 'default')!;
-    const event = store.runs.update(run, { status });
+    const event = store.runs.update(run, patch, eventType);
+    for (const listener of listeners.get(id) ?? []) listener(event);
+    return event;
+  };
+  const finishRun = (
+    id: string,
+    status: 'completed' | 'failed' | 'interrupted' | 'cancelled' = 'completed',
+    patch: Partial<RunRecord> = {},
+  ) => {
+    return emitRun(id, { status, ...patch });
+  };
+  const resumeRun = (id: string) => {
+    const run = store.runs.get(id, 'default')!;
+    store.runs.update(run, { status: 'running' });
+    const event = store.runs.append(id, 'start', { runId: id });
     for (const listener of listeners.get(id) ?? []) listener(event);
   };
   const service = new AutomationService(
@@ -102,7 +117,9 @@ function setup(nowValue = Date.UTC(2026, 2, 1, 12, 0, 0)) {
     setNow(value: number) {
       now = value;
     },
+    emitRun,
     finishRun,
+    resumeRun,
   };
 }
 
@@ -830,6 +847,185 @@ describe('自动化计划与触发', () => {
     await assert.rejects(hashBoundedResponseBody(new Response(body)), /超过 2 MB/);
     assert.equal(pulled < 4, true);
     assert.equal(await hashBoundedResponseBody(new Response('safe')), createHash('sha256').update('safe').digest('hex'));
+  });
+});
+
+describe('自动化结果投递与运行代次', () => {
+  const proposalTool = (f: ReturnType<typeof setup>) => {
+    const tool = f.service.tools().find((item) => item.name === 'report_delivery');
+    assert.ok(tool, 'report_delivery 工具应注册');
+    return tool!;
+  };
+
+  const propose = async (f: ReturnType<typeof setup>, runId: string, intent: 'quiet' | 'report', reason?: string) => {
+    return proposalTool(f).handler({ intent, ...(reason ? { reason } : {}) }, { tenantId: 'default', runId } as never);
+  };
+
+  test('条件策略下有效静默提议为 quiet：不产生新未读也不清除旧未读', async () => {
+    const f = setup();
+    try {
+      const reportItem = f.service.create(
+        'default',
+        { name: '日报', prompt: '汇总', trigger: { type: 'manual' }, deliveryPolicy: 'report' },
+        'user',
+      );
+      const reportRun = f.service.runNow('default', reportItem.id);
+      f.finishRun(reportRun.runId!);
+      const before = f.service.deliveries('default', { unreadOnly: true });
+      assert.equal(before.length, 1);
+      assert.equal(before[0]?.state, 'report');
+
+      const quietItem = f.service.create(
+        'default',
+        { name: '巡检', prompt: '无异常就安静结束', trigger: { type: 'manual' }, deliveryPolicy: 'conditional' },
+        'user',
+      );
+      const quietRun = f.service.runNow('default', quietItem.id);
+      const result = await propose(f, quietRun.runId!, 'quiet', '巡检指标均在阈值内');
+      assert.equal(result.ok, true);
+      f.finishRun(quietRun.runId!, 'completed', { answer: '一切正常，未发现异常。' });
+
+      const receipts = f.service.deliveries('default');
+      const quietReceipt = receipts.find((item) => item.automationId === quietItem.id)!;
+      assert.equal(quietReceipt.state, 'quiet');
+      assert.equal(quietReceipt.decidedBy, 'model');
+      assert.equal(quietReceipt.proposal?.intent, 'quiet');
+      assert.equal(quietReceipt.reason, '巡检指标均在阈值内');
+      assert.equal(quietReceipt.unread, false);
+
+      const unread = f.service.deliveries('default', { unreadOnly: true });
+      assert.deepEqual(
+        unread.map((item) => item.automationId),
+        [reportItem.id],
+        '静默完成不产生新未读，也不清除旧未读',
+      );
+      const occurrence = f.service.occurrences('default', quietItem.id)[0];
+      assert.equal(occurrence.delivery?.state, 'quiet');
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test('待审批与失败永远优先于静默提议', async () => {
+    const f = setup();
+    try {
+      const item = f.service.create(
+        'default',
+        { name: '夜间任务', prompt: '安静运行', trigger: { type: 'manual' }, deliveryPolicy: 'conditional' },
+        'user',
+      );
+      const waiting = f.service.runNow('default', item.id);
+      await propose(f, waiting.runId!, 'quiet', '不打扰');
+      f.emitRun(waiting.runId!, { status: 'waiting_approval' });
+      let receipt = f.service.occurrences('default', item.id)[0]?.delivery;
+      assert.equal(receipt?.state, 'attention');
+      assert.equal(receipt?.reason, '等待用户审批或补充信息');
+      f.finishRun(waiting.runId!, 'completed');
+      receipt = f.service.occurrences('default', item.id)[0]?.delivery;
+      assert.equal(receipt?.state, 'attention', '审批等待产生的关注不因后来完成而丢失');
+
+      f.setNow(Date.UTC(2026, 2, 1, 12, 0, 1));
+      const failing = f.service.runNow('default', item.id);
+      const proposed = await propose(f, failing.runId!, 'quiet', '不打扰');
+      assert.equal(proposed.ok, true);
+      f.finishRun(failing.runId!, 'failed', { error: '网络中断且结果未知' });
+      const failedOccurrence = f.service.occurrences('default', item.id).find((entry) => entry.runId === failing.runId)!;
+      const failedReceipt = f.store.automations.delivery.latest(failedOccurrence.id);
+      assert.equal(failedReceipt?.state, 'attention');
+      assert.equal(failedReceipt?.reason, '网络中断且结果未知');
+      assert.equal(failedReceipt?.proposal?.intent, 'quiet');
+      assert.equal(f.service.deliveries('default', { unreadOnly: true }).length, 2);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test('恢复执行生成新代次，旧代次 attention 不被新代次 quiet 清除', async () => {
+    const f = setup();
+    try {
+      const item = f.service.create(
+        'default',
+        { name: '可恢复', prompt: '检查并恢复', trigger: { type: 'manual' }, deliveryPolicy: 'conditional' },
+        'user',
+      );
+      const occurrence = f.service.runNow('default', item.id);
+      const runId = occurrence.runId!;
+      await propose(f, runId, 'quiet', '本来可以静默');
+      f.finishRun(runId, 'interrupted');
+      const first = f.service.deliveries('default').filter((entry) => entry.automationId === item.id);
+      assert.equal(first.length, 1);
+      assert.equal(first[0]?.generation, 1);
+      assert.equal(first[0]?.state, 'attention');
+
+      f.resumeRun(runId);
+      const secondProposal = await propose(f, runId, 'quiet', '恢复后确认无异常');
+      assert.equal(secondProposal.ok, true);
+      f.finishRun(runId, 'completed');
+      const all = f.service.deliveries('default').filter((entry) => entry.automationId === item.id);
+      assert.deepEqual(
+        all.map((entry) => [entry.generation, entry.state]),
+        [
+          [2, 'quiet'],
+          [1, 'attention'],
+        ],
+      );
+      assert.equal(f.service.occurrences('default', item.id)[0]?.delivery?.generation, 2);
+      assert.deepEqual(
+        f.service.deliveries('default', { unreadOnly: true }).map((entry) => entry.generation),
+        [1],
+        '新代次 quiet 不产生未读，旧代次 attention 仍保留',
+      );
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test('未知策略原样保留并保守汇报；已读标记幂等', async () => {
+    const f = setup();
+    try {
+      const item = f.service.create(
+        'default',
+        { name: '自定义策略', prompt: '运行', trigger: { type: 'manual' }, deliveryPolicy: '  nightly-digest  ' },
+        'user',
+      );
+      assert.equal(f.service.get('default', item.id).deliveryPolicy, 'nightly-digest');
+      const occurrence = f.service.runNow('default', item.id);
+      f.finishRun(occurrence.runId!);
+      const receipt = f.service.occurrences('default', item.id)[0]?.delivery;
+      assert.equal(receipt?.policy, 'nightly-digest');
+      assert.equal(receipt?.state, 'report');
+      assert.match(receipt?.reason ?? '', /未知投递策略（nightly-digest）/);
+
+      const read = f.service.markDeliveryRead('default', receipt!.id);
+      assert.equal(read.unread, false);
+      assert.ok(read.readAt);
+      const readAgain = f.service.markDeliveryRead('default', receipt!.id);
+      assert.equal(readAgain.readAt, read.readAt);
+      assert.equal(f.service.deliveries('default', { unreadOnly: true }).length, 0);
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test('普通 Run 与旧任务默认策略不会获得投递提议能力', async () => {
+    const f = setup();
+    try {
+      const item = f.service.create('default', { name: '旧任务', prompt: '运行', trigger: { type: 'manual' } }, 'user');
+      assert.equal(item.deliveryPolicy, 'inherit');
+      const normalRun = f.runs.create({ id: 'session-normal', tenantId: 'default' }, { message: '普通聊天' });
+      const rejected = await propose(f, normalRun.id, 'quiet', '不应该成功');
+      assert.equal(rejected.ok, false);
+      assert.equal((rejected.failure as { code?: string } | undefined)?.code, 'DELIVERY_PROPOSAL_NOT_ALLOWED');
+
+      const normal = f.service.runNow('default', item.id);
+      f.finishRun(normal.runId!);
+      const receipt = f.service.occurrences('default', item.id)[0]?.delivery;
+      assert.equal(receipt?.state, 'report');
+      assert.equal(receipt?.decidedBy, 'rule');
+      assert.equal(receipt?.reason, '按默认策略汇报结果');
+    } finally {
+      f.store.close();
+    }
   });
 });
 

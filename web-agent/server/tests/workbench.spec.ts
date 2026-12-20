@@ -101,7 +101,7 @@ async function withServer(tenantId: string, inspect: (summary: Record<string, an
   registerWorkbenchRoutes(app, {
     store,
     kernel: { plugins: { resolveService: () => items } },
-    automations: { list: () => [{ id: 'auto-1', approval: 'pending' }] },
+    automations: { list: () => [{ id: 'auto-1', approval: 'pending' }], deliveries: () => [] },
   } as unknown as RouteDeps);
   const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
     const value = app.listen(0, '127.0.0.1', () => resolve(value));
@@ -126,7 +126,7 @@ async function statusFor(path: string): Promise<number> {
   registerWorkbenchRoutes(app, {
     store,
     kernel: { plugins: { resolveService: () => new PersonalItems(root) } },
-    automations: { list: () => [] },
+    automations: { list: () => [], deliveries: () => [] },
   } as unknown as RouteDeps);
   const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
     const value = app.listen(0, '127.0.0.1', () => resolve(value));
