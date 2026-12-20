@@ -162,6 +162,9 @@ describe('GET /api/providers/:id/diagnose', () => {
         );
         assert.equal(JSON.stringify(body).includes('remote-provider-internal-detail'), false);
       }
+      const probeCalls = started!.store.runs.modelCalls('').filter((call) => call.providerId === 'draft');
+      assert.equal(probeCalls.length, 3, 'Provider 探测请求应进入所属服务实例的模型账本');
+      assert.ok(probeCalls.every((call) => call.status === 'completed'));
     } finally {
       delete process.env.AGENT_ALLOW_PRIVATE_URLS;
       await new Promise<void>((resolve, reject) => probe.close((error) => (error ? reject(error) : resolve())));

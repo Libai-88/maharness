@@ -14,6 +14,7 @@ import type { AgentLoop } from '../../kernel/types';
 import { makeRunner } from '../../kernel/types';
 import type { ProviderConfig, CompactOptions, CompactResult } from '../host/adapters/chat';
 import type { ProviderRow, Store } from '../db';
+import type { PersonaChatSource } from '../store/ports';
 import { applyToolCheck, toolCheckView } from '../model-tool-check';
 
 /** 刷新对话 Provider 所需的最小读取面（端口化后由 ProviderStore 结构性满足） */
@@ -212,7 +213,7 @@ function capabilitiesOf(
 }
 
 /** 用 DB 中的启用人设刷新对话服务（L1 层，热生效） */
-export function refreshChatPersonas(kernel: Kernel, store: Store): void {
+export function refreshChatPersonas(kernel: Kernel, store: PersonaChatSource): void {
   const chat = getChatAdmin(kernel);
   if (!chat) return;
   const rows = store.listPersonas().filter((r) => r.enabled);

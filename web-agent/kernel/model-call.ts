@@ -70,7 +70,6 @@ export interface ModelCallScope {
   admit?(record: ModelCallRecord): void;
 }
 const scopes = new AsyncLocalStorage<ModelCallScope>();
-let maintenanceScope: ModelCallScope | undefined;
 function absorbUsageChunk(record: ModelCallRecord, chunk: Extract<LLMChunk, { type: 'usage' }>): void {
   record.cacheFeedback = chunk.cacheFeedback ?? (chunk.cachedInput !== undefined || chunk.cacheWrite !== undefined ? 'reported' : 'absent');
   const validInput = Number.isSafeInteger(chunk.input) && chunk.input >= 0;
@@ -116,12 +115,6 @@ function settleModelRecord(
     if (Number.isFinite(cost)) record.cost = cost;
   }
 }
-export function setMaintenanceModelScope(scope: ModelCallScope): () => void {
-  maintenanceScope = scope;
-  return () => {
-    if (maintenanceScope === scope) maintenanceScope = undefined;
-  };
-}
 export const withModelScope = <T>(scope: ModelCallScope, work: () => T): T => scopes.run(scope, work);
 export const setModelCallTurn = (turn: number): void => {
   const scope = scopes.getStore();
@@ -161,9 +154,9 @@ export async function* callModel(
   provider: ProviderDef,
   messages: LLMMessage[],
   options: ChatOptions,
-  purpose: ModelPurpose = 'agent',
+  purpose: ModelPurpose = 'agent', scopeOverride?: ModelCallScope,
 ): AsyncGenerator<LLMChunk> {
-  const scope = scopes.getStore() ?? maintenanceScope;
+  const scope = scopeOverride ?? scopes.getStore();
   const signal = scope ? (options.signal ? AbortSignal.any([scope.signal, options.signal]) : scope.signal) : options.signal;
   signal?.throwIfAborted();
   const modelPrice = provider.models?.find((model) => model.modelId === options.model);
@@ -302,6 +295,7 @@ export async function observeModelRequest<T>(
   model: string,
   maxTokens: number,
   request: (signal?: AbortSignal) => Promise<{ value: T; input?: number; output?: number; actualModel?: string }>,
+  scopeOverride?: ModelCallScope,
 ): Promise<T> {
   let value!: T;
   const adapter: ProviderDef = {
@@ -321,7 +315,7 @@ export async function observeModelRequest<T>(
     adapter,
     [{ role: 'user', content: 'Provider connection / tool capability probe' }],
     { model, maxTokens },
-    'connection_check',
+    'connection_check', scopeOverride,
   )) {
     /* consume the explicit maintenance call */
   }

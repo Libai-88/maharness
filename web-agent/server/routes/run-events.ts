@@ -61,7 +61,11 @@ function drainEvents(run: RunRecord, deps: RouteDeps, res: Response, after: numb
 
 export function streamRunEvents(req: Request, res: Response, run: RunRecord, deps: RouteDeps, service: RunService): void {
   let after = parseCursor(req);
-  if (deps.sseLimiter && !deps.sseLimiter.tryAcquire(res)) {
+  const shutdown = () => {
+    cleanup();
+    res.end();
+  };
+  if (deps.sseLimiter && !deps.sseLimiter.tryAcquire(res, shutdown)) {
     res.setHeader('Retry-After', '15');
     throw new RunError(429, 'SSE_CAPACITY', '事件订阅数已达上限');
   }
@@ -87,11 +91,14 @@ export function streamRunEvents(req: Request, res: Response, run: RunRecord, dep
     if (!res.writableNeedDrain) res.write(': ping\n\n');
   }, 15_000);
   res.on('drain', drain);
-  res.on('close', () => {
+  function cleanup(): void {
+    if (disposed) return;
     disposed = true;
+    res.off('drain', drain);
     unsubscribe();
     clearInterval(heartbeat);
     deps.sseLimiter?.release(res);
-  });
+  }
+  res.once('close', cleanup);
   drain();
 }

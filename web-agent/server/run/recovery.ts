@@ -14,6 +14,21 @@ export interface RecoveryRuntime {
   execution(id: string): { abort: AbortController; promise: Promise<void> } | undefined;
 }
 
+type PluginDevelopmentGrant = NonNullable<RunRecord['authorization']['pluginDevelopment']>;
+
+/** 恢复只能沿已有授权收窄：权限与依赖都取两份快照的交集，不能从父级扩大子级。 */
+export function intersectPluginGrant(
+  current: PluginDevelopmentGrant | undefined,
+  ceiling: PluginDevelopmentGrant | undefined,
+): PluginDevelopmentGrant | undefined {
+  if (!current || !ceiling) return undefined;
+  return {
+    enabled: current.enabled && ceiling.enabled,
+    permissions: current.permissions.filter((permission) => ceiling.permissions.includes(permission)),
+    dependencies: current.dependencies.filter((dependency) => ceiling.dependencies.includes(dependency)),
+  };
+}
+
 /** 断点里已经发出、但缺少结果的工具调用：能核对就补，不能核对就拒绝恢复。 */
 export function recoverCheckpoint(runtime: RecoveryRuntime, run: RunRecord, cp: RunCheckpoint): void {
   const answered = new Set(cp.history.filter((message) => message.role === 'tool').map((message) => message.tool_call_id));
@@ -70,6 +85,21 @@ export function recoverCheckpoint(runtime: RecoveryRuntime, run: RunRecord, cp: 
   });
 }
 
+function narrowChildAuthorization(parent: RunRecord, child: RunRecord): void {
+  if (child.authorization.workspace !== parent.authorization.workspace) throw new Error('分支工作区授权已变更');
+  child.authorization = {
+    ...child.authorization,
+    revision: parent.authorization.revision,
+    profile: parent.authorization.profile === 'developer' ? child.authorization.profile : 'standard',
+    readOnly: child.authorization.readOnly || parent.authorization.readOnly,
+  };
+  child.principalRole = parent.principalRole;
+  child.toolNames = child.toolNames?.filter((name) => !parent.toolNames || parent.toolNames.includes(name));
+  const grant = intersectPluginGrant(child.authorization.pluginDevelopment, parent.authorization.pluginDevelopment);
+  child.authorization.pluginDevelopment =
+    child.authorization.readOnly || !grant?.enabled ? undefined : grant;
+}
+
 /** 父任务恢复后，把仍有断点且授权未收窄的子任务一并拉起；不满足的子任务保持中断并记录原因。 */
 export async function resumeChildren(runtime: RecoveryRuntime, parent: RunRecord, signal: AbortSignal): Promise<void> {
   const repo = runtime.env.store.runs;
@@ -82,17 +112,7 @@ export async function resumeChildren(runtime: RecoveryRuntime, parent: RunRecord
       try {
         const checkpoint = repo.checkpoint(child.id);
         if (!checkpoint) throw new Error('分支断点不可用');
-        if (child.authorization.workspace !== parent.authorization.workspace) throw new Error('分支工作区授权已变更');
-        child.authorization = {
-          ...child.authorization,
-          revision: parent.authorization.revision,
-          profile: parent.authorization.profile === 'developer' ? child.authorization.profile : 'standard',
-          readOnly: child.authorization.readOnly || parent.authorization.readOnly,
-        };
-        child.principalRole = parent.principalRole;
-        child.toolNames = child.toolNames?.filter((name) => !parent.toolNames || parent.toolNames.includes(name));
-        if (child.authorization.readOnly || child.authorization.profile !== 'developer' || !parent.authorization.pluginDevelopment?.enabled)
-          child.authorization.pluginDevelopment = undefined;
+        narrowChildAuthorization(parent, child);
         recoverCheckpoint(runtime, child, checkpoint);
         if (
           (repo.checkpoint(child.id)?.turn ?? -1) + 1 >=
@@ -105,7 +125,14 @@ export async function resumeChildren(runtime: RecoveryRuntime, parent: RunRecord
             child.budgetTokens === undefined ? undefined : Math.max(0, child.budgetTokens - child.tokensIn - child.tokensOut);
           repo.reserveChild(parent, child.id, costRemaining);
           repo.reserveChildTokens(parent, child.id, tokensRemaining);
-          return repo.update(child, { status: 'queued', error: undefined, problem: undefined });
+          return repo.update(child, {
+            status: 'queued',
+            error: undefined,
+            problem: undefined,
+            authorization: child.authorization,
+            principalRole: child.principalRole,
+            toolNames: child.toolNames,
+          });
         });
         runtime.publish(queued);
       } catch (error) {

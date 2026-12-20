@@ -12,7 +12,11 @@ import { join, dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import express from 'express';
 import { Kernel } from '../kernel';
-import { Store, DEFAULT_PERSONA, hasEncryptedProviderKeys } from './db';
+import { Store, hasEncryptedProviderKeys } from './db';
+import { seedDefaultPersona } from './seed-defaults';
+import { ServerLifecycle } from './lifecycle';
+import { registerApiAuthorization } from './http/authorization';
+import { registerMaintenanceRoutes } from './routes/maintenance';
 import { resolveSecretKey } from './secrets';
 import { createSecretBox } from '../kernel/secret-box';
 import { assertTenantStorage, invalidateTenantStorage } from './tenant-quota';
@@ -39,29 +43,19 @@ import { resolveDeployMode, methodRequiresAuth, type DeployConfig } from './depl
 
 dotenv.config(); // 启动时读取 .env（初始快照）
 
-const rootDir = process.env.AGENT_ROOT ?? process.cwd();
-const port = Number(process.env.PORT ?? 3000);
-
-// ---- M3 活跃 run 计数：自动停止感知正在执行的 chat run ----
-// 「页面关闭」≠「可以停止」：run 进行中（LLM 流式/工具执行）时自动停止会腰斩任务。
-// routes 包裹 chat 端点调用 beginRun/endRun（导出供其 import）；
-// 自动停止 tick 在 activeRuns > 0 时只重置空闲基准，等 run 结束再计宽限期。
-let activeRuns = 0;
-export function beginRun(): void {
-  activeRuns++;
-}
-export function endRun(): void {
-  activeRuns = Math.max(0, activeRuns - 1);
-}
-export function activeRunCount(): number {
-  return activeRuns;
-}
-
 // ---- A6-b 变更类端点的可选 token 门 ----
 /** 校验头名（前端接线时用同一个常量，避免拼写漂移） */
 export const MUTATION_TOKEN_HEADER = 'x-maharness-token';
 /** 需要显式授权的变更类方法（GET/HEAD 只读端点不受影响） */
 const MUTATING_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
+
+function requestApiToken(req: express.Request): string {
+  const raw = req.headers[MUTATION_TOKEN_HEADER] ?? req.headers.authorization;
+  const one = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof one !== 'string') return '';
+  const value = one.trim();
+  return /^Bearer\s+(.+)$/i.exec(value)?.[1].trim() ?? value;
+}
 
 function auditRouteObject(req: express.Request): string {
   const path = typeof req.path === 'string' ? req.path : typeof req.originalUrl === 'string' ? req.originalUrl.split('?', 1)[0] : '';
@@ -78,7 +72,7 @@ export function requiredApiToken(): string {
   return String(process.env.MAHARNESS_API_TOKEN ?? '').trim();
 }
 
-/** 只读角色 token：仅在 trusted/remote 的读请求中可用；变更类请求仍必须使用 admin token。 */
+/** 只读角色 token：仅允许读请求，并绑定 MAHARNESS_READONLY_TENANT。 */
 export function readonlyApiToken(): string {
   return String(process.env.MAHARNESS_READONLY_TOKEN ?? '').trim();
 }
@@ -121,7 +115,7 @@ function tokenMatches(provided: string, expected: string): boolean {
  *    无意图的本机进程（其它工具、脚本、被注入的插件、端口扫描）不再能一次 HTTP
  *    调用就批准危险命令、把沙箱根切到盘符根、或注入 {tool:"*",effect:"allow"}。
  *    这是**抬高门槛**，不是隔离边界——真正的隔离边界是 OS 用户/文件权限。
- *  · 未设置 MAHARNESS_API_TOKEN 时完全放行，保持既有本机免鉴权用法（不破坏现有使用方式）。
+ *  · local 未配置 MAHARNESS_API_TOKEN 且未携带凭据时放行；显式凭据始终校验角色与租户。
  *  · 注册位置：Host/Origin 校验之后、业务路由与插件 API 之前（含 /api/plugins/*）。
  *  · 前端接线（设置后由页面自动带上该头）需要改 ui/（api.ts 单点 + 页面注入 token），
  *    属另一条改造；本门默认关闭即不影响现有前端。
@@ -140,11 +134,12 @@ export function createApiTokenGuard(
     const LOCAL_DEFAULT = { mode: 'local', bindHost: '127.0.0.1', authRequired: false, approvalEnforced: false } as const;
     const config = deployConfig ?? LOCAL_DEFAULT;
     const mutating = MUTATING_METHODS.has(method);
-    if (!mutating && !methodRequiresAuth(config)) return next();
+    const provided = requestApiToken(req);
+    if (!mutating && !methodRequiresAuth(config) && !provided) return next();
     const accepted = (mutating ? [expected] : [expected, readonly]).filter(Boolean);
     const auditObject = auditRouteObject(req);
     // trusted/remote 下「服务端没配 token」也要拒绝（防御性兜底）；local 门关闭 = 完全放行（既有语义）
-    if (accepted.length === 0 && !config.authRequired) {
+    if (accepted.length === 0 && !config.authRequired && !provided) {
       if (kernel)
         auditAuthorizationGrant(
           kernel,
@@ -157,10 +152,6 @@ export function createApiTokenGuard(
         );
       return next(); // 本机免 token 模式仍记录通过来源校验的变更
     }
-    if (accepted.length === 0) {
-      // trusted/remote 配置要求鉴权但 token 缺失（理论上启动自检已拦，防御性兜底）
-      return res.status(401).json({ error: '未授权：当前部署模式要求 API token，但服务端未配置' });
-    }
     const forwardedFor = req.headers['x-forwarded-for'];
     const clientKey = req.socket?.remoteAddress ?? req.ip ?? (Array.isArray(forwardedFor) ? forwardedFor[0] : forwardedFor) ?? 'unknown';
     const retryAfter = limiter.retryAfterMs(clientKey);
@@ -168,10 +159,6 @@ export function createApiTokenGuard(
       res.setHeader('Retry-After', String(Math.ceil(retryAfter / 1000)));
       return res.status(429).json({ error: '凭据失败次数过多，请稍后重试' });
     }
-    const raw = req.headers[MUTATION_TOKEN_HEADER] ?? req.headers.authorization;
-    const one = Array.isArray(raw) ? raw[0] : raw;
-    const bearer = typeof one === 'string' ? /^Bearer\s+(.+)$/i.exec(one.trim()) : null;
-    const provided = bearer ? bearer[1].trim() : typeof one === 'string' ? one.trim() : '';
     const registered = provided && store ? store.findApiToken(provided) : undefined;
     if (registered) {
       if (mutating && registered.role === 'readonly') {
@@ -245,6 +232,7 @@ export function createApiTokenGuard(
           return res.status(403).json({ error: 'Forbidden: 只读 token 无权访问该租户' });
         }
       }
+      (req as express.Request & { apiRole?: string }).apiRole = matched === readonly && matched !== expected ? 'readonly' : 'admin';
       limiter.recordSuccess(clientKey);
       if (expected && provided && kernel)
         auditAuthorizationGrant(
@@ -294,23 +282,7 @@ function seedDefaults(store: Store): void {
     }
     if (envCfgs.length) console.log(`[seed] 已从 .env 导入 ${envCfgs.length} 个供应商到本地数据库`);
   }
-  const personas = store.listPersonas();
-  const defaultPersona = personas.find((p) => p.id === DEFAULT_PERSONA.id);
-  if (personas.length === 0) {
-    store.upsertPersona({ id: DEFAULT_PERSONA.id, name: DEFAULT_PERSONA.name, content: DEFAULT_PERSONA.content, sortOrder: 0 });
-    console.log('[seed] 已写入默认人设（可在网页端「设置」编辑）');
-  } else if (defaultPersona && defaultPersona.content !== DEFAULT_PERSONA.content) {
-    // 库是旧版本启动时种下的：默认人设内容与代码种子不一致 → 以当前代码为准刷新，
-    // 否则默认人设升级永远追不上已存在的旧库。自定义人设不参与合并。
-    store.upsertPersona({
-      id: defaultPersona.id,
-      name: DEFAULT_PERSONA.name,
-      content: DEFAULT_PERSONA.content,
-      enabled: defaultPersona.enabled,
-      sortOrder: defaultPersona.sortOrder,
-    });
-    console.log('[seed] 默认人设已与当前版本合并刷新（自定义内容以网页端「设置」新建人设保存）');
-  }
+  seedDefaultPersona(store);
 }
 
 export async function startServer(): Promise<{
@@ -321,7 +293,24 @@ export async function startServer(): Promise<{
   store: Store;
   closeEnvWatcher: () => void;
   runs: import('./run-service').RunService;
+  close: () => Promise<void>;
 }> {
+  const lifecycle = new ServerLifecycle();
+  try {
+    return await startServerResources(lifecycle);
+  } catch (error) {
+    try {
+      await lifecycle.close();
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Server startup and cleanup failed', { cause: error });
+    }
+    throw error;
+  }
+}
+
+async function startServerResources(lifecycle: ServerLifecycle) {
+  const rootDir = process.env.AGENT_ROOT ?? process.cwd();
+  const port = Number(process.env.PORT ?? 3000);
   // API-02：部署模式解析与启动自检——local/trusted/remote；安全前置不满足时 fail-closed 拒绝启动。
   const deploy = resolveDeployMode();
   if (!deploy.ok) {
@@ -329,8 +318,7 @@ export async function startServer(): Promise<{
     throw new Error(`部署模式配置未通过启动自检（MAHARNESS_MODE=${process.env.MAHARNESS_MODE ?? 'local'}）`);
   }
   const deployConfig: DeployConfig = deploy.config;
-  // 数据目录/用户插件目录可经环境变量覆盖（AGENT_DATA_DIR / AGENT_USER_PLUGINS_DIR）：
-  // selftest 等嵌入场景用临时目录隔离，不污染生产 DB；不设置时与默认行为完全一致。
+  // AGENT_DATA_DIR 与 AGENT_USER_PLUGINS_DIR 支持嵌入测试使用临时目录。
   const secretBox = createSecretBox();
   const kernel = new Kernel(
     rootDir,
@@ -341,6 +329,20 @@ export async function startServer(): Promise<{
       secrets: secretBox,
     },
   );
+
+  let ownedStore: Store | undefined;
+  let stopApprovalAudit: (() => void) | undefined;
+  lifecycle.defer(async () => {
+    try {
+      await kernel.stop();
+    } finally {
+      try {
+        stopApprovalAudit?.();
+      } finally {
+        ownedStore?.close();
+      }
+    }
+  });
 
   // 凭据加密：data/secret.key 主密钥；api_key 加密落库，读取时解密。
   // A7-3：主密钥缺失/异常时不再静默重建——先问「库里是否已有 v1: 密文」（只在异常分支才查，
@@ -366,13 +368,9 @@ export async function startServer(): Promise<{
     },
     checkpointRetentionMs: kernel.config.get<number>('checkpoint.retentionDays', 30) * 24 * 60 * 60 * 1000,
   });
-  try {
-    await kernel.start();
-  } catch (error) {
-    store.close();
-    throw error;
-  }
-  installApprovalAudit(kernel.bus, store);
+  ownedStore = store;
+  await kernel.start();
+  stopApprovalAudit = installApprovalAudit(kernel.bus, store);
   kernel.tenantQuota = {
     assertWritable(tenantId: string, additionalBytes: number): void {
       assertTenantStorage({
@@ -549,24 +547,7 @@ export async function startServer(): Promise<{
   // 威胁模型与边界见 createApiTokenGuard 注释：这是「显式授权」门槛，不是进程隔离边界。
   app.use('/api', createApiTokenGuard(kernel, store, new CredentialFailureLimiter(), deployConfig));
 
-  // 团队模式：共享基础设施（Provider/配置/插件/技能/工作区/人设/规则）只允许 admin 变更；
-  // member 可在自己的租户内读写会话、文件、审批与 Trace。local 免 token 模式无 apiRole，保持放行。
-  const ADMIN_ONLY_PREFIXES = ['/providers', '/config', '/plugins', '/skills', '/workspaces', '/personas', '/rules', '/evolve'];
-  app.use('/api', (req, res, next) => {
-    const role = (req as express.Request & { apiRole?: string }).apiRole;
-    if (!role || role === 'admin') return next();
-    const path = req.path;
-    if (path === '/tenants' || path.startsWith('/tenants/') || path === '/tokens' || path.startsWith('/tokens/')) {
-      return res.status(403).json({ error: 'Forbidden: 需要 admin token' });
-    }
-    if (
-      MUTATING_METHODS.has(String(req.method ?? '').toUpperCase()) &&
-      ADMIN_ONLY_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))
-    ) {
-      return res.status(403).json({ error: 'Forbidden: 共享基础设施的变更需要 admin token' });
-    }
-    next();
-  });
+  registerApiAuthorization(app);
 
   // ---- A6/A7 安全姿态只读端点：把「当前哪些门是开着的、密钥是否可用」说清楚 ----
   // 只读、无副作用、不含任何密钥材料（token / api_key / secret.key 一律不外泄）。
@@ -601,30 +582,7 @@ export async function startServer(): Promise<{
     res.json({ events: store.listAuthorizationAudit(Number.isFinite(rawLimit) ? rawLimit : 100) });
   });
 
-  // ---- 数据库维护端点：schema 版本 / 完整性 / 启动备份清单 + 手动热备份 ----
-  app.get('/api/maintenance/db', (_req, res) => {
-    const issues = store.integrityCheck();
-    res.json({
-      schemaVersion: store.schemaVersion,
-      integrityOk: issues.length === 0,
-      issues,
-      backups: Store.listBackups(kernel.paths.dbFile),
-    });
-  });
-
-  app.post('/api/maintenance/db/backup', async (_req, res) => {
-    store.vacuum();
-    const name = `agent-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.db`;
-    const dataDir =
-      kernel.paths.dbFile.slice(0, kernel.paths.dbFile.lastIndexOf(process.platform === 'win32' ? '\\' : '/') || undefined) || '.';
-    const target = join(dataDir, 'backups', name);
-    try {
-      await store.backupTo(target);
-      res.json({ ok: true, name });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
-    }
-  });
+  registerMaintenanceRoutes(app, store, kernel.paths.dbFile, lifecycle);
 
   const tracker = new ClientTracker(); // 前端页面存活跟踪（/api/events 连接登记）
   const scheduler = new Scheduler(store, { file: join(kernel.paths.data, 'schedules.json') });
@@ -633,7 +591,8 @@ export async function startServer(): Promise<{
   if (recovered.orphaned) {
     console.log(`[approvals] 重启清理 ${recovered.orphaned} 条未决审批；任务由用户手动恢复`);
   }
-  const runs = registerRoutes(app, kernel, store, tracker, scheduler);
+  const { runs, closeStreams } = registerRoutes(app, kernel, store, tracker, scheduler, lifecycle);
+  lifecycle.defer(() => scheduler.shutdown());
 
   // ---- 插件 API 能力：前端是插件的一部分的数据通道 ----
   // 动态分发（每次请求取当前插件实例）——插件热重载后新路由立即生效，无需重启。
@@ -681,9 +640,12 @@ export async function startServer(): Promise<{
   const envDir = dirname(envPath);
   let envTimer: NodeJS.Timeout | null = null;
   let envWatcher: ReturnType<typeof watch> | null = null;
+  let envReload: Promise<void> = Promise.resolve();
+  let watchingEnv = true;
   /** 关闭 .env 监听（watcher + 防抖定时器）——嵌入场景（selftest/测试）多次
    *  start/stop 需要显式清理，否则 watcher 句柄持续存在并保持事件循环存活 */
   const closeEnvWatcher = () => {
+    watchingEnv = false;
     if (envTimer) {
       clearTimeout(envTimer);
       envTimer = null;
@@ -695,6 +657,10 @@ export async function startServer(): Promise<{
     }
     envWatcher = null;
   };
+  lifecycle.defer(async () => {
+    closeEnvWatcher();
+    await envReload;
+  });
   // 上次 .env 解析快照（diff 用）：首帧读不到（文件不存在）也不报错
   let lastEnv: Record<string, string> = {};
   try {
@@ -704,7 +670,7 @@ export async function startServer(): Promise<{
   }
   try {
     envWatcher = watch(envDir, (_event, filename) => {
-      if (filename !== '.env') return;
+      if (!watchingEnv || filename !== '.env') return;
       if (envTimer) clearTimeout(envTimer);
       envTimer = setTimeout(() => {
         let parsed: Record<string, string>;
@@ -721,8 +687,8 @@ export async function startServer(): Promise<{
         console.log(`[env] .env 已变更（${changed.join(', ')}），刷新环境变量并热重载受影响插件`);
         // v3.1 依赖驱动智能重载：env 依赖版本递增 → 只重载声明了 watchEnv 的插件
         kernel.plugins.bumpEnv(changed);
-        void kernel.plugins
-          .reloadChanged()
+        envReload = envReload
+          .then(() => kernel.plugins.reloadChanged())
           .then((changedIds) => {
             if (changedIds.length) console.log(`[env] 已重载依赖变化的插件: ${changedIds.join(', ')}`);
           })
@@ -760,6 +726,7 @@ export async function startServer(): Promise<{
       console.log(`  沙箱根目录: ${kernel.config.get<string>('sandboxRoot', kernel.rootDir)}\n`);
     });
   }
+  lifecycle.defer(() => closeHttpServer(server, closeStreams));
   // L6 监听失败（端口占用等）以 reject 呈现给调用方——嵌入场景（selftest）可在
   // finally 中清理资源后优雅退出，而不是被 process.exit 直接击穿。
   await new Promise<void>((resolve, reject) => {
@@ -782,7 +749,30 @@ export async function startServer(): Promise<{
   server.on('error', (err) => console.error('[server] 运行期错误:', err.message));
   scheduler?.start();
   server.on('close', () => scheduler?.stop());
-  return { kernel, app, server, tracker, store, closeEnvWatcher, runs };
+  const close = () => {
+    scheduler.stop();
+    closeEnvWatcher();
+    return lifecycle.close();
+  };
+  return { kernel, app, server, tracker, store, closeEnvWatcher, runs, close };
+}
+
+async function closeHttpServer(server: ReturnType<express.Express['listen']>, closeStreams: () => void): Promise<void> {
+  const closed = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => server.closeAllConnections(), 5_000);
+    timer.unref();
+    server.close((error) => {
+      clearTimeout(timer);
+      if (error && (error as NodeJS.ErrnoException).code !== 'ERR_SERVER_NOT_RUNNING') reject(error);
+      else resolve();
+    });
+  });
+  try {
+    closeStreams();
+  } finally {
+    server.closeIdleConnections();
+    await closed;
+  }
 }
 
 // 直接运行（tsx server/index.ts）
@@ -790,18 +780,19 @@ export async function startServer(): Promise<{
 // 如通过另一个文件 import 本模块且其路径包含 argv[1] 片段时）
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   try {
-    const { server, kernel, tracker, closeEnvWatcher, store, runs } = await startServer();
+    const { tracker, runs, close } = await startServer();
     let shuttingDown = false;
     const shutdown = async () => {
       if (shuttingDown) return;
       shuttingDown = true;
       console.log('\n 正在关闭…');
-      server.close();
-      closeEnvWatcher();
-      await runs.shutdown();
-      await kernel.stop();
-      store.close(); // SQLite/WAL 句柄释放（Windows 下不关会阻止文件清理/重启）
-      process.exit(0);
+      try {
+        await close();
+        process.exit(0);
+      } catch (error) {
+        console.error('关闭失败:', error instanceof Error ? error.message : String(error));
+        process.exit(1);
+      }
     };
     process.on('SIGINT', shutdown);
     process.on('SIGTERM', shutdown);
@@ -816,8 +807,8 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
       const limit = Number(process.env.AUTO_STOP_IDLE_MS ?? defaultIdle);
       if (!(limit > 0)) return; // 0/负值 = 关闭自动停止
       // M3：活跃 run 期间不允许自动停止——只重置空闲基准（不清除计时、不中断 run），
-      // run 结束（endRun 后 activeRuns 归零）再重新起算宽限期；长任务不被「页面关闭」腰斩。
-      if (activeRuns > 0) {
+      // run 结束后重新起算宽限期。
+      if (runs.active.size > 0) {
         tracker.resetIdle();
         return;
       }

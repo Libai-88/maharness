@@ -32,7 +32,7 @@ function fail(res: Response, error: unknown): Response | undefined {
 }
 
 export function registerProviderRoutes(app: Express, deps: RouteDeps): void {
-  const ctx = { kernel: deps.kernel, store: deps.store };
+  const ctx = { kernel: deps.kernel, store: deps.store, modelScope: deps.modelScope };
   const route =
     (handler: (req: { params: Record<string, string>; body: unknown; query: Record<string, unknown> }) => unknown) =>
     async (req: { params?: Record<string, string>; body?: unknown; query?: Record<string, unknown> }, res: Response) => {

@@ -22,7 +22,7 @@ import { tmpdir, homedir } from 'node:os';
 // <web-agent>/server/tests/auth.spec.ts → <web-agent>（AGENT_ROOT 必须是仓库根，否则内核找不到 core/ 插件）
 const webAgentRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-// ---- 临时环境：必须在 import server/index 之前设好（rootDir/port 是模块级常量） ----
+// ---- 临时环境：临时数据目录和空闲端口隔离 HTTP 服务 ----
 const tmp = mkdtempSync(join(tmpdir(), 'mh-auth-'));
 const dataDir = join(tmp, 'data');
 const pluginsDir = join(tmp, 'plugins');
@@ -97,15 +97,7 @@ before(async () => {
 });
 
 after(async () => {
-  started?.server.close();
-  started?.closeEnvWatcher();
-  await started?.runs.shutdown();
-  started?.store.close();
-  try {
-    await started?.kernel.stop();
-  } catch {
-    /* 停插件失败不影响清理 */
-  }
+  await started?.close();
   delete process.env.MAHARNESS_API_TOKEN;
   delete process.env.MAHARNESS_APPROVAL_TOKEN;
   delete process.env.MAHARNESS_ALLOW_BLANKET_ALLOW;
@@ -114,6 +106,104 @@ after(async () => {
   } catch {
     /* 句柄迟释放 */
   }
+});
+
+describe('管理接口角色授权', () => {
+  test('成员可清理本租户缓存，但不能清理其他租户', async () => {
+    const { store, kernel } = started!;
+    const tenantId = 'cache-member';
+    store.createTenant(tenantId, '缓存测试租户');
+    const member = store.createApiToken({ tenantId, role: 'member' });
+    const readonly = store.createApiToken({ tenantId, role: 'readonly' });
+    const cache = kernel.cache;
+    cache.l2Set('auth-cache-member', 'member', undefined, tenantId);
+    cache.l2Set('auth-cache-default', 'default', undefined, 'default');
+    const clear = (token: string) =>
+      post('/api/cache/clear', { tenantId: 'default', scope: 'l2' }, { ...TOKEN_HDR, [MUTATION_TOKEN_HEADER]: token });
+    const denied = await clear(readonly.token);
+    assert.equal(denied.status, 403);
+    await denied.arrayBuffer();
+    assert.equal(cache.l2Get('auth-cache-member').hit, true);
+    const result = await clear(member.token);
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), { ok: true, tenantId, scope: 'l2', removed: { l1: 0, l2: 1 } });
+    assert.equal(cache.l2Get('auth-cache-member').hit, false);
+    assert.equal(cache.l2Get('auth-cache-default').hit, true);
+  });
+  test('注册凭据在大小写路由和全局管理接口中始终保留角色', async () => {
+    const checks = [
+      ['GET', '/api/tenants'],
+      ['GET', '/API/Tenants'],
+      ['HEAD', '/api/Tenants/'],
+      ['POST', '/api/Tenants'],
+      ['PATCH', '/api/Tenants/default'],
+      ['GET', '/api/Tokens'],
+      ['GET', '/api/Maintenance/db'],
+      ['POST', '/api/Maintenance/db/backup'],
+      ['DELETE', '/api/Cache/hints'],
+      ['GET', '/api/Security/Audit'],
+      ['POST', '/api/Providers'],
+      ['PATCH', '/api/Config'],
+      ['PUT', '/api/Rules/policy'],
+    ];
+    for (const role of ['member', 'readonly'] as const) {
+      const { token } = started!.store.createApiToken({ tenantId: 'default', role });
+      for (const [method, path] of checks) {
+        const response = await fetch(base + path, { method, headers: { [MUTATION_TOKEN_HEADER]: token } });
+        assert.equal(response.status, 403, `${role} ${method} ${path}`);
+        await response.arrayBuffer();
+      }
+      const response = await fetch(`${base}/api/sessions`, { headers: { [MUTATION_TOKEN_HEADER]: token } });
+      assert.equal(response.status, 200);
+      await response.arrayBuffer();
+    }
+    const response = await fetch(`${base}/API/Tenants`, { headers: { [MUTATION_TOKEN_HEADER]: TOKEN } });
+    assert.equal(response.status, 200);
+    await response.arrayBuffer();
+  });
+
+  test('本地模式中的环境只读凭据也受管理接口权限限制', async () => {
+    const previous = process.env.MAHARNESS_READONLY_TOKEN;
+    const previousTenant = process.env.MAHARNESS_READONLY_TENANT;
+    process.env.MAHARNESS_READONLY_TOKEN = 'local-viewer-token';
+    process.env.MAHARNESS_READONLY_TENANT = 'default';
+    try {
+      for (const path of ['/api/Tenants', '/api/Maintenance/db', '/api/Security/Audit']) {
+        const response = await fetch(base + path, { headers: { [MUTATION_TOKEN_HEADER]: process.env.MAHARNESS_READONLY_TOKEN! } });
+        assert.equal(response.status, 403, path);
+        await response.arrayBuffer();
+      }
+    } finally {
+      if (previous === undefined) delete process.env.MAHARNESS_READONLY_TOKEN;
+      else process.env.MAHARNESS_READONLY_TOKEN = previous;
+      if (previousTenant === undefined) delete process.env.MAHARNESS_READONLY_TENANT;
+      else process.env.MAHARNESS_READONLY_TENANT = previousTenant;
+    }
+  });
+
+  test('未配置环境凭据时仍校验显式提供的注册凭据和租户作用域', async () => {
+    const previous = process.env.MAHARNESS_API_TOKEN;
+    const tenant = 'role-scope';
+    started!.store.createTenant(tenant, '角色作用域');
+    const { token } = started!.store.createApiToken({ tenantId: tenant, role: 'member' });
+    delete process.env.MAHARNESS_API_TOKEN;
+    try {
+      const response = await fetch(`${base}/api/Tenants`, { headers: { [MUTATION_TOKEN_HEADER]: token } });
+      assert.equal(response.status, 403);
+      await response.arrayBuffer();
+      const denied = await fetch(`${base}/api/sessions`, {
+        headers: { [MUTATION_TOKEN_HEADER]: token, 'x-maharness-tenant': 'default' },
+      });
+      assert.equal(denied.status, 403);
+      await denied.arrayBuffer();
+      const allowed = await fetch(`${base}/api/sessions`, { headers: { [MUTATION_TOKEN_HEADER]: token } });
+      assert.equal(allowed.status, 200);
+      await allowed.arrayBuffer();
+    } finally {
+      if (previous === undefined) delete process.env.MAHARNESS_API_TOKEN;
+      else process.env.MAHARNESS_API_TOKEN = previous;
+    }
+  });
 });
 
 describe('A6-b 变更类端点的可选 token 门', () => {

@@ -1,9 +1,9 @@
 import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import type { RunRecord, RunStatus } from '../../kernel/run';
 import { Store } from '../db';
@@ -15,6 +15,7 @@ import {
   planRunMaintenance,
   verifyDatabaseFile,
 } from '../db-maintenance';
+import { autoMaintain } from '../store/sqlite/backup';
 import { deleteRunDetailRows, RUN_DETAIL_TABLES } from '../store/sqlite/schema-maintenance';
 
 const roots: string[] = [];
@@ -169,6 +170,38 @@ describe('数据库维护与运行记录保留', () => {
     assert.ok(stats.pageSize > 0);
     assert.ok(stats.pageCount > 0);
     db.close();
+  });
+
+  test('备份轮转清理被淘汰备份的伴生文件与历史孤立文件', () => {
+    const dbPath = tempPath('mh-maintain-rotate-companions-');
+    new Store(dbPath).close();
+    const backupDir = join(dirname(dbPath), 'backups');
+    mkdirSync(backupDir, { recursive: true });
+
+    const kept = 'agent-2000-01-03T00-00-00.db';
+    const removed = ['agent-2000-01-01T00-00-00.db', 'agent-2000-01-02T00-00-00.db'];
+    const orphan = 'agent-2000-01-04T00-00-00.db';
+    for (const name of [...removed, kept]) {
+      writeFileSync(join(backupDir, name), Buffer.alloc(16));
+      for (const suffix of ['-wal', '-shm']) writeFileSync(join(backupDir, name + suffix), Buffer.alloc(16));
+    }
+    for (const suffix of ['-wal', '-shm']) writeFileSync(join(backupDir, orphan + suffix), Buffer.alloc(16));
+
+    autoMaintain(dbPath, 2);
+
+    for (const name of removed) {
+      for (const suffix of ['', '-wal', '-shm']) {
+        assert.equal(existsSync(join(backupDir, name + suffix)), false, `${name}${suffix} 应随轮转删除`);
+      }
+    }
+    for (const suffix of ['-wal', '-shm']) {
+      assert.equal(existsSync(join(backupDir, orphan + suffix)), false, `历史孤立文件 ${orphan}${suffix} 应被清理`);
+    }
+    for (const suffix of ['', '-wal', '-shm']) {
+      assert.equal(existsSync(join(backupDir, kept + suffix)), true, `${kept}${suffix} 应保留`);
+    }
+    const current = readdirSync(backupDir).filter((file) => /^agent-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.db$/.test(file) && file !== kept);
+    assert.equal(current.length, 1, '本次启动备份应保留');
   });
 
   test('CLI 的 --report/--quiet 写出可审计 JSON 报告', () => {

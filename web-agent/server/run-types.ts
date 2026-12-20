@@ -4,7 +4,7 @@ import type { RunRecord } from '../kernel/run';
 import type { Session } from '../kernel/types';
 import type { ToolDef } from '../kernel/types';
 import type { TaskPluginService } from '../kernel/task-plugins';
-import type { Store } from './db';
+import type { RunEnvironmentStore } from './store/ports';
 
 export class RunError extends Error {
   constructor(
@@ -18,14 +18,13 @@ export class RunError extends Error {
 
 export interface RunEnvironment {
   plugins?: TaskPluginService;
-  store: Store;
+  store: RunEnvironmentStore;
   prepare(record: RunRecord): RunOptions;
   historyArchive?: boolean;
   runner(): AgentLoop | undefined;
   workspace(tenantId: string): string;
   projectRoot?: string;
   provider(session: Session, providerId?: string): { id: string; model: string } | undefined;
-  activity?(active: boolean): void;
   tools?(): ToolDef[];
   /** 工作区允许的插件依赖；full 的插件开发授权按此清单放开，而不是任意安装。 */
   pluginDependencies?(): string[];

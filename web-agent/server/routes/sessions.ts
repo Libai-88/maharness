@@ -9,6 +9,32 @@ import { sessionPageParams } from './session-list';
 import { resolveSessionWorkspace, sessionQuotaError } from './session-workspace';
 import { tenantIdOf, type RouteDeps } from './shared';
 
+/** 仅收集本租户内确实存在的待删会话 run，作为数据库删除成功后的快照清理边界。 */
+function snapshotRunIds(store: RouteDeps['store'], ids: string[], tenantId: string): string[] {
+  const seenSessions = new Set<string>();
+  const runIds = new Set<string>();
+  for (const id of ids) {
+    if (seenSessions.has(id)) continue;
+    seenSessions.add(id);
+    if (!store.getSession(id, tenantId)) continue;
+    for (const run of store.runs.list(tenantId, id)) runIds.add(run.id);
+  }
+  return [...runIds];
+}
+
+/** 数据库删除成功后才清理快照；清理失败保留目录，由既有 pruneOlderThan 周期重试。 */
+function disposeRunSnapshots(deps: RouteDeps, runIds: readonly string[]): void {
+  const snapshots = deps.workspaceSnapshots;
+  if (!snapshots || runIds.length === 0) return;
+  for (const runId of runIds) {
+    try {
+      void Promise.resolve(snapshots.disposeRun(runId)).catch(() => undefined);
+    } catch {
+      /* 清理失败保留目录，等待周期 prune 重试，不影响已完成的数据库删除 */
+    }
+  }
+}
+
 function decorateSessionMessages(
   sessionId: string,
   tenantId: string,
@@ -196,8 +222,9 @@ export function registerSessionRoutes(app: Express, deps: RouteDeps): void {
   app.delete('/api/sessions/:id', (req, res) => {
     const tenantId = tenantIdOf(req);
     if (!store.getSession(req.params.id, tenantId)) return res.status(404).json({ error: '会话不存在' });
-    for (const run of store.runs.list(tenantId, req.params.id)) void deps.workspaceSnapshots?.disposeRun(run.id).catch(() => undefined);
-    store.deleteSessions([req.params.id], tenantId);
+    const runIds = snapshotRunIds(store, [req.params.id], tenantId);
+    const removed = store.deleteSessions([req.params.id], tenantId);
+    if (removed > 0) disposeRunSnapshots(deps, runIds);
     res.json({ ok: true });
   });
 
@@ -206,9 +233,9 @@ export function registerSessionRoutes(app: Express, deps: RouteDeps): void {
     const tenantId = tenantIdOf(req);
     const ids = Array.isArray(req.body?.ids) ? req.body.ids.filter((x: unknown): x is string => typeof x === 'string').slice(0, 500) : [];
     if (ids.length === 0) return res.status(400).json({ error: '缺少 ids' });
-    for (const id of ids)
-      for (const run of store.runs.list(tenantId, id)) void deps.workspaceSnapshots?.disposeRun(run.id).catch(() => undefined);
+    const runIds = snapshotRunIds(store, ids, tenantId);
     const removed = store.deleteSessions(ids, tenantId);
+    if (removed > 0) disposeRunSnapshots(deps, runIds);
     res.json({ ok: true, removed });
   });
 }

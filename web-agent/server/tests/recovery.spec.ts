@@ -202,6 +202,7 @@ function childRuntime(f: ChildFixture = {}) {
   const released: string[] = [];
   const launched: string[] = [];
   const updated: string[] = [];
+  const patches: Record<string, unknown>[] = [];
   const events: RunEvent[] = [];
   const child = {
     id: 'child-1',
@@ -215,15 +216,21 @@ function childRuntime(f: ChildFixture = {}) {
     tokensOut: 0,
     ...(f.child ?? {}),
   };
+  const stored = JSON.parse(JSON.stringify(child)) as Record<string, unknown>;
   const runs = {
     children: () => [child],
     checkpoint: () => (f.cp === undefined ? checkpoint({ turn: 0 }) : f.cp),
     transaction: <T>(fn: () => T): T => fn(),
     reserveChild: () => undefined,
     reserveChildTokens: () => undefined,
-    update: (_child: unknown, patch: Record<string, unknown>) => {
+    // 与真仓库一致：先按 stored 覆盖调用方对象，再应用 patch，防止测试掩盖原地修改丢失的问题。
+    update: (target: unknown, patch: Record<string, unknown>) => {
+      const record = target as Record<string, unknown>;
+      Object.assign(record, JSON.parse(JSON.stringify(stored)) as Record<string, unknown>);
+      Object.assign(record, patch, { updatedAt: Date.now() });
+      patches.push(patch);
       updated.push(String(patch.status ?? ''));
-      return { ...child, ...patch } as unknown as RunRecord;
+      return record as unknown as RunRecord;
     },
     releaseChild: (id: string) => {
       released.push(id);
@@ -241,7 +248,7 @@ function childRuntime(f: ChildFixture = {}) {
     launch: (rec: RunRecord) => launched.push(rec.id),
     execution: () => ({ abort: new AbortController(), promise: Promise.resolve() }),
   } as unknown as RecoveryRuntime;
-  return { runtime, released, launched, updated, events, child };
+  return { runtime, released, launched, updated, patches, events, child };
 }
 
 describe('resumeChildren', () => {
@@ -265,6 +272,93 @@ describe('resumeChildren', () => {
     assert.deepEqual(updated, ['queued']);
     assert.deepEqual(launched, ['child-1']);
     assert.deepEqual(released, ['child-1']);
+  });
+
+  test('恢复时把收窄的授权、角色与工具白名单写回子任务记录', async () => {
+    const parent = record({
+      authorization: { workspace: '/w', revision: 7, profile: 'developer', readOnly: true } as RunRecord['authorization'],
+      principalRole: 'admin',
+      toolNames: ['read_file'],
+    });
+    const { runtime, launched, updated, patches, child } = childRuntime({
+      child: {
+        authorization: { workspace: '/w', revision: 1, profile: 'developer', readOnly: false },
+        principalRole: 'member',
+        toolNames: ['read_file', 'write_file'],
+      },
+    });
+    await resumeChildren(runtime, parent, new AbortController().signal);
+    assert.deepEqual(updated, ['queued']);
+    assert.deepEqual(launched, ['child-1']);
+    const patch = patches[0];
+    assert.ok(patch);
+    assert.equal((patch.authorization as RunRecord['authorization']).revision, 7);
+    assert.equal((patch.authorization as RunRecord['authorization']).readOnly, true);
+    assert.equal(patch.principalRole, 'admin');
+    assert.deepEqual(patch.toolNames, ['read_file']);
+    const resumed = child as unknown as RunRecord;
+    assert.equal(resumed.authorization.revision, 7);
+    assert.equal(resumed.authorization.readOnly, true);
+    assert.equal(resumed.principalRole, 'admin');
+    assert.deepEqual(resumed.toolNames, ['read_file']);
+  });
+
+  test('标准权限档位下子级插件授权仍按权限与依赖取交集', async () => {
+    const parent = record({
+      authorization: {
+        workspace: '/w',
+        revision: 7,
+        profile: 'standard',
+        readOnly: false,
+        pluginDevelopment: { enabled: true, permissions: ['workspace.read', 'delegate'], dependencies: ['dep-a'] },
+      } as RunRecord['authorization'],
+    });
+    const { runtime, launched, patches, child } = childRuntime({
+      child: {
+        authorization: {
+          workspace: '/w',
+          revision: 1,
+          profile: 'standard',
+          readOnly: false,
+          pluginDevelopment: {
+            enabled: true,
+            permissions: ['workspace.read', 'workspace.write', 'delegate', 'network'],
+            dependencies: ['dep-a', 'dep-b'],
+          },
+        } as RunRecord['authorization'],
+      },
+    });
+    await resumeChildren(runtime, parent, new AbortController().signal);
+    const expected = { enabled: true, permissions: ['workspace.read', 'delegate'], dependencies: ['dep-a'] };
+    assert.deepEqual(launched, ['child-1']);
+    const patch = patches[0];
+    assert.ok(patch);
+    assert.deepEqual((patch.authorization as RunRecord['authorization']).pluginDevelopment, expected);
+    assert.deepEqual((child as unknown as RunRecord).authorization.pluginDevelopment, expected);
+  });
+
+  test('分支轮数耗尽时保持中断，不落未生效的授权收窄', async () => {
+    const parent = record({
+      authorization: { workspace: '/w', revision: 7, profile: 'standard', readOnly: true } as RunRecord['authorization'],
+      principalRole: 'admin',
+      toolNames: ['read_file'],
+    });
+    const { runtime, launched, child } = childRuntime({
+      cp: checkpoint({ turn: 30 }),
+      child: {
+        authorization: { workspace: '/w', revision: 1, profile: 'standard', readOnly: false },
+        principalRole: 'member',
+        toolNames: ['read_file', 'write_file'],
+      },
+    });
+    await resumeChildren(runtime, parent, new AbortController().signal);
+    assert.deepEqual(launched, []);
+    const interrupted = child as unknown as RunRecord;
+    assert.equal(interrupted.status, 'interrupted');
+    assert.equal(interrupted.authorization.revision, 1);
+    assert.equal(interrupted.authorization.readOnly, false);
+    assert.equal(interrupted.principalRole, 'member');
+    assert.deepEqual(interrupted.toolNames, ['read_file', 'write_file']);
   });
 
   test('信号已 abort → 不再排队的子任务直接跳过', async () => {

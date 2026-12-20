@@ -11,19 +11,29 @@ export function sse(res: Response, event: string, data: unknown): void {
   res.write(`event: ${event}\ndata: ${payload}\n\n`);
 }
 
-/** 进程级 SSE 句柄配额，供全局事件流与聊天流共享。 */
+/** 服务实例内的 SSE 配额，供全局事件流、任务流和聊天流共享。 */
 export class SseConnectionLimiter {
-  private readonly active = new Set<unknown>();
+  private readonly active = new Map<unknown, (() => void) | undefined>();
+  private closing = false;
+
   constructor(private readonly maxConnections = 8) {}
-  tryAcquire(connection: unknown): boolean {
-    if (this.active.has(connection)) return true;
-    if (this.active.size >= this.maxConnections) return false;
-    this.active.add(connection);
+
+  tryAcquire(connection: unknown, onShutdown?: () => void): boolean {
+    if (this.closing) return false;
+    if (!this.active.has(connection) && this.active.size >= this.maxConnections) return false;
+    if (onShutdown || !this.active.has(connection)) this.active.set(connection, onShutdown);
     return true;
   }
+
   release(connection: unknown): void {
     this.active.delete(connection);
   }
+
+  close(): void {
+    this.closing = true;
+    for (const shutdown of this.active.values()) shutdown?.();
+  }
+
   get size(): number {
     return this.active.size;
   }

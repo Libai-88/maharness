@@ -32,8 +32,8 @@ function collectTestFiles(dir, out = []) {
   return out;
 }
 
-/** 测试根：内核 / server / 内置插件 / 现场插件（ui 的 e2e 走 npm run e2e，不在此列） */
-const roots = ['kernel', 'server', 'core', 'plugins', 'evals'].map((r) => join(ROOT, r));
+/** 测试根：内核 / server / 内置插件 / 现场插件 / 评测 / SDK（ui 的 e2e 走 npm run e2e，不在此列） */
+const roots = ['kernel', 'server', 'core', 'plugins', 'evals', 'sdk'].map((r) => join(ROOT, r));
 
 const files = [];
 for (const r of roots) collectTestFiles(r, files);

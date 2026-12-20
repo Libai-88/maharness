@@ -136,4 +136,174 @@ describe('到点续跑调度器', () => {
     assert.equal(scheduler.list()[0]?.state, 'failed');
     store.close();
   });
+
+  test('自动化轮询不阻塞到期恢复，tick 重入只派发一次', async () => {
+    const { store, file, sessionId } = setup();
+    const scheduler = new Scheduler(store, { file, now: () => 1_000 });
+    let releasePolling: (() => void) | undefined;
+    const polling = new Promise<void>((resolve) => {
+      releasePolling = resolve;
+    });
+    let resumes = 0;
+    scheduler.attachAutomations({
+      tickDue: () => polling,
+      startPolling: () => undefined,
+      stopPolling: () => undefined,
+    } as never);
+    scheduler.attach({
+      get: () => ({ id: 'run', sessionId }) as never,
+      resume: () => {
+        resumes++;
+        return {} as never;
+      },
+    });
+    scheduler.schedule({ sessionId, runId: 'run', tenantId: 'default', dueAt: 1_000 });
+
+    const first = scheduler.tick();
+    assert.equal(scheduler.tick(), first);
+    releasePolling?.();
+    await Promise.race([
+      Promise.all([first, scheduler.tick()]),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('自动化轮询阻塞了到期恢复')), 100)),
+    ]);
+    assert.equal(resumes, 1);
+    assert.equal(scheduler.list()[0]?.state, 'done');
+    store.close();
+  });
+
+  test('派发前取消的任务不会被恢复', async () => {
+    const { store, file, sessionId } = setup();
+    const scheduler = new Scheduler(store, { file, now: () => 1_000 });
+    let jobId = '';
+    let resumes = 0;
+    scheduler.schedule({ sessionId, runId: 'run', tenantId: 'default', dueAt: 1_000 });
+    const scheduled = scheduler.list()[0];
+    assert.ok(scheduled);
+    jobId = scheduled.id;
+    scheduler.attachAutomations({
+      tickDue: () => scheduler.cancel(jobId),
+      startPolling: () => undefined,
+      stopPolling: () => undefined,
+    } as never);
+    scheduler.attach({
+      get: () => ({ id: 'run', sessionId }) as never,
+      resume: () => {
+        resumes++;
+        return {} as never;
+      },
+    });
+    await scheduler.tick();
+    assert.equal(resumes, 0);
+    assert.equal(scheduler.list()[0]?.lastError, 'cancelled');
+    store.close();
+  });
+
+  test('停止时结束自动化轮询生命周期且不再派发', async () => {
+    const { store, file, sessionId } = setup();
+    const scheduler = new Scheduler(store, { file, intervalMs: 250, now: () => 1_000 });
+    const lifecycle: string[] = [];
+    let resumes = 0;
+    scheduler.attachAutomations({
+      tickDue: () => undefined,
+      startPolling: () => lifecycle.push('start'),
+      stopPolling: () => lifecycle.push('stop'),
+    } as never);
+    scheduler.attach({
+      get: () => ({ id: 'run', sessionId }) as never,
+      resume: () => {
+        resumes++;
+        return {} as never;
+      },
+    });
+    scheduler.schedule({ sessionId, runId: 'run', tenantId: 'default', dueAt: 1_000 });
+    scheduler.start();
+    scheduler.stop();
+    await scheduler.tick();
+    assert.deepEqual(lifecycle, ['start', 'stop']);
+    assert.equal(resumes, 0);
+    assert.equal(scheduler.list()[0]?.state, 'pending');
+    store.close();
+  });
+
+  test('shutdown 先停止再等待在途轮询，停止后不再派发', async () => {
+    const { store, file, sessionId } = setup();
+    const scheduler = new Scheduler(store, { file, now: () => 1_000 });
+    const lifecycle: string[] = [];
+    let releasePolling: (() => void) | undefined;
+    const polling = new Promise<void>((resolve) => {
+      releasePolling = resolve;
+    });
+    scheduler.attachAutomations({
+      tickDue: () => undefined,
+      startPolling: () => undefined,
+      stopPolling: () => lifecycle.push('stop'),
+      waitForPolling: () => {
+        lifecycle.push('wait');
+        return polling;
+      },
+    });
+    let resumes = 0;
+    scheduler.attach({
+      get: () => ({ id: 'run', sessionId }) as never,
+      resume: () => {
+        resumes++;
+        return {} as never;
+      },
+    });
+    scheduler.schedule({ sessionId, runId: 'run', tenantId: 'default', dueAt: 1_000 });
+
+    let settled = false;
+    const shutdown = scheduler.shutdown().then(() => {
+      settled = true;
+    });
+    assert.deepEqual(lifecycle, ['stop', 'wait']);
+    await scheduler.tick();
+    assert.equal(resumes, 0);
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    assert.equal(settled, false);
+    releasePolling?.();
+    await shutdown;
+    assert.equal(settled, true);
+    assert.equal(scheduler.list()[0]?.state, 'pending');
+    store.close();
+  });
+
+  test('shutdown 等待在途自动化派发且重复调用共享结果', async () => {
+    const { store, file, sessionId } = setup();
+    const scheduler = new Scheduler(store, { file, now: () => 1_000 });
+    let releaseDue: (() => void) | undefined;
+    const dueTask = new Promise<void>((resolve) => {
+      releaseDue = resolve;
+    });
+    let stopCalls = 0;
+    scheduler.attachAutomations({
+      tickDue: () => dueTask,
+      startPolling: () => undefined,
+      stopPolling: () => {
+        stopCalls++;
+      },
+    });
+    scheduler.attach({
+      get: () => ({ id: 'run', sessionId }) as never,
+      resume: () => ({}) as never,
+    });
+    scheduler.schedule({ sessionId, runId: 'run', tenantId: 'default', dueAt: 1_000 });
+
+    const tick = scheduler.tick();
+    await Promise.resolve();
+    const first = scheduler.shutdown();
+    const second = scheduler.shutdown();
+    assert.equal(first, second);
+    assert.equal(stopCalls, 1);
+    let settled = false;
+    void first.then(() => {
+      settled = true;
+    });
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    assert.equal(settled, false);
+    releaseDue?.();
+    await Promise.all([first, second, tick]);
+    assert.equal(settled, true);
+    store.close();
+  });
 });

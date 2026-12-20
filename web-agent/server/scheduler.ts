@@ -2,7 +2,6 @@
 import { existsSync, readFileSync, renameSync } from 'node:fs';
 import type { Store } from './db';
 import type { RunService } from './run-service';
-import type { AutomationService } from './automations';
 import type { ScheduleJob } from './schedule-store';
 
 export type { ScheduleJob, ScheduleState } from './schedule-store';
@@ -10,6 +9,13 @@ export type { ScheduleJob, ScheduleState } from './schedule-store';
 interface ScheduleFile {
   version: 1;
   jobs: ScheduleJob[];
+}
+
+interface AutomationTicker {
+  tickDue(now: number): void | Promise<void>;
+  startPolling(intervalMs: number): void;
+  stopPolling(): void;
+  waitForPolling?(): Promise<void>;
 }
 
 const MAX_JOBS = 200;
@@ -43,9 +49,12 @@ function archiveLegacyJobs(file?: string): void {
 export class Scheduler {
   private timer?: NodeJS.Timeout;
   private stopped = false;
+  private ticking?: Promise<void>;
+  private shuttingDown?: Promise<void>;
+  private readonly automationTasks = new Set<Promise<void>>();
   private readonly running = new Set<string>();
   private service?: Pick<RunService, 'get' | 'resume'>;
-  private automations?: AutomationService;
+  private automations?: AutomationTicker;
 
   constructor(
     private readonly store: Store,
@@ -63,17 +72,19 @@ export class Scheduler {
   attach(service: Pick<RunService, 'get' | 'resume'>): void {
     this.service = service;
   }
-  attachAutomations(service: AutomationService): void {
+  attachAutomations(service: AutomationTicker): void {
     this.automations = service;
+    if (this.timer) service.startPolling(this.intervalMs());
   }
 
   start(): void {
     if (this.timer || this.stopped) return;
-    const interval = Math.max(250, this.opts.intervalMs ?? 5_000);
+    const interval = this.intervalMs();
     this.timer = setInterval(() => {
       void this.tick().catch(() => undefined);
     }, interval);
     this.timer.unref?.();
+    this.automations?.startPolling(interval);
     void this.tick().catch(() => undefined);
   }
 
@@ -81,6 +92,25 @@ export class Scheduler {
     this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
+    this.automations?.stopPolling();
+  }
+
+  shutdown(): Promise<void> {
+    if (this.shuttingDown) return this.shuttingDown;
+    this.stop();
+    this.shuttingDown = (async () => {
+      // stop 后不会再有新 tick 启动；但已在途的 tick 可能在本次快照之后才注册自动化派发任务，
+      // 因此循环排空，避免任何在途 Promise 在 Store 关闭后才触碰数据库。
+      for (;;) {
+        const tick = this.ticking;
+        if (tick) await tick.catch(() => undefined);
+        if (this.automationTasks.size === 0) break;
+        await Promise.all([...this.automationTasks]);
+      }
+      const pendingPoll = this.automations?.waitForPolling?.();
+      if (pendingPoll) await Promise.resolve(pendingPoll).catch(() => undefined);
+    })();
+    return this.shuttingDown;
   }
 
   list(tenantId?: string): ScheduleJob[] {
@@ -122,15 +152,47 @@ export class Scheduler {
     return true;
   }
 
-  async tick(): Promise<void> {
-    if (this.stopped) return;
-    const now = this.now();
-    await this.automations?.tick(now);
-    const due = this.store.schedules.list().filter((job) => job.state === 'pending' && job.dueAt <= now && !this.running.has(job.id));
-    await Promise.all(due.map((job) => this.run(job)));
+  tick(): Promise<void> {
+    if (this.stopped || this.ticking) return this.ticking ?? Promise.resolve();
+    const task = Promise.resolve()
+      .then(() => this.dispatch())
+      .finally(() => {
+        this.ticking = undefined;
+      });
+    this.ticking = task;
+    return task;
   }
 
-  private async run(job: ScheduleJob): Promise<void> {
+  private async dispatch(): Promise<void> {
+    if (this.stopped) return;
+    const now = this.now();
+    this.dispatchAutomations(now);
+    const due = this.store.schedules.list().filter((job) => job.state === 'pending' && job.dueAt <= now && !this.running.has(job.id));
+    await Promise.all(due.map((job) => this.run(job, now)));
+  }
+
+  private dispatchAutomations(now: number): void {
+    if (!this.automations) return;
+    try {
+      const result = this.automations.tickDue(now);
+      if (result && typeof (result as Promise<void>).catch === 'function') {
+        const task = Promise.resolve(result)
+          .catch(() => undefined)
+          .finally(() => {
+            this.automationTasks.delete(task);
+          });
+        this.automationTasks.add(task);
+      }
+    } catch {
+      /* 自动化派发自身记录错误，不能阻断到期恢复。 */
+    }
+  }
+
+  private async run(job: ScheduleJob, now: number): Promise<void> {
+    if (this.stopped) return;
+    const current = this.store.schedules.get(job.id, job.tenantId);
+    if (current?.state !== 'pending' || current.dueAt > now) return;
+    job = current;
     this.running.add(job.id);
     job.state = 'running';
     job.updatedAt = this.now();
@@ -166,6 +228,10 @@ export class Scheduler {
 
   private prune(): void {
     this.store.schedules.prune(MAX_JOBS);
+  }
+
+  private intervalMs(): number {
+    return Math.max(250, this.opts.intervalMs ?? 5_000);
   }
 
   private now(): number {

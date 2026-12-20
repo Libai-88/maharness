@@ -540,7 +540,7 @@ describe('自动化计划与触发', () => {
     }
   });
 
-  test('中断的自动化 Run 恢复完成后历史状态随 Run 校正', () => {
+  test('中断的自动化 Run 保持可恢复运行态，完成后历史状态随 Run 校正', () => {
     const f = setup();
     try {
       const item = f.service.create('default', { name: '恢复', prompt: '运行', trigger: { type: 'manual' } }, 'user');
@@ -548,10 +548,49 @@ describe('自动化计划与触发', () => {
       f.store.runs.update(f.store.runs.get(occurrence.runId!, 'default')!, { status: 'interrupted' });
 
       f.service.attach(f.runs);
-      assert.equal(f.service.occurrences('default', item.id)[0]?.state, 'failed');
+      assert.equal(f.store.automations.getOccurrence('default', occurrence.id)?.state, 'running');
 
       f.store.runs.update(f.store.runs.get(occurrence.runId!, 'default')!, { status: 'completed' });
       assert.equal(f.service.occurrences('default', item.id)[0]?.state, 'completed');
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test('旧版中断 failed occurrence 在 queued/running 事件后回到运行态并可直接取消', () => {
+    const f = setup();
+    try {
+      const item = f.service.create('default', { name: '恢复后取消', prompt: '运行', trigger: { type: 'manual' } }, 'user');
+      const occurrence = f.service.runNow('default', item.id);
+      const runId = occurrence.runId!;
+      f.store.runs.update(f.store.runs.get(runId, 'default')!, { status: 'interrupted' });
+      f.service.attach(f.runs);
+      f.store.automations.finishOccurrence(occurrence.id, 'failed', runId, '服务重启，任务由用户恢复', Date.UTC(2026, 2, 1, 12, 0, 1));
+      f.store.runs.update(f.store.runs.get(runId, 'default')!, { status: 'queued' });
+      f.emitRun(runId, { status: 'running' });
+      assert.equal(f.store.automations.getOccurrence('default', occurrence.id)?.state, 'running');
+
+      const stopped = f.service.cancelRun('default', item.id, runId);
+      assert.equal(stopped.run.status, 'cancelled');
+      assert.equal(stopped.occurrence.state, 'cancelled');
+      assert.equal(f.service.get('default', item.id).state, 'active');
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test('真实失败终态不会被后续运行事件改写，取消按 Run 状态判定', () => {
+    const f = setup();
+    try {
+      const item = f.service.create('default', { name: '失败留痕', prompt: '运行', trigger: { type: 'manual' } }, 'user');
+      const occurrence = f.service.runNow('default', item.id);
+      f.finishRun(occurrence.runId!, 'failed', { error: '真实失败' });
+      f.emitRun(occurrence.runId!, { status: 'running' });
+      assert.equal(f.service.occurrences('default', item.id)[0]?.state, 'failed');
+      const stopped = f.service.cancelRun('default', item.id, occurrence.runId!);
+      assert.equal(stopped.run.status, 'cancelled');
+      assert.equal(stopped.occurrence.state, 'failed');
+      assert.equal(f.store.automations.getOccurrence('default', occurrence.id)?.state, 'failed');
     } finally {
       f.store.close();
     }

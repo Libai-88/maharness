@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../db';
 import { buildCachedFactLedger, buildEvidenceIndex, buildFactLedger, ExperienceError, ExperienceService } from '../experience';
-import { setMaintenanceModelScope, type ModelCallRecord } from '../../kernel/model-call';
+import type { ModelCallRecord } from '../../kernel/model-call';
+import { RunService } from '../run-service';
 import type { RunRecord } from '../../kernel/run';
 import type { ProviderDef } from '../../kernel/types';
 import { estimateTokens } from '../../kernel/tokens';
@@ -108,6 +109,7 @@ function reviewProvider(
     reasoning?: boolean;
     planGap?: boolean;
     truncateOnce?: boolean;
+    onCall?: () => void;
   } = {},
 ): ProviderDef & { calls: () => number } {
   let calls = 0;
@@ -133,6 +135,7 @@ function reviewProvider(
     calls: () => calls,
     async *chat(messages, chatOptions) {
       calls++;
+      options.onCall?.();
       options.seen?.push(messages.map((message) => message.content ?? ''));
       options.maxTokens?.push(chatOptions.maxTokens ?? -1);
       if (options.truncateOnce && calls === 1) {
@@ -176,12 +179,25 @@ function reviewProvider(
   };
 }
 
-function services(store: Store, provider: ProviderDef) {
+function runService(store: Store): RunService {
+  return new RunService({
+    store,
+    prepare: () => {
+      throw new Error('Run execution is not used in this test');
+    },
+    runner: () => undefined,
+    workspace: () => process.cwd(),
+    provider: () => undefined,
+  });
+}
+
+function services(store: Store, provider: ProviderDef, modelScope?: () => ReturnType<RunService['maintenanceScope']>) {
   const events: Array<{ type: string; data: Record<string, unknown> }> = [];
   const experience = new ExperienceService({
     store,
     providers: () => [provider],
     emit: (type, data) => events.push({ type, data }),
+    ...(modelScope ? { modelScope } : {}),
   });
   return { experience, events };
 }
@@ -687,20 +703,11 @@ describe('AI 用户复盘', () => {
     }
   });
 
-  test('复盘调用进入 maintenance 模型账本并保留 usage 与 purpose', async () => {
+  test('复盘调用进入所属服务实例的模型账本', async () => {
     const store = new Store(':memory:');
     const provider = reviewProvider();
-    const { experience } = services(store, provider);
-    const controller = new AbortController();
-    const cleanup = setMaintenanceModelScope({
-      runId: '',
-      signal: controller.signal,
-      acquire: async () => () => undefined,
-      start: (record: ModelCallRecord) => store.runs.startModelCall(record),
-      finish: (record: ModelCallRecord) => {
-        store.runs.finishModelCall(record);
-      },
-    });
+    const runs = runService(store);
+    const { experience } = services(store, provider, () => runs.maintenanceScope());
     try {
       const run = addRun(store);
       const review = experience.create({ runIds: [run.id] }, 'default');
@@ -712,8 +719,42 @@ describe('AI 用户复盘', () => {
       assert.equal(calls[0]!.input, 100);
       assert.equal(calls[0]!.output, 50);
     } finally {
-      cleanup();
+      await runs.shutdown();
       store.close();
+    }
+  });
+
+  test('两个复盘服务使用各自的模型账本，关闭一侧不取消另一侧', async () => {
+    const firstStore = new Store(':memory:');
+    const secondStore = new Store(':memory:');
+    const firstRuns = runService(firstStore);
+    const secondRuns = runService(secondStore);
+    let markFirstCall!: () => void;
+    const firstCall = new Promise<void>((resolve) => {
+      markFirstCall = resolve;
+    });
+    const firstProvider = reviewProvider({ hold: true, onCall: markFirstCall });
+    const secondProvider = reviewProvider();
+    const first = services(firstStore, firstProvider, () => firstRuns.maintenanceScope()).experience;
+    const second = services(secondStore, secondProvider, () => secondRuns.maintenanceScope()).experience;
+    try {
+      const firstRun = addRun(firstStore);
+      const secondRun = addRun(secondStore);
+      const firstReview = first.create({ runIds: [firstRun.id] }, 'default');
+      const secondReview = second.create({ runIds: [secondRun.id] }, 'default');
+      await firstCall;
+      await firstRuns.shutdown();
+      await Promise.all([first.settled(firstReview.id), second.settled(secondReview.id)]);
+      assert.equal(first.review(firstReview.id, 'default').status, 'failed');
+      assert.equal(second.review(secondReview.id, 'default').status, 'completed');
+      assert.ok(firstStore.runs.modelCalls('').every((call) => call.providerId === firstProvider.id));
+      assert.ok(secondStore.runs.modelCalls('').every((call) => call.providerId === secondProvider.id));
+      assert.equal(firstStore.runs.modelCalls('').at(-1)?.status, 'cancelled');
+      assert.ok(secondStore.runs.modelCalls('').every((call) => call.status === 'completed'));
+    } finally {
+      await Promise.all([firstRuns.shutdown(), secondRuns.shutdown()]);
+      firstStore.close();
+      secondStore.close();
     }
   });
 

@@ -3,12 +3,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import type { MaterialRef } from '../kernel/material';
-import type { RunRecord } from '../kernel/run';
+import { RUN_TERMINAL, type RunRecord } from '../kernel/run';
 import { resolveInSandbox } from '../kernel/sandbox';
 import type { ToolContext, ToolDef } from '../kernel/types';
 import type { RunService } from './run-service';
 import type { Store } from './db';
-import { fetchWithPublicRedirects } from './routes/shared';
+import { fetchWithPublicRedirects } from './http/security';
 import { AutomationDeliveryCoordinator } from './automation-delivery/coordinator';
 import { AutomationDeliveryRepository } from './automation-delivery/repository';
 import { AUTOMATION_DELIVERY_SCHEMA, AUTOMATION_POLICY_SELECT } from './automation-delivery/schema';
@@ -35,6 +35,8 @@ export type AutomationTrigger =
 export type AutomationState = 'draft' | 'active' | 'paused' | 'completed' | 'cancelled' | 'failed';
 export type AutomationApproval = 'pending' | 'confirmed' | 'rejected';
 export type AutomationOccurrenceState = 'running' | 'completed' | 'failed' | 'cancelled' | 'skipped';
+
+const LEGACY_INTERRUPTED_REASON = '服务重启，任务由用户恢复';
 
 export interface AutomationDefinition {
   id: string;
@@ -509,10 +511,9 @@ export class AutomationRepository {
 
   runningOccurrences(): AutomationOccurrence[] {
     return (
-      this.db.prepare("SELECT * FROM automation_occurrences_v3 WHERE state='running' ORDER BY created_at").all() as Record<
-        string,
-        unknown
-      >[]
+      this.db
+        .prepare("SELECT * FROM automation_occurrences_v3 WHERE state='running' OR (state='failed' AND reason=?) ORDER BY created_at")
+        .all(LEGACY_INTERRUPTED_REASON) as Record<string, unknown>[]
     ).map(parseOccurrence);
   }
 
@@ -520,6 +521,15 @@ export class AutomationRepository {
     const row = this.db.prepare('SELECT * FROM automation_occurrences_v3 WHERE tenant_id=? AND id=?').get(tenantId, id) as
       | Record<string, unknown>
       | undefined;
+    return row ? parseOccurrence(row) : undefined;
+  }
+
+  getOccurrenceByRun(tenantId: string, automationId: string, runId: string): AutomationOccurrence | undefined {
+    const row = this.db
+      .prepare(
+        'SELECT * FROM automation_occurrences_v3 WHERE tenant_id=? AND automation_id=? AND run_id=? ORDER BY created_at DESC LIMIT 1',
+      )
+      .get(tenantId, automationId, runId) as Record<string, unknown> | undefined;
     return row ? parseOccurrence(row) : undefined;
   }
 }
@@ -796,6 +806,10 @@ function failure(error: unknown): {
 export class AutomationService {
   private runs?: Pick<RunService, 'create' | 'get' | 'cancel' | 'subscribe'>;
   private readonly checking = new Set<string>();
+  private polling?: Promise<void>;
+  private pollTimer?: NodeJS.Timeout;
+  private pollAbort?: AbortController;
+  private pollStopped = false;
   private readonly delivery: AutomationDeliveryCoordinator;
 
   constructor(
@@ -970,12 +984,21 @@ export class AutomationService {
 
   cancelRun(tenantId: string, id: string, runId: string): { occurrence: AutomationOccurrence; run: RunRecord } {
     this.get(tenantId, id);
-    const occurrence = this.store.automations.occurrences(tenantId, id).find((item) => item.runId === runId);
+    const occurrence = this.store.automations.getOccurrenceByRun(tenantId, id, runId);
     if (!occurrence) throw new AutomationError(404, 'AUTOMATION_RUN_NOT_FOUND', '该自动化下没有这条运行记录');
-    if (occurrence.state !== 'running') throw new AutomationError(409, 'AUTOMATION_RUN_NOT_ACTIVE', '只有正在运行的自动化实例可以停止');
     if (!this.runs) throw new AutomationError(503, 'AUTOMATION_RUN_UNAVAILABLE', '任务运行服务暂不可用');
-    const run = this.runs.cancel(runId, tenantId);
-    return { occurrence, run };
+    let run: RunRecord;
+    try {
+      run = this.runs.get(runId, tenantId);
+    } catch {
+      throw new AutomationError(404, 'AUTOMATION_RUN_NOT_FOUND', '该自动化下没有这条运行记录');
+    }
+    if (run.origin?.kind === 'automation' && (run.origin.automationId !== id || run.origin.occurrenceId !== occurrence.id))
+      throw new AutomationError(404, 'AUTOMATION_RUN_NOT_FOUND', '该自动化下没有这条运行记录');
+    if (RUN_TERMINAL.has(run.status)) throw new AutomationError(409, 'AUTOMATION_RUN_NOT_ACTIVE', '只有正在运行的自动化实例可以停止');
+    const cancelled = this.runs.cancel(runId, tenantId);
+    const synced = this.delivery.syncOccurrence(occurrence, cancelled);
+    return { occurrence: synced ?? occurrence, run: cancelled };
   }
 
   runNow(tenantId: string, id: string, expectedRevision?: number): AutomationOccurrence {
@@ -1002,20 +1025,9 @@ export class AutomationService {
       if (!occurrence.runId || !this.runs) return { ...occurrence, ...(delivery ? { delivery } : {}) };
       try {
         const run = this.runs.get(occurrence.runId, tenantId);
-        const state: AutomationOccurrenceState =
-          run.status === 'completed'
-            ? 'completed'
-            : run.status === 'cancelled'
-              ? 'cancelled'
-              : run.status === 'failed' || run.status === 'interrupted'
-                ? 'failed'
-                : 'running';
-        const reason =
-          state === 'failed' ? (run.error ?? (run.status === 'interrupted' ? '服务重启，任务由用户恢复' : undefined)) : undefined;
-        const updatedAt = occurrence.state === state && occurrence.reason === reason ? occurrence.updatedAt : this.now();
-        if (updatedAt !== occurrence.updatedAt) this.store.automations.finishOccurrence(occurrence.id, state, run.id, reason, updatedAt);
-        delivery = this.delivery.reconcile({ ...occurrence, state, reason, updatedAt }, run) ?? delivery;
-        return { ...occurrence, state, reason, updatedAt, run, ...(delivery ? { delivery } : {}) };
+        const synced = this.delivery.syncOccurrence(occurrence, run) ?? occurrence;
+        delivery = this.delivery.reconcile(synced, run) ?? delivery;
+        return { ...synced, run, ...(delivery ? { delivery } : {}) };
       } catch {
         return { ...occurrence, runMissing: true, ...(delivery ? { delivery } : {}) };
       }
@@ -1030,7 +1042,36 @@ export class AutomationService {
     return this.delivery.markDeliveryRead(tenantId, id);
   }
 
+  startPolling(intervalMs = 5_000): void {
+    if (this.pollTimer || this.pollStopped) return;
+    const interval = Math.max(250, intervalMs);
+    this.pollAbort = new AbortController();
+    const poll = () => {
+      void this.poll().catch(() => undefined);
+    };
+    poll();
+    this.pollTimer = setInterval(poll, interval);
+    this.pollTimer.unref?.();
+  }
+
+  stopPolling(): void {
+    this.pollStopped = true;
+    this.pollAbort?.abort();
+    this.pollAbort = undefined;
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.pollTimer = undefined;
+  }
+
+  waitForPolling(): Promise<void> {
+    return this.polling ?? Promise.resolve();
+  }
+
   async tick(now = this.now()): Promise<void> {
+    this.tickDue(now);
+    await this.poll(now);
+  }
+
+  tickDue(now = this.now()): void {
     for (const item of this.store.automations.due(now)) {
       let current: AutomationDefinition | undefined = item;
       while (current?.nextDueAt !== undefined && current.nextDueAt <= now) {
@@ -1046,12 +1087,26 @@ export class AutomationService {
         break;
       }
     }
+  }
+
+  poll(now = this.now(), signal = this.pollAbort?.signal): Promise<void> {
+    if (this.polling) return this.polling;
+    const task = this.pollTriggers(now, signal).finally(() => {
+      this.polling = undefined;
+    });
+    this.polling = task;
+    return task;
+  }
+
+  private async pollTriggers(now: number, signal?: AbortSignal): Promise<void> {
+    if (this.pollStopped) return;
     for (const item of this.store.automations.triggerPolled()) {
       if (this.checking.has(item.id)) continue;
       this.checking.add(item.id);
       try {
-        await this.checkTrigger(item, now);
+        await this.checkTrigger(item, now, signal);
       } catch (error) {
+        if (signal?.aborted) return;
         const latest = this.get(item.tenantId, item.id);
         this.store.automations.update(
           {
@@ -1310,9 +1365,9 @@ export class AutomationService {
     return { ...occurrence, runId: run.id };
   }
 
-  private async checkTrigger(item: AutomationDefinition, now: number): Promise<void> {
+  private async checkTrigger(item: AutomationDefinition, now: number, signal?: AbortSignal): Promise<void> {
     if (item.trigger.type === 'file') return this.checkFile(item, item.trigger.path, now);
-    if (item.trigger.type === 'url') return this.checkUrl(item, item.trigger.url, now);
+    if (item.trigger.type === 'url') return this.checkUrl(item, item.trigger.url, now, signal);
   }
 
   private async checkFile(item: AutomationDefinition, path: string, now: number): Promise<void> {
@@ -1347,13 +1402,15 @@ export class AutomationService {
     await this.applyTriggerValue(item, value, now, 'file');
   }
 
-  private async checkUrl(item: AutomationDefinition, url: string, now: number): Promise<void> {
+  private async checkUrl(item: AutomationDefinition, url: string, now: number, signal?: AbortSignal): Promise<void> {
     const interval = Math.max(30_000, this.opts.urlPollMs ?? 5 * 60_000);
     if (item.triggerCheckedAt && now - item.triggerCheckedAt < interval) return;
     const headers = new Headers();
     if (item.triggerEtag) headers.set('if-none-match', item.triggerEtag);
     if (item.triggerLastModified) headers.set('if-modified-since', item.triggerLastModified);
-    const response = await fetchWithPublicRedirects(url, { headers, signal: AbortSignal.timeout(20_000) });
+    const timeout = AbortSignal.timeout(20_000);
+    const fetchSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const response = await fetchWithPublicRedirects(url, { headers, signal: fetchSignal });
     if (response.status === 304) {
       const latest = this.get(item.tenantId, item.id);
       this.store.automations.update(

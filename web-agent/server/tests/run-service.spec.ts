@@ -5,6 +5,7 @@ import express from 'express';
 import { Store } from '../db';
 import { RunService, RunError } from '../run-service';
 import type { AgentLoop, RunOptions } from '../../kernel/loop';
+import type { RunCheckpoint, RunRecord } from '../../kernel/run';
 import type { ProviderDef } from '../../kernel/types';
 import { registerRunRoutes } from '../routes/runs';
 import type { RouteDeps } from '../routes/shared';
@@ -969,7 +970,7 @@ test('HTTP subscription disconnect does not cancel run; Last-Event-ID replays co
   });
   const app = express();
   app.use(express.json());
-  registerRunRoutes(app, { store, kernel: { rootDir: process.cwd() } } as RouteDeps, service);
+  registerRunRoutes(app, { store, kernel: { rootDir: process.cwd() } } as unknown as RouteDeps, service);
   const server = app.listen(0, '127.0.0.1');
   await new Promise<void>((resolve) => server.on('listening', resolve));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/v2`;
@@ -999,6 +1000,36 @@ test('HTTP subscription disconnect does not cancel run; Last-Event-ID replays co
     proceed.resolve();
     await service.shutdown();
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    store.close();
+  }
+});
+
+test('maintenance model ledger start failure does not block shutdown', { timeout: 1_000 }, async (t) => {
+  const store = new Store(':memory:');
+  const service = new RunService({
+    store,
+    runner: () => undefined,
+    workspace: () => process.cwd(),
+    provider: () => undefined,
+    prepare: () => {
+      throw new Error('Run execution is not used in this test');
+    },
+  });
+  t.mock.method(store.runs, 'startModelCall', () => {
+    throw new Error('maintenance ledger unavailable');
+  });
+  try {
+    await assert.rejects(
+      async () => {
+        for await (const _chunk of callModel(provider, [], { model: 'test' }, 'connection_check', service.maintenanceScope())) {
+        }
+      },
+      /maintenance ledger unavailable/,
+    );
+    await service.shutdown();
+    assert.equal(service.maintenancePending.size, 0);
+  } finally {
+    await service.shutdown();
     store.close();
   }
 });
@@ -1238,5 +1269,246 @@ test('resume keeps original total turns and structured timeout reason across dat
   } finally {
     await fixture.service.shutdown();
     fixture.store.close();
+  }
+});
+
+test('resume reads workspace permission from the run authorization, not the current environment workspace', async () => {
+  const runWorkspace = '/run-workspace';
+  const envWorkspace = '/env-workspace';
+  const store = new Store(':memory:');
+  const session = store.createSession('test', 'test');
+  let options: RunOptions | undefined;
+  const environment = {
+    store,
+    workspace: () => envWorkspace,
+    provider: () => ({ id: 'test', model: 'test' }),
+    prepare: () => ({ provider, model: 'test', messages: [], traceId: '' }),
+    runner: () => ({
+      approveApproval: () => false,
+      async *run(opts: RunOptions) {
+        options = opts;
+        opts.onCheckpoint?.(0, opts.messages, { costUsd: 0, toolResults: [] });
+        yield { type: 'error' as const, error: 'checkpoint', kind: 'max-turns' as const };
+      },
+    }),
+  };
+  const service = new RunService(environment);
+  try {
+    store.runs.setPermission('default', runWorkspace, 'developer');
+    const run = service.create(session, {
+      message: 'work',
+      authorization: { workspace: runWorkspace, readOnly: false, profile: 'developer' },
+    });
+    await terminal(service, run.id);
+    store.runs.setPermission('default', envWorkspace, 'developer');
+    store.runs.setPermission('default', runWorkspace, 'standard');
+    const finished = terminal(service, run.id);
+    service.resume(run.id, 'default');
+    await finished;
+    const resumed = service.get(run.id, 'default');
+    assert.equal(resumed.authorization.workspace, runWorkspace);
+    assert.equal(resumed.authorization.profile, 'standard');
+    assert.equal(resumed.authorization.revision, 2);
+    assert.equal(options?.authorization?.profile, 'standard');
+    assert.equal(options?.authorization?.revision, 2);
+  } finally {
+    await service.shutdown();
+    store.close();
+  }
+});
+
+test('resume persists narrowed authorization and principal role through repo.update', async () => {
+  const store = new Store(':memory:');
+  const session = store.createSession('test', 'test');
+  let options: RunOptions | undefined;
+  const service = new RunService({
+    store,
+    workspace: () => process.cwd(),
+    provider: () => ({ id: 'test', model: 'test' }),
+    prepare: () => ({ provider, model: 'test', messages: [], traceId: '' }),
+    runner: () => ({
+      approveApproval: () => false,
+      async *run(opts: RunOptions) {
+        options = opts;
+        opts.onCheckpoint?.(0, opts.messages, { costUsd: 0, toolResults: [] });
+        yield { type: 'error' as const, error: 'checkpoint', kind: 'max-turns' as const };
+      },
+    }),
+  });
+  try {
+    const run = service.create(session, { message: 'work', principalRole: 'member', toolNames: ['read_file'] });
+    await terminal(service, run.id);
+    const finished = terminal(service, run.id);
+    service.resume(run.id, 'default', 'readonly');
+    await finished;
+    const resumed = service.get(run.id, 'default');
+    assert.equal(resumed.principalRole, 'readonly');
+    assert.equal(resumed.authorization.readOnly, true);
+    assert.deepEqual(resumed.toolNames, ['read_file']);
+    assert.equal(options?.principalRole, 'readonly');
+    assert.equal(options?.authorization?.readOnly, true);
+  } finally {
+    await service.shutdown();
+    store.close();
+  }
+});
+
+test('resume rejects an exhausted parent turn budget after checkpoint recovery before launching', async () => {
+  let executions = 0;
+  const fixture = setup({
+    approveApproval: () => false,
+    async *run() {
+      executions++;
+      yield { type: 'error' as const, error: 'checkpoint', kind: 'max-turns' as const };
+    },
+  });
+  try {
+    const run = fixture.service.create(fixture.session, { message: 'turns' });
+    await terminal(fixture.service, run.id);
+    const stored = fixture.store.runs.get(run.id, 'default')!;
+    fixture.store.runs.update(stored, { maxTurns: 2 });
+    fixture.store.runs.saveCheckpoint(run.id, {
+      history: [
+        {
+          role: 'assistant',
+          content: '',
+          tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{}' } }],
+        },
+      ],
+      turn: 0,
+      costUsd: 0,
+      toolResults: [],
+      pending: true,
+      pendingTool: { name: 'read_file', toolCallId: 'c1', sideEffect: 'read' },
+    } as RunCheckpoint);
+    assert.throws(
+      () => fixture.service.resume(run.id, 'default'),
+      (error: unknown) => error instanceof RunError && error.code === 'TURN_LIMIT_REACHED',
+    );
+    assert.equal(executions, 1);
+    assert.equal(fixture.service.get(run.id, 'default').status, 'interrupted');
+    const checkpoint = fixture.store.runs.checkpoint(run.id)!;
+    assert.equal(checkpoint.turn, 1);
+    assert.equal(checkpoint.pending, false);
+  } finally {
+    await fixture.service.shutdown();
+    fixture.store.close();
+  }
+});
+
+test('resume clears plugin development when developer profile narrows to standard', async () => {
+  const workspace = '/plugin-workspace';
+  const store = new Store(':memory:');
+  const session = store.createSession('test', 'test');
+  let options: RunOptions | undefined;
+  const service = new RunService({
+    store,
+    workspace: () => workspace,
+    provider: () => ({ id: 'test', model: 'test' }),
+    prepare: () => ({
+      provider,
+      model: 'test',
+      messages: [],
+      traceId: '',
+      maxTurns: 30,
+      authorization: {
+        workspace: '/expanded',
+        revision: 99,
+        profile: 'developer',
+        readOnly: false,
+        pluginDevelopment: { enabled: true, permissions: ['admin'], dependencies: ['evil'] },
+      } as RunRecord['authorization'],
+    }),
+    runner: () => ({
+      approveApproval: () => false,
+      async *run(opts: RunOptions) {
+        options = opts;
+        opts.onCheckpoint?.(0, opts.messages, { costUsd: 0, toolResults: [] });
+        yield { type: 'error' as const, error: 'checkpoint', kind: 'max-turns' as const };
+      },
+    }),
+  });
+  try {
+    store.runs.setPermission('default', workspace, 'developer');
+    store.runs.setPluginGrant('default', workspace, {
+      enabled: true,
+      permissions: ['workspace.read', 'delegate'],
+      dependencies: ['dep-a'],
+    });
+    const run = service.create(session, {
+      message: 'work',
+      authorization: { workspace, readOnly: false, profile: 'developer' },
+    });
+    await terminal(service, run.id);
+    assert.deepEqual(service.get(run.id, 'default').authorization.pluginDevelopment, {
+      enabled: true,
+      permissions: ['workspace.read', 'delegate'],
+      dependencies: ['dep-a'],
+    });
+    store.runs.setPermission('default', workspace, 'standard');
+    store.runs.setPluginGrant('default', workspace, {
+      enabled: true,
+      permissions: ['workspace.read'],
+      dependencies: [],
+    });
+    const finished = terminal(service, run.id);
+    service.resume(run.id, 'default');
+    await finished;
+    const resumed = service.get(run.id, 'default');
+    assert.equal(resumed.authorization.profile, 'standard');
+    assert.equal(resumed.authorization.pluginDevelopment, undefined);
+    assert.equal(options?.authorization?.workspace, workspace);
+    assert.equal(options?.authorization?.pluginDevelopment, undefined);
+  } finally {
+    await service.shutdown();
+    store.close();
+  }
+});
+
+test('resume clears plugin development when readonly identity is applied', async () => {
+  const workspace = '/readonly-plugin-workspace';
+  const store = new Store(':memory:');
+  const session = store.createSession('test', 'test');
+  let options: RunOptions | undefined;
+  const service = new RunService({
+    store,
+    workspace: () => workspace,
+    provider: () => ({ id: 'test', model: 'test' }),
+    prepare: () => ({ provider, model: 'test', messages: [], traceId: '' }),
+    runner: () => ({
+      approveApproval: () => false,
+      async *run(opts: RunOptions) {
+        options = opts;
+        opts.onCheckpoint?.(0, opts.messages, { costUsd: 0, toolResults: [] });
+        yield { type: 'error' as const, error: 'checkpoint', kind: 'max-turns' as const };
+      },
+    }),
+  });
+  try {
+    store.runs.setPermission('default', workspace, 'developer');
+    store.runs.setPluginGrant('default', workspace, {
+      enabled: true,
+      permissions: ['workspace.read', 'workspace.write'],
+      dependencies: ['dep-a'],
+    });
+    const run = service.create(session, {
+      message: 'work',
+      principalRole: 'member',
+      authorization: { workspace, readOnly: false, profile: 'developer' },
+    });
+    await terminal(service, run.id);
+    const finished = terminal(service, run.id);
+    service.resume(run.id, 'default', 'readonly');
+    await finished;
+    const resumed = service.get(run.id, 'default');
+    assert.equal(resumed.authorization.profile, 'developer');
+    assert.equal(resumed.authorization.readOnly, true);
+    assert.equal(resumed.principalRole, 'readonly');
+    assert.equal(resumed.authorization.pluginDevelopment, undefined);
+    assert.equal(options?.authorization?.readOnly, true);
+    assert.equal(options?.authorization?.pluginDevelopment, undefined);
+  } finally {
+    await service.shutdown();
+    store.close();
   }
 });

@@ -1,4 +1,3 @@
-import { setMaintenanceModelScope } from '../../kernel/model-call';
 /**
  * server/routes/index.ts —— 路由装配入口
  * 与插件解耦：对话服务通过能力注册表获取（kind=service, id=chat），不认识插件内部实现。
@@ -41,15 +40,14 @@ import { registerExperienceRoutes } from './experience';
 import type { Scheduler } from '../scheduler';
 import { createHostServices } from '../host/container';
 import { WorkspaceSnapshots } from '../store/workspace-snapshots';
-import { getChatRuntime, SseConnectionLimiter } from './shared';
+import { getChatRuntime, SseConnectionLimiter, type RouteDeps } from './shared';
 import { freehandSystemPrompt, modeOfRecord, toolAllowedByMode } from '../host/adapters/chat';
-import { activeRunCount } from '../index';
+import type { ServerLifecycle } from '../lifecycle';
 import { RunService } from '../run-service';
 import { registerItemRoutes } from './items';
 import { registerRunRoutes } from './runs';
 import { getRunner } from './shared';
 import { tenantSandboxRoot } from '../tenant-workspace';
-import { beginRun, endRun } from '../index';
 import {
   loadPromptRules,
   personaRuleDescriptor,
@@ -172,7 +170,7 @@ function buildContextMessages(
 }
 
 /** 文件回滚快照：配置读取、启动清理与执行钩子。 */
-function createWorkspaceSnapshots(kernel: Kernel): WorkspaceSnapshots {
+function createWorkspaceSnapshots(kernel: Kernel, lifecycle?: ServerLifecycle) {
   const snapshots = new WorkspaceSnapshots({
     dataDir: kernel.paths.data,
     projectRoot: kernel.rootDir,
@@ -186,8 +184,11 @@ function createWorkspaceSnapshots(kernel: Kernel): WorkspaceSnapshots {
   const prune = () => snapshots.pruneOlderThan(kernel.config.get<number>('files.undo.retentionDays', 7) * 24 * 60 * 60 * 1000);
   prune();
   // 进程常驻时也要清理过期快照；unref 不阻止进程退出。
-  setInterval(prune, 6 * 60 * 60 * 1000).unref();
-  return snapshots;
+  const timer = setInterval(prune, 6 * 60 * 60 * 1000);
+  timer.unref();
+  const close = () => clearInterval(timer);
+  lifecycle?.defer(close);
+  return { snapshots, close };
 }
 
 function fileUndoHooks(kernel: Kernel, snapshots: WorkspaceSnapshots, record: RunRecord) {
@@ -199,10 +200,20 @@ function fileUndoHooks(kernel: Kernel, snapshots: WorkspaceSnapshots, record: Ru
   };
 }
 
-export function registerRoutes(app: Express, kernel: Kernel, store: Store, tracker?: ClientTracker, scheduler?: Scheduler): RunService {
+export function registerRoutes(
+  app: Express,
+  kernel: Kernel,
+  store: Store,
+  tracker?: ClientTracker,
+  scheduler?: Scheduler,
+  lifecycle?: ServerLifecycle,
+) {
   app.use(express.json({ limit: '5mb' }));
-  const { automations, experience, runTools } = createHostServices(kernel, store);
-  const workspaceSnapshots = createWorkspaceSnapshots(kernel);
+  let runs!: RunService;
+  const { automations, experience, runTools } = createHostServices(kernel, store, () => runs.maintenanceScope());
+  const snapshotResources = createWorkspaceSnapshots(kernel, lifecycle);
+  const workspaceSnapshots = snapshotResources.snapshots;
+  const sseLimiter = new SseConnectionLimiter(Math.max(1, kernel.config.get<number>('sse.maxConnections', 8)));
   const deps = {
     kernel,
     store,
@@ -211,10 +222,11 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
     automations,
     experience,
     workspaceSnapshots,
-    sseLimiter: new SseConnectionLimiter(Math.max(1, kernel.config.get<number>('sse.maxConnections', 8))),
-    activeRunCount: () => activeRunCount(),
+    sseLimiter,
+    modelScope: () => runs.maintenanceScope(),
+    activeRunCount: (): number => runs.active.size,
   };
-  const runs = new RunService({
+  runs = new RunService({
     projectRoot: kernel.rootDir,
     plugins: kernel.plugins.resolveService('service:task-plugins') as import('../../kernel/task-plugins').TaskPluginService | undefined,
     store,
@@ -295,9 +307,11 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
             .then((result) => result.messages),
       };
     },
-    activity: (active) => (active ? beginRun() : endRun()),
   });
-  runs.attachMaintenance(setMaintenanceModelScope(runs.maintenanceScope()));
+  lifecycle?.defer(() => runs.shutdown());
+  runs.attachMaintenance(() => {
+    snapshotResources.close();
+  });
   registerRunRoutes(app, deps, runs);
   registerItemRoutes(app, deps, runs);
   scheduler?.attach(runs);
@@ -313,6 +327,11 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
     sseSize: () => deps.sseLimiter?.size ?? 0,
   });
 
+  registerResourceRoutes(app, deps, runs);
+  return { runs, closeStreams: () => sseLimiter.close() };
+}
+
+function registerResourceRoutes(app: Express, deps: RouteDeps, runs: RunService): void {
   registerProviderRoutes(app, deps); // Provider 管理 + 模型列表
   registerCacheAdminRoutes(app, deps); // 缓存降级记忆观测/清除
   registerPersonaRoutes(app, deps); // 人设管理
@@ -337,7 +356,6 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
   registerApprovalRoutes(app, deps); // 审批
   registerEventRoutes(app, deps); // 全局事件流（SSE）
   registerCommandRoutes(app, deps); // 斜杠命令
-  return runs;
 }
 
 /** 授权上下文是模型必须知道的运行事实；freehand 也只保留这一条系统消息。 */

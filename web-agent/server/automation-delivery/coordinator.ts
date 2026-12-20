@@ -12,10 +12,28 @@ function codedError(code: string, message: string): Error {
   return Object.assign(new Error(message), { code });
 }
 
+/** 旧版本曾把可恢复中断写成 failed；恢复事件据此把历史状态拉回运行态。 */
+const LEGACY_INTERRUPTED_REASON = '服务重启，任务由用户恢复';
+
 function occurrenceState(status: RunRecord['status']): AutomationOccurrenceState {
   if (status === 'completed') return 'completed';
   if (status === 'cancelled') return 'cancelled';
-  return status === 'failed' || status === 'interrupted' ? 'failed' : 'running';
+  if (status === 'failed') return 'failed';
+  return 'running';
+}
+
+function isAuditTerminal(occurrence: AutomationOccurrence): boolean {
+  return (
+    occurrence.state === 'completed' ||
+    occurrence.state === 'cancelled' ||
+    occurrence.state === 'skipped' ||
+    (occurrence.state === 'failed' && occurrence.reason !== LEGACY_INTERRUPTED_REASON)
+  );
+}
+
+function runReason(run: RunRecord): string | undefined {
+  if (run.status === 'failed') return run.error ?? run.problem?.hint;
+  return undefined;
 }
 
 /** 管理自动化投递的代次判定、订阅、收据与工具提议；AutomationService 只做装配。 */
@@ -38,16 +56,14 @@ export class AutomationDeliveryCoordinator {
       } catch {
         run = undefined;
       }
-      if (run && !RUN_TERMINAL.has(run.status)) {
-        this.watch(occurrence);
+      if (!run) {
+        this.store.automations.finishOccurrence(occurrence.id, 'failed', undefined, '关联任务不存在', this.now());
         continue;
       }
-      const state = occurrenceState(run?.status ?? 'failed');
-      const reason = run ? (run.error ?? (run.status === 'interrupted' ? '服务重启，任务由用户恢复' : undefined)) : '关联任务不存在';
-      this.store.automations.finishOccurrence(occurrence.id, state, run?.id, reason, this.now());
-      if (!run) continue;
-      this.finalize(occurrence, run, this.now());
-      if (run.status === 'interrupted') this.watch(occurrence);
+      const synced = this.syncOccurrence(occurrence, run) ?? occurrence;
+      if (!RUN_TERMINAL.has(run.status) || run.status === 'interrupted') this.watch(synced);
+      if (!RUN_TERMINAL.has(run.status) && run.status !== 'waiting_approval') continue;
+      this.finalize(synced, run, this.now());
     }
   }
 
@@ -56,10 +72,21 @@ export class AutomationDeliveryCoordinator {
     this.watch(occurrence);
   }
 
+  /** RunRecord 是当前状态的唯一依据；已落库的真实终态不再被后续事件改写。 */
+  syncOccurrence(occurrence: AutomationOccurrence, run: RunRecord, now = this.now()): AutomationOccurrence | undefined {
+    if (isAuditTerminal(occurrence)) return undefined;
+    const state = occurrenceState(run.status);
+    const reason = runReason(run);
+    if (occurrence.state === state && occurrence.reason === reason && occurrence.runId === run.id) return undefined;
+    this.store.automations.finishOccurrence(occurrence.id, state, run.id, reason, now);
+    return { ...occurrence, state, reason, runId: run.id, updatedAt: now };
+  }
+
   reconcile(occurrence: AutomationOccurrence, run: RunRecord): AutomationDeliveryReceipt | undefined {
-    const latest = this.store.automations.delivery.latest(occurrence.id);
+    const synced = this.syncOccurrence(occurrence, run) ?? occurrence;
+    const latest = this.store.automations.delivery.latest(synced.id);
     if (!latest) return undefined;
-    if (RUN_TERMINAL.has(run.status) || run.status === 'waiting_approval') return this.finalize(occurrence, run, this.now());
+    if (RUN_TERMINAL.has(run.status) || run.status === 'waiting_approval') return this.finalize(synced, run, this.now());
     return latest;
   }
 
@@ -126,16 +153,14 @@ export class AutomationDeliveryCoordinator {
     if (!item) return;
     const latest = this.store.automations.getOccurrence(occurrence.tenantId, occurrence.id) ?? occurrence;
     const now = this.now();
-    if (event.type === 'start') this.pending(item, latest, current, now);
+    const synced = this.syncOccurrence(latest, current, now) ?? latest;
+    if (event.type === 'start') this.pending(item, synced, current, now);
     if (current.status === 'waiting_approval') {
-      this.attention(item, latest, current, '等待用户审批或补充信息', now);
+      this.attention(item, synced, current, '等待用户审批或补充信息', now);
       return;
     }
     if (!RUN_TERMINAL.has(current.status)) return;
-    const state = occurrenceState(current.status);
-    const reason = current.error ?? (current.status === 'interrupted' ? '服务重启，任务由用户恢复' : (current.problem?.hint ?? undefined));
-    this.store.automations.finishOccurrence(latest.id, state, runId, reason, now);
-    this.finalize(latest, current, now);
+    this.finalize(synced, current, now);
     if (current.status !== 'interrupted') {
       this.watches.get(runId)?.();
       this.watches.delete(runId);

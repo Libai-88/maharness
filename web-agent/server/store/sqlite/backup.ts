@@ -6,6 +6,8 @@ import { join } from 'node:path';
 /** 启动备份保留份数（data/backups/ 下最多保留多少份） */
 export const BACKUP_KEEP = 7;
 const BACKUP_RE = /^agent-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.db$/;
+const BACKUP_COMPANION_RE = /^agent-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.db-(?:wal|shm)$/;
+const COMPANION_SUFFIXES = ['-wal', '-shm'];
 
 function dataDirOf(dbFile: string): string {
   return dbFile.slice(0, dbFile.lastIndexOf(process.platform === 'win32' ? '\\' : '/') || undefined) || '.';
@@ -50,14 +52,32 @@ function backupDatabase(dbFile: string, backupPath: string): void {
   }
 }
 
+function removeBackupFiles(backupDir: string, name: string): void {
+  rmSync(join(backupDir, name), { force: true });
+  for (const suffix of COMPANION_SUFFIXES) rmSync(join(backupDir, name + suffix), { force: true });
+}
+
+function cleanupOrphanCompanions(backupDir: string): void {
+  try {
+    for (const file of readdirSync(backupDir)) {
+      if (!BACKUP_COMPANION_RE.test(file)) continue;
+      const backupName = file.replace(/-(?:wal|shm)$/, '');
+      if (!existsSync(join(backupDir, backupName))) rmSync(join(backupDir, file), { force: true });
+    }
+  } catch {
+    /* 清理失败不阻断启动 */
+  }
+}
+
 function rotateBackups(backupDir: string, keep: number): void {
   try {
     const files = backupNames(backupDir);
     while (files.length > keep) {
       const oldest = files.shift();
       if (!oldest) break;
-      rmSync(join(backupDir, oldest), { force: true });
+      removeBackupFiles(backupDir, oldest);
     }
+    cleanupOrphanCompanions(backupDir);
   } catch {
     /* 轮转失败不阻断启动 */
   }

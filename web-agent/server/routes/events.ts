@@ -64,7 +64,10 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
   app.get('/api/events', (req, res) => {
     const tenantId = tenantIdOf(req);
     const sessionTenant = (sessionId: string) => deps.store.getSession(sessionId)?.tenantId;
-    if (!connectionLimiter.tryAcquire(res)) {
+    if (!connectionLimiter.tryAcquire(res, () => {
+      cleanup();
+      res.end();
+    })) {
       res.setHeader('Retry-After', '15');
       return res.status(429).json({ error: '实时事件连接数已达上限，请稍后重试' });
     }
@@ -78,11 +81,8 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
       'X-SSE-Retry': '15000',
     });
     res.write('retry: 15000\n\n');
-    // 页面存活跟踪：SSE 常驻连接 = 前端页面开着的证据（关闭页面/刷新 → 连接断开）
     tracker?.onConnect(res);
     res.write(`: connection ${connectionId}\n\n`);
-    auditSseLifecycle(kernel, deps.store, 'connected', connectionId);
-    /** 与事件总线同一帧格式写出去（回放也用同一个出口，格式不会漂移） */
     const writeEvent = (type: string, data: unknown, traceId?: string): void => {
       let frame: string;
       try {
@@ -170,7 +170,7 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
       tracker?.onDisconnect(res);
       auditSseLifecycle(kernel, deps.store, 'disconnected', connectionId);
     };
-    req.on('aborted', cleanup);
-    res.on('close', cleanup);
+    res.once('close', cleanup);
+    auditSseLifecycle(kernel, deps.store, 'connected', connectionId);
   });
 }

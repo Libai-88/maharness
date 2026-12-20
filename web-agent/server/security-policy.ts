@@ -1,5 +1,5 @@
 import type { Kernel } from '../kernel';
-import type { Store } from './db';
+import type { AuthorizationAuditStore } from './store/ports';
 
 export type AuthorizationDenialReason =
   | 'api-token-required'
@@ -83,7 +83,7 @@ export function decideCredentialAuthorization(input: {
 
 /** Emit an authorization audit record containing route metadata only, never request credentials or payloads. */
 function persistAudit(
-  store: Store | undefined,
+  store: AuthorizationAuditStore | undefined,
   entry: {
     outcome: 'granted' | 'denied' | 'connected' | 'disconnected';
     subject: string;
@@ -99,7 +99,7 @@ function persistAudit(
   }
 }
 
-export function auditAuthorizationDenial(kernel: Kernel, denial: AuthorizationDenial, store?: Store): void {
+export function auditAuthorizationDenial(kernel: Kernel, denial: AuthorizationDenial, store?: AuthorizationAuditStore): void {
   persistAudit(store, { ...denial, outcome: 'denied', reason: denial.reason });
   kernel.bus.emit({
     type: 'security.authorization.denied',
@@ -108,7 +108,7 @@ export function auditAuthorizationDenial(kernel: Kernel, denial: AuthorizationDe
   });
 }
 
-export function auditAuthorizationGrant(kernel: Kernel, grant: AuthorizationGrant, store?: Store): void {
+export function auditAuthorizationGrant(kernel: Kernel, grant: AuthorizationGrant, store?: AuthorizationAuditStore): void {
   persistAudit(store, { ...grant, outcome: 'granted', reason: null });
   kernel.bus.emit({
     type: 'security.authorization.granted',
@@ -119,7 +119,7 @@ export function auditAuthorizationGrant(kernel: Kernel, grant: AuthorizationGran
 
 export function auditSseLifecycle(
   kernel: Kernel,
-  store: Store | undefined,
+  store: AuthorizationAuditStore | undefined,
   state: 'connected' | 'disconnected',
   connectionId?: string,
 ): void {

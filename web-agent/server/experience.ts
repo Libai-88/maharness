@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { callModel } from '../kernel/model-call';
+import { callModel, type ModelCallScope } from '../kernel/model-call';
 import type { LLMMessage, ProviderDef } from '../kernel/types';
 import { RUN_TERMINAL, type RunRecord } from '../kernel/run';
 import { countMessageTokens, estimateTokens } from '../kernel/tokens';
@@ -90,6 +90,7 @@ export interface ExperienceDeps {
   store: Store;
   providers: () => ProviderDef[];
   emit: (type: string, data: Record<string, unknown>, traceId?: string) => void;
+  modelScope?: () => ModelCallScope;
   now?: () => number;
 }
 
@@ -1167,8 +1168,7 @@ export class ExperienceService {
     let structured = false;
     try {
       for await (const chunk of callModel(
-        provider,
-        messages,
+        provider, messages,
         {
           model,
           maxTokens,
@@ -1176,7 +1176,7 @@ export class ExperienceService {
           signal: controller.signal,
           ...(provider.capabilities?.structuredOutput ? { responseFormat: { type: 'json_object' as const } } : {}),
         },
-        purpose,
+        purpose, this.deps.modelScope?.(),
       )) {
         if (chunk.type === 'delta') text += chunk.text;
         else if (chunk.type === 'usage') {

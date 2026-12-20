@@ -4,7 +4,7 @@
  * 路由层只做协议与状态码映射，真正的校验、SSRF 边界、并发版本、健康状态联动都在这里。
  * 用例不碰 req/res：入参是普通对象，出错用 UsecaseError 表达 HTTP 语义。
  */
-import { observeModelRequest } from '../../kernel/model-call';
+import { observeModelRequest, type ModelCallScope } from '../../kernel/model-call';
 import { MODEL_SCHEMA_VERSION, stableModelIdentity } from '../../kernel/model-schema';
 import type { ProviderGateway } from '../../kernel/provider-gateway';
 import type { Kernel } from '../../kernel';
@@ -23,6 +23,7 @@ export interface ProviderDeps {
   kernel: Kernel;
   /** 只允许碰 Provider / 模型 / 任务事实源这三块，存储实现由端口适配器提供（ADR 0007） */
   store: ProviderStore;
+  modelScope?: () => ModelCallScope;
 }
 
 export function listProviders(deps: ProviderDeps) {
@@ -238,7 +239,7 @@ export async function testProvider(deps: ProviderDeps, body: Record<string, unkn
         output: parsed.usage?.completion_tokens ?? parsed.usageMetadata?.candidatesTokenCount,
         actualModel: parsed.model ?? parsed.modelVersion,
       };
-    });
+    }, deps.modelScope?.());
     const latencyMs = Date.now() - started;
     if (!r.ok) {
       // H5：不回显远端 body（内网探针/错误页可能泄露内部信息）——只给状态码
@@ -305,7 +306,7 @@ export async function checkToolCall(deps: ProviderDeps, id: string, body: Record
         output: parsed.usage?.completion_tokens ?? parsed.usage?.output_tokens,
         actualModel: parsed.model,
       };
-    });
+    }, deps.modelScope?.());
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
       throw new UsecaseError(502, `工具调用检测失败（HTTP ${response.status}），未改变既有能力判定`);

@@ -89,7 +89,7 @@ export function registerFileRoutes(app: Express, deps: RouteDeps): void {
       const file = resolveInSandbox(sandbox, String(path));
       // C-S4/H10：与 Agent 工具同一写边界（kernel/、core/chat/ 核心代码写拒；
       // AGENT_ALLOW_CORE_EDIT=1 放行——由 tools-fs 契约函数统一判定）
-      if (isProtectedWritePath(file, sandbox)) {
+      if (isProtectedWritePath(file, sandbox, kernel.rootDir)) {
         return res
           .status(403)
           .json({ error: '拒绝写入受保护路径（kernel/ 与 core/chat/ 核心代码；如确需修改请设置 AGENT_ALLOW_CORE_EDIT=1）' });

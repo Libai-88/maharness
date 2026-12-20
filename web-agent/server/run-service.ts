@@ -1,5 +1,5 @@
 import type { Session } from '../kernel/types';
-import { RUN_TERMINAL, type RunEvent, type RunRecord } from '../kernel/run';
+import { RUN_TERMINAL, type RunCheckpoint, type RunEvent, type RunRecord } from '../kernel/run';
 import type { ModelCallScope } from '../kernel/model-call';
 
 import { ACTIVE_RUN_STATES } from './run-store';
@@ -13,8 +13,49 @@ import { RunError, type RunEnvironment } from './run-types';
 import { createRun, type CreateRunInput } from './run/create';
 import { delegateRun } from './run/delegate';
 import { RunJournal } from './run/journal';
-import { recoverCheckpoint, resumeChildren } from './run/recovery';
+import { intersectPluginGrant, recoverCheckpoint, resumeChildren } from './run/recovery';
 import { executeRun, type ExecutorRuntime } from './run/executor';
+import type { RunsRepo } from './run/executor-start';
+
+function collectDescendants(repo: RunsRepo, id: string, tenant: string): RunRecord[] {
+  const descendants: RunRecord[] = [];
+  const visit = (parent: string) => {
+    for (const child of repo.children(parent, tenant)) {
+      descendants.push(child);
+      visit(child.id);
+    }
+  };
+  visit(id);
+  return descendants;
+}
+
+function recoverResumableTurn(runtime: ExecutorRuntime, run: RunRecord, cp: RunCheckpoint): void {
+  recoverCheckpoint(runtime, run, cp);
+  const recovered = runtime.env.store.runs.checkpoint(run.id);
+  if (!recovered) throw new RunError(409, 'CHECKPOINT_MISSING', '任务没有可用断点');
+  const limit = run.maxTurns ?? runtime.env.prepare(run).maxTurns ?? 30;
+  if (recovered.turn + 1 >= limit) throw new RunError(409, 'TURN_LIMIT_REACHED', '任务轮数已耗尽，请检查草稿并发起新任务继续');
+}
+
+function narrowResumeAuthorization(
+  run: RunRecord,
+  permission: ReturnType<RunsRepo['permission']>,
+  grant: ReturnType<RunsRepo['pluginGrant']>,
+  principalRole?: RunRecord['principalRole'],
+): RunRecord['authorization'] {
+  const originalProfile = run.authorization.profile;
+  const profile = originalProfile === 'developer' ? permission.profile : 'standard';
+  const readOnly = run.authorization.readOnly || principalRole === 'readonly';
+  const narrowedGrant = intersectPluginGrant(run.authorization.pluginDevelopment, grant);
+  const profileNarrowed = originalProfile === 'developer' && profile !== 'developer';
+  return {
+    ...run.authorization,
+    profile,
+    revision: permission.revision,
+    readOnly,
+    pluginDevelopment: profileNarrowed || readOnly || !narrowedGrant?.enabled ? undefined : narrowedGrant,
+  };
+}
 
 /** Owns executions; HTTP connections are independent readers of the event journal. */
 export class RunService {
@@ -55,7 +96,13 @@ export class RunService {
           resolve = done;
         });
         this.maintenancePending.set(call.id, { promise, resolve });
-        this.env.store.runs.startModelCall(call);
+        try {
+          this.env.store.runs.startModelCall(call);
+        } catch (error) {
+          this.maintenancePending.delete(call.id);
+          resolve();
+          throw error;
+        }
       },
       finish: (call) => {
         try {
@@ -137,38 +184,27 @@ export class RunService {
       throw new RunError(409, 'DEADLINE_EXCEEDED', '原任务截止时间已过，请检查草稿并发起新任务继续');
     if (run.budgetPolicy === 'enforce' && this.env.store.runs.availableBudget(run) === 0)
       throw new RunError(409, 'BUDGET_EXHAUSTED', '任务剩余额度不足，请检查草稿并在明确预算后发起新任务');
-    const limit = run.maxTurns ?? this.env.prepare(run).maxTurns ?? 30;
-    if (cp.turn + 1 >= limit) throw new RunError(409, 'TURN_LIMIT_REACHED', '任务轮数已耗尽，请检查草稿并发起新任务继续');
-    const descendants: RunRecord[] = [];
-    const visit = (parent: string) => {
-      for (const child of this.env.store.runs.children(parent, tenant)) {
-        descendants.push(child);
-        visit(child.id);
-      }
-    };
-    visit(id);
+    const descendants = collectDescendants(this.env.store.runs, id, tenant);
     if ([run, ...descendants].some((task) => this.env.store.hasPendingToolEffects(task.id)))
       throw new RunError(409, 'EFFECT_OUTCOME_UNKNOWN', '存在执行结果未知的操作，请先核对外部结果，不能自动重放');
-    recoverCheckpoint(this.runtime(), run, cp);
-    const permission = this.env.store.runs.permission(tenant, this.env.workspace(tenant));
-    const grant = this.env.store.runs.pluginGrant(tenant, this.env.workspace(tenant));
-    const previous = run.authorization.pluginDevelopment;
-    run.authorization.pluginDevelopment = previous
-      ? {
-          enabled: previous.enabled && grant.enabled,
-          permissions: previous.permissions.filter((p) => grant.permissions.includes(p)),
-          dependencies: previous.dependencies.filter((p) => grant.dependencies.includes(p)),
-        }
-      : undefined;
-    // Recovery cannot expand the authorization snapshot, including after profile changes.
-    run.authorization = {
-      ...run.authorization,
-      profile: run.authorization.profile === 'developer' ? permission.profile : 'standard',
-      revision: permission.revision,
-      readOnly: run.authorization.readOnly || principalRole === 'readonly',
-    };
+    recoverResumableTurn(this.runtime(), run, cp);
+    const permission = this.env.store.runs.permission(tenant, run.authorization.workspace);
+    const grant = this.env.store.runs.pluginGrant(tenant, run.authorization.workspace);
+    run.authorization = narrowResumeAuthorization(run, permission, grant, principalRole);
     if (principalRole) run.principalRole = principalRole;
-    this.publish(this.env.store.runs.update(run, { status: 'queued', error: undefined, problem: undefined }));
+    const authorization = run.authorization;
+    const role = run.principalRole;
+    const toolNames = run.toolNames;
+    this.publish(
+      this.env.store.runs.update(run, {
+        status: 'queued',
+        error: undefined,
+        problem: undefined,
+        authorization,
+        principalRole: role,
+        toolNames,
+      }),
+    );
     this.launch(run, true);
     return run;
   }
@@ -192,10 +228,8 @@ export class RunService {
       .finally(() => {
         if (deadlineTimer) clearTimeout(deadlineTimer);
         if (this.active.get(record.id)?.abort === abort) this.active.delete(record.id);
-        this.env.activity?.(false);
       });
     this.active.set(record.id, { abort, promise, record });
-    this.env.activity?.(true);
   }
 
   workspacePermission(tenant: string) {

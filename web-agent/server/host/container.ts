@@ -1,4 +1,5 @@
 import type { Kernel } from '../../kernel';
+import type { ModelCallScope } from '../../kernel/model-call';
 import type { ProviderDef, ToolDef } from '../../kernel/types';
 import type { Store } from '../db';
 import { AutomationService } from '../automations';
@@ -21,7 +22,7 @@ export interface HostServices {
  * use kernel/core-sdk. Routes receive narrow ports (server/host/ports.ts) instead
  * of constructing their own instances.
  */
-export function createHostServices(kernel: Kernel, store: Store): HostServices {
+export function createHostServices(kernel: Kernel, store: Store, modelScope?: () => ModelCallScope): HostServices {
   const automations = new AutomationService(
     store,
     (tenant) => tenantSandboxRoot(kernel.config.get<string>('sandboxRoot', kernel.rootDir), tenant),
@@ -39,6 +40,7 @@ export function createHostServices(kernel: Kernel, store: Store): HostServices {
       return chat?.providers ?? [];
     },
     emit: (type, data, traceId) => kernel.bus.emit({ type, data, ...(traceId ? { traceId } : {}), ts: Date.now() }),
+    ...(modelScope ? { modelScope } : {}),
     now: Date.now,
   });
   const runTools = (): ToolDef[] => [...kernel.plugins.capabilities('tool').map((capability) => capability.tool), ...automationTools];
