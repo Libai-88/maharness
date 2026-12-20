@@ -15,12 +15,12 @@ function parseCursor(req: Request): number {
   return cursor;
 }
 
+type ApprovalSnapshot = () => ReturnType<NonNullable<ReturnType<typeof getChatRuntime>>['listApprovals']>;
+
 /** 审批事件补上 active / expiresAt / approvalToken；其余事件原样返回。 */
-function eventPayload(event: RunEvent, run: RunRecord, deps: RouteDeps) {
+function eventPayload(event: RunEvent, run: RunRecord, approvals: ApprovalSnapshot) {
   if (event.type !== 'approval_required') return event.data;
-  const approval = getChatRuntime(deps.kernel)
-    ?.listApprovals()
-    .find((item) => item.id === event.data.approvalId && item.sessionId === run.sessionId);
+  const approval = approvals().find((item) => item.id === event.data.approvalId && item.sessionId === run.sessionId);
   if (!approval) return { ...event.data, active: false };
   return {
     ...event.data,
@@ -42,10 +42,15 @@ interface DrainResult {
 /** 有界批量写出事件；res.write 返回 false 只表示进入背压，该帧已被 Node 接收，游标必须前进。 */
 function drainEvents(run: RunRecord, deps: RouteDeps, res: Response, after: number): DrainResult {
   let cursor = after;
+  let cachedApprovals: ReturnType<ApprovalSnapshot> | undefined;
+  const approvals: ApprovalSnapshot = () => {
+    if (!cachedApprovals) cachedApprovals = getChatRuntime(deps.kernel)?.listApprovals() ?? [];
+    return cachedApprovals;
+  };
   for (;;) {
     const batch = deps.store.runs.events(run.id, cursor, BATCH);
     for (const event of batch) {
-      const data = eventPayload(event, run, deps);
+      const data = eventPayload(event, run, approvals);
       const writable = res.write(`id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify(data)}\n\n`);
       cursor = event.seq;
       if (!writable) return { cursor, blocked: true };

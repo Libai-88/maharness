@@ -71,3 +71,49 @@ test('SSE 事件流遇背压后从已写入事件的游标续发，不重复投�
   assert.equal(res.ended, 1);
   res.emit('close');
 });
+
+test('同一批多个审批事件只读取一次挂起审批列表', () => {
+  const base = { runId: 'r1', createdAt: 1 };
+  const events: RunEvent[] = [
+    { ...base, seq: 1, type: 'approval_required', data: { approvalId: 'a1' } },
+    { ...base, seq: 2, type: 'approval_required', data: { approvalId: 'a2' } },
+  ];
+  const run = { id: 'r1', sessionId: 's1', tenantId: 'default', status: 'running' } as RunRecord;
+  let listCalls = 0;
+  const deps = {
+    store: {
+      runs: {
+        events: (_runId: string, after: number) => events.filter((event) => event.seq > after),
+      },
+    },
+    kernel: {
+      plugins: {
+        resolveService: (name: string) =>
+          name === 'service:chat'
+            ? {
+                listApprovals: () => {
+                  listCalls += 1;
+                  const at = Date.now() + 60_000;
+                  return [
+                    { id: 'a1', name: 'write_file', summary: 'a1', sessionId: 's1', createdAt: 1, expiresAt: at },
+                    { id: 'a2', name: 'write_file', summary: 'a2', sessionId: 's1', createdAt: 1, expiresAt: at },
+                  ];
+                },
+              }
+            : undefined,
+      },
+    },
+  } as unknown as RouteDeps;
+  const service = {
+    subscribe: () => () => undefined,
+    get: () => ({ status: 'running' }),
+  } as unknown as RunService;
+  const req = { get: () => undefined, query: {} } as unknown as Request;
+  const res = new FakeResponse();
+  res.blockNextEvent = false;
+
+  streamRunEvents(req, res as unknown as Response, run, deps, service);
+  assert.equal(listCalls, 1);
+  assert.ok(res.frames.some((frame) => frame.includes('"approvalToken"')));
+  res.emit('close');
+});
