@@ -556,6 +556,8 @@ export class Cache {
       this.saveTimer = null;
       this.save();
     }, 5000);
+    // 防抖落盘不应阻止 CLI/脚本/测试进程退出。
+    this.saveTimer.unref?.();
   }
 
   /** L1 始终可用（自研文本相似度）；配置 embedding 后自动升级为向量语义匹配 */

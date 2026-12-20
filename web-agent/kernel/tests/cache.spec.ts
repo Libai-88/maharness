@@ -311,6 +311,23 @@ describe('Cache 持久化', () => {
     }
   });
 
+  it('防抖落盘定时器不保持事件循环存活', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const dir = mkdtempSync(join(tmpdir(), 'cache-unref-'));
+    try {
+      const cache = new Cache(undefined, {}, join(dir, 'cache.json'));
+      await cache.l1Set('持久化测试问题：什么是原子操作', '原子操作是不可中断的最小执行单元', 'pk');
+      const timer = (cache as unknown as { saveTimer?: { hasRef?: () => boolean } }).saveTimer;
+      assert.ok(timer);
+      assert.equal(timer.hasRef?.(), false);
+      cache.save();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('加载持久化缓存与热更新上限时同样遵守 maxL1/maxL2 容量约束', async () => {
     const { mkdtempSync, rmSync } = await import('node:fs');
     const { join } = await import('node:path');
