@@ -40,7 +40,7 @@ function parseSseBlock(block: string): ParsedFrame | undefined {
   let seq = Number.NaN;
   let event = '';
   const data: string[] = [];
-  for (const line of block.split('\n')) {
+  for (const line of block.split(/\r?\n/)) {
     if (line.startsWith('id:')) seq = Number(line.slice(3));
     else if (line.startsWith('event:')) event = line.slice(6).trim();
     else if (line.startsWith('data:')) data.push(line.slice(5).trim());
@@ -86,12 +86,14 @@ async function pumpStream(
     for (;;) {
       const { done, value } = await reader.read();
       if (done) return 'eof';
-      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
-      let boundary = buffer.indexOf('\n\n');
-      while (boundary >= 0) {
-        const block = buffer.slice(0, boundary);
-        buffer = buffer.slice(boundary + 2);
-        boundary = buffer.indexOf('\n\n');
+      // 保留原始换行，只在完整 buffer 上匹配边界：chunk 可能在 \r|\n 之间切开，
+      // 逐块替换会把跨块的 CRLF 拆成残留 \r + \n，导致帧边界永久丢失。
+      buffer += decoder.decode(value, { stream: true });
+      let boundary = /\r?\n\r?\n/.exec(buffer);
+      while (boundary) {
+        const block = buffer.slice(0, boundary.index);
+        buffer = buffer.slice(boundary.index + boundary[0].length);
+        boundary = /\r?\n\r?\n/.exec(buffer);
         const frame = parseSseBlock(block);
         if (!frame) continue;
         const outcome = lease.accept(frame.seq, () => deps.dispatch(frame.event, frame.data, handlers));

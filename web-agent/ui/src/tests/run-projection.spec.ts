@@ -147,6 +147,33 @@ describe('subscribeRun 投影接线', () => {
     expect(ended).toBe(1);
   });
 
+  it('CRLF 在 chunk 边界被拆开时仍能识别帧边界并派发事件', async () => {
+    const store = new RunProjectionStore();
+    const surface = store.openSession('s1');
+    const body = frame(1, 'delta', { text: '跨块' }).replace(/\n/g, '\r\n');
+    const encoder = new TextEncoder();
+    // 故意把 \r\n 的 \r 和 \n 分到两个 chunk，复现逐块 replace(/\r\n/g) 的边界丢失。
+    const chunks = Array.from(body).map((char) => encoder.encode(char));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('/events')) {
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              for (const chunk of chunks) controller.enqueue(chunk);
+              controller.close();
+            },
+          });
+          return new Response(stream, { status: 200, headers: { 'X-Maharness-Stream-Id': 'stream-a' } });
+        }
+        return new Response(JSON.stringify(run({ status: 'completed', answer: '跨块', eventCursor: 1 })), { status: 200 });
+      }),
+    );
+    const deltas: string[] = [];
+    await subscribeRun('r1', { onDelta: (text) => deltas.push(text) }, undefined, 0, { store, surface });
+    expect(deltas).toEqual(['跨块']);
+  });
+
   it('已过期的 surface 不发起读取，也不再派发任何事件', async () => {
     const store = new RunProjectionStore();
     const stale = store.openSession('s1');
