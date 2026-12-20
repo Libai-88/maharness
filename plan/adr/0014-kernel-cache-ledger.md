@@ -55,3 +55,9 @@
 - `kernel/run.ts` 的 `RunRecord` 新增可选字段 `reasoningEffort` / `contextPreset` / `contextTokens`（运行快照记录本次模型偏好）；`kernel/loop.ts` 的 `RunOptions` 新增可选 `reasoningEffort`，向后兼容旧记录。
 - `kernel/modelCatalog.ts` 的 `extractFromProviderMeta` 增补上游模型能力提取：Gemini `inputTokenLimit` / `outputTokenLimit`、Anthropic `max_input_tokens`、Ollama `model_info.context_length`，以及 `capabilities.image_input` / `capabilities.thinking` / `thinking`；附带把重复的数值/能力提取拆为内部 helper，文件复杂度不升。
 - 依 ADR 0012 第 5 条显式登记：`plan/framework-baseline.json` 的 `kernel.lines` 14105 → 14144（`kernel.files` 保持 72）；复杂度基线文件数按实测由 152 下调为 141，不新增超标文件。默认值解析、供应商适配与 UI 全部留在 `server/`、`core/chat/` 与 `ui/`。
+
+## 修订（2026-12-20，缓存前缀稳定 M0–M4）
+
+- `kernel/loop.ts` 的 `RunOptions` 新增可选 `ephemeralContext` / `promptCacheLineage` 与 `compactFn` 第 5 个可选参数 `request?: CompactRequestContext`（`CompactRequestContext` 在 `loop.ts` 内非导出，`core/chat/compact.ts` 经 `RunOptions` 推导类型，`kernel/types.ts` 保持 1024 行不变）。
+- `kernel/tool-discovery.ts` 的目录刷新在授权集合/能力 revision 变化时只更新 `CatalogState`、不改写冻结 payload；`manage_tools({action:'call'})` 形状校验与工具目录状态类型拆到新文件 `kernel/tool-discovery-manager.ts`，`tool-discovery.ts` 保持原导出面（`CATALOG_MANAGER_TOOLS` 再导出），避免既有文件超复杂度基线。
+- 依 ADR 0012 第 5 条显式登记：`plan/framework-baseline.json` 的 `kernel.files` 72 → 73、`kernel.lines` 14144 → 14340；`coreSdkImporters` 保持 37（压缩摘要复用 `core/chat/agent-runtime.ts` 适配入口）；复杂度基线按实测由 141 下调为 139（`kernel/tool-discovery.ts` 与 `server/model-tool-check.ts` 已达标移出），不新增超标文件。前缀稳定契约、压缩前缀复用、统计与 UI 全部留在 `core/chat/`、`server/` 与 `ui/`。

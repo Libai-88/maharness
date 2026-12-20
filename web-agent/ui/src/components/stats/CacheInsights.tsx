@@ -9,7 +9,7 @@ const FEEDBACK_TONE: Record<CacheL3Insights['feedback']['status'], 'muted' | 'go
 
 /** 缓存运营提示：反馈覆盖率告警 + 命中率骤降归因卡。 */
 export default function CacheInsights({ insights }: { insights: CacheL3Insights }) {
-  const { feedback, rateDrop } = insights;
+  const { feedback, rateDrop, firstRequest } = insights;
   return (
     <section className="stats-insights" aria-label="缓存运营提示">
       <article className="stats-insight-card" data-tone={FEEDBACK_TONE[feedback.status]}>
@@ -32,6 +32,18 @@ export default function CacheInsights({ insights }: { insights: CacheL3Insights 
           近期 {rateDrop.recentRate}% ← 前期 {rateDrop.previousRate}% · 归因：{rateDrop.causeLabel}
         </small>
       </article>
+      {firstRequest && (
+        <article className="stats-insight-card" data-tone={firstRequest.runs > 0 ? 'good' : 'muted'}>
+          <header className="stats-insight-head">
+            <span className="stats-insight-kicker">跨 Run 首请求</span>
+            <b>{firstRequest.runs > 0 ? `${firstRequest.rate}%` : '—'}</b>
+          </header>
+          <p>{firstRequest.summary}</p>
+          <small>
+            续跑首请求 {firstRequest.runs} 次 · 命中 {firstRequest.cacheRead} / 输入 {firstRequest.inputTokens}
+          </small>
+        </article>
+      )}
     </section>
   );
 }

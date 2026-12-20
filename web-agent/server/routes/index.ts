@@ -50,7 +50,13 @@ import { registerRunRoutes } from './runs';
 import { getRunner } from './shared';
 import { tenantSandboxRoot } from '../tenant-workspace';
 import { beginRun, endRun } from '../index';
-import { loadPromptRules, personaRuleDescriptor, resolveRuleDescriptors, runtimeRuleDescriptor } from '../../kernel/rules';
+import {
+  loadPromptRules,
+  personaRuleDescriptor,
+  resolveRuleDescriptors,
+  runtimeRuleDescriptor,
+  type PromptRulesResult,
+} from '../../kernel/rules';
 import { runtimeClockContext } from '../runtime-context';
 import { firstTurnToolNames, toolCatalogBudget } from '../../kernel/tool-discovery';
 import { activationTools, resolveRoleSurface } from './role-surface';
@@ -88,12 +94,20 @@ function hasContextContent(message: { content: string | null; images?: string[] 
 }
 
 type PersonaContextSource = {
-  getUserContext?: (activation?: { objective?: string; activeTools?: readonly string[] }) => LLMMessage[];
+  getUserContext?: (
+    activation?: { objective?: string; activeTools?: readonly string[] },
+    partition?: 'all' | 'stable' | 'activated',
+  ) => LLMMessage[];
 };
 
 /** persona 上下文是系统注入的旁路信息；空白文本在这里统一丢弃，避免进入模型请求。 */
-function readPersonaContext(chat: PersonaContextSource, objective: string, activeTools: readonly string[]): LLMMessage[] {
-  return (chat.getUserContext?.({ objective, activeTools }) ?? []).filter(hasContextContent);
+function readPersonaContext(
+  chat: PersonaContextSource,
+  objective: string,
+  activeTools: readonly string[],
+  partition: 'all' | 'stable' | 'activated' = 'all',
+): LLMMessage[] {
+  return (chat.getUserContext?.({ objective, activeTools }, partition) ?? []).filter(hasContextContent);
 }
 
 /** 首轮工具目录与按 run 授权的工具集；persona 激活只认这一份快照。 */
@@ -107,6 +121,54 @@ function resolveRunSurface(record: RunRecord, runTools: () => ToolDef[], context
       ? availableTools.map((tool) => tool.name)
       : firstTurnToolNames(availableTools, toolCatalogBudget(contextWindow));
   return { availableTools, initialTools };
+}
+
+/** 规则描述符合并：运行时规则、用户指令、条件人设与工作区规则统一去重。 */
+function buildRuleResolution(
+  record: RunRecord,
+  userContext: ReturnType<typeof readPersonaContext>,
+  rules: Pick<PromptRulesResult, 'resolution'>,
+) {
+  const instructionDescriptor = userInstructionDescriptor(record);
+  const resolvedRules = resolveRuleDescriptors([
+    runtimeRuleDescriptor(),
+    instructionDescriptor,
+    ...userContext.map(personaRuleDescriptor),
+    ...rules.resolution.applied,
+  ]);
+  return {
+    ...resolvedRules,
+    ignored: [
+      ...rules.resolution.ignored,
+      ...resolvedRules.ignored.filter((rule) => !rules.resolution.ignored.some((item) => item.id === rule.id)),
+    ],
+    conflicts: [...rules.resolution.conflicts, ...resolvedRules.conflicts],
+  };
+}
+
+/** 稳定头上下文：常驻人设、规则段与授权事实；条件人设和时钟走尾部 ephemeral。 */
+function buildContextMessages(
+  mode: ReturnType<typeof modeOfRecord>,
+  stablePersonas: ReturnType<typeof readPersonaContext>,
+  rules: Pick<PromptRulesResult, 'segments'>,
+  authorizationContext: ReturnType<typeof authorizationContextOf>,
+): LLMMessage[] {
+  if (mode.id === 'minimal') return [authorizationContext];
+  return [
+    ...stablePersonas,
+    ...rules.segments.map((segment) => ({
+      role: 'user' as const,
+      content: segment.text,
+      context: {
+        id: segment.descriptor.id,
+        source: segment.descriptor.label,
+        scope: 'workspace' as const,
+        trust: 'user' as const,
+        retention: 'required' as const,
+      },
+    })),
+    authorizationContext,
+  ];
 }
 
 /** 文件回滚快照：配置读取、启动清理与执行钩子。 */
@@ -191,21 +253,8 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
           : { text: '', segments: [], sources: [], resolution: { schemaVersion: 1 as const, applied: [], ignored: [], conflicts: [] } };
       const activationToolNames = activationTools(initialTools, roleSurface.tools);
       const userContext = mode.surface.personas ? readPersonaContext(chat, record.objective, activationToolNames) : [];
-      const instructionDescriptor = userInstructionDescriptor(record);
-      const resolvedRules = resolveRuleDescriptors([
-        runtimeRuleDescriptor(),
-        instructionDescriptor,
-        ...userContext.map(personaRuleDescriptor),
-        ...rules.resolution.applied,
-      ]);
-      const ruleResolution = {
-        ...resolvedRules,
-        ignored: [
-          ...rules.resolution.ignored,
-          ...resolvedRules.ignored.filter((rule) => !rules.resolution.ignored.some((item) => item.id === rule.id)),
-        ],
-        conflicts: [...rules.resolution.conflicts, ...resolvedRules.conflicts],
-      };
+      const stablePersonas = mode.surface.personas ? readPersonaContext(chat, record.objective, activationToolNames, 'stable') : [];
+      const ruleResolution = buildRuleResolution(record, userContext, rules);
       const authorizationContext = authorizationContextOf(record);
       return {
         provider,
@@ -218,40 +267,30 @@ export function registerRoutes(app: Express, kernel: Kernel, store: Store, track
         contextWindow,
         ...(reasoningEffort ? { reasoningEffort } : {}),
         systemPrompt: mode.surface.prompt === 'minimal' ? freehandSystemPrompt() : roleSurface.systemPrompt,
-        contextMessages:
+        contextMessages: buildContextMessages(mode, stablePersonas, rules, authorizationContext),
+        ephemeralContext:
           mode.id === 'minimal'
-            ? [authorizationContext]
-            : [
+            ? undefined
+            : (ctx: { activeTools: readonly string[] }) => [
+                ...readPersonaContext(chat, record.objective, ctx.activeTools, 'activated'),
                 runtimeClockContext(),
-                ...userContext,
-                ...rules.segments.map((segment) => ({
-                  role: 'user' as const,
-                  content: segment.text,
-                  context: {
-                    id: segment.descriptor.id,
-                    source: segment.descriptor.label,
-                    scope: 'workspace' as const,
-                    trust: 'user' as const,
-                    retention: 'required' as const,
-                  },
-                })),
-                authorizationContext,
               ],
-        toolContext: mode.surface.personas ? (tools) => readPersonaContext(chat, record.objective, tools) : undefined,
         maxTurns: record.maxTurns ?? mode.budget.maxTurns,
         ...fileUndoHooks(kernel, workspaceSnapshots, record),
         fallbackProviders: kernel.config
           .get<string[]>('agent.fallbackProviders', [])
           .flatMap((id) => chat.providers.filter((p) => p.id === id && p.id !== provider.id)),
-        compactFn: (history, maxTokens, signal, onUsage) =>
+        compactFn: (history, maxTokens, signal, onUsage, request) =>
           chat
             .compactHistory(history, maxTokens ?? contextWindow, {
               provider,
               model: record.model,
               traceId: record.id,
               trace: kernel.trace,
+              kernel,
               signal,
               onUsage,
+              ...(request ? { reusePrefix: request } : {}),
             })
             .then((result) => result.messages),
       };

@@ -16,7 +16,7 @@ import { makeBasePrompt } from './prompt';
 import { createProvider, discoverProviders, setupEmbedding, type ProviderConfig } from './provider';
 import { createResultTool } from './result-tool';
 import { createPresentViewTool } from '../present';
-import { personaContextMessages } from './persona-context';
+import { personaContextParts, type PersonaContextPartition } from './persona-context';
 import type { PersonaActivationContext } from './persona-activation';
 // 审批共享板：挂起清单要能经服务接口暴露（刷新页面后审批卡原位复原，不再"卡没了但服务端还在等"）
 import { globalApprovalBoard, type PendingApproval } from './approvals';
@@ -58,7 +58,10 @@ export default {
       setProviders: (cfgs: ProviderConfig[]) => void;
       setPersonas: (list: { name: string; content: string }[]) => void;
       getRuntimePrompt: () => string;
-      getUserContext: (activation?: PersonaActivationContext) => import('../../kernel/plugin-api').LLMMessage[];
+      getUserContext: (
+        activation?: PersonaActivationContext,
+        partition?: PersonaContextPartition,
+      ) => import('../../kernel/plugin-api').LLMMessage[];
       /** 挂起审批清单（可按会话过滤）：前端刷新后据此恢复审批卡 */
       listApprovals: (sessionId?: string) => PendingApproval[];
       // 供 server 层使用的服务方法（避免直接 import core/chat 子模块）
@@ -85,12 +88,16 @@ export default {
         ctx.logger.info(`人设已热更新: ${list.map((p) => p.name).join(', ') || '无'}`);
       },
       getRuntimePrompt: makeBasePrompt,
-      getUserContext: (activation?: PersonaActivationContext) =>
-        personaContextMessages(
+      getUserContext: (activation?: PersonaActivationContext, partition: PersonaContextPartition = 'all') => {
+        const parts = personaContextParts(
           service.userPersonas,
           ctx.kernel.plugins.capabilities('persona').map((cap) => cap.persona),
           activation,
-        ),
+        );
+        if (partition === 'stable') return parts.stable;
+        if (partition === 'activated') return parts.activated;
+        return [...parts.stable, ...parts.activated];
+      },
       /** 挂起审批清单（可按会话过滤）：前端首屏/刷新后据此恢复审批卡 */
       listApprovals: (sessionId?: string): PendingApproval[] =>
         globalApprovalBoard.listPending(sessionId).map((a) => ({ ...a, args: redactTraceValue(a.args) })),

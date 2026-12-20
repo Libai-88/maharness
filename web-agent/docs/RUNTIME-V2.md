@@ -25,7 +25,7 @@ completed 与机器验收分别记录。没有显式验收条件或验收记录�
 
 `CapabilityDescriptor` 描述业务能力、适用任务、输入与输出格式、风险、副作用、底层工具、别名和可用状态。`capabilityIndex` 中的每个工具必须已在该插件 `permissions.capabilities.tool` 中授权。能力是发现与选择层，实际调用仍由工具 schema、权限、审批、取消、预算和副作用账本约束。
 
-目录较大时，模型默认看到压缩能力索引。`manage_tools` 的 `search` 按意图分页查找工具与能力，`enable` 加载其底层工具，`release` 释放不再需要的 schema。重复能力按键排序并以稳定优先级去重，冲突、胜出者、已选能力和加载结果写入 Run 元数据、检查点和 Trace。
+目录较大时，模型默认看到压缩能力索引。`manage_tools` 的 `search` 按意图分页查找工具与能力，`enable` 标记工具可调用（不改变工具面 payload），`call` 以网关方式调用已启用工具（`{action:'call',name,arguments}`），`release` 取消可用标记。重复能力按键排序并以稳定优先级去重，冲突、胜出者、已选能力和加载结果写入 Run 元数据、检查点和 Trace。
 
 `CapabilityResolution` 记录 `selected`、`tools`、`reason` 和 `conflicts`。工具版本随实际调用记录；插件卸载或替换不取消已发出的调用批次。
 
@@ -85,11 +85,11 @@ completed 与机器验收分别记录。没有显式验收条件或验收记录�
 
 ContextItem 记录来源、作用域、信任级别和保留策略。插件用途通过工具描述和能力发现暴露。用户明确设置的规则保留其来源。
 
-上下文容量按模型窗口与输出预留计算。压缩保留明确约束并记录来源范围；原始材料仍可读取。必需输入超过容量时返回 CONTEXT_CAPACITY，供用户更换模型或缩减任务。
+上下文容量按模型窗口与输出预留计算。模型输入分三层组装：稳定头（system + 冻结 tools + 常驻人设/规则/授权）→ 只追加的 history → EphemeralTail（条件激活人设 + 分钟粒度 `runtime-clock`，role=user，retention=ephemeral，不写 history/checkpoint）。L1 promptKey 纳入 ephemeral 中非时钟内容。压缩请求透传 systemPrompt/tools/reasoningEffort/sessionId/promptCacheLineage，复用 `history.slice(0,cut)` 前缀并尾插 `compaction-instruction`（`toolChoice:'none'`，`observe:false` cachePlan，按真实缓存价计费），失败回退 detached 摘要，再失败截断；压缩成功后通过 `cacheChangeHint='compaction'` 解释下一次 epoch 变化。原始材料仍可读取，必需输入超过容量时返回 CONTEXT_CAPACITY。
 
-授权工具 schema 能装入目录预算且没有显式释放项时，直接提供完整工具集。更大的集合提供 `manage_tools`，优先加载声明 discovery.initial 的工具；未声明时沿用常用工具集合。`search` 的 query 可省略以分页读取索引，检索包含工具用途、插件标识与关键词；详情包含版本与完整契约。`enable` 接受工具名或能力 id，`release` 记入断点 releasedTools 并可重新启用。目录预算为 4096 tokens 与可用输入容量 10% 中的较小值，并按实际管理工具 schema 估算预留。完整结果读取工具与恢复后仍获授权的已启用工具始终保留，不因目录预算而静默删除。能力变化在模型调用边界刷新；小目录的新工具直接可用。模型窗口仍构成输入硬边界。工具顺序稳定，不按任务关键词重排。
+授权工具 schema 能装入目录预算且没有显式释放项时（且无 on-demand 工具），直接提供完整工具集。更大的集合提供 `manage_tools`，优先加载声明 discovery.initial 的工具；未声明时沿用常用工具集合。大目录 payload 冻结为 `Object.freeze`：`enable` 接受工具名或能力 id 只写 `CatalogState.enabled`，`release` 写 released 并清 enabled；已启用但不在 payload 的工具通过 `manage_tools({action:'call',name,arguments})` 在 preflight 解包为原生目标调用，权限校验、审批、副作用账本、历史回填仍以目标工具身份执行。`search` 的 query 可省略以分页读取索引，检索包含工具用途、插件标识与关键词；详情包含版本与完整契约。目录预算为 4096 tokens 与可用输入容量 10% 中的较小值，并按实际管理工具 schema 估算预留。完整结果读取工具与恢复后仍获授权的已启用工具始终保留，不因目录预算而静默删除；恢复的 enabled 也只在 state 中而不写回 payload。能力变化在模型调用边界刷新，仅 capabilityRevision 或授权目录签名变化才刷新；小目录的新工具直接可用（on-demand 工具除外）。模型窗口仍构成输入硬边界。工具顺序稳定，不按任务关键词重排。
 
-L1 相似答案缓存默认关闭。L2 工具缓存保留状态指纹和作用域，Provider 原生前缀缓存按实际输入复用。备用提供商在设置的备用线路中显式启用并保存顺序。
+L1 相似答案缓存默认关闭。L2 工具缓存保留状态指纹和作用域。Provider 原生前缀缓存按实际输入复用：路由 key 与显式资源作用域按 `providerId|model|lineage` 派生，子 Run 使用独立 `promptCacheLineage`；`CacheEpochTracker` 按 lineage 观测并在前缀变化时按 system/tools/context/anchor 组件归因（`system-changed`/`tools-changed`/`context-changed`/`prefix-change`，压缩或路由切换用 hint 覆盖），统计页按运行展示首请求缓存读/输入与跨 Run 首请求命中率。备用提供商在设置的备用线路中显式启用并保存顺序。
 
 任务视图和运行轨迹入口提供任务状态、子任务、产物、工具执行记录、完整结果分页和模型输入。机器验收独立显示通过、部分通过、未通过或尚未验证；工具记录显示结构化错误码、已知副作用状态和重试声明，未知结果标明禁止自动重放。每次模型调用记录实际提供商、模型、消息、工具 schema、执行尝试标识、恢复断点和输入指纹。diagnostics.messageTokens、toolTokens 与 sources 为本地估算分项，不代表提供商计费用量；历史记录缺失时显示未记录。输入详情沿用任务认证与租户边界，完整内容不写入普通日志。
 

@@ -81,16 +81,22 @@ function makeCancellableProvider(toolName: 'run_subagent' | 'run_parallel', chil
         return;
       }
       if (call === 2) {
-        assert.ok(opts.tools?.some((tool) => tool.name === toolName));
+        assert.ok(opts.tools?.some((tool) => tool.name === 'manage_tools'));
+        assert.equal(
+          opts.tools?.some((tool) => tool.name === toolName),
+          false,
+        );
         const args =
           toolName === 'run_subagent'
-            ? JSON.stringify({ objective: 'cancel-child-20261031' })
-            : JSON.stringify({
-                tasks: Array.from({ length: childCount }, (_, index) => ({ objective: `cancel-child-${index}-20261031` })),
-              });
+            ? { objective: 'cancel-child-20261031' }
+            : { tasks: Array.from({ length: childCount }, (_, index) => ({ objective: `cancel-child-${index}-20261031` })) };
         yield {
           type: 'tool_call',
-          toolCall: { id: `cancel-call-${call}`, type: 'function', function: { name: toolName, arguments: args } },
+          toolCall: {
+            id: `cancel-call-${call}`,
+            type: 'function',
+            function: { name: 'manage_tools', arguments: JSON.stringify({ action: 'call', name: toolName, arguments: args }) },
+          },
         };
         return;
       }

@@ -13,7 +13,7 @@
 
 工具预算口径：`kernel/tool-discovery.ts` 的 `toolCatalogBudget()`，默认上下文 60K 时约 4,096 tokens；实测首轮占 2,118 tokens（收口前是 3,278 tokens / 21 个工具，−35.4%）。
 
-能力目录的减法坚持**合并而不是删除能力**：`discover_capabilities` 的索引并入 `manage_tools` 的 `search`，`enable_capabilities` 并入 `enable`（`names` 里直接写能力 id 即可）；`read_document_content` 从"常驻观察工具"降为按需；`discover_tools` / `enable_tools` / `release_tools` 三件合并为 `manage_tools` 的 `search` / `enable` / `release`，默认面因此从 12 降到 10。`release` 保留——它是模型自己回收上下文的手段，属于 Freehand 那套"记忆交给模型"的一部分。
+能力目录的减法坚持**合并而不是删除能力**：`discover_capabilities` 的索引并入 `manage_tools` 的 `search`，`enable_capabilities` 并入 `enable`（`names` 里直接写能力 id 即可）；`read_document_content` 从"常驻观察工具"降为按需；`discover_tools` / `enable_tools` / `release_tools` 三件合并为 `manage_tools` 的 `search` / `enable` / `release`，并新增 `call` 网关动作，默认面因此从 12 降到 10。`release` 保留——它是模型自己回收可用标记的手段，属于 Freehand 那套"记忆交给模型"的一部分。**大目录工具面冻结**：enable/release 只改 CatalogState 的 enabled/released，不增删/重排 payload；已启用工具经 `manage_tools({action:'call',name,arguments})` 调用，preflight 解包后仍走完整权限/审批/副作用账本。
 
 ## 默认模型面（8 个原语）
 
@@ -59,7 +59,7 @@
 3. 单条 schema ≤ 300 tokens，且加完后默认面仍 ≤ 12 个工具；
 4. 提交 ADR（`plan/adr/`），说明"为什么不是一个通用原语"。
 
-不满足的，走**按需加载**：在插件里 `discovery.capabilities` 声明能力，模型通过 `manage_tools` 的 `search` / `enable` 取用——能力不减，只是不常驻。
+不满足的，走**按需加载**：在插件里 `discovery.capabilities` 声明能力，模型通过 `manage_tools` 的 `search` / `enable` 标记可用，再用 `call` 调用——能力不减，只是不常驻、不进冻结 payload。小目录（无 `manage_tools`）保持全量直接可用；含 on-demand 工具时仍走目录管理而非全量直通。
 
 ## persona 预算
 

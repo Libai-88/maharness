@@ -1,35 +1,48 @@
 import type { LLMMessage } from '../kernel/types';
 
-/** Trusted, run-scoped clock context kept out of durable model history. */
+/** 本地时区格式化为 YYYY-MM-DD HH:mm（分钟粒度；不含秒/ISO，避免同分钟请求出现不同字节）。 */
+function formatMinute(now: number, timeZone: string): { local: string; weekday: string } {
+  const parts = new Intl.DateTimeFormat('zh-CN', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    weekday: 'short',
+  }).formatToParts(new Date(now));
+  const get = (type: Intl.DateTimeFormatPartTypes): string => parts.find((part) => part.type === type)?.value ?? '';
+  return {
+    local: `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`,
+    weekday: get('weekday'),
+  };
+}
+
+/**
+ * Trusted clock context：始终作为「尾部临时上下文」发送（role=user + retention=ephemeral），
+ * 不进入稳定头、不落历史、不参与 L1 promptKey。分钟粒度，同分钟内字节稳定。
+ */
 export function runtimeClockContext(now = Date.now(), requestedZone?: string): LLMMessage {
   const defaultZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   let timeZone = requestedZone?.trim() || defaultZone;
-  let local: string;
+  let formatted: { local: string; weekday: string };
   try {
-    local = new Intl.DateTimeFormat('zh-CN', {
-      dateStyle: 'full',
-      timeStyle: 'long',
-      timeZone,
-      hour12: false,
-    }).format(now);
+    formatted = formatMinute(now, timeZone);
   } catch {
     timeZone = 'UTC';
-    local = new Intl.DateTimeFormat('zh-CN', {
-      dateStyle: 'full',
-      timeStyle: 'long',
-      timeZone,
-      hour12: false,
-    }).format(now);
+    formatted = formatMinute(now, timeZone);
   }
+  const zoneLabel = timeZone === 'UTC' ? 'UTC' : timeZone;
   return {
-    role: 'system',
-    content: `当前时间（运行环境）：${local}\n运行环境时区：${timeZone}\nUTC 时间：${new Date(now).toISOString()}\n涉及相对日期、预约或截止时间时以此为准；用户指定其他时区时按其要求换算。`,
+    role: 'user',
+    content: `当前时间（运行环境）：${formatted.local}（${formatted.weekday}，${zoneLabel}）\n涉及相对日期、预约或截止时间时以此为准；用户指定其他时区时按其要求换算。`,
     context: {
       id: 'runtime-clock',
       source: 'runtime-clock',
-      scope: 'run',
+      scope: 'runtime',
       trust: 'core',
-      retention: 'required',
+      retention: 'ephemeral',
     },
   };
 }

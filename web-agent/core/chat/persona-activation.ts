@@ -99,11 +99,17 @@ const CORE_PERSONA_ACTIVATION: Record<string, PersonaActivation> = {
   },
 };
 
+/** 是否声明了条件激活（工具/关键词）——常驻人设不随任务变化，可进入稳定头。 */
+export function isConditionalPersona(persona: { id?: string; activation?: PersonaActivation }): boolean {
+  const activation = persona.activation ?? (persona.id ? CORE_PERSONA_ACTIVATION[persona.id] : undefined);
+  return Boolean(activation && (activation.tools?.length || activation.toolPrefixes?.length || activation.keywords?.length));
+}
+
 /** 未声明激活条件，或调用方还没有运行上下文时，保持旧行为：始终注入。 */
 export function isPersonaActive(persona: { id?: string; activation?: PersonaActivation }, context?: PersonaActivationContext): boolean {
+  if (!isConditionalPersona(persona)) return true;
   const activation = persona.activation ?? (persona.id ? CORE_PERSONA_ACTIVATION[persona.id] : undefined);
   if (!activation) return true;
-  if (!activation.tools?.length && !activation.toolPrefixes?.length && !activation.keywords?.length) return true;
   if (!context) return true;
 
   const activeTools = context.activeTools ?? [];

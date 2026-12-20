@@ -50,12 +50,14 @@ async function executeV2(sessionId: string, input: Record<string, unknown>) {
 
 function enableForMock(provider: ProviderDef, nextNames: () => string[]) {
   const original = provider.chat.bind(provider);
-  const state = { calls: 0 };
+  const state = { calls: 0, enabled: new Set<string>() };
   provider.chat = async function* (messages, options) {
-    const missing = nextNames().filter((name) => !options.tools?.some((tool) => tool.name === name));
+    const advertised = new Set((options.tools ?? []).map((tool) => tool.name));
+    const missing = nextNames().filter((name) => !advertised.has(name) && !state.enabled.has(name));
     if (missing.length) {
       assert.ok(options.tools?.some((tool) => tool.name === 'manage_tools'));
       state.calls++;
+      for (const name of missing) state.enabled.add(name);
       yield {
         type: 'tool_call',
         toolCall: {
@@ -68,7 +70,27 @@ function enableForMock(provider: ProviderDef, nextNames: () => string[]) {
       yield { type: 'done' };
       return;
     }
-    yield* original(messages, options);
+    // 工具面冻结后已启用工具不在 payload：把旧脚本的直接调用改写成 manage_tools.call 网关调用。
+    for await (const chunk of original(messages, options)) {
+      if (chunk.type === 'tool_call' && !advertised.has(chunk.toolCall.function.name) && state.enabled.has(chunk.toolCall.function.name)) {
+        let args: unknown = {};
+        try {
+          args = JSON.parse(chunk.toolCall.function.arguments || '{}');
+        } catch {
+          args = {};
+        }
+        yield {
+          ...chunk,
+          toolCall: {
+            ...chunk.toolCall,
+            function: {
+              name: 'manage_tools',
+              arguments: JSON.stringify({ action: 'call', name: chunk.toolCall.function.name, arguments: args }),
+            },
+          },
+        };
+      } else yield chunk;
+    }
   };
   return state;
 }
@@ -389,7 +411,9 @@ describe('GET /api/providers/:id/diagnose', () => {
             (message) =>
               message.context?.id === 'runtime-clock' &&
               message.context.trust === 'core' &&
-              /UTC 时间：\d{4}-\d{2}-\d{2}T/.test(message.content ?? ''),
+              message.context.retention === 'ephemeral' &&
+              message.role === 'user' &&
+              /当前时间（运行环境）：\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(message.content ?? ''),
           );
           yield { type: 'delta', text: ' routed' };
           yield { type: 'done' };
@@ -1371,8 +1395,12 @@ describe('GET /api/providers/:id/diagnose', () => {
                 id: 'delegate-trace-child',
                 type: 'function',
                 function: {
-                  name: 'run_subagent',
-                  arguments: JSON.stringify({ objective: '读取 trace 因果链测试文件', tools: 'read' }),
+                  name: 'manage_tools',
+                  arguments: JSON.stringify({
+                    action: 'call',
+                    name: 'run_subagent',
+                    arguments: { objective: '读取 trace 因果链测试文件', tools: 'read' },
+                  }),
                 },
               },
             };

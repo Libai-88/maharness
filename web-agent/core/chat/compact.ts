@@ -1,4 +1,3 @@
-import { callModel } from '../../kernel/core-sdk/model';
 /**
  * core/chat/compact.ts —— 上下文压缩（Context Compaction）
  *
@@ -19,20 +18,20 @@ import { callModel } from '../../kernel/core-sdk/model';
  * 与工作区切换同级的一次性代价，换来的是长会话不丢事实。
  */
 import { randomUUID } from 'node:crypto';
-import type { LLMMessage, ProviderDef, TraceLike } from '../../kernel/plugin-api';
+import type { KernelLike, LLMMessage, ProviderDef, RunOptions, TraceLike } from '../../kernel/plugin-api';
 import { allocateTokenBudget, countMessageTokens, estimateTokens } from '../../kernel/core-sdk/model';
 import { sanitizeToolHistory } from './policy';
 import { ContextCapacityError } from '../../kernel/core-sdk/runtime';
-import { estimateCost } from './provider';
+import { summarizeForCompaction } from './compact-summary';
 
-/** 压缩摘要的前缀标记：检测到它即认为历史已压缩（跳过，不重复总结） */
-export const SUMMARY_MARK = '【历史摘要】';
-/** 压缩 LLM 调用的超时（毫秒）：压缩是降级路径，不能阻塞主流程过久 */
-const COMPACT_TIMEOUT_MS = 30_000;
+export { SUMMARY_MARK } from './compact-summary';
+
 /** 压缩段的总预算：目标保留量 = 预算 × 该比例（余量给新摘要与最新消息） */
 const KEEP_RATIO = 0.8;
 /** 下标兜底：仅在“索引已由长度守卫保证”的分支里让类型收窄，正常路径取不到它 */
 const EMPTY_MESSAGE: LLMMessage = { role: 'user', content: '' };
+
+export type CompactRequestContext = NonNullable<Parameters<NonNullable<RunOptions['compactFn']>>[4]>;
 
 export interface CompactOptions {
   onUsage?: (usage: { input: number; output: number; cost: number }) => void;
@@ -42,6 +41,10 @@ export interface CompactOptions {
   traceId?: string;
   turn?: number;
   trace?: TraceLike;
+  /** 缓存策略/统计来源；缺省时用默认策略构造压缩请求的缓存计划。 */
+  kernel?: KernelLike;
+  /** 提供时压缩请求复用主请求前缀（同 system/tools/reasoningEffort，仅尾插压缩指令）。 */
+  reusePrefix?: CompactRequestContext;
 }
 
 export interface CompactResult {
@@ -89,15 +92,6 @@ function isProtectedContextMessage(message: LLMMessage): boolean {
   return message.context?.retention === 'required';
 }
 
-/** 摘要提示词：只保留任务相关事实，丢弃寒暄与过程（输出必须以标记开头，否则视为失败降级） */
-const SUMMARIZE_PROMPT = [
-  `你是会话历史摘要器。把以下早期对话压缩为一段「${SUMMARY_MARK}」：`,
-  '- 保留：用户的需求与目标、已确定的结论与决策、关键约束（路径/名称/偏好）、任务上下文；',
-  '- 丢弃：寒暄、过程性细节、工具输出复述、与任务无关的内容；',
-  '- 输出：以「【历史摘要】」开头，保留引用和来源；语言跟随用户。摘要允许丢失细节，不得声称无损。',
-].join('\n');
-
-/** 压缩产物统一过一遍工具协议净化，避免旧孤儿回执进入 provider 请求。 */
 function sanitizeCompactResult(result: CompactResult): CompactResult {
   const messages = sanitizeToolHistory(result.messages);
   if (messages === result.messages) return result;
@@ -162,7 +156,7 @@ export async function compactHistory(history: LLMMessage[], maxTokens: number, o
   // ---- compact：LLM 总结压缩段（二次摘要：旧摘要 + 新段 → 合并成一条新摘要） ----
   if (opts.provider && compressible.length >= 2) {
     const summaryInput = summaryIdx >= 0 ? [history[summaryIdx], ...compressible] : compressible;
-    const summary = await summarizeSegment(summaryInput, opts);
+    const summary = await summarizeForCompaction(history, cut, compressible, summaryInput, summaryIdx >= 0, opts);
     if (summary) {
       // 摘要锚点/头部 system 之前的内容原样保留（不能丢运行时提示词）。
       // 注意：prefixEnd 不能写成「summaryIdx > 0 ? summaryIdx : 0」——无锚点时那样会让
@@ -210,71 +204,6 @@ export async function compactHistory(history: LLMMessage[], maxTokens: number, o
   }
 
   return sanitizeCompactResult(truncate(history, contextBudget, total, opts.provider?.tokenizer));
-}
-
-/** 调 LLM 压缩一段历史为摘要；失败或输出不符标记时返回 null（调用方降级） */
-async function summarizeSegment(segment: LLMMessage[], opts: CompactOptions): Promise<string | null> {
-  const { provider, model, signal } = opts;
-  if (!provider || !model) return null;
-  const abort = new AbortController();
-  let rejectStopped!: (error: Error) => void;
-  const stopped = new Promise<never>((_, reject) => {
-    rejectStopped = reject;
-  });
-  const cancel = () => {
-    abort.abort(signal?.reason);
-    rejectStopped(new Error('Context compaction cancelled'));
-  };
-  if (signal?.aborted) cancel();
-  else signal?.addEventListener('abort', cancel, { once: true });
-  const timeout = setTimeout(() => {
-    abort.abort('context_timeout');
-    rejectStopped(new Error('Context compaction timed out'));
-  }, COMPACT_TIMEOUT_MS);
-  timeout.unref?.();
-  let usage: { input: number; output: number } | undefined;
-  let settled = false;
-  try {
-    return await Promise.race([
-      (async () => {
-        let text = '';
-        for await (const chunk of callModel(
-          provider,
-          [
-            { role: 'system', content: SUMMARIZE_PROMPT },
-            {
-              role: 'user',
-              content: segment
-                .map((m) => `${m.role === 'user' ? '用户' : m.role === 'system' ? '既有摘要' : '助手'}: ${m.content ?? ''}`)
-                .join('\n---\n'),
-            },
-          ],
-          {
-            model,
-            signal: abort.signal,
-            maxTokens: Math.min(4096, Math.max(256, Math.floor(countMessageTokens(segment, provider.tokenizer) / 4))),
-          },
-          'compaction',
-        )) {
-          if (settled) break;
-          if (chunk.type === 'delta') text += chunk.text;
-          if (chunk.type === 'usage') usage = { input: chunk.input, output: chunk.output };
-        }
-        const trimmed = text.trim();
-        if (!trimmed.startsWith(SUMMARY_MARK)) return null; // 模型不配合：降级
-        return trimmed;
-      })(),
-      stopped,
-    ]);
-  } catch (error) {
-    if (signal?.aborted || (error as { code?: string })?.code === 'MODEL_BUDGET_UNCERTAIN') throw error;
-    return null;
-  } finally {
-    settled = true;
-    if (usage) opts.onUsage?.({ ...usage, cost: estimateCost(provider, usage.input, usage.output, model) });
-    clearTimeout(timeout);
-    signal?.removeEventListener('abort', cancel);
-  }
 }
 
 /** 截断兜底：保留 system 与最新消息，丢弃较早并注入说明（LLM 对截断有感知） */

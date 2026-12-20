@@ -82,6 +82,8 @@ export interface CacheRequestPlan {
   changeReason?: string;
   /** 稳定路由亲和 key（OpenAI prompt_cache_key 等） */
   routingKey?: string;
+  /** Prompt 缓存谱系：routing key / epoch 的稳定归属 */
+  lineage?: string;
   /** 当前请求计划使用的 TTL；Anthropic / GPT-5.6+ 消费 */
   ttl?: CacheTtl;
   /** Anthropic 顶层自动缓存 / 显式断点 / 关闭 */

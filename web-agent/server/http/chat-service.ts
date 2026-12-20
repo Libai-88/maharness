@@ -44,7 +44,7 @@ export interface PendingApproval {
 export interface ChatRuntimePort {
   readonly providers: ProviderDef[];
   getPrompt: () => string;
-  getUserContext?: (activation?: PersonaActivationContext) => LLMMessage[];
+  getUserContext?: (activation?: PersonaActivationContext, partition?: 'all' | 'stable' | 'activated') => LLMMessage[];
   listApprovals: (sessionId?: string) => PendingApproval[];
   compactHistory: (history: LLMMessage[], maxTokens: number, opts?: CompactOptions) => Promise<CompactResult>;
   annotateToolDef: (t: ToolDef) => ToolDef;
@@ -84,7 +84,7 @@ interface CacheAdminPort {
 interface ChatBackend extends ChatAdminPort, CacheAdminPort {
   providers: ProviderDef[];
   getRuntimePrompt: () => string;
-  getUserContext?: (activation?: PersonaActivationContext) => LLMMessage[];
+  getUserContext?: (activation?: PersonaActivationContext, partition?: 'all' | 'stable' | 'activated') => LLMMessage[];
   listApprovals: (sessionId?: string) => PendingApproval[];
   compactHistory: (history: LLMMessage[], maxTokens: number, opts?: CompactOptions) => Promise<CompactResult>;
   annotateToolDef: (t: ToolDef) => ToolDef;
@@ -103,7 +103,7 @@ export function getChatRuntime(kernel: Kernel): ChatRuntimePort | undefined {
       return chat.providers;
     },
     getPrompt: () => chat.getRuntimePrompt(),
-    getUserContext: readUserContext ? (activation) => readUserContext.call(chat, activation) : undefined,
+    getUserContext: readUserContext ? (activation, partition) => readUserContext.call(chat, activation, partition) : undefined,
     listApprovals: (sessionId) => chat.listApprovals(sessionId),
     compactHistory: (history, maxTokens, opts) => chat.compactHistory(history, maxTokens, opts),
     annotateToolDef: (tool) => chat.annotateToolDef(tool),

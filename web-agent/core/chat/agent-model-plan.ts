@@ -3,6 +3,7 @@
  * 从 AgentRunner.callModelTurn 抽出：finalTurn 判定、schema 生成与 withMeter 包装顺序不变。
  */
 import type { AgentEvent, LLMMessage, ProviderDef, RunOptions, StepHandle, ToolDef, TraceStepInit } from '../../kernel/plugin-api';
+import type { CompactRequestContext } from './compact';
 import { sharedPrefixTokens } from './agent-runtime';
 import { withMeter } from './meter';
 import { isFinalTurn } from './final-turn';
@@ -34,6 +35,17 @@ export function resolveToolPlan(llmCtx: { tools: ToolDef[] }, opts: RunOptions, 
     schemasForCall: schemas,
     toolsForCall: llmCtx.tools,
     finalTurn,
+  };
+}
+
+/** 压缩请求复用主请求前缀所需上下文（同一 system/tools/reasoningEffort 与 lineage）。 */
+export function compactRequestFor(opts: RunOptions, systemPrompt: string, tools: ToolDef[]): CompactRequestContext {
+  return {
+    systemPrompt,
+    tools,
+    ...(opts.reasoningEffort ? { reasoningEffort: opts.reasoningEffort } : {}),
+    ...(opts.sessionId ? { sessionId: opts.sessionId } : {}),
+    ...(opts.promptCacheLineage ? { promptCacheLineage: opts.promptCacheLineage } : {}),
   };
 }
 
@@ -85,6 +97,8 @@ export interface SendHistoryInput {
   turn: number;
   maxTurns: number;
   schemasForCall: ToolPlan['schemas'];
+  /** 当前可调用工具名（payload ∪ catalog enabled）：条件 persona 激活以“能调用”为准，而非“在 payload 里”。 */
+  callableTools?: readonly string[];
   meter: RunMeter;
   meterForce?: boolean;
   restoredCost: number;
@@ -92,11 +106,24 @@ export interface SendHistoryInput {
   runStats: RunStats;
 }
 
-/** 构造发送序列：每轮重新包 withMeter（预算/轮次提示随成本变化）。 */
+/** 取本次请求的尾部临时上下文（永不写回 history；顺序：激活 persona → 时钟等）。 */
+export function ephemeralMessagesFor(opts: RunOptions, turn: number, history: LLMMessage[], activeTools: readonly string[]): LLMMessage[] {
+  return opts.ephemeralContext?.({ turn, history, activeTools }) ?? [];
+}
+
+/** 构造发送序列：history → 尾部临时上下文（ephemeral，每请求重新生成）→ withMeter（唯一动态尾）。 */
 export function createSendHistoryBuilder(input: SendHistoryInput): () => LLMMessage[] {
   return () =>
     withMeter(
-      input.history,
+      [
+        ...input.history,
+        ...ephemeralMessagesFor(
+          input.opts,
+          input.turn,
+          input.history,
+          input.callableTools ?? input.schemasForCall.map((tool) => tool.name),
+        ),
+      ],
       {
         turn: input.turn + 1,
         turnOffset: input.opts.turnOffset,

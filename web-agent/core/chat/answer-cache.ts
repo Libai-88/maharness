@@ -9,6 +9,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { LLMMessage, ProviderDef, RunOptions, ToolDef } from '../../kernel/plugin-api';
+import { ephemeralMessagesFor } from './agent-model-plan';
 
 export interface AnswerCacheKeyInput {
   q: string;
@@ -17,6 +18,7 @@ export interface AnswerCacheKeyInput {
   systemPrompt: string;
   opts: RunOptions;
   history: LLMMessage[];
+  activeTools?: readonly string[];
   cacheScope: string;
   now?: number;
 }
@@ -48,6 +50,10 @@ export function answerCacheKey(input: AnswerCacheKeyInput): AnswerCacheKey {
   // 运行时钟每天翻转一次；精确到秒会让所有带时钟的 run 永远无法复用。
   const day = new Date(now).toLocaleDateString('en-CA');
   const workspace = input.opts.authorization?.workspace ?? input.opts.sandboxRoot ?? '';
+  // 尾部 ephemeral 里的激活人设等会改变答案；时钟等运行时事实仍按 RUN_FACT_SOURCES 排除。
+  const ephemeral = contextFingerprint(
+    ephemeralMessagesFor(input.opts, 0, input.history, input.activeTools ?? input.opts.tools?.map((tool) => tool.name) ?? []),
+  );
   const promptKey = createHash('sha256')
     .update(
       [
@@ -58,6 +64,7 @@ export function answerCacheKey(input: AnswerCacheKeyInput): AnswerCacheKey {
         day,
         toolFingerprint(input.opts.tools),
         contextFingerprint(input.opts.contextMessages),
+        ephemeral,
       ].join('\0'),
     )
     .digest('hex')

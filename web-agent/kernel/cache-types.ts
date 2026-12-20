@@ -70,6 +70,8 @@ export interface ChatCachePlan {
   epoch?: string;
   changeReason?: string;
   routingKey?: string;
+  /** Prompt 缓存谱系（routing key / epoch 的稳定归属，不随前缀指纹变化） */
+  lineage?: string;
   ttl?: CacheTtl;
   anthropicMode?: 'top-level' | 'explicit' | 'none';
   gpt56Options?: boolean;

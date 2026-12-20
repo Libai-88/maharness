@@ -21,18 +21,21 @@ for (const largeCatalog of [false, true])
     const store = new Store(':memory:');
     const plugins = new TaskPlugins(kernel);
     const source = `export default {id:'calculator',name:'calculator',version:'1.0.0',onLoad(ctx:import('../../kernel/types').PluginContext){ctx.register({kind:'tool',tool:{name:'answer_value',description:'Return value',version:'2.0.0',permissions:[],parameters:{type:'object'},outputSchema:{type:'object'},sideEffect:'none',async handler(){return {ok:true,data:{value:42}};}}});}};`;
-    const actions = [
-      ...(largeCatalog ? ([['manage_tools', { action: 'enable', names: ['create_plugin', 'enable_plugin'] }]] as const) : []),
-      ['create_plugin', { id: 'calculator', source }],
-      ['enable_plugin', { id: 'calculator' }],
-      ...(largeCatalog
-        ? ([
-            ['manage_tools', { action: 'search', query: 'answer_value' }],
-            ['manage_tools', { action: 'enable', names: ['answer_value'] }],
-          ] as const)
-        : []),
-      ['answer_value', {}],
-    ] as const;
+    type Action = readonly [string, Record<string, unknown>, boolean?];
+    const actions: readonly Action[] = largeCatalog
+      ? [
+          ['manage_tools', { action: 'enable', names: ['create_plugin', 'enable_plugin'] }],
+          ['create_plugin', { id: 'calculator', source }, true],
+          ['enable_plugin', { id: 'calculator' }, true],
+          ['manage_tools', { action: 'search', query: 'answer_value' }],
+          ['manage_tools', { action: 'enable', names: ['answer_value'] }],
+          ['answer_value', {}, true],
+        ]
+      : [
+          ['create_plugin', { id: 'calculator', source }],
+          ['enable_plugin', { id: 'calculator' }],
+          ['answer_value', {}],
+        ];
     let turn = 0;
     const provider: ProviderDef = {
       id: 'mock-composition',
@@ -42,13 +45,23 @@ for (const largeCatalog of [false, true])
       async *chat(messages, options) {
         const action = actions[turn++];
         if (action) {
+          const [toolName, toolArgs, viaGateway] = action;
+          const callName = viaGateway ? 'manage_tools' : toolName;
+          const callArgs = viaGateway ? { action: 'call', name: toolName, arguments: toolArgs } : toolArgs;
           assert.ok(
-            options.tools?.some((tool) => tool.name === action[0]),
-            'tool must have been advertised: ' + action[0],
+            options.tools?.some((tool) => tool.name === callName),
+            'tool must have been advertised: ' + callName,
           );
+          if (largeCatalog && viaGateway) {
+            assert.equal(
+              options.tools?.some((tool) => tool.name === toolName),
+              false,
+              'large catalog payload stays frozen: ' + toolName,
+            );
+          }
           yield {
             type: 'tool_call',
-            toolCall: { id: `call-${turn}`, type: 'function', function: { name: action[0], arguments: JSON.stringify(action[1]) } },
+            toolCall: { id: `call-${turn}`, type: 'function', function: { name: callName, arguments: JSON.stringify(callArgs) } },
           };
         } else {
           assert.ok(messages.some((message) => message.role === 'tool' && message.content?.includes('42')));

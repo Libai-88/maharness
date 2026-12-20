@@ -29,6 +29,9 @@ export interface CacheL3RunRow {
   cacheGrossSaved: number;
   cacheNetSaved: number;
   cacheWritePremium: number;
+  /** 该 Run 首个有反馈 LLM 请求的真实缓存读/输入 tokens */
+  firstCacheRead?: number;
+  firstInputTokens?: number;
 }
 
 export interface CacheFeedbackAlert {
@@ -51,9 +54,18 @@ export interface CacheRateDropInsight {
   previousSamples: number;
 }
 
+export interface CacheFirstRequestInsight {
+  rate: number;
+  cacheRead: number;
+  inputTokens: number;
+  runs: number;
+  summary: string;
+}
+
 export interface CacheL3Insights {
   feedback: CacheFeedbackAlert;
   rateDrop: CacheRateDropInsight;
+  firstRequest?: CacheFirstRequestInsight;
 }
 
 export interface CacheL3Stats {

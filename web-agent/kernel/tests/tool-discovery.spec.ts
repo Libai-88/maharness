@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   capabilityConflicts,
+  catalogToolEnabled,
   createToolCatalog,
   DEFAULT_SURFACE,
   refreshToolCatalog,
@@ -36,15 +37,24 @@ test('discovery exposes only run-authorized tools and activation stays scoped to
   const found = await manage.handler({ action: 'search', query: 'facts' }, context);
   assert.equal((found.data as { tools: ToolDef[] }).tools[0].name, tool.name);
   assert.equal((await manage.handler({ action: 'enable', names: ['unauthorized'] }, context)).ok, false);
+  const before = active.map((item) => item.name);
   assert.equal((await manage.handler({ action: 'enable', names: [tool.name] }, context)).ok, true);
+  // enable 只改可调用状态，不改 tools payload
+  assert.deepEqual(
+    active.map((item) => item.name),
+    before,
+  );
   assert.equal(
     active.some((item) => item.name === tool.name),
-    true,
+    false,
   );
+  assert.equal(catalogToolEnabled(active, tool.name), true);
+  assert.equal(catalogToolEnabled(active, 'unauthorized'), false);
   assert.equal(
     createToolCatalog(authorized, [], 1).some((item) => item.name === tool.name),
     false,
   );
+  assert.equal(catalogToolEnabled(createToolCatalog(authorized, [], 1), tool.name), false);
 });
 
 test('small authorized tool sets are directly usable without discovery round trips', () => {
@@ -108,7 +118,12 @@ test('schema volume controls discovery; restored and observation readers remain 
     first.some((tool) => tool.name === 'z_custom'),
     false,
   );
-  assert.ok(createToolCatalog(tools, ['z_custom'], 600).some((tool) => tool.name === 'z_custom'));
+  const restoredZ = createToolCatalog(tools, ['z_custom'], 600);
+  assert.equal(
+    restoredZ.some((tool) => tool.name === 'z_custom'),
+    false,
+  );
+  assert.equal(catalogToolEnabled(restoredZ, 'z_custom'), true);
   assert.deepEqual(
     createToolCatalog([make('b'), make('a')])
       .filter((tool) => tool.name !== 'manage_tools')
@@ -133,27 +148,43 @@ test('refresh discovers new capabilities, retains explicit release and removes w
   };
   const fresh = { ...tool, name: 'new_plugin_tool' };
   const active = createToolCatalog([tool], [tool.name], 1);
+  const payload = active.map((item) => item.name);
+  assert.equal(
+    active.some((item) => item.name === 'initial'),
+    false,
+  );
+  assert.equal(catalogToolEnabled(active, 'initial'), true);
   const issued = [...active];
   await active.find((tool) => tool.name === 'manage_tools')!.handler({ action: 'release', names: ['initial'] }, {} as ToolContext);
+  assert.equal(catalogToolEnabled(active, 'initial'), false);
   refreshToolCatalog(active, [tool, fresh], 2048);
-  assert.equal(
-    active.some((tool) => tool.name === 'initial'),
-    false,
+  assert.deepEqual(
+    active.map((item) => item.name),
+    payload,
   );
   const result = await active
     .find((tool) => tool.name === 'manage_tools')!
     .handler({ action: 'search', query: 'new_plugin_tool' }, {} as ToolContext);
   assert.equal((result.data as { tools: ToolDef[] }).tools[0].name, fresh.name);
   await active.find((tool) => tool.name === 'manage_tools')!.handler({ action: 'enable', names: [fresh.name] }, {} as ToolContext);
-  assert.ok(active.some((tool) => tool.name === fresh.name));
+  assert.equal(
+    active.some((tool) => tool.name === fresh.name),
+    false,
+  );
+  assert.equal(catalogToolEnabled(active, fresh.name), true);
   assert.equal(
     issued.some((tool) => tool.name === fresh.name),
     false,
   );
   refreshToolCatalog(active, [tool], 2048);
-  assert.equal(
-    active.some((tool) => tool.name === fresh.name),
-    false,
+  assert.equal(catalogToolEnabled(active, fresh.name), false);
+  const withdrawn = await active
+    .find((tool) => tool.name === 'manage_tools')!
+    .handler({ action: 'search', query: 'new_plugin_tool' }, {} as ToolContext);
+  assert.equal((withdrawn.data as { tools: ToolDef[] }).tools.length, 0);
+  assert.deepEqual(
+    active.map((item) => item.name),
+    payload,
   );
 });
 
@@ -193,14 +224,16 @@ test('manage_tools 显式启用的 onDemand 工具跨轮刷新仍然保留', asy
     false,
   );
   await active.find((item) => item.name === 'manage_tools')!.handler({ action: 'enable', names: ['present_view'] }, {} as ToolContext);
+  assert.equal(catalogToolEnabled(active, 'present_view'), true);
   assert.equal(
     active.some((item) => item.name === 'present_view'),
-    true,
+    false,
   );
   refreshToolCatalog(active, [tool], 2048);
+  assert.equal(catalogToolEnabled(active, 'present_view'), true);
   assert.equal(
     active.some((item) => item.name === 'present_view'),
-    true,
+    false,
   );
 });
 
@@ -235,9 +268,15 @@ test('small catalogs expose new capabilities directly and retain explicit releas
   );
   await restored.find((tool) => tool.name === 'manage_tools')!.handler({ action: 'enable', names: ['a'] }, {} as ToolContext);
   refreshToolCatalog(restored, tools, 4096);
-  assert.deepEqual(
-    restored.map((tool) => tool.name),
-    ['a', 'b'],
+  // 大目录模式冻结 payload：重新 enable 的 a 只在可调用状态里，不回到 payload
+  assert.equal(catalogToolEnabled(restored, 'a'), true);
+  assert.equal(
+    restored.some((tool) => tool.name === 'a'),
+    false,
+  );
+  assert.equal(
+    restored.some((tool) => tool.name === 'b'),
+    true,
   );
   assert.deepEqual(createToolCatalog([]), []);
   assert.equal(toolCatalogBudget(1000), 85);
@@ -299,10 +338,12 @@ test('任务能力索引按意图发现、稳定去重并只加载胜出插件�
   assert.deepEqual(capabilityConflicts(catalog), [{ capabilityId: 'document.read', shadowedBy: 'alpha' }]);
   await manage.handler({ action: 'enable', names: ['document.read'] }, {} as ToolContext);
   assert.deepEqual(selectedCapabilityNames(catalog), ['document.read']);
+  assert.equal(catalogToolEnabled(catalog, 'read_pdf_a'), true);
   assert.equal(
     catalog.some((item) => item.name === 'read_pdf_a'),
-    true,
+    false,
   );
+  assert.equal(catalogToolEnabled(catalog, 'read_pdf_z'), false);
   assert.equal(
     catalog.some((item) => item.name === 'read_pdf_z'),
     false,

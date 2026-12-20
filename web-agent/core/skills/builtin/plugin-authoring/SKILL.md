@@ -16,7 +16,7 @@ output: v3 插件源码与可核对的运行结果
 
 ## 任务内开发
 
-plugin_status 查看有效开发授权、任务版本和工作区可复用插件；plugin_status({sdk:true}) 按需读取 SDK 接口和最小示例，支持 offset/limit 分页。create_plugin 创建候选，enable_plugin 执行源码、manifest、类型与隔离试运行验证后激活。下一次模型请求通过 discover_capabilities 查找任务能力，再用 enable_capabilities 加载对应工具；直接工具目录继续使用 discover_tools/enable_tools。disable_plugin 释放任务实例；release_tools 仅释放后续输入中的工具 schema。
+plugin_status 查看有效开发授权、任务版本和工作区可复用插件；plugin_status({sdk:true}) 按需读取 SDK 接口和最小示例，支持 offset/limit 分页。create_plugin 创建候选，enable_plugin 执行源码、manifest、类型与隔离试运行验证后激活。下一次模型请求通过 manage_tools 的 search 查找任务能力与工具，enable（工具名或能力 id）标记可用；大目录工具面冻结，用 manage_tools({action:"call",name,arguments}) 调用，不改变 payload。disable_plugin 释放任务实例；release 释放可调用标记与后续输入中的工具 schema。
 
 开发授权默认关闭，由用户在工作区设置中开启。工具权限和外部依赖不能超过授权；无法自行批准依赖、改变权限或替换系统运行服务。候选失败保留活动旧版。任务结束清理运行资源，用户显式保存确定哈希后才可跨任务复用。
 

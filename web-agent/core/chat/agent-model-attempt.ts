@@ -4,9 +4,7 @@
  */
 import type {
   AgentEvent,
-  CacheUsageInput,
   ChatCachePlan,
-  ChatOptions,
   KernelLike,
   LLMMessage,
   ProviderDef,
@@ -26,18 +24,15 @@ import {
   modelOutputBudget,
   shouldRetry,
 } from './agent-runtime';
-import { estimateCost, pricesFor } from './provider';
+import { estimateCost } from './provider';
 import { abortableDelay } from './tool-executor';
 import { isAbortError, TaskStoppedError } from './provider-health';
 import type { RunMeter, RunStats } from './agent-support';
 import type { ModelStream } from './agent-model-stream';
-import { CacheEpochTracker, computePrefixFingerprint, estimateRequestTokens, historicalAnchor } from './cache/prefix';
-import { predictReuseFromHistory } from './cache/autotune';
-import { buildCachePlan, readCachePolicyConfig } from './cache/policy';
+import { buildAttemptCachePlan, usageSettlerFor } from './cache/attempt-plan';
 import { disabledHintsFor } from './cache/request-hints';
-import { accountModelCache, previewCacheSettlement } from './cache/settle-accounting';
-
-const cacheEpochTracker = new CacheEpochTracker();
+import { accountModelCache } from './cache/settle-accounting';
+import { compactRequestFor } from './agent-model-plan';
 
 export interface ModelChainState {
   sendHistory: LLMMessage[];
@@ -55,6 +50,7 @@ export interface AttemptContext {
   traceId: string;
   turn: number;
   llmCtx: { history: LLMMessage[] };
+  systemPrompt: string;
   runStats: RunStats;
   meter: RunMeter;
   progress: { lastHistory: { role?: string; content?: string | null }[] | null };
@@ -80,95 +76,62 @@ export interface AttemptInput {
   schemasForCall: { name: string; description: string; parameters: ToolDef['parameters'] }[];
 }
 
-/** 为本次尝试构造缓存计划：统一指纹、路由 key、TTL 门控与网关降级记忆。 */
-function cachePlanForAttempt(
+interface AttemptRequest {
+  window: number;
+  outputBudget: ReturnType<typeof modelOutputBudget>;
+  supportsToolChoice: boolean;
+  effectiveTools: ToolDef[];
+  effectiveSchemas: AttemptInput['schemasForCall'];
+  cachePlan: ChatCachePlan;
+}
+
+/** 组装本次尝试的缓存计划并回报模型输入诊断；返回实际发送面。 */
+function prepareAttemptRequest(
   ctx: AttemptContext,
   state: ModelChainState,
   chainModel: string,
-  tools: AttemptInput['schemasForCall'],
-): ChatCachePlan {
-  const provider = state.activeProvider;
-  const policy = readCachePolicyConfig((key, fallback) => ctx.kernel.config?.get(key, fallback));
-  const cap = provider.models?.find((m) => m.modelId === chainModel);
-  const system = state.sendHistory
-    .filter((m) => m.role === 'system')
-    .map((m) => m.content ?? '')
-    .join('\n\n');
-  const anchor = historicalAnchor(state.sendHistory, system);
-  const fingerprint = computePrefixFingerprint({
-    providerId: provider.id,
-    protocol: provider.protocol,
+  toolsForCall: ToolDef[],
+  schemasForCall: AttemptInput['schemasForCall'],
+): AttemptRequest {
+  const { opts } = ctx;
+  const window = ctx.contextWindow();
+  const outputBudget = modelOutputBudget(state.activeProvider, chainModel, window);
+  const supportsToolChoice = state.activeProvider.toolChoiceNone === true;
+  const keepTools = !ctx.finalTurn || supportsToolChoice;
+  const effectiveTools = keepTools ? toolsForCall : [];
+  const effectiveSchemas = keepTools ? schemasForCall : [];
+  const sessionKey = opts.sessionId ?? ctx.traceId;
+  const lineage = opts.promptCacheLineage ?? sessionKey;
+  const cachePlan = buildAttemptCachePlan({
+    kernel: ctx.kernel,
+    provider: state.activeProvider,
     model: chainModel,
-    system,
-    tools,
-    anchor,
-  });
-  const sessionKey = ctx.opts.sessionId ?? ctx.traceId;
-  const routeKey = `${provider.id}|${chainModel}`;
-  const observation = cacheEpochTracker.observe({
+    lineage,
     sessionKey,
-    routeKey,
-    fingerprint,
-    hintReason: state.cacheChangeHint,
+    messages: state.sendHistory,
+    tools: effectiveSchemas,
+    changeHint: state.cacheChangeHint,
   });
   if (state.cacheChangeHint) state.cacheChangeHint = undefined;
-  const estimated = estimateRequestTokens(state.sendHistory, tools, provider.tokenizer);
-  const disabled = [...(cap?.cacheHintsDisabled ?? []), ...disabledHintsFor(provider.id, chainModel)];
-  const historyRow = ctx.kernel.cache?.stats?.().byProvider?.find((row) => row.providerId === provider.id && row.modelId === chainModel);
-  const prediction = predictReuseFromHistory(historyRow);
-  const { plan } = buildCachePlan({
-    providerId: provider.id,
-    protocol: provider.protocol,
+  ctx.cachePlanRef.current = cachePlan;
+  opts.onModelInput?.({
+    diagnostics: {
+      ...describeModelInput(state.sendHistory, effectiveSchemas, state.activeProvider.tokenizer),
+      capabilityRevision: opts.capabilityRevision?.(),
+    },
+    usage: {
+      inputTokens: countMessageTokens(state.sendHistory, state.activeProvider.tokenizer) + estimateTokens(JSON.stringify(effectiveSchemas)),
+      window,
+      outputReserve: outputBudget.limit,
+      outputLimitSource: outputBudget.source,
+    },
+    turn: (opts.turnOffset ?? 0) + ctx.turn,
+    providerId: state.activeProvider.id,
     model: chainModel,
-    cap,
-    sessionKey,
-    fingerprint,
-    estimatedRequestTokens: estimated,
-    ...(prediction ? { expectedReuse: prediction.expectedReuse, expectedIdleMs: prediction.expectedIdleMs } : {}),
-    inputPricePerMillion: pricesFor(provider, chainModel).in,
-    policy,
-    disabledHints: disabled,
+    messages: state.sendHistory,
+    tools: effectiveSchemas,
   });
-  plan.epoch = observation.epoch;
-  if (observation.changeReason) plan.changeReason = observation.changeReason;
-  return plan;
-}
-
-/** 构造本次请求的用量结算钩子：callModel 落 ModelCallRecord 前按真实缓存价算成本与节省。 */
-function usageSettlerFor(provider: ProviderDef, model: string, cachePlan: ChatCachePlan): NonNullable<ChatOptions['settleUsage']> {
-  return (usage: CacheUsageInput) => {
-    if (
-      usage.incomplete ||
-      !Number.isSafeInteger(usage.input) ||
-      usage.input < 0 ||
-      !Number.isSafeInteger(usage.output) ||
-      usage.output < 0
-    ) {
-      return undefined;
-    }
-    if (provider.priceSource === 'unknown') return undefined;
-    const prices = pricesFor(provider, model);
-    if (!Number.isFinite(prices.in) || !Number.isFinite(prices.out)) return undefined;
-    const meta = previewCacheSettlement({
-      activeProvider: provider,
-      activeModel: model,
-      tIn: usage.input,
-      tOut: usage.output,
-      usage,
-      cachePlan,
-    });
-    if (meta?.feedback === 'reported') {
-      return {
-        cost: meta.actualCost,
-        feedback: 'reported',
-        grossSaved: meta.grossSaved,
-        netSaved: meta.netSaved,
-        writePremium: meta.writePremium,
-        baselineCost: meta.baselineCost,
-      };
-    }
-    return { cost: estimateCost(provider, usage.input, usage.output, model), feedback: 'absent' };
-  };
+  return { window, outputBudget, supportsToolChoice, effectiveTools, effectiveSchemas, cachePlan };
 }
 
 /** 一次尝试：拿执行位 → 调模型 → 流式下发；失败交给 settleAttemptError 判定下一步。 */
@@ -178,32 +141,13 @@ export async function* runModelAttempt(input: AttemptInput): AsyncGenerator<Agen
   try {
     const release = opts.modelCallsManaged ? undefined : await opts.acquireExecution?.(opts.signal);
     try {
-      const window = ctx.contextWindow();
-      const outputBudget = modelOutputBudget(state.activeProvider, chainModel, window);
-      const supportsToolChoice = state.activeProvider.toolChoiceNone === true;
-      const keepTools = !ctx.finalTurn || supportsToolChoice;
-      const effectiveTools = keepTools ? toolsForCall : [];
-      const effectiveSchemas = keepTools ? schemasForCall : [];
-      const cachePlan = cachePlanForAttempt(ctx, state, chainModel, effectiveSchemas);
-      ctx.cachePlanRef.current = cachePlan;
-      opts.onModelInput?.({
-        diagnostics: {
-          ...describeModelInput(state.sendHistory, effectiveSchemas, state.activeProvider.tokenizer),
-          capabilityRevision: opts.capabilityRevision?.(),
-        },
-        usage: {
-          inputTokens:
-            countMessageTokens(state.sendHistory, state.activeProvider.tokenizer) + estimateTokens(JSON.stringify(effectiveSchemas)),
-          window,
-          outputReserve: outputBudget.limit,
-          outputLimitSource: outputBudget.source,
-        },
-        turn: (opts.turnOffset ?? 0) + ctx.turn,
-        providerId: state.activeProvider.id,
-        model: chainModel,
-        messages: state.sendHistory,
-        tools: effectiveSchemas,
-      });
+      const { outputBudget, supportsToolChoice, effectiveTools, cachePlan } = prepareAttemptRequest(
+        ctx,
+        state,
+        chainModel,
+        toolsForCall,
+        schemasForCall,
+      );
       for await (const chunk of callModel(state.activeProvider, state.sendHistory, {
         model: chainModel,
         tools: effectiveTools,
@@ -295,12 +239,19 @@ export async function* compactOnOverflow(input: AttemptInput & { err: unknown })
   const { opts, stream, meter, trace, traceId, turn } = ctx;
   try {
     const window = ctx.contextWindow();
-    const compacted = await opts.compactFn?.(ctx.llmCtx.history, window, opts.signal, (billed) => {
-      meter.input += billed.input;
-      meter.output += billed.output;
-      meter.cost += billed.cost;
-      opts.onUsage?.({ input: meter.input, output: meter.output, cost: meter.cost });
-    });
+    const request = compactRequestFor(opts, ctx.systemPrompt, input.toolsForCall);
+    const compacted = await opts.compactFn?.(
+      ctx.llmCtx.history,
+      window,
+      opts.signal,
+      (billed) => {
+        meter.input += billed.input;
+        meter.output += billed.output;
+        meter.cost += billed.cost;
+        opts.onUsage?.({ input: meter.input, output: meter.output, cost: meter.cost });
+      },
+      request,
+    );
     if (!compacted?.length) throw new Error('压缩结果为空');
     ctx.llmCtx.history.splice(0, ctx.llmCtx.history.length, ...compacted);
     ctx.sync.count = ctx.llmCtx.history.length;

@@ -3,7 +3,7 @@
  * 从 AgentRunner.callModelTurn 的 catch 抽出：错误分类、trace、入库、断点与 error 事件顺序不变。
  */
 import type { AgentEvent, AgentHookCtx, LLMMessage, ProviderDef, RunOptions, StepHandle, ToolDef } from '../../kernel/plugin-api';
-import { capabilityConflicts, classifyError, releasedToolNames, selectedCapabilityNames } from './agent-runtime';
+import { capabilityConflicts, classifyError, enabledToolNames, releasedToolNames, selectedCapabilityNames } from './agent-runtime';
 import { isAbortError, TaskStoppedError } from './provider-health';
 import type { RunMeter, RunStats } from './agent-support';
 
@@ -67,7 +67,7 @@ export async function* handleModelFailure(input: ModelFailureInput): AsyncGenera
   await opts.onCheckpoint?.((opts.turnOffset ?? 0) + input.turn, input.history, {
     toolResults: input.runStats.toolResults,
     costUsd: input.restoredCost + input.meter.cost,
-    enabledTools: input.toolDefs.map((tool) => tool.name),
+    enabledTools: enabledToolNames(input.toolDefs),
     releasedTools: releasedToolNames(input.toolDefs),
     selectedCapabilities: selectedCapabilityNames(input.toolDefs),
     capabilityConflicts: capabilityConflicts(input.toolDefs),

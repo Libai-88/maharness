@@ -49,6 +49,8 @@ interface SmokeResult {
   ok: boolean;
   first?: Record<string, unknown>;
   second?: Record<string, unknown>;
+  /** 双 Run 场景：同一会话第二个 Run 的首请求（前缀共享、仅尾问变化） */
+  run2First?: Record<string, unknown>;
   degraded: string[];
   error?: string;
 }
@@ -146,10 +148,11 @@ function smokeCapability(model: string): ModelCapability {
 function buildRequest(
   target: SmokeTarget,
   plan: ChatCachePlan | undefined,
+  userText: string,
 ): { url: string; headers: Record<string, string>; body: Record<string, unknown> } {
   const messages: LLMMessage[] = [
     { role: 'system', content: SMOKE_PREFIX },
-    { role: 'user', content: '只回复两个字：收到' },
+    { role: 'user', content: userText },
   ];
   if (target.protocol === 'anthropic') {
     const raw = buildBody(target.model, messages, { maxTokens: 32, cachePlan: plan });
@@ -279,10 +282,11 @@ async function callWithDegrade(
   target: SmokeTarget,
   initialPlan: ChatCachePlan,
   degraded: string[],
+  userText: string,
 ): Promise<{ plan: ChatCachePlan; res: SmokeAttempt }> {
   let plan = initialPlan;
   for (let attempt = 0; attempt < 4; attempt += 1) {
-    const req = buildRequest(target, plan);
+    const req = buildRequest(target, plan, userText);
     const res = await postJson(req.url, req.headers, req.body);
     if (res.status >= 200 && res.status < 300) return { plan, res };
     if (res.status === 400 || res.status === 422) {
@@ -336,6 +340,7 @@ function evaluateAttempts(target: SmokeTarget, first: SmokeAttempt, second: Smok
     ok: true,
     first: firstSummary,
     second: secondSummary,
+    run2First: secondSummary,
     degraded,
   };
 }
@@ -346,9 +351,10 @@ async function runTarget(target: SmokeTarget): Promise<SmokeResult> {
   if (target.explicit && !initialPlan.gpt56Explicit && requireExplicit) {
     return failureResult(target, degraded, '请求的模型未命中 GPT-5.6+ 画像或未开启 gpt56Explicit，无法验证显式模式');
   }
-  const first = await callWithDegrade(target, initialPlan, degraded);
+  const first = await callWithDegrade(target, initialPlan, degraded, '只回复两个字：收到');
   if (first.res.error) return failureResult(target, degraded, first.res.error);
-  const second = await callWithDegrade(target, first.plan, degraded);
+  // 同一会话第二个 Run 的首请求：稳定 system 前缀不变，仅尾部用户问题变化。
+  const second = await callWithDegrade(target, first.plan, degraded, '只回复两个字：好的');
   if (second.res.error) return failureResult(target, degraded, second.res.error);
   return evaluateAttempts(target, first.res, second.res, degraded);
 }

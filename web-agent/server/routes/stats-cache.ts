@@ -15,10 +15,22 @@ function round1(value: number): number {
 }
 
 export interface CacheInsightStep {
+  traceId?: string;
+  sessionId?: string;
+  ts?: number;
+  turn?: number;
   cacheFeedback?: string;
   tokensIn?: number;
   tokensCached?: number;
   cacheChangeReason?: string;
+}
+
+interface FirstRequestSample {
+  traceId: string;
+  sessionId?: string;
+  ts: number;
+  cacheRead: number;
+  inputTokens: number;
 }
 
 interface CacheFeedbackAlert {
@@ -41,14 +53,27 @@ interface CacheRateDropInsight {
   previousSamples: number;
 }
 
+interface CacheFirstRequestInsight {
+  rate: number;
+  cacheRead: number;
+  inputTokens: number;
+  runs: number;
+  summary: string;
+}
+
 interface CacheInsights {
   feedback: CacheFeedbackAlert;
   rateDrop: CacheRateDropInsight;
+  firstRequest: CacheFirstRequestInsight;
 }
 
 const CHANGE_REASON_LABELS: Record<string, string> = {
   initial: '新会话或首轮冷启动',
   'prefix-change': '系统提示、工具定义或上下文锚点变化，前缀指纹已变',
+  'system-changed': '系统提示词变化',
+  'tools-changed': '工具定义（tools payload）变化',
+  'context-changed': '稳定上下文（人设/规则等）变化',
+  compaction: '历史压缩重写了前缀',
   'model-switch': '切换了模型线路',
   'provider-switch': '切换了供应商线路',
 };
@@ -162,11 +187,71 @@ function rateDropInsight(allSteps: CacheInsightStep[]): CacheRateDropInsight {
   };
 }
 
-export function cacheInsightsView(cache: CacheStats, steps: CacheInsightStep[]): CacheInsights {
-  return { feedback: feedbackInsight(cache), rateDrop: rateDropInsight(steps) };
+/** 每条顶层 Run 的首个有反馈 LLM 请求（用于跨 Run 首请求命中率与按运行下钻）。 */
+function firstRequestSamples(steps: CacheInsightStep[], runIds?: Set<string>): Map<string, FirstRequestSample> {
+  const map = new Map<string, FirstRequestSample>();
+  for (const step of steps) {
+    if (!step.traceId) continue;
+    if (runIds && !runIds.has(step.traceId)) continue;
+    if (step.cacheFeedback !== 'reported' || (step.tokensIn ?? 0) <= 0) continue;
+    const inputTokens = Math.max(0, step.tokensIn ?? 0);
+    const cacheRead = Math.min(inputTokens, Math.max(0, step.tokensCached ?? 0));
+    const candidate: FirstRequestSample = {
+      traceId: step.traceId,
+      ...(step.sessionId ? { sessionId: step.sessionId } : {}),
+      ts: step.ts ?? 0,
+      cacheRead,
+      inputTokens,
+    };
+    const existing = map.get(step.traceId);
+    if (!existing || candidate.ts < existing.ts) map.set(step.traceId, candidate);
+  }
+  return map;
 }
 
-function cacheRunRows(runs: RunRecord[]) {
+function firstRequestInsight(samples: Map<string, FirstRequestSample>, runs?: RunRecord[]): CacheFirstRequestInsight {
+  const sessionByRun = new Map((runs ?? []).map((run) => [run.id, run.sessionId]));
+  const bySession = new Map<string, FirstRequestSample[]>();
+  for (const sample of samples.values()) {
+    const session = sample.sessionId ?? sessionByRun.get(sample.traceId) ?? sample.traceId;
+    const list = bySession.get(session) ?? [];
+    list.push(sample);
+    bySession.set(session, list);
+  }
+  let cacheRead = 0;
+  let inputTokens = 0;
+  let count = 0;
+  for (const list of bySession.values()) {
+    // 同一会话的首个 Run 是冷启动；统计后续 Run 的首请求是否吃到上一 Run 的前缀缓存。
+    for (const sample of list.sort((a, b) => a.ts - b.ts).slice(1)) {
+      cacheRead += sample.cacheRead;
+      inputTokens += sample.inputTokens;
+      count += 1;
+    }
+  }
+  const rate = inputTokens > 0 ? round1((cacheRead / inputTokens) * 100) : 0;
+  return {
+    rate,
+    cacheRead,
+    inputTokens,
+    runs: count,
+    summary:
+      count > 0
+        ? `跨 Run 首请求命中率 ${rate}%（${count} 次续跑首请求：读 ${cacheRead} / 输入 ${inputTokens} tokens）。`
+        : '暂无可对比的跨 Run 首请求样本（同一会话至少需要两次运行）。',
+  };
+}
+
+export function cacheInsightsView(cache: CacheStats, steps: CacheInsightStep[], runs?: RunRecord[]): CacheInsights {
+  const runIds = runs?.length ? new Set(runs.map((run) => run.id)) : undefined;
+  return {
+    feedback: feedbackInsight(cache),
+    rateDrop: rateDropInsight(steps),
+    firstRequest: firstRequestInsight(firstRequestSamples(steps, runIds), runs),
+  };
+}
+
+function cacheRunRows(runs: RunRecord[], samples: Map<string, FirstRequestSample>) {
   return runs
     .filter(
       (run) =>
@@ -196,6 +281,8 @@ function cacheRunRows(runs: RunRecord[]) {
       cacheGrossSaved: run.cacheGrossSaved ?? 0,
       cacheNetSaved: run.cacheNetSaved ?? 0,
       cacheWritePremium: run.cacheWritePremium ?? 0,
+      firstCacheRead: samples.get(run.id)?.cacheRead ?? 0,
+      firstInputTokens: samples.get(run.id)?.inputTokens ?? 0,
     }));
 }
 
@@ -204,6 +291,8 @@ export function cacheL3View(cache: CacheStats, runs: RunRecord[] = [], llmSteps:
   const reported = cache.l3ReportedRequests ?? 0;
   const absent = cache.l3AbsentRequests ?? 0;
   const totalRequests = reported + absent;
+  const runIds = runs.length ? new Set(runs.map((run) => run.id)) : undefined;
+  const samples = firstRequestSamples(llmSteps, runIds);
   return {
     hits: cache.l3Hits,
     tokens: cache.l3Tokens,
@@ -219,8 +308,8 @@ export function cacheL3View(cache: CacheStats, runs: RunRecord[] = [], llmSteps:
     netSaved: cache.l3NetSaved ?? 0,
     feedbackCoverage: totalRequests > 0 ? round1((reported / totalRequests) * 100) : 0,
     byProvider: cache.byProvider ?? [],
-    byRun: cacheRunRows(runs),
-    insights: cacheInsightsView(cache, llmSteps),
+    byRun: cacheRunRows(runs, samples),
+    insights: cacheInsightsView(cache, llmSteps, runs),
     realRate: realRateOf(cache),
   };
 }

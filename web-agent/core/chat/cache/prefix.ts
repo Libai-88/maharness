@@ -34,6 +34,39 @@ export function canonicalTools(tools: Pick<ToolDef, 'name' | 'description' | 'pa
   );
 }
 
+export interface PrefixComponents {
+  systemHash: string;
+  toolsHash: string;
+  contextHash: string;
+  anchorHash: string;
+}
+
+function shortHash(value: string): string {
+  return createHash('sha256').update(value).digest('hex').slice(0, 16);
+}
+
+/** 前缀分组哈希：用于把指纹变化归因到 system / tools / 稳定上下文 / 历史锚点。 */
+export function computePrefixComponents(input: {
+  system?: string;
+  tools?: Pick<ToolDef, 'name' | 'description' | 'parameters'>[];
+  messages: LLMMessage[];
+  anchor?: string;
+}): PrefixComponents {
+  const stableContext: string[] = [];
+  for (const message of input.messages) {
+    if (message.role === 'system') continue;
+    const isUser = message.context ? message.context.source === 'user' : message.role === 'user';
+    if (isUser) break;
+    stableContext.push(`${message.role}:${message.context?.id ?? message.context?.source ?? ''}:${message.content ?? ''}`);
+  }
+  return {
+    systemHash: shortHash(input.system ?? ''),
+    toolsHash: shortHash(canonicalTools(input.tools)),
+    contextHash: shortHash(stableContext.join('\n')),
+    anchorHash: shortHash(input.anchor ?? ''),
+  };
+}
+
 export interface PrefixFingerprintInput {
   providerId: string;
   protocol?: string;
@@ -104,6 +137,15 @@ interface LastObservation {
   route: string;
   epoch: string;
   lastSeen: number;
+  components?: PrefixComponents;
+}
+
+function attributePrefixChange(previous: PrefixComponents | undefined, next: PrefixComponents | undefined): string {
+  if (!previous || !next) return 'prefix-change';
+  if (previous.systemHash !== next.systemHash) return 'system-changed';
+  if (previous.toolsHash !== next.toolsHash) return 'tools-changed';
+  if (previous.contextHash !== next.contextHash) return 'context-changed';
+  return 'prefix-change';
 }
 
 /**
@@ -114,9 +156,18 @@ export class CacheEpochTracker {
   private readonly states = new Map<string, LastObservation>();
   constructor(private readonly maxEntries = 500) {}
 
-  observe(input: { sessionKey: string; routeKey: string; fingerprint: string; hintReason?: string }): CacheEpochObservation {
+  observe(input: {
+    lineage?: string;
+    sessionKey: string;
+    routeKey: string;
+    fingerprint: string;
+    hintReason?: string;
+    components?: PrefixComponents;
+  }): CacheEpochObservation {
     const now = Date.now();
-    const prev = this.states.get(input.sessionKey);
+    // 按谱系（lineage）而非会话别名归并，避免同名会话/子运行互相覆盖观测。
+    const key = input.lineage ?? input.sessionKey;
+    const prev = this.states.get(key);
     let changed = true;
     let changeReason = input.hintReason ?? 'initial';
     if (prev) {
@@ -126,13 +177,19 @@ export class CacheEpochTracker {
       } else if (prev.route !== input.routeKey) {
         changeReason = input.hintReason ?? routeSwitchReason(prev.route, input.routeKey);
       } else {
-        changeReason = input.hintReason ?? 'prefix-change';
+        changeReason = input.hintReason ?? attributePrefixChange(prev.components, input.components);
       }
     }
     const epoch = createHash('sha256').update(`${input.routeKey}|${input.fingerprint}`).digest('hex').slice(0, 12);
     // Map 插入顺序即 LRU 顺序：命中/更新先删后插，超限时直接淘汰队首。
-    this.states.delete(input.sessionKey);
-    this.states.set(input.sessionKey, { fingerprint: input.fingerprint, route: input.routeKey, epoch, lastSeen: now });
+    this.states.delete(key);
+    this.states.set(key, {
+      fingerprint: input.fingerprint,
+      route: input.routeKey,
+      epoch,
+      lastSeen: now,
+      ...(input.components ? { components: input.components } : {}),
+    });
     while (this.states.size > this.maxEntries) {
       const oldest = this.states.keys().next().value;
       if (oldest === undefined) break;

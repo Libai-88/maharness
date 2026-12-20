@@ -1,848 +1,836 @@
 {
-  "kernel/cache.ts": {
-    "lines": 1019,
-    "functionLines": 121,
-    "complexity": 40,
-    "exports": 10
-  },
-  "kernel/error-policy.ts": {
-    "lines": 126,
-    "functionLines": 41,
-    "complexity": 21,
-    "exports": 7
-  },
-  "kernel/frontmatter.ts": {
-    "lines": 134,
-    "functionLines": 71,
-    "complexity": 31,
-    "exports": 6
-  },
-  "kernel/index.ts": {
-    "lines": 164,
-    "functionLines": 59,
-    "complexity": 5,
-    "exports": 15
-  },
-  "kernel/model-call.ts": {
-    "lines": 302,
-    "functionLines": 143,
-    "complexity": 77,
-    "exports": 13
-  },
-  "kernel/modelCatalog.ts": {
-    "lines": 248,
-    "functionLines": 42,
-    "complexity": 33,
-    "exports": 5
-  },
-  "kernel/plugin-loader.ts": {
-    "lines": 2121,
-    "functionLines": 342,
-    "complexity": 28,
-    "exports": 6
-  },
-  "kernel/plugin-lock.ts": {
-    "lines": 123,
-    "functionLines": 23,
-    "complexity": 17,
-    "exports": 9
-  },
-  "kernel/plugin-manifest.ts": {
-    "lines": 222,
-    "functionLines": 35,
-    "complexity": 22,
-    "exports": 6
-  },
-  "kernel/plugin-process-host.ts": {
-    "lines": 527,
-    "functionLines": 104,
-    "complexity": 15,
-    "exports": 0
-  },
-  "kernel/plugin-process.ts": {
-    "lines": 558,
-    "functionLines": 95,
-    "complexity": 21,
-    "exports": 3
-  },
-  "kernel/plugin-review.ts": {
-    "lines": 206,
-    "functionLines": 37,
-    "complexity": 20,
-    "exports": 7
-  },
-  "kernel/rules.ts": {
-    "lines": 468,
-    "functionLines": 93,
-    "complexity": 11,
-    "exports": 23
-  },
-  "kernel/skillsSync.ts": {
-    "lines": 813,
-    "functionLines": 105,
-    "complexity": 25,
-    "exports": 20
-  },
-  "kernel/task-contract.ts": {
-    "lines": 188,
-    "functionLines": 145,
-    "complexity": 63,
-    "exports": 1
-  },
-  "kernel/task-verifier.ts": {
-    "lines": 202,
-    "functionLines": 95,
-    "complexity": 30,
-    "exports": 7
-  },
-  "kernel/tool-discovery.ts": {
-    "lines": 303,
-    "functionLines": 212,
-    "complexity": 15,
-    "exports": 9
-  },
-  "kernel/tool-domain.ts": {
-    "lines": 94,
-    "functionLines": 29,
-    "complexity": 43,
-    "exports": 2
-  },
-  "kernel/trace.ts": {
-    "lines": 699,
-    "functionLines": 102,
-    "complexity": 56,
-    "exports": 3
-  },
-  "kernel/types.ts": {
-    "lines": 1024,
-    "functionLines": 0,
-    "complexity": 0,
-    "exports": 60
-  },
-  "core/academic/references.ts": {
-    "lines": 212,
-    "functionLines": 73,
-    "complexity": 8,
-    "exports": 9
-  },
-  "core/blackboard/index.ts": {
-    "lines": 287,
-    "functionLines": 188,
-    "complexity": 18,
-    "exports": 3
-  },
-  "core/browser/index.ts": {
-    "lines": 649,
-    "functionLines": 88,
-    "complexity": 13,
-    "exports": 6
-  },
-  "core/chat/agent.ts": {
-    "lines": 868,
-    "functionLines": 363,
-    "complexity": 50,
-    "exports": 7
-  },
-  "core/chat/anthropic.ts": {
-    "lines": 218,
-    "functionLines": 63,
-    "complexity": 40,
-    "exports": 11
-  },
-  "core/chat/compact.ts": {
-    "lines": 355,
-    "functionLines": 97,
-    "complexity": 27,
-    "exports": 7
-  },
-  "core/chat/index.ts": {
-    "lines": 212,
-    "functionLines": 184,
-    "complexity": 7,
-    "exports": 2
-  },
-  "core/chat/provider-health.ts": {
-    "lines": 149,
-    "functionLines": 20,
-    "complexity": 15,
-    "exports": 14
-  },
-  "core/chat/provider.ts": {
-    "lines": 504,
-    "functionLines": 200,
-    "complexity": 47,
-    "exports": 11
-  },
-  "core/chat/routing.ts": {
-    "lines": 188,
-    "functionLines": 70,
-    "complexity": 23,
-    "exports": 8
-  },
-  "core/chat/tool-broker.ts": {
-    "lines": 170,
-    "functionLines": 101,
-    "complexity": 28,
-    "exports": 2
-  },
-  "core/chat/tool-executor.ts": {
-    "lines": 243,
-    "functionLines": 154,
-    "complexity": 76,
-    "exports": 2
-  },
-  "core/code-intel/index.ts": {
-    "lines": 606,
-    "functionLines": 365,
-    "complexity": 16,
-    "exports": 6
-  },
-  "core/document/drafts.ts": {
-    "lines": 424,
-    "functionLines": 237,
-    "complexity": 25,
-    "exports": 2
-  },
-  "core/document/index.ts": {
-    "lines": 414,
-    "functionLines": 300,
-    "complexity": 26,
-    "exports": 2
-  },
-  "core/document/tools.ts": {
-    "lines": 294,
-    "functionLines": 234,
-    "complexity": 10,
-    "exports": 1
-  },
-  "core/goal-plan/index.ts": {
-    "lines": 342,
-    "functionLines": 282,
-    "complexity": 13,
-    "exports": 3
-  },
-  "core/mcp/registry.ts": {
-    "lines": 150,
-    "functionLines": 41,
-    "complexity": 18,
-    "exports": 8
-  },
-  "core/mcp/server.ts": {
-    "lines": 72,
-    "functionLines": 50,
-    "complexity": 22,
-    "exports": 3
-  },
-  "core/powershell/index.ts": {
-    "lines": 883,
-    "functionLines": 310,
-    "complexity": 18,
-    "exports": 9
-  },
-  "core/powershell/processes.ts": {
-    "lines": 166,
-    "functionLines": 84,
-    "complexity": 9,
-    "exports": 2
-  },
-  "core/rules/index.ts": {
-    "lines": 259,
-    "functionLines": 217,
-    "complexity": 11,
-    "exports": 1
-  },
-  "core/search/index.ts": {
-    "lines": 786,
-    "functionLines": 288,
-    "complexity": 19,
-    "exports": 10
-  },
-  "core/self-extend/runtime.ts": {
-    "lines": 631,
-    "functionLines": 289,
-    "complexity": 26,
-    "exports": 1
-  },
-  "core/skills/router.ts": {
-    "lines": 61,
-    "functionLines": 37,
-    "complexity": 21,
-    "exports": 4
-  },
-  "core/todo/index.ts": {
-    "lines": 406,
-    "functionLines": 354,
-    "complexity": 45,
-    "exports": 4
-  },
-  "core/todo/item-tools.ts": {
-    "lines": 215,
-    "functionLines": 171,
-    "complexity": 15,
-    "exports": 1
-  },
-  "core/todo/items.ts": {
-    "lines": 582,
-    "functionLines": 62,
-    "complexity": 28,
-    "exports": 6
-  },
-  "core/tools-fs/fssearch.ts": {
-    "lines": 413,
-    "functionLines": 46,
-    "complexity": 21,
-    "exports": 21
-  },
-  "core/vision/index.ts": {
-    "lines": 359,
-    "functionLines": 287,
-    "complexity": 28,
-    "exports": 1
-  },
-  "server/automations.ts": {
-    "lines": 1484,
-    "functionLines": 193,
-    "complexity": 34,
-    "exports": 15
-  },
-  "server/db.ts": {
-    "lines": 1047,
-    "functionLines": 69,
-    "complexity": 16,
-    "exports": 3
-  },
-  "server/deploy-mode.ts": {
-    "lines": 103,
-    "functionLines": 39,
-    "complexity": 17,
-    "exports": 6
-  },
-  "server/experience-store.ts": {
-    "lines": 491,
-    "functionLines": 22,
-    "complexity": 3,
-    "exports": 25
-  },
-  "server/experience.ts": {
-    "lines": 1277,
-    "functionLines": 74,
-    "complexity": 32,
-    "exports": 5
-  },
-  "server/framework-changes.ts": {
-    "lines": 311,
-    "functionLines": 52,
-    "complexity": 20,
-    "exports": 2
-  },
-  "server/http/security.ts": {
-    "lines": 187,
-    "functionLines": 72,
-    "complexity": 18,
-    "exports": 8
-  },
-  "server/index.ts": {
-    "lines": 857,
-    "functionLines": 492,
-    "complexity": 51,
-    "exports": 11
-  },
-  "server/migrations/runner.ts": {
-    "lines": 151,
-    "functionLines": 76,
-    "complexity": 14,
-    "exports": 8
-  },
-  "server/model-tool-check.ts": {
-    "lines": 95,
-    "functionLines": 65,
-    "complexity": 8,
-    "exports": 4
-  },
-  "server/routes/approvals.ts": {
-    "lines": 212,
-    "functionLines": 102,
-    "complexity": 12,
-    "exports": 5
-  },
-  "server/routes/automations.ts": {
-    "lines": 131,
-    "functionLines": 103,
-    "complexity": 4,
-    "exports": 1
-  },
-  "server/routes/chat.ts": {
-    "lines": 70,
-    "functionLines": 63,
-    "complexity": 20,
-    "exports": 1
-  },
-  "server/routes/commands.ts": {
-    "lines": 99,
-    "functionLines": 71,
-    "complexity": 24,
-    "exports": 1
-  },
-  "server/routes/config.ts": {
-    "lines": 231,
-    "functionLines": 221,
-    "complexity": 35,
-    "exports": 1
-  },
-  "server/routes/events.ts": {
-    "lines": 176,
-    "functionLines": 118,
-    "complexity": 13,
-    "exports": 2
-  },
-  "server/routes/experience.ts": {
-    "lines": 224,
-    "functionLines": 171,
-    "complexity": 11,
-    "exports": 1
-  },
-  "server/routes/files.ts": {
-    "lines": 172,
-    "functionLines": 159,
-    "complexity": 10,
-    "exports": 1
-  },
-  "server/routes/git.ts": {
-    "lines": 68,
-    "functionLines": 62,
-    "complexity": 17,
-    "exports": 1
-  },
-  "server/routes/index.ts": {
-    "lines": 288,
-    "functionLines": 164,
-    "complexity": 14,
-    "exports": 5
-  },
-  "server/routes/items.ts": {
-    "lines": 183,
-    "functionLines": 166,
-    "complexity": 24,
-    "exports": 1
-  },
-  "server/routes/materials.ts": {
-    "lines": 191,
-    "functionLines": 180,
-    "complexity": 17,
-    "exports": 1
-  },
-  "server/routes/plugins.ts": {
-    "lines": 195,
-    "functionLines": 167,
-    "complexity": 15,
-    "exports": 1
-  },
-  "server/routes/providers.ts": {
-    "lines": 113,
-    "functionLines": 80,
-    "complexity": 7,
-    "exports": 3
-  },
-  "server/routes/rules.ts": {
-    "lines": 211,
-    "functionLines": 139,
-    "complexity": 15,
-    "exports": 3
-  },
-  "server/routes/runs.ts": {
-    "lines": 214,
-    "functionLines": 185,
-    "complexity": 19,
-    "exports": 2
-  },
-  "server/routes/sessions.ts": {
-    "lines": 187,
-    "functionLines": 63,
-    "complexity": 21,
-    "exports": 1
-  },
-  "server/routes/skills.ts": {
-    "lines": 162,
-    "functionLines": 126,
-    "complexity": 14,
-    "exports": 1
-  },
-  "server/routes/stats.ts": {
-    "lines": 165,
-    "functionLines": 157,
-    "complexity": 8,
-    "exports": 1
-  },
-  "server/routes/tenants.ts": {
-    "lines": 90,
-    "functionLines": 84,
-    "complexity": 27,
-    "exports": 1
-  },
-  "server/routes/trace.ts": {
-    "lines": 68,
-    "functionLines": 62,
-    "complexity": 27,
-    "exports": 1
-  },
-  "server/routes/warmup.ts": {
-    "lines": 165,
-    "functionLines": 77,
-    "complexity": 21,
-    "exports": 4
-  },
-  "server/routes/workbench.ts": {
-    "lines": 169,
-    "functionLines": 70,
-    "complexity": 18,
-    "exports": 2
-  },
-  "server/run/recovery.ts": {
-    "lines": 130,
-    "functionLines": 55,
-    "complexity": 16,
-    "exports": 3
-  },
-  "server/run/usage.ts": {
-    "lines": 273,
-    "functionLines": 136,
-    "complexity": 29,
-    "exports": 2
-  },
-  "server/run-service.ts": {
-    "lines": 278,
-    "functionLines": 54,
-    "complexity": 21,
-    "exports": 2
-  },
-  "server/run-store.ts": {
-    "lines": 605,
-    "functionLines": 38,
-    "complexity": 16,
-    "exports": 5
-  },
-  "server/secrets.ts": {
-    "lines": 265,
-    "functionLines": 86,
-    "complexity": 15,
-    "exports": 10
-  },
-  "server/services/experience/facts.ts": {
-    "lines": 593,
-    "functionLines": 211,
-    "complexity": 50,
-    "exports": 18
-  },
-  "server/usecases/provider-models.ts": {
-    "lines": 129,
-    "functionLines": 53,
-    "complexity": 25,
-    "exports": 3
-  },
-  "server/usecases/providers.ts": {
-    "lines": 338,
-    "functionLines": 49,
-    "complexity": 25,
-    "exports": 10
-  },
-  "scripts/agent-eval.ts": {
-    "lines": 641,
-    "functionLines": 395,
-    "complexity": 76,
-    "exports": 0
-  },
-  "scripts/composition-live.ts": {
-    "lines": 455,
-    "functionLines": 213,
-    "complexity": 29,
-    "exports": 0
-  },
-  "scripts/long-content-browser.ts": {
-    "lines": 151,
-    "functionLines": 92,
-    "complexity": 5,
-    "exports": 1
-  },
-  "scripts/regress-reasoning.ts": {
-    "lines": 204,
-    "functionLines": 98,
-    "complexity": 27,
-    "exports": 0
-  },
-  "scripts/release-live.ts": {
-    "lines": 563,
-    "functionLines": 291,
-    "complexity": 22,
-    "exports": 0
-  },
-  "scripts/selftest.ts": {
-    "lines": 1865,
-    "functionLines": 23,
-    "complexity": 4,
-    "exports": 0
-  },
-  "scripts/strengthening-live.ts": {
-    "lines": 763,
-    "functionLines": 383,
-    "complexity": 29,
-    "exports": 0
-  },
-  "scripts/v3-live.ts": {
-    "lines": 727,
-    "functionLines": 381,
-    "complexity": 70,
-    "exports": 0
-  },
-  "scripts/workbench-live.ts": {
-    "lines": 691,
-    "functionLines": 353,
-    "complexity": 42,
-    "exports": 0
-  },
-  "ui/src/api.ts": {
-    "lines": 548,
-    "functionLines": 67,
-    "complexity": 5,
-    "exports": 35
-  },
-  "ui/src/App.tsx": {
-    "lines": 412,
-    "functionLines": 374,
-    "complexity": 10,
-    "exports": 2
-  },
-  "ui/src/chat/model.ts": {
-    "lines": 216,
-    "functionLines": 68,
-    "complexity": 18,
-    "exports": 8
-  },
-  "ui/src/components/AppView.tsx": {
-    "lines": 418,
-    "functionLines": 375,
-    "complexity": 38,
-    "exports": 1
-  },
-  "ui/src/components/AutomationsView.tsx": {
-    "lines": 556,
-    "functionLines": 318,
-    "complexity": 18,
-    "exports": 1
-  },
-  "ui/src/components/chat/AttachmentControls.tsx": {
-    "lines": 202,
-    "functionLines": 88,
-    "complexity": 7,
-    "exports": 1
-  },
-  "ui/src/components/chat/ChatComposer.tsx": {
-    "lines": 370,
-    "functionLines": 316,
-    "complexity": 17,
-    "exports": 1
-  },
-  "ui/src/components/chat/ChatThread.tsx": {
-    "lines": 217,
-    "functionLines": 107,
-    "complexity": 7,
-    "exports": 1
-  },
-  "ui/src/components/chat/message.tsx": {
-    "lines": 650,
-    "functionLines": 114,
-    "complexity": 27,
-    "exports": 3
-  },
-  "ui/src/components/ChatView.tsx": {
-    "lines": 391,
-    "functionLines": 317,
-    "complexity": 21,
-    "exports": 1
-  },
-  "ui/src/components/ExperienceReviewPanel.tsx": {
-    "lines": 226,
-    "functionLines": 207,
-    "complexity": 9,
-    "exports": 1
-  },
-  "ui/src/components/FilesView.tsx": {
-    "lines": 671,
-    "functionLines": 423,
-    "complexity": 33,
-    "exports": 1
-  },
-  "ui/src/components/FrameworkChangesPanel.tsx": {
-    "lines": 162,
-    "functionLines": 134,
-    "complexity": 7,
-    "exports": 1
-  },
-  "ui/src/components/GettingStarted.tsx": {
-    "lines": 211,
-    "functionLines": 197,
-    "complexity": 23,
-    "exports": 1
-  },
-  "ui/src/components/HeroSticker.tsx": {
-    "lines": 161,
-    "functionLines": 64,
-    "complexity": 5,
-    "exports": 1
-  },
-  "ui/src/components/LegacyCheckpoint.tsx": {
-    "lines": 92,
-    "functionLines": 76,
-    "complexity": 6,
-    "exports": 1
-  },
-  "ui/src/components/PdfPreview.tsx": {
-    "lines": 81,
-    "functionLines": 74,
-    "complexity": 7,
-    "exports": 1
-  },
-  "ui/src/components/PersonaPanel.tsx": {
-    "lines": 237,
-    "functionLines": 213,
-    "complexity": 8,
-    "exports": 1
-  },
-  "ui/src/components/PluginsView.tsx": {
-    "lines": 367,
-    "functionLines": 275,
-    "complexity": 26,
-    "exports": 1
-  },
-  "ui/src/components/RunControls.tsx": {
-    "lines": 216,
-    "functionLines": 109,
-    "complexity": 19,
-    "exports": 2
-  },
-  "ui/src/components/RunDiagnostics.tsx": {
-    "lines": 460,
-    "functionLines": 412,
-    "complexity": 26,
-    "exports": 1
-  },
-  "ui/src/components/SettingsProviders.tsx": {
-    "lines": 111,
-    "functionLines": 90,
-    "complexity": 6,
-    "exports": 1
-  },
-  "ui/src/components/SettingsView.tsx": {
-    "lines": 530,
-    "functionLines": 173,
-    "complexity": 15,
-    "exports": 1
-  },
-  "ui/src/components/ui/calendar.tsx": {
-    "lines": 160,
-    "functionLines": 116,
-    "complexity": 4,
-    "exports": 1
-  },
-  "ui/src/components/ui/chart.tsx": {
-    "lines": 290,
-    "functionLines": 119,
-    "complexity": 21,
-    "exports": 2
-  },
-  "ui/src/components/ui/sidebar.tsx": {
-    "lines": 601,
-    "functionLines": 98,
-    "complexity": 8,
-    "exports": 1
-  },
-  "ui/src/components/WorkbenchView.tsx": {
-    "lines": 415,
-    "functionLines": 282,
-    "complexity": 12,
-    "exports": 1
-  },
-  "ui/src/components/WorkspacePermissions.tsx": {
-    "lines": 180,
-    "functionLines": 163,
-    "complexity": 10,
-    "exports": 1
-  },
-  "ui/src/experience-api.ts": {
-    "lines": 280,
-    "functionLines": 8,
-    "complexity": 1,
-    "exports": 17
-  },
-  "ui/src/hooks/useApprovals.ts": {
-    "lines": 179,
-    "functionLines": 151,
-    "complexity": 12,
-    "exports": 1
-  },
-  "ui/src/hooks/useChatComposer.ts": {
-    "lines": 235,
-    "functionLines": 206,
-    "complexity": 22,
-    "exports": 2
-  },
-  "ui/src/plugins/todo/TodoBoard.tsx": {
-    "lines": 510,
-    "functionLines": 310,
-    "complexity": 9,
-    "exports": 1
-  },
-  "ui/src/plugins/workbench/RecordEditor.tsx": {
-    "lines": 344,
-    "functionLines": 333,
-    "complexity": 18,
-    "exports": 1
-  },
-  "ui/src/plugins/workbench/Tasks.tsx": {
-    "lines": 772,
-    "functionLines": 461,
-    "complexity": 30,
-    "exports": 3
-  },
-  "ui/src/replay.ts": {
-    "lines": 199,
-    "functionLines": 74,
-    "complexity": 22,
-    "exports": 5
-  },
-  "ui/src/run-api.ts": {
-    "lines": 402,
-    "functionLines": 85,
-    "complexity": 27,
-    "exports": 17
-  },
-  "ui/src/types.ts": {
-    "lines": 470,
-    "functionLines": 50,
-    "complexity": 27,
-    "exports": 31
-  },
-  "ui/src/voice.ts": {
-    "lines": 280,
-    "functionLines": 38,
-    "complexity": 20,
-    "exports": 16
-  },
-  "ui/e2e/run-fixture.ts": {
-    "lines": 190,
-    "functionLines": 109,
-    "complexity": 25,
-    "exports": 7
-  },
-  "plugins/workbench/index.ts": {
-    "lines": 258,
-    "functionLines": 248,
-    "complexity": 21,
-    "exports": 1
-  },
-  "plugins/workbench/model.ts": {
-    "lines": 591,
-    "functionLines": 98,
-    "complexity": 15,
-    "exports": 28
-  }
+ "kernel/cache.ts": {
+  "lines": 1016,
+  "functionLines": 121,
+  "complexity": 40,
+  "exports": 10
+ },
+ "kernel/error-policy.ts": {
+  "lines": 126,
+  "functionLines": 41,
+  "complexity": 21,
+  "exports": 7
+ },
+ "kernel/frontmatter.ts": {
+  "lines": 134,
+  "functionLines": 71,
+  "complexity": 31,
+  "exports": 6
+ },
+ "kernel/index.ts": {
+  "lines": 164,
+  "functionLines": 59,
+  "complexity": 5,
+  "exports": 15
+ },
+ "kernel/model-call.ts": {
+  "lines": 329,
+  "functionLines": 120,
+  "complexity": 51,
+  "exports": 13
+ },
+ "kernel/modelCatalog.ts": {
+  "lines": 280,
+  "functionLines": 42,
+  "complexity": 22,
+  "exports": 5
+ },
+ "kernel/plugin-loader.ts": {
+  "lines": 2120,
+  "functionLines": 342,
+  "complexity": 28,
+  "exports": 6
+ },
+ "kernel/plugin-lock.ts": {
+  "lines": 123,
+  "functionLines": 23,
+  "complexity": 17,
+  "exports": 9
+ },
+ "kernel/plugin-manifest.ts": {
+  "lines": 222,
+  "functionLines": 35,
+  "complexity": 22,
+  "exports": 6
+ },
+ "kernel/plugin-process-host.ts": {
+  "lines": 527,
+  "functionLines": 104,
+  "complexity": 15,
+  "exports": 0
+ },
+ "kernel/plugin-process.ts": {
+  "lines": 526,
+  "functionLines": 89,
+  "complexity": 20,
+  "exports": 3
+ },
+ "kernel/plugin-review.ts": {
+  "lines": 206,
+  "functionLines": 37,
+  "complexity": 20,
+  "exports": 7
+ },
+ "kernel/rules.ts": {
+  "lines": 468,
+  "functionLines": 93,
+  "complexity": 11,
+  "exports": 23
+ },
+ "kernel/skillsSync.ts": {
+  "lines": 813,
+  "functionLines": 105,
+  "complexity": 25,
+  "exports": 20
+ },
+ "kernel/task-contract.ts": {
+  "lines": 188,
+  "functionLines": 145,
+  "complexity": 63,
+  "exports": 1
+ },
+ "kernel/task-verifier.ts": {
+  "lines": 202,
+  "functionLines": 95,
+  "complexity": 30,
+  "exports": 7
+ },
+ "kernel/tool-domain.ts": {
+  "lines": 94,
+  "functionLines": 29,
+  "complexity": 43,
+  "exports": 2
+ },
+ "kernel/trace.ts": {
+  "lines": 699,
+  "functionLines": 102,
+  "complexity": 56,
+  "exports": 3
+ },
+ "kernel/types.ts": {
+  "lines": 1024,
+  "functionLines": 0,
+  "complexity": 0,
+  "exports": 60
+ },
+ "core/academic/references.ts": {
+  "lines": 212,
+  "functionLines": 73,
+  "complexity": 8,
+  "exports": 9
+ },
+ "core/blackboard/index.ts": {
+  "lines": 287,
+  "functionLines": 188,
+  "complexity": 18,
+  "exports": 3
+ },
+ "core/browser/index.ts": {
+  "lines": 649,
+  "functionLines": 88,
+  "complexity": 13,
+  "exports": 6
+ },
+ "core/chat/agent.ts": {
+  "lines": 817,
+  "functionLines": 350,
+  "complexity": 46,
+  "exports": 7
+ },
+ "core/chat/anthropic.ts": {
+  "lines": 266,
+  "functionLines": 59,
+  "complexity": 34,
+  "exports": 11
+ },
+ "core/chat/compact.ts": {
+  "lines": 284,
+  "functionLines": 97,
+  "complexity": 27,
+  "exports": 8
+ },
+ "core/chat/index.ts": {
+  "lines": 216,
+  "functionLines": 184,
+  "complexity": 7,
+  "exports": 2
+ },
+ "core/chat/provider-health.ts": {
+  "lines": 149,
+  "functionLines": 20,
+  "complexity": 15,
+  "exports": 14
+ },
+ "core/chat/provider.ts": {
+  "lines": 489,
+  "functionLines": 156,
+  "complexity": 44,
+  "exports": 11
+ },
+ "core/chat/routing.ts": {
+  "lines": 188,
+  "functionLines": 70,
+  "complexity": 23,
+  "exports": 8
+ },
+ "core/chat/tool-broker.ts": {
+  "lines": 185,
+  "functionLines": 91,
+  "complexity": 23,
+  "exports": 2
+ },
+ "core/chat/tool-executor.ts": {
+  "lines": 243,
+  "functionLines": 154,
+  "complexity": 76,
+  "exports": 2
+ },
+ "core/code-intel/index.ts": {
+  "lines": 606,
+  "functionLines": 365,
+  "complexity": 16,
+  "exports": 6
+ },
+ "core/document/drafts.ts": {
+  "lines": 424,
+  "functionLines": 237,
+  "complexity": 25,
+  "exports": 2
+ },
+ "core/document/index.ts": {
+  "lines": 414,
+  "functionLines": 300,
+  "complexity": 26,
+  "exports": 2
+ },
+ "core/document/tools.ts": {
+  "lines": 295,
+  "functionLines": 234,
+  "complexity": 10,
+  "exports": 1
+ },
+ "core/goal-plan/index.ts": {
+  "lines": 342,
+  "functionLines": 282,
+  "complexity": 13,
+  "exports": 3
+ },
+ "core/mcp/registry.ts": {
+  "lines": 150,
+  "functionLines": 41,
+  "complexity": 18,
+  "exports": 8
+ },
+ "core/mcp/server.ts": {
+  "lines": 72,
+  "functionLines": 50,
+  "complexity": 22,
+  "exports": 3
+ },
+ "core/powershell/index.ts": {
+  "lines": 883,
+  "functionLines": 309,
+  "complexity": 18,
+  "exports": 9
+ },
+ "core/powershell/processes.ts": {
+  "lines": 166,
+  "functionLines": 84,
+  "complexity": 9,
+  "exports": 2
+ },
+ "core/rules/index.ts": {
+  "lines": 259,
+  "functionLines": 217,
+  "complexity": 11,
+  "exports": 1
+ },
+ "core/search/index.ts": {
+  "lines": 785,
+  "functionLines": 287,
+  "complexity": 19,
+  "exports": 10
+ },
+ "core/self-extend/runtime.ts": {
+  "lines": 631,
+  "functionLines": 289,
+  "complexity": 26,
+  "exports": 1
+ },
+ "core/skills/router.ts": {
+  "lines": 61,
+  "functionLines": 37,
+  "complexity": 21,
+  "exports": 4
+ },
+ "core/todo/index.ts": {
+  "lines": 406,
+  "functionLines": 354,
+  "complexity": 45,
+  "exports": 4
+ },
+ "core/todo/item-tools.ts": {
+  "lines": 215,
+  "functionLines": 171,
+  "complexity": 15,
+  "exports": 1
+ },
+ "core/todo/items.ts": {
+  "lines": 578,
+  "functionLines": 62,
+  "complexity": 28,
+  "exports": 6
+ },
+ "core/tools-fs/fssearch.ts": {
+  "lines": 413,
+  "functionLines": 46,
+  "complexity": 21,
+  "exports": 21
+ },
+ "core/vision/index.ts": {
+  "lines": 361,
+  "functionLines": 287,
+  "complexity": 28,
+  "exports": 1
+ },
+ "server/automations.ts": {
+  "lines": 1483,
+  "functionLines": 193,
+  "complexity": 34,
+  "exports": 15
+ },
+ "server/db.ts": {
+  "lines": 1046,
+  "functionLines": 69,
+  "complexity": 16,
+  "exports": 3
+ },
+ "server/deploy-mode.ts": {
+  "lines": 103,
+  "functionLines": 39,
+  "complexity": 17,
+  "exports": 6
+ },
+ "server/experience-store.ts": {
+  "lines": 491,
+  "functionLines": 22,
+  "complexity": 3,
+  "exports": 25
+ },
+ "server/experience.ts": {
+  "lines": 1277,
+  "functionLines": 74,
+  "complexity": 32,
+  "exports": 5
+ },
+ "server/framework-changes.ts": {
+  "lines": 311,
+  "functionLines": 52,
+  "complexity": 20,
+  "exports": 2
+ },
+ "server/http/security.ts": {
+  "lines": 187,
+  "functionLines": 72,
+  "complexity": 18,
+  "exports": 8
+ },
+ "server/index.ts": {
+  "lines": 838,
+  "functionLines": 473,
+  "complexity": 51,
+  "exports": 11
+ },
+ "server/migrations/runner.ts": {
+  "lines": 151,
+  "functionLines": 76,
+  "complexity": 14,
+  "exports": 8
+ },
+ "server/routes/approvals.ts": {
+  "lines": 212,
+  "functionLines": 102,
+  "complexity": 12,
+  "exports": 5
+ },
+ "server/routes/automations.ts": {
+  "lines": 131,
+  "functionLines": 103,
+  "complexity": 4,
+  "exports": 1
+ },
+ "server/routes/chat.ts": {
+  "lines": 81,
+  "functionLines": 55,
+  "complexity": 20,
+  "exports": 1
+ },
+ "server/routes/commands.ts": {
+  "lines": 99,
+  "functionLines": 71,
+  "complexity": 24,
+  "exports": 1
+ },
+ "server/routes/config.ts": {
+  "lines": 234,
+  "functionLines": 221,
+  "complexity": 34,
+  "exports": 1
+ },
+ "server/routes/events.ts": {
+  "lines": 176,
+  "functionLines": 118,
+  "complexity": 13,
+  "exports": 2
+ },
+ "server/routes/experience.ts": {
+  "lines": 224,
+  "functionLines": 171,
+  "complexity": 11,
+  "exports": 1
+ },
+ "server/routes/files.ts": {
+  "lines": 172,
+  "functionLines": 159,
+  "complexity": 10,
+  "exports": 1
+ },
+ "server/routes/git.ts": {
+  "lines": 68,
+  "functionLines": 62,
+  "complexity": 17,
+  "exports": 1
+ },
+ "server/routes/index.ts": {
+  "lines": 369,
+  "functionLines": 140,
+  "complexity": 15,
+  "exports": 5
+ },
+ "server/routes/items.ts": {
+  "lines": 183,
+  "functionLines": 166,
+  "complexity": 24,
+  "exports": 1
+ },
+ "server/routes/materials.ts": {
+  "lines": 191,
+  "functionLines": 180,
+  "complexity": 17,
+  "exports": 1
+ },
+ "server/routes/plugins.ts": {
+  "lines": 195,
+  "functionLines": 167,
+  "complexity": 15,
+  "exports": 1
+ },
+ "server/routes/providers.ts": {
+  "lines": 113,
+  "functionLines": 80,
+  "complexity": 7,
+  "exports": 3
+ },
+ "server/routes/rules.ts": {
+  "lines": 211,
+  "functionLines": 139,
+  "complexity": 15,
+  "exports": 3
+ },
+ "server/routes/runs.ts": {
+  "lines": 246,
+  "functionLines": 185,
+  "complexity": 19,
+  "exports": 2
+ },
+ "server/routes/sessions.ts": {
+  "lines": 214,
+  "functionLines": 47,
+  "complexity": 16,
+  "exports": 1
+ },
+ "server/routes/skills.ts": {
+  "lines": 162,
+  "functionLines": 126,
+  "complexity": 14,
+  "exports": 1
+ },
+ "server/routes/stats.ts": {
+  "lines": 156,
+  "functionLines": 147,
+  "complexity": 8,
+  "exports": 1
+ },
+ "server/routes/tenants.ts": {
+  "lines": 90,
+  "functionLines": 84,
+  "complexity": 27,
+  "exports": 1
+ },
+ "server/routes/trace.ts": {
+  "lines": 68,
+  "functionLines": 62,
+  "complexity": 27,
+  "exports": 1
+ },
+ "server/routes/warmup.ts": {
+  "lines": 165,
+  "functionLines": 77,
+  "complexity": 21,
+  "exports": 4
+ },
+ "server/routes/workbench.ts": {
+  "lines": 169,
+  "functionLines": 70,
+  "complexity": 18,
+  "exports": 2
+ },
+ "server/run/recovery.ts": {
+  "lines": 128,
+  "functionLines": 55,
+  "complexity": 16,
+  "exports": 3
+ },
+ "server/run/usage.ts": {
+  "lines": 264,
+  "functionLines": 126,
+  "complexity": 17,
+  "exports": 2
+ },
+ "server/run-service.ts": {
+  "lines": 255,
+  "functionLines": 54,
+  "complexity": 21,
+  "exports": 2
+ },
+ "server/run-store.ts": {
+  "lines": 591,
+  "functionLines": 35,
+  "complexity": 16,
+  "exports": 5
+ },
+ "server/secrets.ts": {
+  "lines": 265,
+  "functionLines": 86,
+  "complexity": 15,
+  "exports": 10
+ },
+ "server/services/experience/facts.ts": {
+  "lines": 591,
+  "functionLines": 211,
+  "complexity": 50,
+  "exports": 18
+ },
+ "server/usecases/provider-models.ts": {
+  "lines": 195,
+  "functionLines": 53,
+  "complexity": 24,
+  "exports": 4
+ },
+ "server/usecases/providers.ts": {
+  "lines": 373,
+  "functionLines": 59,
+  "complexity": 25,
+  "exports": 10
+ },
+ "scripts/agent-eval.ts": {
+  "lines": 641,
+  "functionLines": 395,
+  "complexity": 76,
+  "exports": 0
+ },
+ "scripts/composition-live.ts": {
+  "lines": 455,
+  "functionLines": 213,
+  "complexity": 29,
+  "exports": 0
+ },
+ "scripts/long-content-browser.ts": {
+  "lines": 151,
+  "functionLines": 92,
+  "complexity": 5,
+  "exports": 1
+ },
+ "scripts/regress-reasoning.ts": {
+  "lines": 204,
+  "functionLines": 98,
+  "complexity": 27,
+  "exports": 0
+ },
+ "scripts/release-live.ts": {
+  "lines": 563,
+  "functionLines": 291,
+  "complexity": 22,
+  "exports": 0
+ },
+ "scripts/selftest.ts": {
+  "lines": 1865,
+  "functionLines": 23,
+  "complexity": 4,
+  "exports": 0
+ },
+ "scripts/strengthening-live.ts": {
+  "lines": 763,
+  "functionLines": 383,
+  "complexity": 29,
+  "exports": 0
+ },
+ "scripts/v3-live.ts": {
+  "lines": 727,
+  "functionLines": 381,
+  "complexity": 70,
+  "exports": 0
+ },
+ "scripts/workbench-live.ts": {
+  "lines": 691,
+  "functionLines": 353,
+  "complexity": 42,
+  "exports": 0
+ },
+ "ui/src/api.ts": {
+  "lines": 548,
+  "functionLines": 67,
+  "complexity": 5,
+  "exports": 35
+ },
+ "ui/src/App.tsx": {
+  "lines": 411,
+  "functionLines": 371,
+  "complexity": 10,
+  "exports": 2
+ },
+ "ui/src/chat/model.ts": {
+  "lines": 217,
+  "functionLines": 68,
+  "complexity": 18,
+  "exports": 8
+ },
+ "ui/src/components/AppView.tsx": {
+  "lines": 418,
+  "functionLines": 374,
+  "complexity": 38,
+  "exports": 1
+ },
+ "ui/src/components/AutomationsView.tsx": {
+  "lines": 170,
+  "functionLines": 156,
+  "complexity": 7,
+  "exports": 1
+ },
+ "ui/src/components/chat/AttachmentControls.tsx": {
+  "lines": 202,
+  "functionLines": 88,
+  "complexity": 7,
+  "exports": 1
+ },
+ "ui/src/components/chat/ChatComposer.tsx": {
+  "lines": 282,
+  "functionLines": 218,
+  "complexity": 15,
+  "exports": 1
+ },
+ "ui/src/components/chat/ChatThread.tsx": {
+  "lines": 278,
+  "functionLines": 90,
+  "complexity": 11,
+  "exports": 1
+ },
+ "ui/src/components/chat/message.tsx": {
+  "lines": 360,
+  "functionLines": 93,
+  "complexity": 13,
+  "exports": 3
+ },
+ "ui/src/components/ChatView.tsx": {
+  "lines": 319,
+  "functionLines": 254,
+  "complexity": 21,
+  "exports": 1
+ },
+ "ui/src/components/ExperienceReviewPanel.tsx": {
+  "lines": 226,
+  "functionLines": 207,
+  "complexity": 9,
+  "exports": 1
+ },
+ "ui/src/components/FilesView.tsx": {
+  "lines": 342,
+  "functionLines": 318,
+  "complexity": 12,
+  "exports": 1
+ },
+ "ui/src/components/FrameworkChangesPanel.tsx": {
+  "lines": 162,
+  "functionLines": 134,
+  "complexity": 7,
+  "exports": 1
+ },
+ "ui/src/components/GettingStarted.tsx": {
+  "lines": 170,
+  "functionLines": 135,
+  "complexity": 23,
+  "exports": 1
+ },
+ "ui/src/components/HeroSticker.tsx": {
+  "lines": 129,
+  "functionLines": 64,
+  "complexity": 5,
+  "exports": 1
+ },
+ "ui/src/components/LegacyCheckpoint.tsx": {
+  "lines": 101,
+  "functionLines": 74,
+  "complexity": 5,
+  "exports": 1
+ },
+ "ui/src/components/PdfPreview.tsx": {
+  "lines": 77,
+  "functionLines": 66,
+  "complexity": 8,
+  "exports": 1
+ },
+ "ui/src/components/PersonaPanel.tsx": {
+  "lines": 222,
+  "functionLines": 199,
+  "complexity": 8,
+  "exports": 1
+ },
+ "ui/src/components/PluginsView.tsx": {
+  "lines": 93,
+  "functionLines": 69,
+  "complexity": 7,
+  "exports": 1
+ },
+ "ui/src/components/RunControls.tsx": {
+  "lines": 191,
+  "functionLines": 86,
+  "complexity": 15,
+  "exports": 2
+ },
+ "ui/src/components/RunDiagnostics.tsx": {
+  "lines": 457,
+  "functionLines": 408,
+  "complexity": 25,
+  "exports": 1
+ },
+ "ui/src/components/SettingsProviders.tsx": {
+  "lines": 120,
+  "functionLines": 68,
+  "complexity": 6,
+  "exports": 1
+ },
+ "ui/src/components/SettingsView.tsx": {
+  "lines": 102,
+  "functionLines": 66,
+  "complexity": 2,
+  "exports": 1
+ },
+ "ui/src/components/ui/calendar.tsx": {
+  "lines": 160,
+  "functionLines": 116,
+  "complexity": 4,
+  "exports": 1
+ },
+ "ui/src/components/ui/chart.tsx": {
+  "lines": 290,
+  "functionLines": 119,
+  "complexity": 21,
+  "exports": 2
+ },
+ "ui/src/components/ui/sidebar.tsx": {
+  "lines": 601,
+  "functionLines": 98,
+  "complexity": 8,
+  "exports": 1
+ },
+ "ui/src/components/WorkbenchView.tsx": {
+  "lines": 213,
+  "functionLines": 159,
+  "complexity": 5,
+  "exports": 1
+ },
+ "ui/src/components/WorkspacePermissions.tsx": {
+  "lines": 136,
+  "functionLines": 118,
+  "complexity": 7,
+  "exports": 1
+ },
+ "ui/src/experience-api.ts": {
+  "lines": 280,
+  "functionLines": 8,
+  "complexity": 1,
+  "exports": 17
+ },
+ "ui/src/hooks/useApprovals.ts": {
+  "lines": 179,
+  "functionLines": 151,
+  "complexity": 12,
+  "exports": 1
+ },
+ "ui/src/hooks/useChatComposer.ts": {
+  "lines": 225,
+  "functionLines": 204,
+  "complexity": 22,
+  "exports": 2
+ },
+ "ui/src/plugins/todo/TodoBoard.tsx": {
+  "lines": 510,
+  "functionLines": 310,
+  "complexity": 9,
+  "exports": 1
+ },
+ "ui/src/plugins/workbench/RecordEditor.tsx": {
+  "lines": 133,
+  "functionLines": 119,
+  "complexity": 15,
+  "exports": 1
+ },
+ "ui/src/plugins/workbench/Tasks.tsx": {
+  "lines": 216,
+  "functionLines": 190,
+  "complexity": 23,
+  "exports": 2
+ },
+ "ui/src/replay.ts": {
+  "lines": 199,
+  "functionLines": 74,
+  "complexity": 22,
+  "exports": 5
+ },
+ "ui/src/run-api.ts": {
+  "lines": 379,
+  "functionLines": 85,
+  "complexity": 27,
+  "exports": 17
+ },
+ "ui/src/types.ts": {
+  "lines": 470,
+  "functionLines": 50,
+  "complexity": 27,
+  "exports": 31
+ },
+ "ui/src/voice.ts": {
+  "lines": 280,
+  "functionLines": 38,
+  "complexity": 20,
+  "exports": 16
+ },
+ "ui/e2e/run-fixture.ts": {
+  "lines": 190,
+  "functionLines": 109,
+  "complexity": 25,
+  "exports": 7
+ },
+ "plugins/workbench/index.ts": {
+  "lines": 293,
+  "functionLines": 248,
+  "complexity": 21,
+  "exports": 1
+ },
+ "plugins/workbench/model.ts": {
+  "lines": 591,
+  "functionLines": 98,
+  "complexity": 15,
+  "exports": 28
+ }
 }

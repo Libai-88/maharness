@@ -282,12 +282,12 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 
 | 指标 | 当前基线 | 收口方向 |
 | --- | --- | --- |
-| kernel 文件数 | 66 | 只登记三类身份；不属于三类的迁出 |
-| kernel 行数 | 13,337 | 先停止增长，再按模块拆分/迁出 |
+| kernel 文件数 | 73 | 只登记三类身份；不属于三类的迁出（2026-12-20：工具目录管理器拆出 1 个文件，见 ADR 0014） |
+| kernel 行数 | 14,340 | 先停止增长，再按模块拆分/迁出（2026-12-20 显式登记，见 ADR 0014） |
 | plugin-api 公共模块 | 6 | 只保留契约 + 注册面；新增必须改 ADR |
 | core-sdk 机制域入口 | 6 | 保持 6 个域入口；不得重新摊成平铺导出 |
 | core-sdk 域内模块 | 39 | 只减不增；不得重新变成公共 API |
-| core 中依赖 core-sdk（含域入口） | 34 文件 | 按域迁移导入以提升精度；该指标衡量依赖面，不设下降目标 |
+| core 中依赖 core-sdk（含域入口） | 37 文件 | 按域迁移导入以提升精度；该指标衡量依赖面，不设下降目标 |
 | core 中 import 扁平 core-sdk | 0 文件 | `dependency-boundary.spec.ts` 直接禁止 |
 | legacy plugin-sdk importer | 0 | 保持 0；旧入口只做兼容别名 |
 | ChatRuntimePort 成员 | 6 | 只保留运行时读取/执行面；策略与校验留在对话插件内部 |
@@ -302,7 +302,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 | 单个 host 端口最大方法 | 7 | 只降不升 |
 | 已下线领域引用 | 0（修正前 60） | 保持 0；代码里不得再出现死字段 |
 | organization_* 表 | 17 | 保留为惰性遗留，不 drop；审计单独计 schema 债务 |
-| 复杂度基线超标文件 | 166 | 只降不升；新增超标直接失败 |
+| 复杂度基线超标文件 | 139 | 只降不升；新增超标直接失败 |
 | 路由层意图正则 | 0 | 保持 0；路径/材料作为运行事实，不替模型选工具 |
 | 文档过时口径 | 0 | 保持 0；文档只描述当前代码 |
 
@@ -338,7 +338,7 @@ AI 原生脚手架不是「让模型自由发挥」，也不是「把工作流�
 ### P2：把 host 端口收窄（已落地）
 
 - 已把 `ChatService` 拆成：
-  - `ChatRuntimePort`：providers、getPrompt、getUserContext、approvals、compactHistory、annotateToolDef（6 个）；
+  - `ChatRuntimePort`：providers、getPrompt、getUserContext、approvals、compactHistory、annotateToolDef（6 个）；其中 `getUserContext(activation?, partition: 'all'|'stable'|'activated' = 'all')` 第二参数可选，稳定头/尾部激活人设共用同一来源，`compactHistory` 新增可选 `reusePrefix`/`kernel` 供压缩前缀复用，不增加端口成员数；
   - `ChatAdminPort`：setProviders、setPersonas（2 个）。
 - 已删除 `MODE_PROMPTS`、`ROLE_READONLY_TOOLS`、`validateCheckpointHistory` 等无消费者策略/校验面；`routeForTask` 仍留在对话插件内部，不经宿主端口暴露。
 - 已把 `ExperiencePort` 拆成 review-read 3 / review-write 7 / findings 5；`AutomationPort` 拆成 read 3 / write 6 / run 2；路由按用例使用窄端口。

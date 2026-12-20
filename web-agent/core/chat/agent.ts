@@ -6,20 +6,16 @@
 import {
   capabilityConflicts,
   classifyTask,
-  createToolCatalog,
   DEFAULT_CONTEXT_TOKENS,
+  enabledToolNames,
   redactTraceValue,
-  refreshToolCatalog,
   releasedToolNames,
   selectedCapabilityNames,
   setModelCallTurn,
-  toolCatalogBudget,
-  toolSideEffectLabel,
 } from './agent-runtime';
 import { finishWithoutTools } from './agent-no-tool';
 import { stripToolRuntime } from './agent-tool-args';
 import { prepareTurnContext } from './agent-context';
-import { resolveHarnessProfile } from './profile';
 import { runToolTurn } from './agent-tool-turn';
 import { guardTurn } from './agent-turn-guard';
 import { ModelStream } from './agent-model-stream';
@@ -46,14 +42,12 @@ import type {
   TraceStepInit,
 } from '../../kernel/plugin-api';
 import { resolveFallbackModel, stripThinking, buildInitialHistory, type RunMeter, type RunStats } from './agent-support';
-import { withHistoryEdit } from './history-edit';
 import { profileSettings } from './profile';
 import { ToolLoopBreaker } from './repeat-breaker';
 import { isProviderCircuitOpen } from './provider-health';
 import { type ApprovalBoard, globalApprovalBoard } from './approvals';
-import { historyTools } from './history-tools';
-import { createResultTool, isResultTool } from './result-tool';
 import { makeBasePrompt } from './prompt';
+import { annotateToolDef, assembleRunTools, createCatalogSync, createEphemeralMemo, createRunAccounting } from './agent-run-helpers';
 
 // 契约类型对外再导出：既有 `from './agent'` 的引用保持可用（本轮不制造破坏性改动）
 export type { AgentEvent, AgentHookCtx, RunOptions } from '../../kernel/plugin-api';
@@ -62,27 +56,7 @@ export { redactTraceValue };
 /** 工具执行默认超时（毫秒；config agent.toolTimeoutMs 可调） */
 const TOOL_TIMEOUT_DEFAULT = 30_000;
 
-/** 工具标签只描述安全边界与输出格式，避免把插件内部实现塞进模型上下文。 */
-function toolTags(t: ToolDef): string[] {
-  const tags: string[] = [];
-  if (t.risk) tags.push(`风险:${t.risk}`);
-  if (t.sideEffect) tags.push(`副作用:${toolSideEffectLabel(t)}`);
-  if (t.approval) tags.push(t.assessApproval ? '按参数判定是否审批' : '需审批');
-  if (t.limits) tags.push(t.limits);
-  return tags;
-}
-
-/** 能力发现：给 LLM 看的工具描述只附加安全边界与输出格式，保留原生描述的信噪比。 */
-export function annotateToolDef(t: ToolDef): ToolDef {
-  const readOnly = t.sideEffect === 'read' || t.sideEffect === 'none';
-  const inferred = readOnly && t.idempotent === undefined ? { idempotent: true, retry: t.retry ?? { maxAttempts: 2, backoffMs: 300 } } : {};
-  const base = { ...t, ...inferred };
-  if (!t.risk && !t.costHint && !t.approval && !t.limits && !t.output && !t.sideEffect) return base;
-  const tags = toolTags(t);
-  const head = tags.length ? `【${tags.join('|')}】` : '';
-  const tail = t.output ? `\n输出格式: ${t.output}` : '';
-  return { ...base, description: `${head}${t.description}${tail}` };
-}
+export { annotateToolDef } from './agent-run-helpers';
 /** 能力发现与历史净化由 agent-support 提供；这里 re-export 保持既有导入路径可用。 */
 export {
   detectNarratedToolCall,
@@ -129,6 +103,7 @@ interface ModelTurnInput {
   restoredCost: number;
   maxTurns: number;
   turn: number;
+  compactedBefore?: boolean;
 }
 
 /** 模型阶段出口：assistant 结果、截断续跑、或已发终止事件。 */
@@ -222,41 +197,6 @@ export class AgentRunner {
     };
   }
 
-  /** 组装本轮工具面：授权工具 + history_edit + recall + 历史归档，再按目录预算收口。 */
-  private assembleTools(
-    opts: RunOptions,
-    history: LLMMessage[],
-    historyEdit: boolean,
-    useCatalog: boolean,
-  ): { availableTools: ToolDef[]; toolDefs: ToolDef[]; pendingResultTool?: ToolDef } {
-    const tools =
-      typeof this.kernel.plugins.tools === 'function'
-        ? this.kernel.plugins.tools()
-        : this.kernel.plugins.capabilities('tool').map((c) => c.tool);
-    const availableTools = withHistoryEdit([...(opts.tools ?? tools)], history, historyEdit);
-    const existingReader = availableTools.find((tool) => tool.name === 'recall_tool_result');
-    if (existingReader && !isResultTool(existingReader)) throw new Error('TOOL_DEFINITION_CONFLICT: recall_tool_result');
-    let pendingResultTool: ToolDef | undefined;
-    if (!existingReader) {
-      // freehand 首轮只给 shell；长结果被截断后才挂 recall，避免首轮多一份 schema。
-      if (resolveHarnessProfile(opts.harnessProfile).resultTool === 'lazy') pendingResultTool = createResultTool();
-      else availableTools.push(createResultTool());
-    }
-    for (const tool of opts.historyArchive ? historyTools(opts.historyArchive) : []) {
-      if (availableTools.some((existing) => existing.name === tool.name)) throw new Error(`TOOL_DEFINITION_CONFLICT: ${tool.name}`);
-      availableTools.push(tool);
-    }
-    const toolDefs = useCatalog
-      ? createToolCatalog(
-          availableTools.map(annotateToolDef),
-          opts.restoredEnabledTools ?? [],
-          toolCatalogBudget(this.contextWindow(opts)),
-          opts.restoredReleasedTools,
-        )
-      : availableTools.map(annotateToolDef);
-    return { availableTools, toolDefs, ...(pendingResultTool ? { pendingResultTool } : {}) };
-  }
-
   /** 发送序列快照同步：DB 只追加本 run 新增的 user/assistant/tool 消息，保持前缀可复用。 */
   private syncHistory(history: LLMMessage[], cursor: { count: number }, onSync: RunOptions['onHistorySync']): void {
     // history_edit.drop 会让数组变短；游标不能停在旧长度，否则后续新增消息永远同步不出去。
@@ -317,7 +257,20 @@ export class AgentRunner {
       turn,
       maxTurns,
     );
-    await compactBeforeCall({ opts, provider, model, history: llmCtx.history, schemas, meter, contextWindow: this.contextWindow(opts) });
+    const compactedInBudget = await compactBeforeCall({
+      opts,
+      provider,
+      model,
+      history: llmCtx.history,
+      systemPrompt,
+      toolDefs,
+      schemas,
+      meter,
+      contextWindow: this.contextWindow(opts),
+      turn,
+      callableTools: enabledToolNames(toolDefs),
+    });
+    const compactedBefore = compactedInBudget || (input.compactedBefore ?? false);
 
     if (yield* modelBudgetHit(opts, costBudget, meter)) return { kind: 'terminated' };
 
@@ -345,6 +298,7 @@ export class AgentRunner {
         turn,
         maxTurns,
         schemasForCall,
+        callableTools: enabledToolNames(toolDefs),
         meter,
         meterForce,
         restoredCost,
@@ -364,7 +318,14 @@ export class AgentRunner {
         if (isProviderCircuitOpen(activeProvider.id)) {
           if (yield* circuitOpen({ opts, traceId, turn, providerChain, pi, activeProvider, trace })) continue;
         }
-        const state: ModelChainState = { sendHistory, activeProvider, activeModel, lastErr: undefined, overflowCompacted };
+        const state: ModelChainState = {
+          sendHistory,
+          activeProvider,
+          activeModel,
+          lastErr: undefined,
+          overflowCompacted,
+          ...(compactedBefore ? { cacheChangeHint: 'compaction' } : {}),
+        };
         let ok = false;
         for (let attempts = 0; attempts < 2 && !ok; attempts++) {
           if ((costBudget !== undefined && meter.cost >= costBudget) || opts.availableBudget?.() === 0) throw new Error('成本预算已耗尽');
@@ -380,6 +341,7 @@ export class AgentRunner {
               traceId,
               turn,
               llmCtx,
+              systemPrompt,
               runStats,
               meter,
               progress,
@@ -503,7 +465,14 @@ export class AgentRunner {
     const systemPrompt = opts.systemPrompt ?? makeBasePrompt();
     const emitHook = this.createEmitHook(opts);
     const history: LLMMessage[] = buildInitialHistory(systemPrompt, messages, opts.contextMessages);
-    const { availableTools, toolDefs, pendingResultTool } = this.assembleTools(opts, history, historyEdit, useCatalog);
+    const { availableTools, toolDefs, pendingResultTool } = assembleRunTools(
+      this.kernel,
+      opts,
+      history,
+      historyEdit,
+      useCatalog,
+      this.contextWindow(opts),
+    );
     let lazyResultTool = pendingResultTool;
     const sandboxRoot = opts.sandboxRoot ?? this.kernel.config.get<string>('sandboxRoot', this.kernel.rootDir);
     const hookMeta = {
@@ -515,24 +484,7 @@ export class AgentRunner {
     const toolTimeout = this.kernel.config.get<number>('agent.toolTimeoutMs', TOOL_TIMEOUT_DEFAULT);
     const scratchpad: Record<string, unknown> = {};
     // run 收尾摘要累加器（自进化的事实源：哪个工具反复失败、用户强调过什么）
-    const runStats = {
-      toolCalls: 0,
-      toolFailures: 0,
-      denied: 0,
-      failedTools: {} as Record<string, number>,
-      toolResults: (opts.restoredToolResults ?? []).map((result) => ({ ...result })),
-    };
-    const noteToolCall = (name: string, ok: boolean, governed = false) => {
-      runStats.toolCalls++;
-      if (governed) {
-        runStats.denied++;
-        return;
-      }
-      if (!ok) {
-        runStats.toolFailures++;
-        runStats.failedTools[name] = (runStats.failedTools[name] ?? 0) + 1;
-      }
-    };
+    const { runStats, noteToolCall } = createRunAccounting(opts);
     const emitFinish = (outcome: AgentRunSummary['outcome'], question: string, answer: string, turns: number) =>
       this.emitRunEnd({
         traceId,
@@ -588,6 +540,9 @@ export class AgentRunner {
     const deadlineExpired = () => deadlineAt !== undefined && Date.now() >= deadlineAt;
     const emptyResponses = { count: 0 };
     const toolLoopBreaker = new ToolLoopBreaker(this.kernel.config.get<number>('agent.maxRepeatedToolCalls', 3));
+    // 工具面冻结：只在能力 revision 或授权集合签名变化时刷新目录状态；payload（toolDefs）永不改写。
+    const catalogSync = createCatalogSync(opts, availableTools, useCatalog, this.contextWindow(opts));
+    const turnOpts = createEphemeralMemo(opts);
     for (let i = history.length - 1; i >= 0; i--) {
       const entry = history[i];
       if (!entry || entry.role === 'tool') break;
@@ -595,15 +550,7 @@ export class AgentRunner {
     }
     for (let turn = 0; turn < maxTurns; turn++) {
       await opts.capabilityBoundary?.();
-      if (useCatalog && opts.resolveTools && turn > 0) {
-        const fresh = opts.resolveTools();
-        const staticTools = availableTools.filter((tool) => ['recall_tool_result', 'search_history', 'read_history'].includes(tool.name));
-        refreshToolCatalog(
-          toolDefs,
-          [...fresh, ...staticTools.filter((tool) => !fresh.some((item) => item.name === tool.name))].map(annotateToolDef),
-          toolCatalogBudget(this.contextWindow(opts)),
-        );
-      }
+      catalogSync.refresh(toolDefs, turn);
       setModelCallTurn((opts.turnOffset ?? 0) + turn);
       // ---- 三道硬边界：截止时间、用户中止、成本熔断（见 agent-turn-guard.ts） ----
       if (yield* guardTurn({ kernel: this.kernel, opts, traceId, turn, q, meter, costBudget, deadlineAt, trace: scopedTrace, emitFinish }))
@@ -611,7 +558,7 @@ export class AgentRunner {
 
       history.push(...(opts.takeMessages?.(history, turn) ?? []));
       const contextTurn = yield* prepareTurnContext(this.kernel, {
-        opts,
+        opts: turnOpts,
         provider,
         model,
         traceId,
@@ -633,9 +580,10 @@ export class AgentRunner {
       if (contextTurn.kind === 'cached') return;
       const { llmCtx } = contextTurn;
       q = contextTurn.q;
+      const compactedBefore = contextTurn.compacted;
 
       const modelTurn = yield* this.callModelTurn({
-        opts,
+        opts: turnOpts,
         provider,
         model,
         traceId,
@@ -659,6 +607,7 @@ export class AgentRunner {
         restoredCost,
         maxTurns,
         turn,
+        compactedBefore,
       });
       if (modelTurn.kind === 'terminated') return;
       if (modelTurn.kind === 'continue') continue;
@@ -806,7 +755,7 @@ export class AgentRunner {
         {
           toolResults: runStats.toolResults.map((result) => ({ ...result })),
           costUsd: restoredCost + meter.cost,
-          enabledTools: toolDefs.map((tool) => tool.name),
+          enabledTools: enabledToolNames(toolDefs),
           releasedTools: releasedToolNames(toolDefs),
           selectedCapabilities: selectedCapabilityNames(toolDefs),
           capabilityConflicts: capabilityConflicts(toolDefs),

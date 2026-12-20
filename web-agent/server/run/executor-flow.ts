@@ -72,6 +72,8 @@ export function buildRunnerInput(
     runId: record.id,
     executionId: record.id,
     sessionId: record.sessionId,
+    // 顶层 run 按会话共享谱系（跨轮 routing key 稳定）；子代理独立谱系，避免污染/覆盖父会话缓存观测。
+    promptCacheLineage: record.parentId ? `sub:${record.id}` : record.sessionId,
     scope: record.sessionId,
     tenantId: record.tenantId,
     principalRole: record.principalRole,

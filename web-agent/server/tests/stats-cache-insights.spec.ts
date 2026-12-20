@@ -102,4 +102,36 @@ test('按运行下钻仅保留有缓存字段的运行并按净节省降序', ()
   assert.equal(view.byRun[0]?.cacheFeedback.reported, 0);
   assert.equal(view.insights.feedback.status, 'ok');
   assert.equal(view.insights.rateDrop.causeLabel, '样本不足');
+  assert.equal(view.insights.firstRequest.runs, 0);
+});
+
+test('按运行下钻补首请求缓存读/输入，洞察统计跨 Run 首请求命中率', () => {
+  const runs = [
+    run({ id: 'run-1', sessionId: 'session-a', createdAt: 1 }),
+    run({ id: 'run-2', sessionId: 'session-a', createdAt: 2 }),
+    run({ id: 'run-3', sessionId: 'session-b', createdAt: 3 }),
+  ];
+  const llmSteps: CacheInsightStep[] = [
+    { traceId: 'run-1', sessionId: 'session-a', ts: 10, cacheFeedback: 'reported', tokensIn: 1000, tokensCached: 100 },
+    { traceId: 'run-1', sessionId: 'session-a', ts: 20, cacheFeedback: 'reported', tokensIn: 2000, tokensCached: 1800 },
+    { traceId: 'run-2', sessionId: 'session-a', ts: 30, cacheFeedback: 'reported', tokensIn: 1000, tokensCached: 800 },
+    { traceId: 'run-3', sessionId: 'session-b', ts: 40, cacheFeedback: 'reported', tokensIn: 1000, tokensCached: 50 },
+  ];
+  const view = cacheL3View(
+    cache(),
+    runs.map((item, index) => run({ ...item, cacheNetSaved: 0.01 - index * 0.001, cacheGrossSaved: 0.02 })),
+    llmSteps,
+  );
+  const row1 = view.byRun.find((row) => row.runId === 'run-1')!;
+  const row2 = view.byRun.find((row) => row.runId === 'run-2')!;
+  assert.equal(row1.firstCacheRead, 100);
+  assert.equal(row1.firstInputTokens, 1000);
+  assert.equal(row2.firstCacheRead, 800);
+  assert.equal(row2.firstInputTokens, 1000);
+  // session-a 第二次 Run 首请求命中 800/1000；session-b 是首次 Run 不计入续跑
+  assert.equal(view.insights.firstRequest.runs, 1);
+  assert.equal(view.insights.firstRequest.cacheRead, 800);
+  assert.equal(view.insights.firstRequest.inputTokens, 1000);
+  assert.equal(view.insights.firstRequest.rate, 80);
+  assert.match(view.insights.firstRequest.summary, /跨 Run 首请求命中率 80%/);
 });

@@ -115,6 +115,20 @@ export type AgentEvent =
         | 'business'
         | 'transient';
     };
+/** 每次模型请求前生成的尾部临时上下文入参（不写历史/不写 checkpoint/不参与 L1 key）。 */
+export interface EphemeralContextInput {
+  turn: number;
+  history: LLMMessage[];
+  activeTools: readonly string[];
+}
+/** 压缩调用复用主请求前缀所需的上下文；缺省时压缩走 detached 摘要。 */
+interface CompactRequestContext {
+  systemPrompt: string;
+  tools: ToolDef[];
+  reasoningEffort?: RunOptions['reasoningEffort'];
+  sessionId?: string;
+  promptCacheLineage?: string;
+}
 /** 一次 run 的全部输入（循环实现的入参契约） */
 export interface RunOptions {
   /** Runtime capabilities are refreshed only before the next model request. */
@@ -162,8 +176,13 @@ export interface RunOptions {
   provider: ProviderDef;
   model: string;
   messages: LLMMessage[]; // 会话历史（含最新用户消息）
-  /** 本轮临时上下文：发送给模型但不写回会话历史（如世界状态）。 */
+  /** 稳定上下文：进入请求头部（system prompt 之后、历史之前）——必须同会话字节稳定。
+   *  运行时时钟、按任务激活的 persona 等易变内容不得放这里，请用 ephemeralContext。 */
   contextMessages?: LLMMessage[];
+  /** 每次模型请求时追加到发送序列尾部的临时上下文（如时钟、激活 persona、meter）。
+   *  只进本次请求副本：不写回 history、不进 checkpoint、不进 onHistorySync。 */
+  ephemeralContext?: (ctx: EphemeralContextInput) => LLMMessage[];
+  /** @deprecated 会改写历史前部前缀；内置路由已改用 ephemeralContext，仅保留给旧插件兼容。 */
   toolContext?: (activeTools: readonly string[]) => LLMMessage[];
   /** 请求模型返回结构化 JSON；由支持该能力的 Provider 适配器落地。 */
   responseFormat?: ResponseFormat;
@@ -177,6 +196,9 @@ export interface RunOptions {
   scope?: string;
   /** 当前会话 ID：透传给工具（ToolContext.sessionId），工具可把状态挂到具体会话 */
   sessionId?: string;
+  /** Prompt 缓存谱系 ID：routing key / epoch 只跟谱系走，不跟前缀指纹走。
+   *  缺省取 sessionId（再缺省 traceId）；子代理/分支应显式传入自己的谱系。 */
+  promptCacheLineage?: string;
   /** 当前租户：透传给工具，用于缓存与数据作用域。缺省按 default 处理。 */
   tenantId?: string;
   /** 当前 principal 角色：DB token 的 admin/member/readonly；缺省视为本机管理员。 */
@@ -220,6 +242,7 @@ export interface RunOptions {
     maxTokens?: number,
     signal?: AbortSignal,
     onUsage?: (usage: { input: number; output: number; cost: number }) => void,
+    request?: CompactRequestContext,
   ) => Promise<LLMMessage[]>;
   /** 写类工具首次执行前调用（工作区快照等旁路能力）；失败由调用方吞掉，不阻断工具。 */
   onBeforeMutation?: (turn: number) => void | Promise<void>;

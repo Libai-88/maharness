@@ -58,7 +58,7 @@ function tool(name: string): ToolDef {
     sideEffect: 'read',
     outputSchema: {},
     name,
-    description: `${name} ${'工具描述'.repeat(40)}`,
+    description: `${name} ${'工具描述'.repeat(200)}`,
     parameters: { type: 'object', properties: {} },
     async handler() {
       return { ok: true, data: name };
@@ -66,7 +66,7 @@ function tool(name: string): ToolDef {
   };
 }
 
-test('toolContext 在 manage_tools enable 改变工具面后补注入，并只注入一次', async () => {
+test('manage_tools enable 后，ephemeralContext 立即收到新启用工具名并按尾部临时上下文注入', async () => {
   let calls = 0;
   const sent: LLMMessage[][] = [];
   const provider: ProviderDef = {
@@ -76,7 +76,7 @@ test('toolContext 在 manage_tools enable 改变工具面后补注入，并只�
     async *chat(messages): AsyncIterable<LLMChunk> {
       sent.push([...messages]);
       calls += 1;
-      if (calls < 3) {
+      if (calls < 2) {
         yield {
           type: 'tool_call',
           toolCall: {
@@ -101,9 +101,9 @@ test('toolContext 在 manage_tools enable 改变工具面后补注入，并只�
     runId: 'persona-runtime',
     harnessProfile: 'guided',
     maxTurns: 3,
-    contextWindow: 6000,
+    contextWindow: 8000,
     tools: [tool('read_document_content'), tool('dummy_a'), tool('dummy_b'), tool('dummy_c')],
-    toolContext: (activeTools) => {
+    ephemeralContext: ({ activeTools }) => {
       seen.push([...activeTools]);
       return activeTools.includes('read_document_content')
         ? [
@@ -113,9 +113,9 @@ test('toolContext 在 manage_tools enable 改变工具面后补注入，并只�
               context: {
                 id: 'document-rules',
                 source: 'plugin-persona:document-rules',
-                scope: 'run',
+                scope: 'runtime',
                 trust: 'reference',
-                retention: 'required',
+                retention: 'ephemeral',
               },
             },
           ]
@@ -124,17 +124,19 @@ test('toolContext 在 manage_tools enable 改变工具面后补注入，并只�
   }))
     events.push(event as { type: string });
 
-  assert.equal(calls, 3);
-  assert.equal(seen.length, 3);
-  assert.ok(seen.some((tools) => tools.includes('read_document_content')));
+  assert.equal(calls, 2);
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0].includes('read_document_content'), false);
+  assert.equal(seen[1].includes('read_document_content'), true);
   assert.doesNotMatch(sent[0].map((message) => message.content ?? '').join('\n'), /文档规则/);
-  assert.match(sent[1].map((message) => message.content ?? '').join('\n'), /文档规则/);
   assert.equal(
-    sent[2]
+    sent[1]
       .map((message) => message.content ?? '')
       .join('\n')
       .match(/文档规则/g)?.length,
     1,
   );
+  // 尾部临时上下文位于发送序列末尾，不写回后续轮次历史
+  assert.equal(sent[1].at(-1)?.content, '【文档规则】只在文档工具加载后注入。');
   assert.equal(events.filter((event) => event.type === 'error').length, 0);
 });

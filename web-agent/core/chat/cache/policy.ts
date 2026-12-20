@@ -65,6 +65,8 @@ export interface BuildCachePlanInput {
   model: string;
   cap?: ModelCapability;
   sessionKey: string;
+  /** Prompt 缓存谱系（默认 sessionKey）：路由亲和 key 只随谱系/模型/厂商变化，不随前缀指纹抖动。 */
+  lineage?: string;
   fingerprint: string;
   estimatedRequestTokens: number;
   /** 预计未来 TTL 窗口内还会复用该前缀的次数（缺省按 1 次处理，仅用于长 TTL 门控） */
@@ -81,8 +83,13 @@ function shortHash(value: string, len = 32): string {
   return createHash('sha256').update(value).digest('hex').slice(0, len);
 }
 
-export function routingKeyFor(input: { providerId: string; model: string; sessionKey: string; fingerprint: string }): string {
-  return `mh_${shortHash(`${input.providerId}|${input.model}|${input.sessionKey}|${input.fingerprint}`, 32)}`;
+function lineageFor(input: { sessionKey?: string; lineage?: string }): string {
+  return input.lineage ?? input.sessionKey ?? '';
+}
+
+/** 稳定路由亲和 key：只依赖 provider/model/lineage，前缀变化（压缩、工具面刷新）不能让会话换桶。 */
+export function routingKeyFor(input: { providerId: string; model: string; lineage: string }): string {
+  return `mh_${shortHash(`${input.providerId}|${input.model}|${input.lineage}`, 32)}`;
 }
 
 function longTtlWorthIt(profile: CacheProfile, input: BuildCachePlanInput, shortTtl: CacheTtl, longCandidate: CacheTtl): boolean {
@@ -191,7 +198,7 @@ function applyExplicitResource(
   plan.explicitResource = Boolean(family);
   if (!family) return;
   plan.explicitFamily = family;
-  plan.explicitScopeKey = routingKeyFor(input);
+  plan.explicitScopeKey = routingKeyFor({ providerId: input.providerId, model: input.model, lineage: lineageFor(input) });
 }
 
 /**
@@ -214,6 +221,7 @@ export function buildCachePlan(input: BuildCachePlanInput): { profile: CacheProf
   const plan: CacheRequestPlan = {
     prefixFingerprint: input.fingerprint,
     estimatedPrefixTokens: input.estimatedRequestTokens,
+    lineage: lineageFor(input),
   };
   const disabledHints = [...(input.disabledHints ?? [])];
   if (!enabled) {
@@ -229,7 +237,8 @@ export function buildCachePlan(input: BuildCachePlanInput): { profile: CacheProf
   const budget = resolveWriteBudget(profile, config, input, pickTtl(profile, config, input));
   plan.ttl = budget.ttl;
   plan.promptCacheKey = Boolean(profile.hints.promptCacheKey && !disabledHints.includes('promptCacheKey'));
-  if (plan.promptCacheKey) plan.routingKey = routingKeyFor(input);
+  if (plan.promptCacheKey)
+    plan.routingKey = routingKeyFor({ providerId: input.providerId, model: input.model, lineage: lineageFor(input) });
   plan.anthropicMode = anthropicModeFor(profile, disabledHints, belowMin, budget.allowed);
   if (plan.anthropicMode !== 'none') plan.breakpoints = profile.maxBreakpoints ?? 4;
   plan.gpt56Options = gpt56Allowed(profile, config, belowMin, budget.allowed);

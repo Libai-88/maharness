@@ -213,6 +213,7 @@ test('enabled tool schemas survive database reopen and a queued supplement at re
       return { ok: true, data: {} };
     },
   };
+  const largeSchema: ToolDef = { ...custom, name: 'large_schema', description: 'x'.repeat(22000) };
   const source: ProviderDef = {
     id: 'mock',
     label: 'mock',
@@ -231,11 +232,23 @@ test('enabled tool schemas survive database reopen and a queued supplement at re
         };
       else if (calls === 2) throw new Error('fixture connection interruption');
       else if (calls === 3) {
+        // 大目录工具面冻结：已启用工具不回 payload，通过 manage_tools.call 网关调用。
         assert.equal(
           options.tools?.some((tool) => tool.name === 'custom_export'),
-          true,
+          false,
         );
-        yield { type: 'tool_call', toolCall: { id: 'export-1', type: 'function', function: { name: 'custom_export', arguments: '{}' } } };
+        assert.ok(options.tools?.some((tool) => tool.name === 'manage_tools'));
+        yield {
+          type: 'tool_call',
+          toolCall: {
+            id: 'export-1',
+            type: 'function',
+            function: {
+              name: 'manage_tools',
+              arguments: JSON.stringify({ action: 'call', name: 'custom_export', arguments: {} }),
+            },
+          },
+        };
       } else yield { type: 'delta', text: 'exported' };
       yield { type: 'usage', input: 10, output: 5 };
       yield { type: 'done' };
@@ -243,7 +256,7 @@ test('enabled tool schemas survive database reopen and a queued supplement at re
   };
   const environment = () => ({
     store,
-    tools: () => [custom],
+    tools: () => [custom, largeSchema],
     runner: () => new AgentRunner(kernel as unknown as KernelLike, kernel.bus),
     workspace: () => workspace,
     provider: () => ({ id: 'mock', model: 'mock' }),
@@ -252,7 +265,7 @@ test('enabled tool schemas survive database reopen and a queued supplement at re
       model: 'mock',
       messages: [],
       traceId: '',
-      tools: [custom, { ...custom, name: 'large_schema', description: 'x'.repeat(22000) }],
+      tools: [custom, largeSchema],
       maxTurns,
       systemPrompt: 'Use native tools.',
     }),

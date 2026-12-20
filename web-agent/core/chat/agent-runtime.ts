@@ -45,8 +45,10 @@ export {
 export {
   CATALOG_MANAGER_TOOLS,
   capabilityConflicts,
+  catalogToolEnabled,
   createToolCatalog,
   effectiveToolSideEffect,
+  enabledToolNames,
   refreshToolCatalog,
   releasedToolNames,
   selectedCapabilityNames,

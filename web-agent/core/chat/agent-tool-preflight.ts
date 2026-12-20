@@ -4,17 +4,18 @@
  * 工具查找 → 策略钩子/权限/参数校验 → 副作用账本 → 待执行断点。
  * 执行器与审批在 agent-tool-invoke.ts，结果回填在 agent-tool-turn.ts。
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import {
-  CATALOG_MANAGER_TOOLS,
   capabilityConflicts,
   effectiveToolSideEffect,
+  enabledToolNames,
   redactTraceValue,
   releasedToolNames,
   selectedCapabilityNames,
   shouldJournalToolEffect,
   toolSideEffectLabel,
 } from './agent-runtime';
+import { permissionDenied, resolveTool, type ResolvedToolCall } from './agent-tool-resolve';
 import { invalidArgumentMessage, normalizeToolArgs } from './agent-tool-args';
 import type { RunMeter, RunStats } from './agent-support';
 import type { ApprovalBoard } from './approvals';
@@ -81,6 +82,8 @@ interface ToolBase {
   toolArgs: unknown;
   resultId: string;
   effectiveSideEffect: ToolSideEffect;
+  /** 通过 manage_tools({action:'call'}) 解包而来：权限校验改看授权表 + catalog enabled。 */
+  viaManageTools?: boolean;
   policyApproved?: boolean;
   forceApproval?: boolean;
   forceApprovalReason?: string;
@@ -117,46 +120,30 @@ export type ToolCallOutcome =
 
 type BaseOutcome = { kind: 'skip' } | { kind: 'base'; base: ToolBase };
 
-function resolveTool(input: ToolCallSlot): { tool?: ToolDef; args: unknown; argsError: string | null; resultId: string } {
-  let args: unknown = {};
-  let argsError: string | null = null;
-  try {
-    args = JSON.parse(input.tc.function.arguments || '{}');
-  } catch {
-    args = { _raw: input.tc.function.arguments };
-    argsError = '工具参数不是合法 JSON';
-  }
-  return {
-    tool: input.issuedTools.find((t) => t.name === input.tc.function.name),
-    args,
-    argsError,
-    resultId: input.opts.runId ? randomUUID() : input.tc.id,
-  };
-}
-
-function permissionDenied(input: ToolCallSlot, tool: ToolDef, effect: ToolSideEffect): boolean {
-  const current = input.opts.resolveTools?.();
-  return (
-    (current &&
-      !CATALOG_MANAGER_TOOLS.has(tool.name) &&
-      !['recall_tool_result', 'read_history', 'search_history'].includes(tool.name) &&
-      !current.some((item) => item.name === tool.name)) ||
-    (input.opts.principalRole === 'readonly' && !tool.delegates && effect !== 'none' && effect !== 'read') ||
-    (tool.permissions?.includes('admin') && input.opts.principalRole !== undefined && input.opts.principalRole !== 'admin')
-  );
-}
-
-async function* announceTool(input: ToolCallSlot, resolved: ReturnType<typeof resolveTool>): AsyncGenerator<AgentEvent, BaseOutcome> {
+async function* announceTool(input: ToolCallSlot, resolved: ResolvedToolCall): AsyncGenerator<AgentEvent, BaseOutcome> {
   const { opts, history, noteToolCall, tc } = input;
   const { tool, resultId } = resolved;
+  const displayName = resolved.displayName ?? tool?.name ?? tc.function.name;
   const args = normalizeToolArgs(tool, resolved.args);
   opts.toolJournal?.start(
     resultId,
-    tc.function.name,
+    displayName,
     summarize(redactTraceValue(args)),
     tool ? { version: tool.version, sideEffect: toolSideEffectLabel(tool, args) } : undefined,
   );
   if (tc.id && tc.id !== resultId) opts.toolJournal?.alias?.(tc.id, resultId);
+  if (resolved.error) {
+    const failure = { code: resolved.error.code, retryable: false, outcome: 'not_started' as const };
+    opts.toolJournal?.finish(resultId, { ok: false, error: resolved.error.message, failure });
+    noteToolCall(displayName, false);
+    history.push({
+      role: 'tool',
+      tool_call_id: tc.id,
+      content: JSON.stringify({ ok: false, error: resolved.error.message, failure }),
+    });
+    yield { type: 'tool_result', id: tc.id, name: displayName, summary: resolved.error.message, ok: false };
+    return { kind: 'skip' };
+  }
   if (!tool) {
     const missMsg = `工具不存在: ${tc.function.name}`;
     opts.toolJournal?.finish(resultId, {
@@ -170,7 +157,17 @@ async function* announceTool(input: ToolCallSlot, resolved: ReturnType<typeof re
     return { kind: 'skip' };
   }
   yield { type: 'tool_start', id: tc.id, name: tool.name, args: redactTraceValue(args) };
-  return { kind: 'base', base: { tool, args, toolArgs: args, resultId, effectiveSideEffect: effectiveToolSideEffect(tool, args) } };
+  return {
+    kind: 'base',
+    base: {
+      tool,
+      args,
+      toolArgs: args,
+      resultId,
+      effectiveSideEffect: effectiveToolSideEffect(tool, args),
+      ...(resolved.viaManageTools ? { viaManageTools: true } : {}),
+    },
+  };
 }
 
 async function* invalidArguments(
@@ -235,7 +232,7 @@ async function* checkPolicy(input: ToolCallSlot, base: ToolBase, argsError: stri
   }
   const toolArgs = toolCtx.tool?.args ?? args;
   const effectiveSideEffect = effectiveToolSideEffect(tool, toolArgs);
-  if (permissionDenied(input, tool, effectiveSideEffect)) {
+  if (permissionDenied(input, tool, effectiveSideEffect, base.viaManageTools)) {
     const result: ToolResult = {
       ok: false,
       error: '当前用户无权执行此操作',
@@ -246,7 +243,9 @@ async function* checkPolicy(input: ToolCallSlot, base: ToolBase, argsError: stri
     yield { type: 'tool_result', id: tc.id, name: tool.name, summary: result.error ?? '当前用户无权执行此操作', ok: false };
     return { kind: 'skip' };
   }
-  const invalid = invalidArgumentMessage(tool, toolArgs, argsError);
+  const schemaError = invalidArgumentMessage(tool, toolArgs, argsError);
+  const invalid =
+    schemaError && base.viaManageTools ? `${schemaError}；请检查 manage_tools call 的 arguments 是否匹配目标工具参数契约` : schemaError;
   if (invalid) return yield* invalidArguments(input, tool, toolArgs, invalid, resultId);
   return {
     kind: 'base',
@@ -345,7 +344,7 @@ function writePendingCheckpoint(input: ToolCallSlot, base: ToolBase, claim: Retu
     {
       toolResults: runStats.toolResults.map((result) => ({ ...result })),
       costUsd: restoredCost + meter.cost,
-      enabledTools: toolDefs.map((item) => item.name),
+      enabledTools: enabledToolNames(toolDefs),
       releasedTools: releasedToolNames(toolDefs),
       selectedCapabilities: selectedCapabilityNames(toolDefs),
       capabilityConflicts: capabilityConflicts(toolDefs),
