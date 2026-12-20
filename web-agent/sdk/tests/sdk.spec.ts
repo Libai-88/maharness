@@ -32,6 +32,40 @@ test('readSse 处理分包、CRLF、注释和多行 data', async () => {
   );
 });
 
+test('readSse 在流结束时 flush 残余 UTF-8 字节并保留无空行结尾的帧', async () => {
+  const encoder = new TextEncoder();
+  const complete = encoder.encode('id: 1\ndata: ');
+  const partial = new Uint8Array([0xe4, 0xbd]);
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(complete);
+      controller.enqueue(partial);
+      controller.close();
+    },
+  });
+  const frames = await collect(readSse(stream));
+  assert.deepEqual(frames, [{ id: '1', data: '\ufffd' }]);
+});
+
+test('readSse 在 AbortSignal 触发时取消挂起的 read 并立即结束', async () => {
+  let cancelled = false;
+  const stream = new ReadableStream<Uint8Array>({
+    cancel() {
+      cancelled = true;
+    },
+  });
+  const ac = new AbortController();
+  const running = collect(readSse(stream, ac.signal));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  ac.abort();
+  const frames = await Promise.race([
+    running,
+    new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error('readSse 未响应取消')), 200)),
+  ]);
+  assert.deepEqual(frames, []);
+  assert.equal(cancelled, true);
+});
+
 test('MaharnessClient 发送幂等键、鉴权头与 Last-Event-ID 并解析事件', async () => {
   const calls: { url: string; init: RequestInit }[] = [];
   const fetchImpl = (async (input: unknown, init: RequestInit = {}) => {
