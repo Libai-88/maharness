@@ -376,6 +376,25 @@ export class Cache {
     if (cfg.l2TtlMs !== undefined) this.l2TtlMs = cfg.l2TtlMs;
     if (cfg.maxL1 !== undefined) this.maxL1 = cfg.maxL1;
     if (cfg.maxL2 !== undefined) this.maxL2 = cfg.maxL2;
+    if (this.trimCaches()) this.scheduleSave();
+  }
+
+  /** 容量不变量：无论来自启动加载、热更新还是写入，L1/L2 都不得超过配置上限。 */
+  private trimCaches(): boolean {
+    let trimmed = false;
+    while (this.l1.size > this.maxL1) {
+      const oldest = this.l1.keys().next().value;
+      if (oldest === undefined) break;
+      this.l1.delete(oldest);
+      trimmed = true;
+    }
+    while (this.l2.size > this.maxL2) {
+      const oldest = this.l2.keys().next().value;
+      if (oldest === undefined) break;
+      this.l2.delete(oldest);
+      trimmed = true;
+    }
+    return trimmed;
   }
   // ---------- 持久化（防抖落盘 / 启动加载） ----------
 
@@ -514,6 +533,7 @@ export class Cache {
           l2Skipped++;
         }
       }
+      this.trimCaches();
       const parts = [];
       if (l1Restored) parts.push(`L1 ${l1Restored} 条`);
       if (l2Restored) parts.push(`L2 ${l2Restored} 条`);
@@ -598,10 +618,7 @@ export class Cache {
       ...(tenantId ? { tenantId } : {}),
     });
     // LRU 淘汰：超容量时删除队首（最久未访问）
-    if (this.l2.size > this.maxL2) {
-      const oldest = this.l2.keys().next().value;
-      if (oldest !== undefined) this.l2.delete(oldest);
-    }
+    this.trimCaches();
     this.scheduleSave();
   }
 
@@ -871,10 +888,7 @@ export class Cache {
     if (this.l1.has(entryKey)) this.l1.delete(entryKey);
     this.l1.set(entryKey, entry);
     // LRU：超容量淘汰队首（最久未访问）
-    if (this.l1.size > this.maxL1) {
-      const oldest = this.l1.keys().next().value;
-      if (oldest !== undefined) this.l1.delete(oldest);
-    }
+    this.trimCaches();
     this.scheduleSave();
   }
 

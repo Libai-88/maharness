@@ -311,6 +311,36 @@ describe('Cache 持久化', () => {
     }
   });
 
+  it('加载持久化缓存与热更新上限时同样遵守 maxL1/maxL2 容量约束', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const dir = mkdtempSync(join(tmpdir(), 'cache-cap-'));
+    const file = join(dir, 'cache.json');
+    try {
+      const cache = new Cache(undefined, {}, file);
+      await cache.l1Set('数据库索引与事务隔离级别原理说明', '数据库答案足够详细可以使用', 'pk');
+      await cache.l1Set('航天器推进系统燃料配比设计方法', '航天答案足够详细可以使用', 'pk');
+      await cache.l1Set('海洋潮汐变化与月球引力关系分析', '海洋答案足够详细可以使用', 'pk');
+      cache.l2Set('read_file:a', 'a');
+      cache.l2Set('read_file:b', 'b');
+      cache.l2Set('read_file:c', 'c');
+      cache.save();
+
+      const capped = new Cache(undefined, { maxL1: 2, maxL2: 2 }, file);
+      assert.equal((await capped.l1Get('数据库索引与事务隔离级别原理说明', 'pk')).hit, false, '最旧 L1 条目应被裁掉');
+      assert.equal((await capped.l1Get('海洋潮汐变化与月球引力关系分析', 'pk')).hit, true);
+      assert.equal(capped.l2Get('read_file:a').hit, false);
+      assert.equal(capped.l2Get('read_file:c').hit, true);
+
+      capped.setConfig({ maxL1: 1, maxL2: 1 });
+      assert.equal(capped.l2Get('read_file:b').hit, false, '热更新降容量应立即可见');
+      assert.equal(capped.l2Get('read_file:c').hit, true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('忽略未知持久化 schema，避免跨版本误命中', async () => {
     const { writeFileSync, mkdtempSync, rmSync } = await import('node:fs');
     const { join } = await import('node:path');
