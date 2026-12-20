@@ -11,6 +11,8 @@ import { createSubagentRuntime } from './runtime';
 import { registerSubagentTool } from './tools-subagent';
 import { registerReviewTool } from './tools-review';
 import { registerSubagentHooks } from './hooks';
+import { externalAgentsFromConfig } from './external/registry';
+import { registerExternalAgentTool } from './external/tool';
 
 export { parseReview } from './review-parse';
 
@@ -23,6 +25,12 @@ export default {
     registerSubagentTool(ctx, runtime);
     registerReviewTool(ctx, runtime);
     registerSubagentHooks(ctx, runtime);
-    ctx.logger.info('工具就绪: run_subagent（子代理：独立循环 + 只读白名单 + 自我审查）');
+    const externalAgents = externalAgentsFromConfig(ctx.kernel.config.get<unknown>('externalAgents', []));
+    registerExternalAgentTool(ctx, externalAgents);
+    ctx.logger.info(
+      externalAgents.length
+        ? `工具就绪: run_subagent / run_external_agent（已启用外部代理 ${externalAgents.length} 个）`
+        : '工具就绪: run_subagent（子代理：独立循环 + 只读白名单 + 自我审查）',
+    );
   },
 } satisfies Plugin;

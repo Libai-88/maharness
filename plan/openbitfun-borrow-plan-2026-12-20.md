@@ -235,6 +235,20 @@ maharness 已有内部委派基础设施（`core/subagent`、`core/parallel`、`
 - 不兼容承诺：不承诺 Claude Code / Codex / OpenCode 全量配置兼容，不导入其密钥，不把它们当 model provider；仅把经实测的 adapter 作为显式启用的外部能力。
 - 回滚：移除外部 adapter 与工具注册即可，内部子代理与现有 Run 不受影响。
 
+### 5.5 实施记录（2026-12-20）
+
+**状态：C1 只读外部子代理 MVP 已落地（默认关闭）；C2 隔离 worktree 写回流与 C3 loopback MCP 回桥尚未实现。**
+
+- 新模块 `core/subagent/external/`：
+  - `types.ts`：`ExternalAgentAdapter` / `ExternalAgentRunRequest` / `ExternalAgentResult` SPI。
+  - `process-adapter.ts`：JSONL 子进程适配器；stdout/stderr 各 256KB 有界；环境变量白名单（不透传父进程密钥）；超时与 AbortSignal 取消；Windows 用 `taskkill /T /F` 回收进程树，POSIX 用进程组 SIGKILL；非法输出、非零退出、spawn 失败均结构化失败；usage 缺失或没有 costUsd 时 `costStatus='unknown'`，不伪造 0。
+  - `registry.ts`：只有显式 `enabled: true` 的配置才注册，默认空；重复 id 跳过；不自动发现/安装外部 CLI。
+  - `tool.ts`：`run_external_agent` 工具（`objective`、可选 `agentId`、`mode: read|review`），结果只返回当前父级；未配置外部代理时不注册、不出现在工具目录。
+- 接线：`core/subagent/index.ts` 在插件加载时读取配置 `externalAgents`，仅当有启用代理时注册工具；`plugin.json` 工具能力白名单加入 `run_external_agent`。
+- 假外部 Agent fixture：`core/subagent/external/tests/fixtures/fake-agent.mjs`，支持正常输出、未知成本、非零退出、非法 JSON、慢任务超时/取消与环境泄漏探针。
+- 测试：`core/subagent/external/tests/external-agent.spec.ts` 4/4 通过（默认关闭与去重、usage/未知成本与密钥不透传、失败/超时/取消、工具父级隔离与不存在代理拒绝）。
+- 局限（诚实登记）：C1 的只读/审查目前依赖工具语义与外部 CLI 自律，尚未做 OS 级只读隔离；写任务隔离 worktree（C2）、外部过程进入 EvidencePack 来源（C2）、loopback MCP 回桥与 turn 凭据撤销（C3）仍在后续迭代。
+
 ---
 
 ## 6. 主线 D：多入口与 Agent SDK 最小闭环（P2）
