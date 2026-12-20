@@ -187,7 +187,9 @@ export class SqliteSessionRepo implements SessionPort {
     id: string,
     patch: Partial<Pick<Session, 'title' | 'model' | 'provider' | 'mode' | 'agentMode' | 'planPending' | 'role' | 'archived' | 'pinned'>>,
   ): void {
-    const cur = this.getSession(id);
+    const query = sessionByIdQuery(id);
+    const row = this.db.prepare(query.sql).get(...query.params) as Record<string, unknown> | undefined;
+    const cur = row ? mapSessionRow(row) : undefined;
     if (!cur) return;
     const write = this.db.transaction(() => {
       this.db
