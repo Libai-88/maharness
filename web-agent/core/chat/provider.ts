@@ -20,7 +20,9 @@ import {
 } from './anthropic';
 import { geminiStream } from './gemini-stream';
 import { ExplicitCacheRuntime, applyExplicitAnthropicBody, applyExplicitOpenAIBody } from './cache/explicit-runtime';
-import { normalizeLegacyUsage, normalizeUsageDetailed, usageChunkFields } from './cache/usage';
+import { normalizeUsageDetailed, usageChunkFields } from './cache/usage';
+import { SseLineDecoder } from './sse-lines';
+export { normalizeUsage } from './usage-normalize';
 import { degradeAnthropicHints, degradeOpenAIHints } from './cache/request-hints';
 import { postWithCacheRetry } from './cache/provider-request';
 import { providerRequestSignal } from './request-signal';
@@ -34,22 +36,6 @@ import type {
   ProviderDef,
   ProviderCapabilities,
 } from '../../kernel/plugin-api';
-
-/** 各厂商 usage 缓存字段归一化（OpenAI 兼容 + Anthropic 兼容双路）：
- *  - DeepSeek：prompt_cache_hit_tokens + prompt_cache_miss_tokens（和 = prompt_tokens）
- *  - OpenAI / 智谱：prompt_tokens_details.cached_tokens（命中）；miss = prompt - cached
- *  - Anthropic：input_tokens 不含缓存读写；cache_read + cache_creation 分别映射为命中与写入
- *  不识别任何字段（provider 不支持缓存）时返回 undefined，调用方按「无反馈」处理。 */
-export function normalizeUsage(raw: Record<string, unknown>): {
-  input: number;
-  output: number;
-  cachedInput?: number;
-  missInput?: number;
-  cacheWrite?: number;
-  incomplete?: boolean;
-} {
-  return normalizeLegacyUsage(raw);
-}
 
 export interface ProviderConfig {
   id: string;
@@ -209,6 +195,21 @@ export function createProvider(cfg: ProviderConfig): ProviderDef {
   };
 }
 
+function* flushOpenAIToolCalls(toolAcc: Map<number, { id: string; name: string; args: string }>): Generator<LLMChunk> {
+  for (const tc of toolAcc.values()) {
+    if (!tc.name) continue;
+    yield {
+      type: 'tool_call',
+      toolCall: {
+        id: tc.id || `call_${Math.random().toString(36).slice(2, 10)}`,
+        type: 'function',
+        function: { name: tc.name, arguments: tc.args },
+      },
+    };
+  }
+  toolAcc.clear();
+}
+
 /** Provider 流式调用主链：显式缓存 prepare → 协议分发（Gemini/Anthropic 原生 + OpenAI 兼容）→ usage/done。 */
 async function* chatStream(ctx: ChatRunContext, messages: LLMMessage[], opts: ChatOptions): AsyncIterable<LLMChunk> {
   const { cfg, baseUrl, protocol, timeoutMs, capFor, explicitRuntime } = ctx;
@@ -263,8 +264,6 @@ async function* chatStream(ctx: ChatRunContext, messages: LLMMessage[], opts: Ch
 
     // ---- SSE 流式解析（自研，逐行） ----
     const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = '';
     const toolAcc = new Map<number, { id: string; name: string; args: string }>();
     let finished = false;
     // M7：记录是否收到 usage / 累积输出文本（usage 缺失时估算计费用的）
@@ -272,20 +271,6 @@ async function* chatStream(ctx: ChatRunContext, messages: LLMMessage[], opts: Ch
     let outText = '';
     let rawReason: string | undefined;
 
-    const flushToolCalls = function* (): Generator<LLMChunk> {
-      for (const tc of toolAcc.values()) {
-        if (!tc.name) continue;
-        yield {
-          type: 'tool_call',
-          toolCall: {
-            id: tc.id || `call_${Math.random().toString(36).slice(2, 10)}`,
-            type: 'function',
-            function: { name: tc.name, arguments: tc.args },
-          },
-        };
-      }
-      toolAcc.clear();
-    };
     const processLine = function* (line: string): Generator<LLMChunk> {
       const trimmed = line.trim();
       if (!trimmed.startsWith('data:')) return;
@@ -329,23 +314,16 @@ async function* chatStream(ctx: ChatRunContext, messages: LLMMessage[], opts: Ch
     };
 
     try {
+      const lines = new SseLineDecoder();
       while (!finished) {
         const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const lines = buf.split('\n');
-        buf = lines.pop() ?? '';
-        for (const line of lines) {
+        const batch = done ? lines.finish() : lines.push(value);
+        for (const line of batch) {
           for (const chunk of processLine(line)) yield chunk;
           if (finished) break;
         }
+        if (done) break;
       }
-      // 流结束时 flush 多字节尾字节，并处理没有尾随换行的最后一行（常见于直接关闭的 [DONE]/finish_reason）。
-      buf += decoder.decode();
-      if (!finished && buf.trim()) {
-        for (const chunk of processLine(buf)) yield chunk;
-      }
-      buf = '';
     } finally {
       await reader.cancel().catch(() => {
         /* fetch abort/流已结束时忽略 */
@@ -357,7 +335,7 @@ async function* chatStream(ctx: ChatRunContext, messages: LLMMessage[], opts: Ch
     if (!finished && rawReason === undefined) {
       throw new ModelResponseError('STREAM_INTERRUPTED', `LLM 流异常中断 [${cfg.id}]：连接已关闭但未收到 [DONE] 结束标记`);
     }
-    yield* flushToolCalls();
+    yield* flushOpenAIToolCalls(toolAcc);
     // M7 usage 缺失：按 token 估算计费 + console.warn（成本记 0 会让成本熔断失效——
     // 免费错觉是最危险的错觉；估算仅用于成本核算口径，非精确值）
     if (!usageSeen) {
@@ -420,9 +398,7 @@ async function* anthropicStream(
   if (!res.body) throw new Error('LLM 响应无 body');
 
   const reader = res.body.getReader();
-  const decoder = new TextDecoder();
   const st = createAnthropicState();
-  let buf = '';
   let outText = '';
   const processLine = function* (line: string): Generator<LLMChunk> {
     const trimmed = line.trim();
@@ -443,23 +419,16 @@ async function* anthropicStream(
     if (st.errored) throw new Error(`Anthropic 流错误 [${providerId}]: ${st.errored}`);
   };
   try {
+    const lines = new SseLineDecoder();
     while (!st.finished) {
       const { done, value } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      const lines = buf.split('\n');
-      buf = lines.pop() ?? '';
-      for (const line of lines) {
+      const batch = done ? lines.finish() : lines.push(value);
+      for (const line of batch) {
         for (const chunk of processLine(line)) yield chunk;
         if (st.finished) break;
       }
+      if (done) break;
     }
-    // 流结束时 flush 多字节尾字节，并处理没有尾随换行的最后一行（如 message_stop）。
-    buf += decoder.decode();
-    if (!st.finished && buf.trim()) {
-      for (const chunk of processLine(buf)) yield chunk;
-    }
-    buf = '';
   } finally {
     await reader.cancel().catch(() => {
       /* fetch abort/流已结束时忽略 */
