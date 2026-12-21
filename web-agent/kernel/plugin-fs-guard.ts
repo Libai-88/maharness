@@ -3,8 +3,7 @@
  *
  * 在子进程加载插件前包住 node:fs / node:fs.promises 的公开入口，把
  * runtime.filesystem 的 none/storage/sandbox 变成运行时可观察的拒绝。
- * 这不是 OS 级沙箱：原生扩展、直接系统调用或已持有的文件描述符仍可能绕过；
- * 真正的强边界仍应由独立账户/容器/文件 ACL 负责。
+ * 这不是 OS 级沙箱：原生扩展、直接系统调用或已持有的 fd 仍可绕过，强边界仍应由独立账户/容器/ACL 负责。
  */
 import fs from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -54,9 +53,7 @@ export function isFilesystemAllowed(target: string, policy: PluginFilesystemPoli
   if (policy.mode === 'full') return true;
   const candidate = canonicalPath(target);
   if (within(candidate, policy.storageDir)) return true;
-  for (const root of policy.readOnlyRoots ?? []) {
-    if (op === 'read' && within(candidate, root)) return true;
-  }
+  for (const root of policy.readOnlyRoots ?? []) if (op === 'read' && within(candidate, root)) return true;
   if (policy.mode === 'sandbox' && policy.sandboxRoot && within(candidate, policy.sandboxRoot)) return true;
   return false;
 }
@@ -64,23 +61,17 @@ export function isFilesystemAllowed(target: string, policy: PluginFilesystemPoli
 function pathOf(value: unknown): string | null {
   if (typeof value === 'string') return value;
   if (Buffer.isBuffer(value)) return value.toString('utf8');
-  if (value instanceof URL) {
-    try {
-      return fileURLToPath(value);
-    } catch {
-      return null;
-    }
+  if (!(value instanceof URL)) return null;
+  try {
+    return fileURLToPath(value);
+  } catch {
+    return null;
   }
-  return null;
-}
-
-function deny(target: string, op: Operation): never {
-  throw new Error(`插件文件系统访问被策略拒绝（${op}）: ${target}`);
 }
 
 function assertPath(value: unknown, policy: PluginFilesystemPolicy, op: Operation): void {
   const target = pathOf(value);
-  if (target && !isFilesystemAllowed(target, policy, op)) deny(target, op);
+  if (target && !isFilesystemAllowed(target, policy, op)) throw new Error(`插件文件系统访问被策略拒绝（${op}）: ${target}`);
 }
 
 function wrapOne(
@@ -131,6 +122,15 @@ const READ_ONLY = [
   'createReadStream',
   'watch',
   'watchFile',
+  // 目录枚举/链接目标/系统统计与 glob 同属读取面：漏包一个就等于 readdir 白拦。
+  'opendirSync',
+  'opendir',
+  'readlinkSync',
+  'readlink',
+  'statfsSync',
+  'statfs',
+  'globSync',
+  'glob',
 ] as const;
 
 const WRITE_ONLY = [
@@ -155,6 +155,12 @@ const WRITE_ONLY = [
   'utimes',
   'mkdtempSync',
   'mkdtemp',
+  'chownSync',
+  'chown',
+  'lchownSync',
+  'lchown',
+  'lutimesSync',
+  'lutimes',
 ] as const;
 
 const TWO_PATH = [
@@ -175,19 +181,14 @@ let installed = false;
 export function installFilesystemGuard(policy: PluginFilesystemPolicy): void {
   if (installed || policy.mode === 'full') return;
   installed = true;
-  const holder = fs as unknown as Record<string, unknown>;
-  for (const name of READ_ONLY) wrapOne(holder, name, policy, 'read');
-  for (const name of WRITE_ONLY) wrapOne(holder, name, policy, 'write');
-  for (const [name, first, second] of TWO_PATH) wrapTwo(holder, name, policy, first, second);
   // open 的读写取决于 flags；无法判定时按写处理（fail-closed）。
-  wrapOne(holder, 'openSync', policy, (args) => (/[wa+]/.test(String(args[1] ?? 'r')) ? 'write' : 'read'));
-  wrapOne(holder, 'open', policy, (args) => (/[wa+]/.test(String(args[1] ?? 'r')) ? 'write' : 'read'));
-
-  const promises = fs.promises as unknown as Record<string, unknown>;
-  for (const name of READ_ONLY) wrapOne(promises, name, policy, 'read');
-  for (const name of WRITE_ONLY) wrapOne(promises, name, policy, 'write');
-  for (const [name, first, second] of TWO_PATH) wrapTwo(promises, name, policy, first, second);
-  wrapOne(promises, 'open', policy, (args) => (/[wa+]/.test(String(args[1] ?? 'r')) ? 'write' : 'read'));
-
+  const openOp = (args: unknown[]): Operation => (/[wa+]/.test(String(args[1] ?? 'r')) ? 'write' : 'read');
+  for (const target of [fs, fs.promises] as unknown as Record<string, unknown>[]) {
+    for (const name of READ_ONLY) wrapOne(target, name, policy, 'read');
+    for (const name of WRITE_ONLY) wrapOne(target, name, policy, 'write');
+    for (const [name, first, second] of TWO_PATH) wrapTwo(target, name, policy, first, second);
+    wrapOne(target, 'open', policy, openOp);
+    wrapOne(target, 'openSync', policy, openOp);
+  }
   syncBuiltinESMExports();
 }
