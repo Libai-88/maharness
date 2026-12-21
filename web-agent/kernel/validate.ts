@@ -245,7 +245,9 @@ function typeMatches(value: unknown, type: unknown): boolean {
       case 'string':
         return typeof value === 'string';
       case 'number':
-        return typeof value === 'number';
+        // JSON 数值不包含 NaN/Infinity：它们能被 JSON.stringify 静默改写成 null，
+        // 校验通过但实际下发/落库的值已经变了；minimum/maximum 对它们也恒为假。
+        return typeof value === 'number' && Number.isFinite(value);
       case 'integer':
         return typeof value === 'number' && Number.isInteger(value);
       case 'boolean':
@@ -261,5 +263,7 @@ function typeMatches(value: unknown, type: unknown): boolean {
 function describe(value: unknown): string {
   if (value === null) return 'null';
   if (Array.isArray(value)) return `array[${value.length}]`;
+  // NaN/Infinity 的 typeof 也是 'number'，直接报类型会得到「期望 number，实际 number」
+  if (typeof value === 'number' && !Number.isFinite(value)) return String(value);
   return typeof value;
 }

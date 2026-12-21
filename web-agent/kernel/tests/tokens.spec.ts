@@ -21,6 +21,29 @@ describe('allocateTokenBudget', () => {
     assert.equal(budget.history, 0);
     assert.equal(budget.system + budget.task + budget.history + budget.tools + budget.memory + budget.output, 10);
   });
+
+  test('显式保留区为 NaN/Infinity 时退回比例默认，不污染整份分配', () => {
+    // 旧实现：Math.floor(NaN) 让 system 变 NaN，随后 remaining 也变 NaN，
+    // 六个分项全成 NaN——「分项之和 === total」的契约被破坏，调用方无法复算超限原因。
+    const baseline = allocateTokenBudget(10_000);
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const budget = allocateTokenBudget(10_000, { system: bad });
+      assert.deepEqual(budget, baseline, `system=${String(bad)} 应退回比例默认`);
+    }
+    const mixed = allocateTokenBudget(10_000, { output: Number.NaN, memory: Infinity });
+    assert.equal(mixed.output, baseline.output);
+    assert.equal(mixed.memory, baseline.memory);
+    const sum = mixed.system + mixed.task + mixed.history + mixed.tools + mixed.memory + mixed.output;
+    assert.equal(sum, mixed.total, '分项之和必须仍等于总预算');
+  });
+
+  test('非有限总预算归一化为零，不产生 NaN 分项', () => {
+    for (const total of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      const budget = allocateTokenBudget(total);
+      assert.equal(budget.total, 0);
+      for (const [key, value] of Object.entries(budget)) assert.equal(value, 0, `${key} 应为 0`);
+    }
+  });
 });
 
 test('deterministic input ceiling includes message, tool, image and response framing', () => {

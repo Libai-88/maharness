@@ -42,6 +42,22 @@ describe('并行预算预留与结算', () => {
     assert.deepEqual(reserveBudget(-1, 2).shares, [0, 0]);
     assert.deepEqual(reserveBudget(1, 0).shares, []);
   });
+  test('非有限分支数不抛 RangeError（并行调用不得被参数异常打崩）', () => {
+    // 旧实现 Math.floor(NaN) 仍是 NaN，new Array(NaN) 直接抛 RangeError。
+    for (const count of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      assert.doesNotThrow(() => reserveBudget(1, count), `count=${String(count)} 不应抛错`);
+      const r = reserveBudget(1, count);
+      assert.deepEqual(r.shares, [], '无有效分支时不分配份额');
+      assert.equal(r.reserved, 1);
+    }
+    assert.deepEqual(reserveBudget(1, 2.7).shares, [0.5, 0.5], '小数分支数向下取整');
+  });
+  test('结算越界索引与非有限实际消耗都安全返回', () => {
+    const r = reserveBudget(1, 2);
+    assert.deepEqual(r.settle(9, 0.1), { reserved: 0, actual: 0, refund: 0 }, '越界索引无副作用');
+    assert.equal(r.settle(0, Number.NaN).actual, 0, 'NaN 消耗按 0 记账');
+    assert.equal(r.settle(0, 0.1).actual, 0, '重复结算幂等');
+  });
 });
 
 describe('并行子任务全局并发上限', () => {

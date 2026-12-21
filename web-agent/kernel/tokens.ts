@@ -80,8 +80,10 @@ export function allocateTokenBudget(
   let remaining = normalized;
   const reserve = (key: keyof typeof reserves, ratio: number): number => {
     const explicit = reserves[key];
-    const value = explicit === undefined ? Math.floor(normalized * ratio) : Math.max(0, Math.floor(explicit));
-    const allocated = Math.min(remaining, value);
+    // 显式值同样可能是 NaN/Infinity（配置解析、上游计算）——直接参与 Math.floor 会
+    // 让整个分配变成 NaN，破坏「分项之和 === total」的契约。非有限值退回比例默认。
+    const raw = explicit === undefined || !Number.isFinite(explicit) ? Math.floor(normalized * ratio) : Math.floor(explicit);
+    const allocated = Math.min(remaining, Math.max(0, raw));
     remaining -= allocated;
     return allocated;
   };

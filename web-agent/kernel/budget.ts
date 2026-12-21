@@ -24,7 +24,9 @@ export interface BudgetReservation {
 /** 并行预算的原子预留账本：先锁定份额，完成后按实际消耗结算并释放未用部分。 */
 export function reserveBudget(total: number, count: number): BudgetReservation {
   const safeTotal = Number.isFinite(total) && total > 0 ? total : 0;
-  const n = Math.max(0, Math.floor(count));
+  // count 来自并行分支数，可能因上游计算得到 NaN/Infinity；Math.floor(NaN) 仍是 NaN，
+  // 直接建数组会抛 RangeError 把整个并行调用打崩。非有限值按 0 处理（无预留）。
+  const n = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
   const each = n ? Math.floor((safeTotal / n) * 1e12) / 1e12 : 0;
   const shares = Array.from({ length: n }, () => each);
   if (n) shares[n - 1] += safeTotal - each * n;

@@ -103,4 +103,24 @@ describe('JSONSchema 子集校验', () => {
     assert.ok(issues.some((issue) => issue.includes('exclusiveMaximum')));
     assert.ok(issues.some((issue) => issue.includes('额外属性')));
   });
+
+  it('number 拒绝 NaN 与 Infinity（JSON 序列化会静默改写成 null）', () => {
+    const schema = { type: 'object', properties: { n: { type: 'number' } } };
+    assert.deepEqual(validateAgainstSchema({ n: 1.5 }, schema), [], '有限数字应通过');
+    for (const value of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const issues = validateAgainstSchema({ n: value }, schema);
+      assert.equal(issues.length, 1, `${String(value)} 必须被拒绝`);
+      // 提示不能是「期望 number，实际 number」这种自相矛盾的说法
+      assert.match(issues[0] ?? '', new RegExp(`实际 ${String(value).replace(/[-+]/g, '\\$&')}`));
+      assert.equal(JSON.stringify({ n: value }), '{"n":null}', '序列化确实会改写为非 null 之外的值');
+    }
+  });
+
+  it('minimum/maximum 不再对非有限值静默失效', () => {
+    const schema = { type: 'number', minimum: 1, maximum: 5 };
+    for (const value of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      assert.ok(validateAgainstSchema(value, schema).length > 0, `${String(value)} 不应通过区间校验`);
+    }
+    assert.deepEqual(validateAgainstSchema(3, schema), []);
+  });
 });
