@@ -1,12 +1,12 @@
 # 学术智能体 —— maharness × ARS 融合设计
 
 > 版本：v1.0（2026-09-01）
-> 上游：[Academic Research Skills (ARS)](https://github.com/Imbad0202/academic-research-skills) v3.21.1（CC BY-NC 4.0，作者 Cheng-I Wu）
+> 上游：[Academic Research Skills (ARS)](https://github.com/Imbad0202/academic-research-skills) v3.24.6（commit `b6452dd7294ca0c34eded07bc8e5fac723528359`；CC BY-NC 4.0，作者 Cheng-I Wu）
 > 原则：**ARS 是成熟技能套件，内容零改动；maharness 朝 ARS 的工作流适配。**
 
 ## 1. ARS 是什么、maharness 接住了什么
 
-ARS 是一套 Claude Code 技能（4 个技能、27 种模式、30+ 子代理角色定义、100+ 参考文献/模板），覆盖科研全流程：
+ARS 是一套 Claude Code 技能（5 个技能、27 种模式、30+ 子代理角色定义、100+ 参考文献/模板），覆盖科研全流程：
 
 | 技能 | 角色 | 模式示例 |
 | --- | --- | --- |
@@ -14,8 +14,9 @@ ARS 是一套 Claude Code 技能（4 个技能、27 种模式、30+ 子代理角
 | `academic-paper` | 12 员写作管线 | full / plan / outline / revision / revision-coach / citation-check / format-convert / disclosure |
 | `academic-paper-reviewer` | 5 席评审团 | full / re-review / quick / methodology-focus / calibration |
 | `academic-pipeline` | 10 阶段编排器 | 研究→写作→完整性核查(2.5)→评审→修改→复审(4')→终核查(4.5)→定稿 |
+| `sr-screener` | 系统性回顾筛选 | 标题/摘要筛选、全文资格判定与纳入排除记录 |
 
-**融合方式：整体 vendor，不做摘编。** 4 个 SKILL.md 之间存在大量相对仓库根的跨目录引用（`shared/`×89、`scripts/`×172、`docs/design`×56、`.claude/`×8，另有技能内 `agents/ references/ templates/ examples/`），抽单文件必然断链。因此上游仓库原样落位 `web-agent/vendor/academic-research-skills/`（剔除 `.git .github evals tests audits tools pi` 七个运行时无关的仓库基建目录，其余逐字节一致——已用 diff 全量校验零修改）。许可与署名文件（LICENSE / NOTICE / CITATION.cff）随包保留。
+**融合方式：整体 vendor，不做摘编。** ARS `v3.24.6` 固定于上游提交 `b6452dd7294ca0c34eded07bc8e5fac723528359`。按该提交 Git tree 的 blob 哈希核验后，vendor 包含 1,355 个文件（1,328 个普通文件、27 个可执行文件），与目标提交逐路径、逐字节一致；仅排除 `.git`、`.github`、`evals`、`tests`、`audits`、`tools`、`pi` 七个仓库目录。保留 `LICENSE`、`NOTICE.md`、`CITATION.cff` 及跨资源引用目标。五个顶层技能由现有 pack 扫描器自动发现；`sr-screener` 属于上游技能库存，可按需读取，不改变 maharness 的路由或强制工作流。原有快照的精确上游提交归属未能确认。
 
 ## 2. maharness 侧适配清单（本次全部改动）
 

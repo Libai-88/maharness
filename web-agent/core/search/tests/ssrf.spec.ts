@@ -233,6 +233,77 @@ describe('A3 URL 级拦截（web_fetch 真正走的入口 assertPublicUrl）', (
   });
 });
 
+describe('web_fetch structured HTTP errors and cancellation', () => {
+  let server: Server | null = null;
+  let cancelled = false;
+
+  before(async () => {
+    server = createServer((req, res) => {
+      if (req.url === '/slow') {
+        req.on('close', () => {
+          cancelled = true;
+        });
+        res.writeHead(200, { 'Content-Type': 'text/plain' });
+        res.write('started');
+        return;
+      }
+      const status = req.url === '/missing' ? 404 : req.url === '/limited' ? 429 : 503;
+      res.writeHead(status, { ...(status === 429 ? { 'Retry-After': '17' } : {}) });
+      res.end('ignored body');
+    });
+    await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
+    server.unref();
+  });
+  after(async () => {
+    if (server) await new Promise<void>((resolve) => server!.close(() => resolve()));
+    server = null;
+  });
+
+  it('returns status metadata for 404, 429, and 503 while preserving messages', async () => {
+    const port = (server!.address() as AddressInfo).port;
+    process.env[ENV_KEY] = '1';
+    try {
+      for (const [path, status] of [
+        ['missing', 404],
+        ['limited', 429],
+        ['unavailable', 503],
+      ] as const) {
+        await assert.rejects(
+          () =>
+            fetchDoc(`http://status.example.test:${port}/${path}`, undefined, undefined, {
+              resolveAddresses: async () => [{ address: '127.0.0.1', family: 4 }],
+            }),
+          (error: Error & { status?: number; retryAfter?: string }) => {
+            assert.equal(error.status, status);
+            assert.match(error.message, status === 429 ? /请求限流/ : new RegExp(`HTTP ${status}`));
+            if (status === 429) assert.equal(error.retryAfter, '17');
+            return true;
+          },
+        );
+      }
+    } finally {
+      delete process.env[ENV_KEY];
+    }
+  });
+
+  it('propagates caller cancellation during a response body read', async () => {
+    const port = (server!.address() as AddressInfo).port;
+    const controller = new AbortController();
+    process.env[ENV_KEY] = '1';
+    cancelled = false;
+    try {
+      const pending = fetchDoc(`http://status.example.test:${port}/slow`, controller.signal, undefined, {
+        resolveAddresses: async () => [{ address: '127.0.0.1', family: 4 }],
+      });
+      setTimeout(() => controller.abort(new Error('test cancellation')), 20);
+      await assert.rejects(() => pending, /test cancellation/);
+      assert.equal(cancelled, true);
+    } finally {
+      delete process.env[ENV_KEY];
+    }
+  });
+});
+
 describe('A3④ web_fetch DNS 钉扎', () => {
   it('单次解析结果用于真实 socket 连接；任意网页抓取不经过 SEARCH_PROXY', async () => {
     const hits: string[] = [];

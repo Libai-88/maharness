@@ -1,8 +1,5 @@
 /**
- * core/search/index.ts —— 联网搜索插件
  * 搜索 provider 优先级：SEARXNG_BASE_URL → TAVILY_API_KEY → DuckDuckGo（零配置兜底）。
- * SEARCH_PROXY 可代理固定的搜索服务请求；用户提供的抓取 URL 使用直连 DNS pinning。
- * L2 缓存：按「查询词 + max_results」缓存 10 分钟，重复问题零成本。
  */
 import { Agent, ProxyAgent, fetch as undiciFetch, type Response as UndiciResponse } from 'undici';
 import { isIP } from 'node:net';
@@ -40,7 +37,6 @@ function canonicalResultUrl(raw: string): string {
   }
 }
 
-/** 去重并保留首次出现顺序。 */
 export function dedupeSearchResults(results: SearchResult[]): SearchResult[] {
   const seen = new Set<string>();
   return results.filter((result) => {
@@ -323,9 +319,13 @@ export async function fetchDoc(
         await res.body?.cancel().catch(() => {
           /* 忽略 */
         });
-        if (res.status === 429)
-          throw new Error(`文献服务请求限流，请稍后重试（Retry-After: ${res.headers.get('retry-after') ?? '未提供'}）`);
-        throw new Error(`HTTP ${res.status}`);
+        if (res.status === 429) {
+          throw Object.assign(new Error(`文献服务请求限流，请稍后重试（Retry-After: ${res.headers.get('retry-after') ?? '未提供'}）`), {
+            status: res.status,
+            retryAfter: res.headers.get('retry-after') ?? undefined,
+          });
+        }
+        throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
       }
       const cl = Number(res.headers.get('content-length') ?? '0');
       if (cl > maxBytes) {

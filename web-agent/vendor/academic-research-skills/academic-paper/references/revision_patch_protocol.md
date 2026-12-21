@@ -14,7 +14,7 @@
 |---|---|---|
 | Anchored draft | `ars_anchorize_draft.py` (in place) | every block carries `<!--block:BNNNN-->`; IDs never renumbered |
 | Block manifest | same run, sidecar | `<draft>.block-manifest.json` — `base_draft_hash` + `{block_id, old_hash, first_line_excerpt}` per block; the ONLY legitimate hash source for a patch |
-| Immutable roadmap | editorial synthesizer / confirmed standalone adapter | `revision-roadmap/1.0`, exact draft + block-manifest bindings |
+| Immutable roadmap | editorial synthesizer / confirmed standalone adapter | `revision-roadmap/1.1` (a valid `revision-roadmap/1.0` is also accepted), exact draft + block-manifest bindings |
 | Claim surface manifest | deterministic registry builder | `claim-surface-manifest/1.0`, exact Claim Intent + UTF-8 surface bindings |
 | Author adjudication | `scripts/revision_roadmap.py build-adjudication` from explicit choices | `author-adjudication/1.0`; complete choices and exact authority only |
 | Integrity correction list | issuing integrity gate | `integrity-correction-list/1.0`; correction descriptions and exact `proposed_targets` only — a proposal, never write authority |
@@ -34,6 +34,11 @@ The apply report shares the revised draft's lifecycle: it is a **required input 
 #    Run at EVERY round entry, and rewrite nothing afterwards until apply —
 #    any rewrite (including a finalizer pass) invalidates the manifest.
 python scripts/ars_anchorize_draft.py draft.md
+
+# 1a. Acronym check (#849): read-only, on the anchored draft. A report with
+#     findings goes to the writer with the round's authority artifacts
+#     (writing_quality_check.md § F); an integrity-correction round skips it.
+python scripts/check_acronyms.py --input draft.md --lang en
 
 # 2. Validate the immutable roadmap, registered claim surfaces, and explicit
 #    author sidecar. The writer receives all exact artifacts/bindings and emits
@@ -55,9 +60,9 @@ python scripts/ars_apply_revision_patch.py draft.md \
     --artifact-root revision-authority/ \
     --output draft.rev1.md
 
-# 4. Run your normal post-revision steps (finalizer / citation checks)
-#    on draft.rev1.md, then re-review with draft.rev1.md.apply-report.json
-#    attached.
+# 4. Run your normal post-revision steps (finalizer / citation checks, and
+#    the acronym check, whose report goes to the user) on draft.rev1.md,
+#    then re-review with draft.rev1.md.apply-report.json attached.
 ```
 
 Exit codes: `0` applied · `2` Phase 1 rejection (structured failure report on stdout; base byte-untouched) · `3` structural refusal (see escalation) · `4` post-write self-check bug.

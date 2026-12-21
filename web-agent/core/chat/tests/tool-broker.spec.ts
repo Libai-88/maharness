@@ -212,3 +212,41 @@ test('cancellation withdraws nested approval and pending effects never replay', 
   assert.equal(f.count(), 0);
   f.board.dispose();
 });
+
+test('read-only retries honor structured failures and thrown HTTP statuses', async () => {
+  for (const scenario of ['http503', 'explicit-transient', 'explicit-terminal', 'http403'] as const) {
+    let calls = 0;
+    const tool: ToolDef = {
+      name: 'read_fixture',
+      version: '1',
+      description: 'fixture',
+      permissions: [],
+      parameters: { type: 'object' },
+      outputSchema: { type: 'object' },
+      sideEffect: 'read',
+      idempotent: true,
+      retry: { maxAttempts: 2, backoffMs: 0 },
+      async handler() {
+        calls++;
+        if (calls > 1) return { ok: true, data: {} };
+        if (scenario === 'http503' || scenario === 'http403')
+          throw Object.assign(new Error('request failed'), { status: scenario === 'http503' ? 503 : 403 });
+        return {
+          ok: false,
+          error: scenario === 'explicit-terminal' ? 'timeout with terminal policy' : 'temporary failure',
+          failure: { code: 'FIXTURE', retryable: scenario === 'explicit-transient', outcome: 'not_started' },
+        };
+      },
+    };
+    const result = await new ToolExecutor({
+      tool,
+      args: {},
+      context: { turn: 0, sandboxRoot: 'retry-fixture', trace: { startStep: () => ({ finish() {} }) } } as never,
+      timeoutMs: 1000,
+      policyApproved: true,
+    }).invoke(false);
+    const retryable = scenario === 'http503' || scenario === 'explicit-transient';
+    assert.equal(calls, retryable ? 2 : 1, scenario);
+    assert.equal(result.ok, retryable, scenario);
+  }
+});

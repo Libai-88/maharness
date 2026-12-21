@@ -22,7 +22,7 @@ const SKIP_DIR = new Set(['node_modules', 'dist', 'coverage']);
 
 /** 递归收集 *.spec.ts；跳过依赖目录与插件内容快照 */
 function collectTestFiles(dir, out = []) {
-  if (!existsSync(dir)) return out;
+  if (!existsSync(dir) || dir === join(ROOT, 'evals', 'reports')) return out;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (SKIP_DIR.has(entry.name) || SNAPSHOT_DIR.test(entry.name)) continue;
     const full = join(dir, entry.name);

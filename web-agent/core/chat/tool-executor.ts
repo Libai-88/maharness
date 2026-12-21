@@ -49,6 +49,15 @@ export class ToolExecutor {
       /* 快照是旁路能力 */
     }
   }
+  private retryable(result: ToolResult, attempt: number, maxAttempts: number): boolean {
+    return result.failure?.retryable ?? shouldRetry(new Error(result.error ?? '工具失败'), attempt, maxAttempts);
+  }
+  private retryDetails(result: ToolResult, error: unknown) {
+    const classified = classifyError(error ?? new Error(result.error ?? '工具失败'));
+    const requested = result.failure?.retryDelayMs ?? this.options.tool.retry?.backoffMs ?? classified.retryDelayMs;
+    const delay = Number.isFinite(requested) ? Math.min(300_000, Math.max(0, requested)) : 1200;
+    return { classified, delay };
+  }
   async invoke(approved: boolean, approvalId?: string): Promise<ToolResult> {
     const options = this.options;
     const { tool, effectKey } = options;
@@ -83,6 +92,7 @@ export class ToolExecutor {
       if (signal?.aborted) ac.abort();
       else signal?.addEventListener('abort', onClientAbort, { once: true });
       let attemptResult: ToolResult;
+      let retryError: unknown;
       let release: (() => void) | undefined;
       let releaseWrite: (() => void) | undefined;
       let handlerStarted = false;
@@ -133,12 +143,13 @@ export class ToolExecutor {
         });
         attemptResult = await withToolTimeout(execution, timeoutMs, () => ac.abort());
       } catch (err) {
+        retryError = err;
         attemptResult = {
           ok: false,
           error: err instanceof Error ? err.message : String(err),
           failure: {
-            code: ac.signal.aborted ? 'TOOL_INTERRUPTED' : 'TOOL_EXECUTION',
-            retryable: replaySafeEffect,
+            code: ac.signal.aborted || classifyError(err).category === 'aborted' ? 'TOOL_INTERRUPTED' : 'TOOL_EXECUTION',
+            retryable: replaySafeEffect && classifyError(err).retryable,
             outcome: replaySafeEffect || !handlerStarted ? 'not_started' : 'unknown',
           },
         };
@@ -146,11 +157,7 @@ export class ToolExecutor {
         // A timeout reports uncertainty; physical capacity remains occupied until the handler exits.
         if (!handlerStarted) cleanup();
       }
-      const retry =
-        handlerSettled &&
-        !attemptResult.ok &&
-        attempt + 1 < maxAttempts &&
-        shouldRetry(new Error(attemptResult.error ?? '工具失败'), attempt, maxAttempts);
+      const retry = handlerSettled && !attemptResult.ok && attempt + 1 < maxAttempts && this.retryable(attemptResult, attempt, maxAttempts);
       if (!retry) {
         if (attemptResult.needsApproval && effectKey && this.effectStarted && options.effectJournal?.release) {
           options.effectJournal.release(effectKey);
@@ -178,8 +185,7 @@ export class ToolExecutor {
           };
         return attemptResult;
       }
-      const classified = classifyError(new Error(attemptResult.error ?? '工具失败'));
-      const delay = tool.retry?.backoffMs ?? classified.retryDelayMs;
+      const { classified, delay } = this.retryDetails(attemptResult, retryError);
       tctx.trace
         .startStep({
           traceId: tctx.traceId ?? options.runId ?? 'tool',
@@ -207,8 +213,7 @@ export class ToolExecutor {
 
 async function withToolTimeout<T>(p: Promise<T>, ms: number, onTimeout?: () => void): Promise<T> {
   if (!ms || ms <= 0) return p;
-  // 超时后 handler 才 reject 的场景：race 已由 timeout 分支收场，迟到 rejection
-  // 无人消费会变 unhandledRejection——此处预标记为已处理（不改变正常路径传播）
+  // 消费超时后迟到的 rejection，避免未处理异常。
   p.catch(() => {
     /* 迟到 rejection 已处理 */
   });

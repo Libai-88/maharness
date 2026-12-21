@@ -94,6 +94,7 @@ AGENT_DIRS = (
     "academic-paper-reviewer/agents",
     "academic-pipeline/agents",
     "shared/agents",
+    "sr-screener/agents",
     "agents",
 )
 
@@ -311,15 +312,6 @@ def _tools_value(node: yaml.MappingNode) -> object:
     if not values:
         return _UNRESOLVED
     return _node_to_py(values[-1])  # YAML last-wins
-
-
-def _name_value(node: yaml.MappingNode) -> str:
-    """The effective `name` from the node tree ('' when absent/non-scalar)."""
-    values = _key_values(node, "name")
-    if not values:
-        return ""
-    py = _node_to_py(values[-1])
-    return str(py).strip() if isinstance(py, str) else ""
 
 
 def _bucket_a_names(root: Path) -> tuple[set[str] | None, str | None]:

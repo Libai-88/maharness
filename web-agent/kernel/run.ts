@@ -123,6 +123,7 @@ export interface ChildRunResult {
   cancelled: boolean;
 }
 export interface ToolFailure {
+  retryDelayMs?: number;
   code: string;
   retryable: boolean;
   outcome: 'not_started' | 'applied' | 'unknown';

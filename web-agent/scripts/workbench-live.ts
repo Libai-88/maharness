@@ -1,7 +1,6 @@
 import 'dotenv/config';
 import Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +11,15 @@ import { createProvider } from '../core/chat/provider';
 import { documentService } from '../core/document/service';
 import { checkLiveRecoveryBrowser } from './long-content-browser';
 import { checkLongContent, longJobs } from './workbench-long-content-cases';
+import {
+  academicJobs,
+  checkAcademicEvidence,
+  hashAcademicVendor,
+  hashWorkbenchSource,
+  runAcademicJobs,
+  writeAcademicFixtures,
+  writeAcademicSnapshot,
+} from './workbench-academic-cases';
 import { wordReviewFixture, wordReviewPrompt, checkWordReviewRun } from '../core/document/tests/word-review-fixture';
 import { decryptSecret } from '../server/secrets';
 import { decryptPurposeSecret, isPurposeEncrypted } from '../kernel/secret-box';
@@ -23,8 +31,9 @@ import type { ToolResult } from '../kernel/types';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const longContentSuite = process.argv.includes('--long-content');
-const callLimit = longContentSuite ? 24 : 16;
-const caseTimeout = longContentSuite ? 900000 : 300000;
+const academicSuite = process.argv.includes('--academic');
+const callLimit = longContentSuite ? 24 : academicSuite ? 12 : 16;
+const caseTimeout = longContentSuite ? 900000 : academicSuite ? 420000 : 300000;
 const output = resolve(
   root,
   process.env.EVAL_REPORT_DIR ?? `evals/reports/workbench-live/${new Date().toISOString().replace(/[:.]/g, '-')}`,
@@ -63,34 +72,7 @@ if ((config.priceIn !== 0 || config.priceOut !== 0) && !(budgetUsd > 0)) throw n
 mkdirSync(output, { recursive: true });
 const tokenBudget = new TokenBudget(Number(process.env.EVAL_TOKEN_LIMIT ?? 1_000_000));
 const sha = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
-function sourceHash() {
-  const files = execFileSync(
-    'git',
-    [
-      'ls-files',
-      '--cached',
-      '--others',
-      '--exclude-standard',
-      '-z',
-      'core',
-      'kernel',
-      'server',
-      'scripts',
-      'package.json',
-      'package-lock.json',
-      'ui/src',
-      'ui/package.json',
-      'ui/package-lock.json',
-    ],
-    { cwd: root, encoding: 'utf8' },
-  )
-    .split('\0')
-    .filter(Boolean);
-  const hash = createHash('sha256');
-  for (const file of [...new Set(files)].sort()) if (existsSync(join(root, file))) hash.update(file).update(readFileSync(join(root, file)));
-  return hash.digest('hex');
-}
-const initialHash = sourceHash();
+const initialHash = hashWorkbenchSource(root);
 const safeError = (error: unknown) =>
   String(error).replaceAll(config.apiKey, '[REDACTED]').replaceAll(config.baseUrl, '[configured-gateway]');
 type Receipt = {
@@ -180,7 +162,7 @@ const jobs = [
 ];
 const wordReview = { id: 9, name: 'Word 审阅与定点修订', files: ['review.docx'], prompt: wordReviewPrompt };
 const wordReviewSuite = !longContentSuite && process.argv.includes('--word-review');
-const suiteJobs = longContentSuite ? longJobs : wordReviewSuite ? [wordReview] : jobs;
+const suiteJobs = longContentSuite ? longJobs : academicSuite ? academicJobs : wordReviewSuite ? [wordReview] : jobs;
 const selected = process.env.EVAL_CASES
   ? suiteJobs.filter((job) => process.env.EVAL_CASES!.split(',').map(Number).includes(job.id))
   : suiteJobs;
@@ -189,7 +171,7 @@ writeFileSync(
   join(output, 'manifest.json'),
   JSON.stringify(
     {
-      kind: longContentSuite ? 'long-content-real-model' : 'workbench-real-model',
+      kind: academicSuite ? 'academic-real-model' : longContentSuite ? 'long-content-real-model' : 'workbench-real-model',
       createdAt: new Date().toISOString(),
       providerId: config.id,
       requestedModel: config.model,
@@ -210,6 +192,7 @@ writeFileSync(
       requestTimeoutMs,
       cases: selected,
       workingSourceSha256: initialHash,
+      vendorSourceSha256: academicSuite ? hashAcademicVendor(root) : undefined,
       approvals: 'pre-authorized isolated fixture workspace only',
       browser: 'not_run; separate deterministic browser report',
       humanReview: 'not_run',
@@ -250,6 +233,7 @@ async function fixtures(workspace: string) {
     writeFileSync(join(workspace, 'review.docx'), await wordReviewFixture());
     return;
   }
+  if (academicSuite) return writeAcademicFixtures(workspace, Number(resolve(workspace).split(sep).at(-2)?.replace('case-', '')));
   writeFileSync(join(workspace, 'source.pdf'), makePdf());
   writeFileSync(
     join(workspace, 'source.docx'),
@@ -303,6 +287,7 @@ async function execute(job: (typeof jobs)[number]) {
       .filter((name) => !['inbox', 'organized'].includes(name))
       .map((name) => [name, sha(readFileSync(join(workspace, name)))]),
   );
+  writeAcademicSnapshot(academicSuite, caseDir, originals);
   const kernel = new Kernel(
     root,
     { sandboxRoot: workspace },
@@ -520,7 +505,7 @@ async function execute(job: (typeof jobs)[number]) {
         ([file, hash]) => existsSync(join(workspace, file)) && sha(readFileSync(join(workspace, file))) === hash,
       ),
     );
-    check('generated artifact registered', generated.size > 0);
+    checkAcademicEvidence(academicSuite, job.id, sample.answer + '\n' + texts, generated.size, check);
     if (job.id === 1) {
       check('answer amount 300', /300/.test(sample.answer));
       const links = sample.answer + '\n' + texts;
@@ -638,16 +623,19 @@ async function execute(job: (typeof jobs)[number]) {
   );
 }
 try {
-  for (const job of selected) {
-    if (tokenBudget.stopped) break;
-    await execute(job);
-  }
+  await runAcademicJobs(
+    selected,
+    academicSuite,
+    () => tokenBudget.stopped,
+    execute,
+    (job, error) => console.error(JSON.stringify({ id: job.id, error: safeError(error) })),
+  );
 } finally {
   const usageComplete =
     receipts.length > 0 &&
     receipts.every((row) => row.input !== undefined && row.output !== undefined && !row.estimated && !row.incomplete);
   const report = {
-    kind: longContentSuite ? 'long-content-real-model' : 'workbench-real-model',
+    kind: academicSuite ? 'academic-real-model' : longContentSuite ? 'long-content-real-model' : 'workbench-real-model',
     createdAt: new Date().toISOString(),
     requestedModel: config.model,
     reportedModels: [...new Set(receipts.flatMap((row) => row.models))],
@@ -655,8 +643,9 @@ try {
     observed: samples.length,
     passed: samples.filter((row) => row.passed).length,
     allPassed: samples.length === selected.length && samples.every((row) => row.passed),
-    sourceUnchanged: initialHash === sourceHash(),
+    sourceUnchanged: initialHash === hashWorkbenchSource(root),
     workingSourceSha256: initialHash,
+    vendorSourceSha256: academicSuite ? hashAcademicVendor(root) : undefined,
     calls: receipts.length,
     tokensIn: receipts.reduce((sum, row) => sum + (row.input ?? 0), 0),
     tokensOut: receipts.reduce((sum, row) => sum + (row.output ?? 0), 0),

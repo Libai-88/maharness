@@ -16,5 +16,7 @@ describe('学术智能体插件', () => {
     assert.match(personas[0].content ?? '', /deep-research/);
     assert.match(personas[0].content ?? '', /paper-reading/);
     assert.match(personas[0].content ?? '', /get_skill_file/);
+    assert.match(personas[0].content ?? '', /精确来源定位/);
+    assert.match(personas[0].content ?? '', /摘要与全文证据/);
   });
 });

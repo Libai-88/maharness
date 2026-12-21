@@ -31,7 +31,7 @@
       "inputs": ["paper", "doi", "citation"],
       "outputs": ["paper-summary", "comparison", "bibliography", "bibtex"],
       "risk": "low",
-      "sideEffect": "external"
+      "sideEffect": "read"
     }
   ]
 }
