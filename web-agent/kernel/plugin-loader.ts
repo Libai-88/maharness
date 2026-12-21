@@ -37,7 +37,7 @@ import { reviewPluginRuntimeSource } from './plugin-review';
 import { pluginLockEntryOf, readPluginLock, verifyPluginLock } from './plugin-lock';
 import { ProcessPluginHost } from './plugin-process';
 import { capabilityName } from './capability-identity';
-import { assertCapabilityPermission, capabilityDiscoveryOf, validatePluginManifest } from './plugin-manifest';
+import { assertCapabilityPermission, capabilityDiscoveryOf, manifestLimit, validatePluginManifest } from './plugin-manifest';
 
 // 清单校验已迁到 kernel/plugin-manifest.ts（纯规则，无运行时状态）；此处保留原导出面。
 export {
@@ -638,8 +638,8 @@ export class PluginLoader {
   private makeStorage(inst: PluginInstance): PluginStorage {
     const dir = this.storageDir(inst.manifest.id);
     const at = (name: string): string => join(dir, basename(name));
-    const maxBytes = Math.max(0, Math.trunc(Number(inst.manifest.limits?.maxStorageBytes) || 0));
-    const maxFiles = Math.max(0, Math.trunc(Number(inst.manifest.limits?.maxStorageFiles) || 0));
+    const maxBytes = manifestLimit(inst.manifest.limits?.maxStorageBytes);
+    const maxFiles = manifestLimit(inst.manifest.limits?.maxStorageFiles);
     const usage = (): { bytes: number; files: number } => {
       if (!existsSync(dir)) return { bytes: 0, files: 0 };
       let bytes = 0;
@@ -797,8 +797,8 @@ export class PluginLoader {
           throw err;
         }
         if (cap.kind === 'tool') {
-          const maxPerMinute = Math.max(0, Math.trunc(Number(inst.manifest.limits?.maxToolCallsPerMinute) || 0));
-          const maxConcurrent = Math.max(0, Math.trunc(Number(inst.manifest.limits?.maxConcurrentToolCalls) || 0));
+          const maxPerMinute = manifestLimit(inst.manifest.limits?.maxToolCallsPerMinute);
+          const maxConcurrent = manifestLimit(inst.manifest.limits?.maxConcurrentToolCalls);
           if (maxPerMinute || maxConcurrent) {
             const original = cap.tool.handler;
             cap.tool.handler = async (args, tctx) => {

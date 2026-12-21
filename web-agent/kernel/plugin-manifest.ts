@@ -106,6 +106,12 @@ function validatePermissions(manifest: PluginManifest): void {
   }
 }
 
+/** 限额取值：磁盘 JSON 的 1e999 会变成 Infinity，非有限与非正数一律按「未设置」（0）。 */
+export const manifestLimit = (value: unknown): number => {
+  const n = Math.trunc(Number(value));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
+
 function validateManifestLimits(manifest: PluginManifest): void {
   const limits = manifest.limits;
   if (!limits) return;

@@ -48,41 +48,29 @@ export interface PersistedL3 {
   byProvider?: ProviderCacheStats[];
 }
 
-const PERSISTED_COUNTER_KEYS: (keyof CacheStats)[] = [
-  'l2Hits',
-  'l2Misses',
-  'l1Hits',
-  'l1Misses',
-  'l3Hits',
-  'l3Tokens',
-  'l3RealHits',
-  'l3RealTokens',
-  'l3RealMissTokens',
-  'savedCost',
-  'l3ReportedRequests',
-  'l3AbsentRequests',
-  'l3InputTokens',
-  'l3CacheWriteTokens',
-  'l3GrossSaved',
-  'l3WritePremium',
-  'l3NetSaved',
-];
+const PERSISTED_COUNTER_KEYS = Object.keys(createCacheCounter()) as (keyof CacheStats)[];
+
+/** 持久化行的数值清洗：与 counter 同口径，只接受有限非负数字（负数/NaN/Infinity 归零）。 */
+const tally = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0);
 
 function normalizeProviderRow(item: ProviderCacheStats): ProviderCacheStats {
+  const byTtl = item.writeByTtl
+    ? (Object.fromEntries(Object.entries(item.writeByTtl).filter(([, n]) => tally(n) === n)) as CacheWriteByTtl)
+    : undefined;
   return {
     providerId: item.providerId,
     modelId: item.modelId,
-    reportedRequests: Number(item.reportedRequests) || 0,
-    absentRequests: Number(item.absentRequests) || 0,
-    inputTokens: Number(item.inputTokens) || 0,
-    readTokens: Number(item.readTokens) || 0,
-    writeTokens: Number(item.writeTokens) || 0,
-    uncachedTokens: Number(item.uncachedTokens) || 0,
-    ...(item.writeByTtl ? { writeByTtl: { ...item.writeByTtl } } : {}),
-    netSavedUsd: Number(item.netSavedUsd) || 0,
-    writePremiumUsd: Number(item.writePremiumUsd) || 0,
-    actualCostUsd: Number(item.actualCostUsd) || 0,
-    baselineCostUsd: Number(item.baselineCostUsd) || 0,
+    reportedRequests: tally(item.reportedRequests),
+    absentRequests: tally(item.absentRequests),
+    inputTokens: tally(item.inputTokens),
+    readTokens: tally(item.readTokens),
+    writeTokens: tally(item.writeTokens),
+    uncachedTokens: tally(item.uncachedTokens),
+    ...(byTtl ? { writeByTtl: byTtl } : {}),
+    netSavedUsd: tally(item.netSavedUsd),
+    writePremiumUsd: tally(item.writePremiumUsd),
+    actualCostUsd: tally(item.actualCostUsd),
+    baselineCostUsd: tally(item.baselineCostUsd),
   };
 }
 

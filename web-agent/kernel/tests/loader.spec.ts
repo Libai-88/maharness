@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Kernel } from '../index';
 import { validatePluginManifest } from '../plugin-loader';
+import { manifestLimit } from '../plugin-manifest';
 import type { PluginManifest } from '../types';
 
 interface Fixture {
@@ -200,6 +201,16 @@ describe('PluginLoader 工具运行时配额', () => {
     t.after(f.cleanup);
     await f.kernel.plugins.loadAll();
     assert.equal(f.kernel.plugins.get('bad'), undefined, '非法 limits 的插件不得进入 registry');
+  });
+
+  test('非有限限额不得让配额失效', () => {
+    // JSON.parse('1e999') 会产出 Infinity，绕过 Number.isInteger 之外的整数校验路径时
+    // 必须按「未设置」处理；否则 `nextBytes > Infinity` 永远为假，配额永久失效。
+    for (const value of [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN, -1, 0, undefined, null, 'abc']) {
+      assert.equal(manifestLimit(value), 0, `${String(value)} 应视为未设置`);
+    }
+    assert.equal(manifestLimit(12.9), 12, '合法值取整');
+    assert.equal(manifestLimit(2048), 2048);
   });
 
   test('插件私有存储按字节与文件数配额拒绝超限写入', async (t) => {
