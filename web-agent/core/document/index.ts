@@ -123,7 +123,7 @@ export default {
         content: [
           '文档读取规则：',
           '1. PDF/DOCX/XLSX/CSV/PPTX 使用 read_document_content，按 pages、offset、limit 或 blockId 读取；read_document 保留 PDF/DOCX 兼容调用；',
-          '2. 创建文件用 create_document，修改既有普通内容用 patch_document；先读取版本和目标原文，再另存结果，保留原件；',
+          '2. 创建文件用 create_document，修改既有普通内容用 patch_document；先读取版本和目标原文，避开 editBlockReason 标出的段落。按 changes 和 skipped 报告实改与未改原因；没有产物路径时不要声称已生成文件。',
           '长篇 Markdown、Word 或演示文稿可选择 begin_document_draft 建稿、update_document_draft 分段保存、read_document_draft 按需检查，最后 finalize_document_draft 发布。内容块使用稳定 ID；重试保持 operationId 和参数一致。草稿是部分成果，不能宣称任务完成。',
           '3. 来源使用任务材料 ID、读取版本和内容块 ID 生成链接；仅 PDF 有原始页码，Office 均为内容预览；',
           '4. XLSX 公式为缓存值，修改后需要 Office 重算；域、修订、合并单元格和复杂对象不支持定点修改。提取失败或超限要如实说明；',

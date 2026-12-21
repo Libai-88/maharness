@@ -7,14 +7,14 @@
 import type { CreateSpec } from './create';
 import type { Patch } from './patch';
 import { createContent } from './create';
-import { patchContent } from './patch';
+import { patchContent, patchWord } from './patch';
 import { readContent } from './read';
 
 export { block, readContent, versionOf } from './read';
 export { createContent } from './create';
 export { patchContent } from './patch';
 export type { CreateSpec } from './create';
-export type { Patch } from './patch';
+export type { Patch, WordPatchResult } from './patch';
 
 export function normalizePartType<T extends string>(type: T, format: string): T {
   return (format === 'docx' && type === 'section' ? 'paragraph' : type) as T;
@@ -23,6 +23,7 @@ export function normalizePartType<T extends string>(type: T, format: string): T 
 export async function documentJob(job: Record<string, unknown>) {
   const bytes = job.bytes ? Buffer.from(job.bytes as Uint8Array) : Buffer.alloc(0);
   if (job.action === 'create') return createContent(job.spec as CreateSpec);
+  if (job.action === 'patch-word') return patchWord(bytes, String(job.version), job.patches as Patch[]);
   if (job.action === 'patch') return patchContent(bytes, String(job.format), String(job.version), job.patches as Patch[]);
   return readContent(bytes, String(job.format), job as { offset?: number; limit?: number; pages?: number[] });
 }

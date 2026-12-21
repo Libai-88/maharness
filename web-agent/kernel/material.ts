@@ -36,6 +36,7 @@ export interface DocumentBlock {
   rows?: string[][];
   image?: string;
   formula?: string;
+  editBlockReason?: string;
 }
 export interface DocumentContent {
   format: string;

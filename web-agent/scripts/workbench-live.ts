@@ -12,6 +12,7 @@ import { createProvider } from '../core/chat/provider';
 import { documentService } from '../core/document/service';
 import { checkLiveRecoveryBrowser } from './long-content-browser';
 import { checkLongContent, longJobs } from './workbench-long-content-cases';
+import { wordReviewFixture, wordReviewPrompt, checkWordReviewRun } from '../core/document/tests/word-review-fixture';
 import { decryptSecret } from '../server/secrets';
 import { decryptPurposeSecret, isPurposeEncrypted } from '../kernel/secret-box';
 import { Store } from '../server/db';
@@ -177,7 +178,9 @@ const jobs = [
       '检查工作区 inbox 下两个 txt 文件，将它们移动到 organized 目录（先确认源和目标绝对路径都在本工作区内），保留内容，导出 Markdown 结果清单。只处理本工作区这些测试文件。',
   },
 ];
-const suiteJobs = longContentSuite ? longJobs : jobs;
+const wordReview = { id: 9, name: 'Word 审阅与定点修订', files: ['review.docx'], prompt: wordReviewPrompt };
+const wordReviewSuite = !longContentSuite && process.argv.includes('--word-review');
+const suiteJobs = longContentSuite ? longJobs : wordReviewSuite ? [wordReview] : jobs;
 const selected = process.env.EVAL_CASES
   ? suiteJobs.filter((job) => process.env.EVAL_CASES!.split(',').map(Number).includes(job.id))
   : suiteJobs;
@@ -243,6 +246,10 @@ function makePdf() {
 }
 async function fixtures(workspace: string) {
   mkdirSync(workspace, { recursive: true });
+  if (wordReviewSuite) {
+    writeFileSync(join(workspace, 'review.docx'), await wordReviewFixture());
+    return;
+  }
   writeFileSync(join(workspace, 'source.pdf'), makePdf());
   writeFileSync(
     join(workspace, 'source.docx'),
@@ -321,7 +328,7 @@ async function execute(job: (typeof jobs)[number]) {
   };
   const check = (name: string, passed: boolean) => sample.checks.push({ name, passed });
   try {
-    for (const plugin of ['skills', 'document', 'academic', 'tools-fs', 'powershell']) {
+    for (const plugin of job.id === 9 ? ['document'] : ['skills', 'document', 'academic', 'tools-fs', 'powershell']) {
       await kernel.plugins.register(join(root, 'core', plugin));
       await kernel.plugins.enable(plugin);
     }
@@ -536,16 +543,7 @@ async function execute(job: (typeof jobs)[number]) {
       );
       check('PDF read then document generated', used('read_document_content') && used('create_document'));
     }
-    if (job.id === 3) {
-      check(
-        'targeted paragraph and cell',
-        [...generated].some(
-          ([path, text]) =>
-            path.endsWith('.docx') && text.includes('每周阅读 3 篇论文。') && text.includes('已完成') && !text.includes('待完成'),
-        ),
-      );
-      check('patch tool used', used('patch_document'));
-    }
+    await checkWordReviewRun(job.id, check, workspace, generated, used('patch_document'), sample.answer);
     if (job.id === 4) {
       check(
         'XLSX aggregated values',

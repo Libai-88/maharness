@@ -10,6 +10,7 @@ import type { Workbook } from 'exceljs';
 import { csvRows, toCsv } from './csv';
 import { readContent, versionOf } from './read';
 import { appendCalcPr, elements, loadBook, packageOf, paragraphs, part, protectedPackage, type XmlDoc, type XmlElement } from './ooxml';
+import { replaceWordText, wordBlocked, wordFields, wordProtection, wordText } from './word';
 
 export interface Patch {
   blockId: string;
@@ -150,21 +151,66 @@ async function patchSheetCell(zip: Zip, get: Getter, book: Workbook, patch: Patc
   calc.setAttribute('forceFullCalc', '1');
 }
 
-/** docx/pptx 段落修补：按 blockId 里的 `<部件>#<序号>` 定位 */
-async function patchXmlBlock(get: Getter, format: string, patch: Patch): Promise<void> {
-  const match = /^(word\/document\.xml|ppt\/slides\/slide\d+\.xml)#(\d+)$/.exec(patch.blockId);
-  const name = match?.[1];
-  if (!name || (format === 'docx') !== name.startsWith('word/')) throw new Error('无效内容定位');
-  const doc = await get(name);
-  const node = paragraphs(doc, format)[Number(match[2])];
+async function patchSlideBlock(get: Getter, patch: Patch): Promise<void> {
+  const match = /^(ppt\/slides\/slide\d+\.xml)#(\d+)$/.exec(patch.blockId);
+  if (!match) throw new Error('无效内容定位');
+  const node = paragraphs(await get(match[1]), 'pptx')[Number(match[2])];
   if (!node) throw new Error('目标不存在');
-  replaceText(node, patch.expected, patch.text, format);
+  replaceText(node, patch.expected, patch.text);
+}
+
+export interface WordPatchResult {
+  bytes?: Buffer;
+  changes: { blockId: string; before: string; after: string }[];
+  skipped: { blockId: string; reason: string }[];
+}
+
+function patchWordBlock(nodes: XmlElement[], fields: Set<XmlElement>, patch: Patch): string | undefined {
+  const match = /^word\/document\.xml#(0|[1-9]\d*)$/.exec(patch.blockId);
+  const node = match ? nodes[Number(match[1])] : undefined;
+  if (!node) return 'Word 段落定位不存在，请重新读取';
+  const blocked = wordBlocked(node, fields);
+  if (blocked) return blocked;
+  const current = wordText(node);
+  if (current !== patch.expected) return '目标原文不匹配，请重新读取';
+  if (current === patch.text) return '新旧原文相同';
+  const { start, end, nextEnd } = edgesOf(current, patch.text);
+  return replaceWordText(node, current, patch.text, start, end, patch.text.slice(start, nextEnd));
+}
+
+export async function patchWord(bytes: Buffer, version: string, patches: Patch[], atomic = false): Promise<WordPatchResult> {
+  validatePatches(version, bytes, patches);
+  const zip = await packageOf(bytes);
+  if (protectedPackage(zip)) throw new Error('宏或数字签名文件禁止编辑');
+  const protection = await wordProtection(zip);
+  if (protection) throw new Error(protection);
+  const name = 'word/document.xml';
+  const doc = await part(zip, name);
+  const nodes = paragraphs(doc, 'docx');
+  const fields = wordFields(doc);
+  const result: WordPatchResult = { changes: [], skipped: [] };
+  for (const patch of patches) {
+    const reason = patchWordBlock(nodes, fields, patch);
+    if (reason && atomic) throw new Error(reason);
+    if (reason) result.skipped.push({ blockId: patch.blockId, reason });
+    else result.changes.push({ blockId: patch.blockId, before: patch.expected, after: patch.text });
+  }
+  if (!result.changes.length) return result;
+  zip.file(name, new XMLSerializer().serializeToString(doc), { createFolders: false });
+  result.bytes = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+  await readContent(result.bytes, 'docx', { limit: 1 });
+  return result;
 }
 
 export async function patchContent(bytes: Buffer, format: string, version: string, patches: Patch[]): Promise<Buffer> {
+  if (format === 'docx') {
+    const result = await patchWord(bytes, version, patches, true);
+    if (!result.bytes) throw new Error('没有可应用的修改');
+    return result.bytes;
+  }
   validatePatches(version, bytes, patches);
   if (format === 'csv') return patchCsv(bytes, patches);
-  if (!['docx', 'xlsx', 'pptx'].includes(format)) throw new Error('此格式不支持定点修改');
+  if (format !== 'xlsx' && format !== 'pptx') throw new Error('此格式不支持定点修改');
   const zip = await packageOf(bytes);
   if (protectedPackage(zip)) throw new Error('宏或数字签名文件禁止编辑');
   const sheetBook = format === 'xlsx' ? await loadBook(bytes) : null;
@@ -178,7 +224,7 @@ export async function patchContent(bytes: Buffer, format: string, version: strin
   };
   for (const patch of patches) {
     if (sheetBook) await patchSheetCell(zip, get, sheetBook, patch);
-    else await patchXmlBlock(get, format, patch);
+    else await patchSlideBlock(get, patch);
   }
   for (const [name, doc] of changed) zip.file(name, new XMLSerializer().serializeToString(doc), { createFolders: false });
   const result = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
@@ -195,15 +241,6 @@ function assertPlainTarget(node: XmlElement): void {
     if (ancestors.includes((parent as XmlElement).localName ?? '')) throw new Error('目标处于修订、内容控件或组合对象中');
 }
 
-/** 当前文本：pptx 按段落拼换行，docx 直接拼文本节点 */
-function currentText(node: XmlElement, format: string, nodes: XmlElement[]): string {
-  const join = (list: XmlElement[]) => list.map((element) => element.textContent ?? '').join('');
-  if (format === 'docx') return join(nodes);
-  return elements(node, 'p')
-    .map((p) => join(elements(p, 't')))
-    .join('\n');
-}
-
 /** 找出新旧文本的公共前缀/后缀，只把中间不同的一段写回，保留未变的 run */
 function edgesOf(current: string, replacement: string) {
   let start = 0;
@@ -218,12 +255,19 @@ function edgesOf(current: string, replacement: string) {
 }
 
 /** 段落文本替换：只改文本节点，保留原 run 结构 */
-function replaceText(node: XmlElement, expected: string, replacement: string, format: string): void {
+function replaceText(node: XmlElement, expected: string, replacement: string): void {
   assertPlainTarget(node);
   const nodes = elements(node, 't');
-  const current = currentText(node, format, nodes);
+  const sections = elements(node, 'p');
+  const current = sections
+    .map((p) =>
+      elements(p, 't')
+        .map((t) => t.textContent ?? '')
+        .join(''),
+    )
+    .join('\n');
   if (current !== expected) throw new Error('目标原文不匹配，请重新读取');
-  if (!nodes.length || (format === 'pptx' && elements(node, 'p').length !== 1)) throw new Error('仅支持含普通单段文本的目标');
+  if (!nodes.length || sections.length !== 1) throw new Error('仅支持含普通单段文本的目标');
   const { start, end, nextEnd } = edgesOf(current, replacement);
   const insert = replacement.slice(start, nextEnd);
   let position = 0;

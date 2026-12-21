@@ -452,9 +452,10 @@ describe('文档内容 L2 缓存', () => {
       const read = (ctx: Record<string, unknown>, args: Record<string, unknown> = { path: 'key.docx' }) =>
         handler(args, { sandboxRoot: root, tenantId: 'tenant-a', turn: 0, cache, trace: {}, ...ctx });
 
-      assert.equal(tools.get('read_document_content')!.version, '1.0.0');
+      assert.equal(tools.get('read_document_content')!.version, '1.1.0');
       assert.equal((await read({})).ok, true);
-      assert.ok(lastParts.includes('tool:1.0.0'));
+      assert.ok(lastParts.includes('tool:1.1.0'));
+      assert.notEqual(originalMakeKey(lastParts.map((part) => (part === 'tool:1.1.0' ? 'tool:1.0.0' : part))), originalMakeKey(lastParts));
       assert.ok(lastParts.some((part) => part === 'tenant:tenant-a'));
       assert.ok(lastParts.some((part) => part.startsWith('workspace:')));
       assert.ok(lastParts.some((part) => part.startsWith('file:')));

@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import type { DocumentBlock, DocumentContent } from '../../kernel/core-sdk/content';
 import { csvRows } from './csv';
 import { MAX_BYTES, elements, loadBook, packageOf, paragraphs, part, protectedPackage, textOf } from './ooxml';
+import { wordBlocked, wordFields, wordProtection, wordTableRows, wordText } from './word';
 
 export const versionOf = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
@@ -35,16 +36,23 @@ async function readDocx(zip: Awaited<ReturnType<typeof packageOf>>, bytes: Buffe
   const semantic = await mammoth.extractRawText({ buffer: bytes });
   const blocks: DocumentBlock[] = [];
   const warnings = semantic.messages.map((message) => message.message).slice(0, 5);
+  const fields = wordFields(doc);
+  const protection = await wordProtection(zip);
+  const restriction = protectedPackage(zip) ? '宏或数字签名文件禁止编辑' : protection;
+  if (protection) warnings.push(protection);
   paragraphs(doc, 'docx').forEach((node, index) => {
-    blocks.push(block(`word/document.xml#${index}`, docxBlockType(node), textOf(node), version));
+    const value = block(`word/document.xml#${index}`, docxBlockType(node), wordText(node), version);
+    value.editBlockReason = restriction ?? wordBlocked(node, fields) ?? (value.text ? undefined : '目标没有可用的普通文本片段');
+    blocks.push(value);
   });
   elements(doc, 'tbl').forEach((node, index) => {
     const value = block(`table:${index}`, 'table', '', version);
-    value.rows = elements(node, 'tr').map((row) => elements(row, 'tc').map((cell) => textOf(cell)));
+    value.rows = wordTableRows(node);
+    value.editBlockReason = '请定位到表格单元格内的具体段落';
     blocks.push(value);
   });
   warnings.push('内容预览，不代表原始分页或完整版式');
-  return { blocks, warnings, editable: true };
+  return { blocks, warnings, editable: blocks.some((value) => !value.editBlockReason) };
 }
 
 async function readXlsx(bytes: Buffer, version: string): Promise<Blocks> {

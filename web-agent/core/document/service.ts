@@ -1,11 +1,12 @@
 import { Worker } from 'node:worker_threads';
 import { fork } from 'node:child_process';
 import type { DocumentContent } from '../../kernel/core-sdk/content';
-import type { CreateSpec, Patch } from './formats';
+import type { CreateSpec, Patch, WordPatchResult } from './formats';
 import { ExecutionPool } from '../../kernel/core-sdk/runtime';
 const workers = new ExecutionPool(2);
 
 export interface DocumentService {
+  patchWord(bytes: Buffer, version: string, patches: Patch[], signal?: AbortSignal): Promise<WordPatchResult>;
   read(
     bytes: Uint8Array,
     format: string,
@@ -65,6 +66,10 @@ export async function workerJob<T>(job: Record<string, unknown>, signal?: AbortS
   }
 }
 export const documentService: DocumentService = {
+  patchWord: async (bytes, version, patches, signal) => {
+    const result = await workerJob<WordPatchResult>({ action: 'patch-word', bytes, version, patches }, signal);
+    return result.bytes ? { ...result, bytes: Buffer.from(result.bytes) } : result;
+  },
   read: (bytes, format, options, signal) => workerJob({ action: 'read', bytes, format, ...options }, signal),
   create: async (spec, signal) => Buffer.from(await workerJob<Uint8Array>({ action: 'create', spec }, signal)),
   patch: async (bytes, format, version, patches, signal) =>

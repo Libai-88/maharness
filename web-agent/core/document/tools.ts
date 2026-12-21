@@ -9,7 +9,7 @@ import type { CreateSpec, Patch } from './formats';
 import { registerDraftTools } from './drafts';
 
 const textRows = { type: 'array', items: { type: 'array', items: { type: 'string' } } };
-const READ_DOCUMENT_TOOL_VERSION = '1.0.0';
+const READ_DOCUMENT_TOOL_VERSION = '1.1.0';
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 async function inputFile(path: string, tctx: ToolContext, projectRoot: string) {
   const file = resolveToolPath(tctx, path);
@@ -230,11 +230,15 @@ export function registerDocumentTools(ctx: PluginContext) {
       },
     },
   });
+  registerPatchTool(ctx);
+}
+
+function registerPatchTool(ctx: PluginContext) {
   ctx.register({
     kind: 'tool',
     tool: {
       name: 'patch_document',
-      version: '1.0.0',
+      version: '1.1.0',
       permissions: ['workspace.read', 'workspace.write'],
       risk: 'low',
       sideEffect: 'write',
@@ -242,18 +246,19 @@ export function registerDocumentTools(ctx: PluginContext) {
       timeoutMs: 125_000,
       outputSchema: {
         type: 'object',
-        required: ['path', 'format', 'version', 'bytes', 'changes'],
+        required: ['format', 'changes'],
         properties: {
           path: { type: 'string' },
           format: { type: 'string' },
           version: { type: 'string' },
           bytes: { type: 'integer' },
           changes: { type: 'array' },
+          skipped: { type: 'array' },
           sources: { type: 'array' },
         },
       },
       description:
-        '对已读取的 DOCX/PPTX 普通文本块或 XLSX/CSV 普通单元格定点修改并另存，保留原文件。必须传读取版本、blockId、expected 原文/值和 text 新文/值。复杂结构拒绝修改。',
+        '按读取版本、blockId、expected 原文/值和 text 新文/值定点修改 DOCX/PPTX/XLSX/CSV 并另存，保留原件。changes 为实际修改；DOCX 的 skipped 为未改项及原因。全部跳过时无产物路径。',
       parameters: {
         type: 'object',
         properties: {
@@ -276,16 +281,17 @@ export function registerDocumentTools(ctx: PluginContext) {
       async handler(args: { path: string; version: string; name?: string; patches: Patch[] }, tctx: ToolContext) {
         try {
           const input = await inputFile(args.path, tctx, ctx.kernel.rootDir);
-          const bytes = await documentService.patch(input.bytes, input.format, args.version, args.patches, tctx.signal);
+          const word =
+            input.format === 'docx' ? await documentService.patchWord(input.bytes, args.version, args.patches, tctx.signal) : undefined;
+          if (word && !word.bytes) return { ok: true, data: { format: input.format, changes: word.changes, skipped: word.skipped } };
+          const bytes = word?.bytes ?? (await documentService.patch(input.bytes, input.format, args.version, args.patches, tctx.signal));
           const current = await inputFile(args.path, tctx, ctx.kernel.rootDir);
           if (hash(current.bytes) !== args.version) throw new Error('FILE_VERSION_CONFLICT：处理期间原文件发生变化');
-          const result = await publish(bytes, input.format, args.name ?? basename(args.path), tctx, [
-            { path: args.path, version: args.version },
-          ]);
-          return {
-            ...result,
-            data: { ...result.data, changes: args.patches.map((p) => ({ blockId: p.blockId, before: p.expected, after: p.text })) },
-          };
+          const sources = [{ path: args.path, version: args.version }];
+          const revision = word ? { appliedBlockIds: word.changes.map((change) => change.blockId), skipped: word.skipped } : undefined;
+          const result = await publish(bytes, input.format, args.name ?? basename(args.path), tctx, sources, revision);
+          const changes = word?.changes ?? args.patches.map((p) => ({ blockId: p.blockId, before: p.expected, after: p.text }));
+          return { ...result, data: { ...result.data, changes } };
         } catch (error) {
           return { ok: false, error: error instanceof Error ? error.message : String(error) };
         }
