@@ -258,11 +258,25 @@ describe('策略规则', () => {
     assert.equal(matchPolicy(rules, 'delete_file', { path: 'x.txt' }), null);
   });
 
-  it('坏正则规则视为不匹配而不抛异常', () => {
+  it('坏正则规则在加载阶段即拒绝，不静默失效', () => {
+    // 旧行为是把坏正则规则收进 rules、匹配时当作「不匹配」——用户以为写了拦截规则，
+    // 实际从未生效。现在与写入校验同口径：加载即报错，规则不进入生效集。
     const bad = join(projectRoot, 'bad-rules.json');
     writeFileSync(bad, JSON.stringify([{ id: 'b', effect: 'allow', tool: 'write_file', argPattern: '(' }]));
-    const { rules } = loadPolicyRules([bad]);
+    const { rules, errors } = loadPolicyRules([bad]);
+    assert.equal(rules.length, 0, '非法正则的规则不得进入生效集');
+    assert.equal(errors.length, 1);
+    assert.match(errors[0] ?? '', /argPattern 不是合法正则/);
     assert.equal(matchPolicy(rules, 'write_file', { path: 'a' }), null);
+  });
+
+  it('合法正则的策略规则仍正常生效', () => {
+    const good = join(projectRoot, 'good-rules.json');
+    writeFileSync(good, JSON.stringify([{ id: 'g', effect: 'deny', tool: 'powershell_execute', argPattern: 'rm\\s+-rf' }]));
+    const { rules, errors } = loadPolicyRules([good]);
+    assert.equal(errors.length, 0);
+    assert.equal(matchPolicy(rules, 'powershell_execute', { command: 'rm -rf /' })?.id, 'g');
+    assert.equal(matchPolicy(rules, 'powershell_execute', { command: 'npm test' }), null);
   });
 
   it('损坏的 JSON 报错误而不抛', () => {

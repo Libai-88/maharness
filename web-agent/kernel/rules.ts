@@ -255,6 +255,14 @@ export function rulesSignature(sources: RuleSource[]): string {
   return sources.map((s) => `${s.file}:${s.exists ? 1 : 0}:${s.mtimeMs}:${s.chars}`).join('|');
 }
 
+/** argPattern 统一按 'i' 编译；非法返回 undefined（加载/校验/匹配共用）。 */
+function compileArgPattern(pattern: string): RegExp | undefined {
+  try {
+    return new RegExp(pattern, 'i');
+  } catch {
+    return undefined;
+  }
+}
 /** 加载策略规则 JSON（多文件合并，后加载者优先；解析失败的文件回报错误而不中断） */
 export function loadPolicyRules(files: string[]): { rules: PolicyRule[]; errors: string[] } {
   const rules: PolicyRule[] = [];
@@ -278,6 +286,11 @@ export function loadPolicyRules(files: string[]): { rules: PolicyRule[]; errors:
           errors.push(`${f}[${i}]: 缺 tool 或 effect 非法`);
           return;
         }
+        // 静默收下非法 argPattern 会让规则永远「不匹配」：用户以为拦了，其实没生效。
+        if (item.argPattern !== undefined && !compileArgPattern(item.argPattern)) {
+          errors.push(`${f}[${i}]: argPattern 不是合法正则`);
+          return;
+        }
         rules.push({ ...item, id: item.id || `${f.split(/[\\/]/).pop()}#${i}` });
       });
     } catch (err) {
@@ -286,7 +299,6 @@ export function loadPolicyRules(files: string[]): { rules: PolicyRule[]; errors:
   }
   return { rules, errors };
 }
-
 function argPathOf(args: unknown): string | null {
   if (!args || typeof args !== 'object') return null;
   const o = args as Record<string, unknown>;
@@ -317,15 +329,7 @@ export function evaluatePolicy(rules: PolicyRule[], toolName: string, args: unkn
     const r = rules[i];
     if (r.enabled === false) continue;
     if (!matchesGlob(toolName.toLowerCase(), r.tool.toLowerCase())) continue;
-    if (r.argPattern) {
-      let re: RegExp;
-      try {
-        re = new RegExp(r.argPattern, 'i');
-      } catch {
-        continue;
-      } // 坏正则的规则视为不匹配
-      if (!re.test(JSON.stringify(args ?? {}))) continue;
-    }
+    if (r.argPattern && !compileArgPattern(r.argPattern)?.test(JSON.stringify(args ?? {}))) continue;
     if (r.pathPattern) {
       const p = argPathOf(args);
       if (!p || !matchesGlob(p.replace(/\\/g, '/'), r.pathPattern)) continue;
@@ -407,12 +411,8 @@ export function validatePolicyRules(rules: PolicyRule[]): PolicyValidationIssue[
     if (!['allow', 'deny', 'require-approval'].includes(rule.effect)) {
       issues.push({ level: 'error', code: 'invalid-effect', ruleId: id, message: `effect 非法: ${String(rule.effect)}` });
     }
-    if (rule.argPattern) {
-      try {
-        new RegExp(rule.argPattern, 'i');
-      } catch {
-        issues.push({ level: 'error', code: 'invalid-regex', ruleId: id, message: `argPattern 不是合法正则: ${rule.argPattern}` });
-      }
+    if (rule.argPattern && !compileArgPattern(rule.argPattern)) {
+      issues.push({ level: 'error', code: 'invalid-regex', ruleId: id, message: `argPattern 不是合法正则: ${rule.argPattern}` });
     }
     if (rule.id) {
       if (ids.has(rule.id)) issues.push({ level: 'warning', code: 'duplicate-id', ruleId: rule.id, message: `规则 id 重复: ${rule.id}` });
