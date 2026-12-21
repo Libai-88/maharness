@@ -82,7 +82,8 @@ export class EventBus {
     this.enter(e.type);
     let depthError: unknown;
     try {
-      for (const en of this.entries) {
+      // 快照派发：回调内的订阅/退订不得改变本次收件人集合。
+      for (const en of [...this.entries]) {
         if (!match(en.pattern, e.type)) continue;
         try {
           en.listener(e);
@@ -277,7 +278,8 @@ export class EventBus {
   async emitAsync(e: Event): Promise<void> {
     this.enter(e.type);
     try {
-      for (const en of this.entries) {
+      // 快照语义同 emit。
+      for (const en of [...this.entries]) {
         if (!match(en.pattern, e.type)) continue;
         try {
           const r = en.listener(e);

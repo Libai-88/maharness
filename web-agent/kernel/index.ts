@@ -143,6 +143,8 @@ export class Kernel {
   }
 
   async start(): Promise<void> {
+    // stop 摘掉了 Trace 的退出兜底，重启需重新挂上。
+    this.builtinTrace.resume();
     await this.plugins.loadAll();
     this.plugins.watch();
     this.bus.emit(
@@ -157,6 +159,8 @@ export class Kernel {
   async stop(): Promise<void> {
     try {
       await this.plugins.dispose();
+      // 防抖窗口内的显式配置改动必须落盘，否则 stop 后立即退出会静默丢失。
+      this.config.persistNow();
       this.cache.save();
     } finally {
       try {

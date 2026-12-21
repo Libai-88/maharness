@@ -63,6 +63,6 @@ export function registerTraceRoutes(app: Express, deps: RouteDeps): void {
   });
 
   app.get('/api/trace/stats', (_req, res) => {
-    res.json({ trace: kernel.trace.statsSnapshot(), cache: kernel.cache.statsSnapshot(), l1Enabled: kernel.cache.l1Enabled });
+    res.json({ trace: kernel.trace.stats(), cache: kernel.cache.statsSnapshot(), l1Enabled: kernel.cache.l1Enabled });
   });
 }

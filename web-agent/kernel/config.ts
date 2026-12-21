@@ -160,6 +160,7 @@ export class Config {
   /** 立即落盘（把 pending 合并进现有 config.json，保留用户手写的其它键）。
    *  返回是否成功写出。文件损坏时**拒绝覆写**——不销毁用户配置。 */
   persistNow(): boolean {
+    if (this.persistTimer) clearTimeout(this.persistTimer);
     if (!this.configPath || this.pending.size === 0) return false;
     if (!this.persistValues(this.pending)) return false;
     this.pending.clear();

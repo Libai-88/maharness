@@ -218,7 +218,7 @@ export class Trace {
     } catch {
       /* 忽略 */
     }
-    process.on('exit', this.exitFlush);
+    this.resume();
   }
 
   /** 归档保留天数（配置热更新入口；0 = 永不清理） */
@@ -687,13 +687,13 @@ export class Trace {
     return { ...this.counter };
   }
 
-  statsSnapshot(): TraceStats {
-    return this.stats();
-  }
-
   /** 释放进程级资源（移除 exit 监听器）。嵌入式多次 start/stop（测试/多实例）场景
    *  防 listener 累积——调用前应已 flush（Kernel.stop 顺序：flush 后 dispose） */
   dispose(): void {
     process.removeListener('exit', this.exitFlush);
+  }
+
+  resume(): void {
+    if (!process.listeners('exit').includes(this.exitFlush)) process.on('exit', this.exitFlush);
   }
 }

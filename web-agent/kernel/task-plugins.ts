@@ -41,7 +41,6 @@ export interface TaskPluginService {
   capabilities<T extends Capability['kind']>(runId: string, kind: T): Extract<Capability, { kind: T }>[];
 }
 export const TASK_PLUGIN_SERVICE = 'service:task-plugins';
-export const EMPTY_PLUGIN_GRANT: PluginDevelopmentGrant = { enabled: false, permissions: [], dependencies: [] };
 
 export function taskPluginService(kernel: KernelLike): TaskPluginService | undefined {
   return kernel.plugins.resolveService(TASK_PLUGIN_SERVICE) as TaskPluginService | undefined;

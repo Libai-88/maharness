@@ -157,13 +157,6 @@ const FALLBACK: ModelCapabilities = {
 /** 本地/自托管服务的价格一律记 0 */
 const LOCAL_PRICE = /^(ollama|lmstudio|local|vllm|sglang)$/i;
 
-/** 该模型 id 是否命中目录规则（D2：调用方据此区分「目录里真有这条价」与
- *  「套了编造的兜底价」——后者必须让成本口径可见，不能静默当真价用）。 */
-export function isKnownModel(modelId: string): boolean {
-  const id = String(modelId ?? '').toLowerCase();
-  return CATALOG.some((r) => r.re.test(id));
-}
-
 export function inferCapabilities(modelId: string, providerId?: string): ModelCapabilities {
   const id = String(modelId ?? '').toLowerCase();
   const rule = CATALOG.find((r) => r.re.test(id));

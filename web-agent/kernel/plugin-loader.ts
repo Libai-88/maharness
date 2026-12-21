@@ -212,6 +212,7 @@ interface PluginInstance {
     /** 熔断激活的 mono timestamp（0 = 未激活） */
     openedAt: number;
   };
+  userDisabled?: boolean; // 用户显式停用：重启不得静默撤销该决定
 }
 
 /** 服务绑定：记录提供者身份与提供时刻（服务级调用追踪的数据底座）。
@@ -324,7 +325,13 @@ export class PluginLoader {
     // B6：任何配置变更（config.set → config.changed）→ 防抖后依赖驱动重载。
     // 与 watchConfig 的「插件自处理」互补：这里保证「声明了配置依赖的插件」在配置
     // 变化后自动 reload（重跑 onLoad 拿到新值），无需任何插件或调用方显式触发。
-    this.offConfigWatch = ctxBase.config.watch('*', () => {
+    this.ensureConfigWatch();
+  }
+
+  /** 挂载全局配置监听（幂等）：dispose 退订后，重启需重新挂上。 */
+  private ensureConfigWatch(): void {
+    if (this.offConfigWatch) return;
+    this.offConfigWatch = this.ctxBase.config.watch('*', () => {
       // 任意配置键变化都算「依赖事实变化」：否则 reloadChanged 的快速路径会漏掉
       // 那些没有插件显式 watchConfig、但确实影响了签名分量（cfg:key@value）的变更。
       this.bumpFact();
@@ -350,13 +357,15 @@ export class PluginLoader {
    *  （类似 OS 驱动按需加载——注册可见，但不自动进入上下文，LLM 需要时 enable_plugin 激活） */
   async loadAll(): Promise<void> {
     this.diagnosticLog = [];
+    this.ensureConfigWatch();
     await this.scanDir(this.coreDir);
     await this.scanDir(this.userDir);
     for (const inst of this.topoSort([...this.registry.values()])) {
-      if (inst.state !== 'started' && inst.state !== 'stopped') {
-        if (inst.manifest.enabled === false || inst.manifest.lazy) continue;
+      if (inst.state !== 'started') {
+        if (inst.manifest.enabled === false || inst.manifest.lazy || inst.userDisabled) continue;
         // 单插件启动失败不阻断其余（依赖缺失/onStart 抛错只影响自身）
         try {
+          if (inst.state === 'stopped' && inst.plugin) await this.runLoad(inst); // 重启：能力已随作用域回收
           await this.start(inst);
         } catch (err) {
           console.error(`[plugin] 启动失败 ${inst.manifest.id}:`, err instanceof Error ? err.message : String(err));
@@ -506,7 +515,6 @@ export class PluginLoader {
       // 无保证（readdir 平台相关），requires 指向稍后扫描的插件在本阶段必然未注册，
       // 在此判失败会误删合法插件；"依赖必须存在且已加载"的硬校验统一放在
       // startInternal（启动前置），单个依赖失败只影响该插件自身（loadAll 不阻断）。
-      void manifest.requires;
 
       // 动态加载入口（从内容快照目录加载：目录内容变即换基址，整张模块图按内容重建）
       if (manifest.execution?.mode === 'process') {
@@ -1685,18 +1693,6 @@ export class PluginLoader {
     }
   }
 
-  /** 重载全部插件（环境变量/全局配置变化后调用；单个失败回滚到旧版本，不阻断其余） */
-  async reloadAll(): Promise<void> {
-    const ids = [...this.registry.keys()];
-    for (const id of ids) {
-      try {
-        await this.reload(id);
-      } catch (err) {
-        console.warn(`[plugin] 重载失败 ${id}:`, err instanceof Error ? err.message : String(err));
-      }
-    }
-  }
-
   /**
    * v3 依赖驱动智能重载（核心亮点，超越 Cordis）：
    * 遍历全部插件，重算各自依赖签名（服务注入 seq / 能力集 per-kind 版本 / 配置快照），
@@ -1924,6 +1920,7 @@ export class PluginLoader {
     if (inst.state !== 'registered' && inst.state !== 'loaded' && inst.state !== 'stopped') {
       throw new Error(`插件当前状态: ${inst.state}`);
     }
+    inst.userDisabled = false;
     if (inst.state === 'stopped' && inst.plugin) {
       await this.runLoad(inst); // 重建全部能力（进入新作用域）
     }
@@ -1940,6 +1937,7 @@ export class PluginLoader {
     return this.enqueue(id, async () => {
       const cur = this.registry.get(id);
       if (!cur) return; // 等待期间已被卸载删除
+      cur.userDisabled = true;
       await this.stopInternal(cur);
     });
   }
@@ -1981,9 +1979,9 @@ export class PluginLoader {
 
   watch(): void {
     if (!existsSync(this.userDir)) return;
+    this.watcher?.close(); // 幂等：重复 start 不得叠加监听器
     try {
       this.watcher = watch(this.userDir, { recursive: true }, (_event, filename) => {
-        clearTimeout(this.reloadTimer);
         // 归一化 Windows 反斜杠；null（某些平台事件）视为目录级。窗口内收集全部
         // 事件路径，防抖结束后聚合分派（单事件丢序问题见 onFileChange 注释）。
         // 每个事件都重置窗口：事件流持续到达时窗口后移，文件写完（manifest+entry
@@ -2112,8 +2110,10 @@ export class PluginLoader {
 
   async dispose(): Promise<void> {
     this.offConfigWatch?.();
+    this.offConfigWatch = undefined;
     if (this.configReloadTimer) clearTimeout(this.configReloadTimer);
     this.watcher?.close();
+    this.watcher = undefined;
     clearTimeout(this.reloadTimer);
     for (const inst of [...this.registry.values()].reverse()) await this.stop(inst);
   }

@@ -336,4 +336,48 @@ describe('EventBus 监听器错误隔离（B7）与 async 短路语义（B11）'
       '事件风暴必须让调用方感知（静默隔离会让栈与内存被无限消耗）',
     );
   });
+
+  test('派发期间自退订不跳过后续监听器（emit / emitAsync）', async () => {
+    for (const mode of ['emit', 'emitAsync'] as const) {
+      const bus = new EventBus();
+      const seen: string[] = [];
+      let off: (() => void) | undefined;
+      off = bus.on('self', () => {
+        seen.push('self');
+        off?.();
+      });
+      bus.on('self', () => seen.push('peer'));
+      await (mode === 'emit' ? bus.emit(EventBus.event('self')) : bus.emitAsync(EventBus.event('self')));
+      assert.deepEqual(seen, ['self', 'peer'], `${mode}：自退订不应让同批监听器被静默跳过`);
+    }
+  });
+
+  test('派发期间新增的订阅不在本次派发中执行', async () => {
+    for (const mode of ['emit', 'emitAsync'] as const) {
+      const bus = new EventBus();
+      const seen: string[] = [];
+      bus.on('grow', () => {
+        seen.push('first');
+        bus.on('grow', () => seen.push('late'));
+      });
+      await (mode === 'emit' ? bus.emit(EventBus.event('grow')) : bus.emitAsync(EventBus.event('grow')));
+      assert.deepEqual(seen, ['first'], `${mode}：本次派发的收件人集合应已固定`);
+      await (mode === 'emit' ? bus.emit(EventBus.event('grow')) : bus.emitAsync(EventBus.event('grow')));
+      assert.deepEqual(seen, ['first', 'first', 'late'], `${mode}：新增订阅应从下一次派发开始生效`);
+    }
+  });
+
+  test('派发期间退订他人不影响本次已确定的收件人', async () => {
+    for (const mode of ['emit', 'emitAsync'] as const) {
+      const bus = new EventBus();
+      const seen: string[] = [];
+      const offEarly = bus.on('peer', () => seen.push('early'));
+      bus.on('peer', () => {
+        seen.push('middle');
+        offEarly();
+      });
+      await (mode === 'emit' ? bus.emit(EventBus.event('peer')) : bus.emitAsync(EventBus.event('peer')));
+      assert.deepEqual(seen, ['early', 'middle'], `${mode}：本次派发已确定的收件人不受中途退订影响`);
+    }
+  });
 });
