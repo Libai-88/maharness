@@ -88,7 +88,9 @@ function checkUrl(url: URL | null, policy: PluginNetworkPolicy): void {
   if (!isNetworkAllowed(url.hostname, port, policy)) throw errorFor(url.hostname, port);
 }
 
-function optionsOf(args: unknown[]): { host: string; port?: number } | null {
+function optionsOf(input: unknown[]): { host: string; port?: number } | null {
+  // Socket.prototype.connect 会被 Node 内部以「规范化后的参数数组」调用（[options, cb]）。
+  const args = Array.isArray(input[0]) ? input[0] : input;
   const first = args[0];
   const url = urlOf(first);
   if (url) return { host: url.hostname, port: url.port ? Number(url.port) : url.protocol === 'https:' ? 443 : 80 };
@@ -122,34 +124,20 @@ export function installNetworkGuard(policy: PluginNetworkPolicy): void {
     }) as typeof fetch;
   }
 
-  const wrapRequest = (mod: typeof http | typeof https) => {
-    const originalRequest = mod.request;
-    const originalGet = mod.get;
-    const wrapped = function (this: unknown, ...args: unknown[]) {
+  const guard = (original: (...input: unknown[]) => unknown) =>
+    function (this: unknown, ...args: unknown[]) {
       const target = optionsOf(args);
       if (target && !isNetworkAllowed(target.host, target.port, policy)) throw errorFor(target.host, target.port);
-      return (originalRequest as unknown as (...input: unknown[]) => unknown).apply(this, args);
-    } as typeof mod.request;
-    mod.request = wrapped;
-    (mod as unknown as { get: typeof mod.get }).get = function (this: unknown, ...args: unknown[]) {
-      const target = optionsOf(args);
-      if (target && !isNetworkAllowed(target.host, target.port, policy)) throw errorFor(target.host, target.port);
-      return (originalGet as unknown as (...input: unknown[]) => unknown).apply(this, args);
-    } as typeof mod.get;
-  };
-  wrapRequest(http);
-  wrapRequest(https);
+      return original.apply(this, args);
+    };
 
-  const wrapConnect = (mod: typeof net | typeof tls) => {
-    const original = mod.connect;
-    mod.connect = function (this: unknown, ...args: unknown[]) {
-      const target = optionsOf(args);
-      if (target && !isNetworkAllowed(target.host, target.port, policy)) throw errorFor(target.host, target.port);
-      return (original as unknown as (...input: unknown[]) => unknown).apply(this, args);
-    } as typeof mod.connect;
-  };
-  wrapConnect(net);
-  wrapConnect(tls);
+  for (const mod of [http, https] as (typeof http)[]) {
+    mod.request = guard(mod.request as never) as typeof mod.request;
+    mod.get = guard(mod.get as never) as typeof mod.get;
+  }
+  for (const mod of [net, tls] as (typeof net)[]) mod.connect = guard(mod.connect as never) as typeof mod.connect;
+  // net.createConnection 与 new net.Socket().connect() 都不经过 net.connect，只有包住原型方法才同时覆盖。
+  net.Socket.prototype.connect = guard(net.Socket.prototype.connect as never) as typeof net.Socket.prototype.connect;
 
   const originalCreateSocket = dgram.createSocket;
   (dgram as unknown as { createSocket: typeof dgram.createSocket }).createSocket = function (this: unknown, ...args: unknown[]) {
