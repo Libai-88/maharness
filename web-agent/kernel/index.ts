@@ -161,6 +161,7 @@ export class Kernel {
       await this.plugins.dispose();
       // 防抖窗口内的显式配置改动必须落盘，否则 stop 后立即退出会静默丢失。
       this.config.persistNow();
+      this.budget.save();
       this.cache.save();
     } finally {
       try {

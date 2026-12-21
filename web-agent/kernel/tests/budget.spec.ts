@@ -1,7 +1,7 @@
 /** Delegation capacity and accounting contracts. */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Budget, classifyTask, reserveBudget } from '../budget';
@@ -93,5 +93,31 @@ describe('并行子任务全局并发上限', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('任务画像落盘', () => {
+  test('save 取消防抖并立即写出，供内核停止时冲刷', () => {
+    const dir = tmp();
+    try {
+      const file = join(dir, 'task-profile.json');
+      const budget = new Budget(24, file);
+      budget.recordTask({ type: '代码', turns: 3, cost: 0.01, failed: false, ts: Date.now() });
+      assert.equal(existsSync(file), false, '防抖窗口内不应立即写盘');
+      budget.save();
+      assert.equal(existsSync(file), true, 'save 必须立即落盘');
+      assert.equal(JSON.parse(readFileSync(file, 'utf8')).tasks.length, 1);
+      budget.save();
+      assert.equal(JSON.parse(readFileSync(file, 'utf8')).tasks.length, 1, '重复 save 不应重复写入');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('未绑定落盘路径时 save 为无操作', () => {
+    const budget = new Budget();
+    budget.recordTask({ type: '问答', turns: 1, cost: 0, failed: false, ts: Date.now() });
+    assert.doesNotThrow(() => budget.save());
+    assert.equal(budget.taskProfile().length, 1);
   });
 });

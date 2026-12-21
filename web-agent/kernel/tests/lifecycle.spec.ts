@@ -172,4 +172,22 @@ describe('内核启停生命周期', () => {
       f.cleanup();
     }
   });
+
+  test('stop 冲刷防抖中的任务画像', async () => {
+    const f = setup();
+    const kernel = f.kernel();
+    const profile = join(f.root, 'data', 'task-profile.json');
+    try {
+      await kernel.start();
+      kernel.budget.recordTask({ type: '代码', turns: 2, cost: 0, failed: false, ts: Date.now() });
+      assert.equal(existsSync(profile), false, '防抖窗口内不应立即写盘');
+
+      await kernel.stop();
+      assert.equal(existsSync(profile), true, 'stop 必须把任务画像写出');
+      assert.equal(JSON.parse(readFileSync(profile, 'utf8')).tasks.length, 1);
+    } finally {
+      await kernel.stop().catch(() => undefined);
+      f.cleanup();
+    }
+  });
 });

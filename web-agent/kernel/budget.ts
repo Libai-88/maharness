@@ -78,14 +78,24 @@ export class Budget {
     if (this.saveTimer) return;
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null;
-      try {
-        mkdirSync(dirname(this.persistFile), { recursive: true });
-        writeFileSync(this.persistFile, JSON.stringify({ version: 1, tasks: this.tasks }), 'utf-8');
-      } catch {
-        /* 写盘失败不影响对话主流程 */
-      }
+      this.save();
     }, 2000);
     (this.saveTimer as { unref?: () => void }).unref?.();
+  }
+
+  /** 立即落盘并取消待执行的防抖写（内核停止时调用，避免窗口内记录丢失）。 */
+  save(): void {
+    if (!this.persistFile) return;
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    try {
+      mkdirSync(dirname(this.persistFile), { recursive: true });
+      writeFileSync(this.persistFile, JSON.stringify({ version: 1, tasks: this.tasks }), 'utf-8');
+    } catch {
+      /* 写盘失败不影响对话主流程 */
+    }
   }
 
   /** Compatibility entry point: delegation is bounded by execution slots, never a time-window quota. */
