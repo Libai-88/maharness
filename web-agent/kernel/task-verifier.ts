@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
+import { resolveInSandbox } from './sandbox';
 import type { ToolEvidence } from './types';
 
 export type TaskCriterion =
@@ -70,8 +70,8 @@ export function validateTaskContract(contract: TaskContract): string[] {
       }
       if (criterion.type === 'output_contains' && (!criterion.value || typeof criterion.value !== 'string'))
         issues.push(`acceptance[${i}].value 必须是非空字符串`);
-      if (criterion.type === 'output_matches' && (!criterion.pattern || typeof criterion.pattern !== 'string'))
-        issues.push(`acceptance[${i}].pattern 必须是非空字符串`);
+      const patternError = patternIssue(criterion);
+      if (patternError) issues.push(`acceptance[${i}].${patternError}`);
       if (criterion.type === 'tool_succeeded' && (!criterion.name || typeof criterion.name !== 'string'))
         issues.push(`acceptance[${i}].name 必须是非空字符串`);
       if (criterion.type === 'tool_evidence') {
@@ -98,11 +98,16 @@ export function validateTaskContract(contract: TaskContract): string[] {
   return issues;
 }
 
-function safePath(root: string, path: string): string | undefined {
-  const base = resolve(root);
-  const target = resolve(base, path);
-  if (target !== base && !target.startsWith(`${base}${sep}`)) return undefined;
-  return target;
+/** output_matches 的 pattern 契约问题；非该类型或合法时返回 undefined。非法正则在契约
+ * 校验阶段就拦下，否则验证阶段抛错会被误记成「答案未匹配」，把写错的契约当成没完成的任务。 */
+function patternIssue(c: TaskCriterion): string | undefined {
+  if (c.type !== 'output_matches') return undefined;
+  if (!c.pattern || typeof c.pattern !== 'string') return 'pattern 必须是非空字符串';
+  try {
+    new RegExp(c.pattern, typeof c.flags === 'string' ? c.flags : undefined);
+  } catch {
+    return `pattern 不是合法正则（pattern=${c.pattern} flags=${String(c.flags)}）`;
+  }
 }
 
 export function verifyTaskContract(contract: TaskContract, input: TaskVerificationInput): TaskVerificationResult {
@@ -168,8 +173,7 @@ export function verifyTaskContract(contract: TaskContract, input: TaskVerificati
           return { criterion, ok: !!matched, reason: detail };
         }
         case 'file_exists': {
-          const target = safePath(input.sandboxRoot, criterion.path);
-          const ok = !!target && existsSync(target);
+          const ok = existsSync(resolveInSandbox(input.sandboxRoot, criterion.path));
           evidence.push({
             criterion,
             source: 'filesystem',
@@ -178,8 +182,8 @@ export function verifyTaskContract(contract: TaskContract, input: TaskVerificati
           return { criterion, ok, reason: ok ? `文件存在：${criterion.path}` : `文件不存在或越界：${criterion.path}` };
         }
         case 'file_contains': {
-          const target = safePath(input.sandboxRoot, criterion.path);
-          const ok = !!target && existsSync(target) && readFileSync(target, 'utf8').includes(criterion.value);
+          const target = resolveInSandbox(input.sandboxRoot, criterion.path);
+          const ok = existsSync(target) && readFileSync(target, 'utf8').includes(criterion.value);
           evidence.push({
             criterion,
             source: 'filesystem',
