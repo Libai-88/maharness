@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { evolveApi, skillsApi } from '../../api';
+import { skillsMarketApi } from '../../skills-market-api';
 import type { SkillInfo, SkillProposal } from '../../types';
 
 async function syncCatalog(): Promise<void> {
@@ -49,6 +50,12 @@ export function useSkillActions(load: () => Promise<void>, onUninstalled: (name:
       toast.success(`已安装 ${name}`);
     });
 
+  const marketInstall = (id: string) =>
+    void run(`market:${id}`, async () => {
+      const result = await skillsMarketApi.install(id);
+      toast.success(`已安装 ${result.name}`);
+    });
+
   const importFolder = (path: string) => void run('import', () => importSkillFolder(path));
 
   const requestUninstall = (skill: SkillInfo) =>
@@ -64,5 +71,5 @@ export function useSkillActions(load: () => Promise<void>, onUninstalled: (name:
 
   const closeConfirm = () => setConfirm(null);
 
-  return { busy, confirm, sync, decide, install, importFolder, requestUninstall, closeConfirm };
+  return { busy, confirm, sync, decide, install, marketInstall, importFolder, requestUninstall, closeConfirm };
 }

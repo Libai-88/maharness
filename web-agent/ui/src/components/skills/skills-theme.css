@@ -1505,3 +1505,13 @@
     transition: none;
   }
 }
+.skills-hub .skills-online-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.skills-hub .skills-online-search .skills-search {
+  flex: 1;
+  min-width: 0;
+}

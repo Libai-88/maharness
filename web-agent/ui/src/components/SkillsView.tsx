@@ -8,6 +8,7 @@ import SkillsConfirmDialog from './skills/SkillsConfirmDialog';
 import SkillsEmpty from './skills/SkillsEmpty';
 import SkillsIndexBand from './skills/SkillsIndexBand';
 import SkillsMarketList from './skills/SkillsMarketList';
+import SkillsOnlineMarket from './skills/SkillsOnlineMarket';
 import SkillsShelves from './skills/SkillsShelves';
 import SkillsSkeleton from './skills/SkillsSkeleton';
 import { countBySource, countUsed, matchesSkill } from './skills/skills-utils';
@@ -69,6 +70,7 @@ function SkillsBody({ catalog, guide, actions, query, setQuery }: BodyProps) {
       />
       {matchedInstalled === 0 && <SkillsEmpty keyword={keyword} query={query} />}
       {market.length > 0 && <SkillsMarketList market={market} keyword={keyword} busy={actions.busy} onInstall={actions.install} />}
+      <SkillsOnlineMarket busy={actions.busy} onInstall={actions.marketInstall} />
     </>
   );
 }

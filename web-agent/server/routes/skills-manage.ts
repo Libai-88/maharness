@@ -24,7 +24,7 @@ export function registerSkillInstallRoutes(app: Express, deps: RouteDeps, ctx: S
   const userSkillsDir = join(kernel.paths.data, 'skills');
 
   app.post('/api/skills/install', async (req, res) => {
-    const name = String(req.body?.name ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const name = String(req.body?.name ?? '').replace(/[^\w\u4e00-\u9fa5-]/g, '');
     if (!name) return res.status(400).json({ error: '缺少技能名' });
     const src = join(marketDir, name);
     if (!existsSync(join(src, 'SKILL.md'))) return res.status(404).json({ error: `市场中不存在技能: ${name}` });
@@ -43,7 +43,7 @@ export function registerSkillInstallRoutes(app: Express, deps: RouteDeps, ctx: S
   });
 
   app.post('/api/skills/:name/uninstall', async (req, res) => {
-    const name = String(req.params.name).replace(/[^a-zA-Z0-9_-]/g, '');
+    const name = String(req.params.name).replace(/[^\w\u4e00-\u9fa5-]/g, '');
     const dest = join(userSkillsDir, name);
     if (!existsSync(dest)) return res.status(404).json({ error: `技能未安装: ${name}` });
     rmSync(dest, { recursive: true, force: true });

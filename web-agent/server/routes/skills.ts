@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { tenantIdOf, type RouteDeps } from './shared';
 import { tenantSandboxPath } from '../tenant-workspace';
 import { registerSkillImportRoute, registerSkillInstallRoutes } from './skills-manage';
+import { registerSkillMarketRoutes } from './skills-market';
 import { readLockFile, installSkill, validateLockFile } from '../../kernel/skillsSync';
 import { parseFrontMatter, fmString } from '../../kernel/frontmatter';
 import type { SkillSource } from '../host/adapters/skills';
@@ -53,8 +54,7 @@ export function registerSkillRoutes(app: Express, deps: RouteDeps): void {
     const workspaceId = req.query.workspaceId;
     const project = typeof workspaceId === 'string' ? deps.store.listWorkspaces().find((entry) => entry.id === workspaceId) : undefined;
     if (workspaceId !== undefined && !project) return res.status(404).json({ error: '项目不存在' });
-    // 团队租户的 Agent 在 <project>/.tenants/<tenant> 下工作；UI 必须看同一目录，否则
-    // 项目技能列表与 Agent 实际可见技能会分叉。
+    // 团队租户的 Agent 在 <project>/.tenants/<tenant> 下工作；UI 必须看同一目录，否则项目技能列表与实际可见技能会分叉。
     const workspaceRoot = project ? tenantSandboxPath(project.path, tenantIdOf(req)) : undefined;
     const installed = getSkillsService()?.list(workspaceRoot) ?? [];
     const market: { name: string; description: string }[] = [];
@@ -126,10 +126,11 @@ export function registerSkillRoutes(app: Express, deps: RouteDeps): void {
   app.get('/api/skills/usage', (_req, res) => {
     res.json({ usage: getSkillsService()?.usage?.() ?? {} });
   });
+  registerSkillMarketRoutes(app, deps, { getSkillsService });
 
   app.get('/api/skills/:source/:name/read', (req, res) => {
     const source = String(req.params.source) as SkillSource;
-    const name = String(req.params.name).replace(/[^a-zA-Z0-9_-]/g, '');
+    const name = String(req.params.name).replace(/[^\w\u4e00-\u9fa5-]/g, '');
     const workspaceId = req.query.workspaceId;
     const project = typeof workspaceId === 'string' ? deps.store.listWorkspaces().find((entry) => entry.id === workspaceId) : undefined;
     if (workspaceId !== undefined && !project) return res.status(404).json({ error: '项目不存在' });
