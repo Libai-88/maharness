@@ -105,6 +105,35 @@ function withCompatibleTraceDefaults(step: TraceStep): TraceStep {
   return step.attempt === undefined ? { ...step, attempt: 0 } : step;
 }
 
+/** 环形缓冲与归档查询共用的过滤条件（两处语义必须一致，否则 ring 命中与归档回退结果分叉）。 */
+type TraceQueryFilter = {
+  type?: string;
+  name?: string;
+  parentId?: string;
+  sessionId?: string;
+  pluginId?: string;
+  fromTs?: number;
+  toTs?: number;
+  beforeTs?: number;
+  status?: string;
+  errorCategory?: string;
+  limit?: number;
+};
+
+function matchesTraceFilter(step: TraceStep, filter: TraceQueryFilter): boolean {
+  if (filter.type && step.type !== filter.type) return false;
+  if (filter.name && step.name !== filter.name) return false;
+  if (filter.parentId && step.parentId !== filter.parentId) return false;
+  if (filter.sessionId && step.sessionId !== filter.sessionId) return false;
+  if (filter.pluginId && step.pluginId !== filter.pluginId) return false;
+  if (filter.fromTs !== undefined && step.ts < filter.fromTs) return false;
+  if (filter.toTs !== undefined && step.ts > filter.toTs) return false;
+  if (filter.beforeTs !== undefined && step.ts >= filter.beforeTs) return false;
+  if (filter.status && step.status !== filter.status) return false;
+  if (filter.errorCategory && step.errorCategory !== filter.errorCategory) return false;
+  return true;
+}
+
 const RING_CAPACITY = 1000;
 /** 批量落盘：队列达到该条数立即 flush */
 const FLUSH_BATCH = 100;
@@ -391,36 +420,9 @@ export class Trace {
 
   /** 查询轨迹：按 traceId / 步骤类型 / 名称 / 父步骤 过滤环形缓冲（最近 1000 条；可观察性的检索面）
    *  parentId：span 树下钻——查某步骤的全部子步骤（如 run_subagent 工具步骤下的子代理内部步骤） */
-  query(
-    traceId?: string,
-    filter?: {
-      type?: string;
-      name?: string;
-      parentId?: string;
-      sessionId?: string;
-      pluginId?: string;
-      fromTs?: number;
-      toTs?: number;
-      beforeTs?: number;
-      status?: string;
-      errorCategory?: string;
-      limit?: number;
-    },
-  ): TraceStep[] {
+  query(traceId?: string, filter?: TraceQueryFilter): TraceStep[] {
     let out = traceId ? this.ring.filter((s) => s.traceId === traceId) : [...this.ring];
-    if (filter?.type) out = out.filter((s) => s.type === filter.type);
-    if (filter?.name) out = out.filter((s) => s.name === filter.name);
-    if (filter?.parentId) out = out.filter((s) => s.parentId === filter.parentId);
-    if (filter?.sessionId) out = out.filter((s) => s.sessionId === filter.sessionId);
-    if (filter?.pluginId) out = out.filter((s) => s.pluginId === filter.pluginId);
-    const fromTs = filter?.fromTs;
-    const toTs = filter?.toTs;
-    const beforeTs = filter?.beforeTs;
-    if (fromTs !== undefined) out = out.filter((s) => s.ts >= fromTs);
-    if (toTs !== undefined) out = out.filter((s) => s.ts <= toTs);
-    if (beforeTs !== undefined) out = out.filter((s) => s.ts < beforeTs);
-    if (filter?.status) out = out.filter((s) => s.status === filter.status);
-    if (filter?.errorCategory) out = out.filter((s) => s.errorCategory === filter.errorCategory);
+    if (filter) out = out.filter((step) => matchesTraceFilter(step, filter));
     if (filter?.limit && filter.limit > 0) out = out.slice(-filter.limit);
     return out;
   }
@@ -437,21 +439,29 @@ export class Trace {
     }
     const unresolved = new Set<string>();
     const seen = new Set<string>();
-    let depth = 0;
-    while (pending.length && depth++ < maxDepth) {
-      const parentId = pending.shift();
-      if (parentId === undefined) break;
-      if (seen.has(parentId)) continue;
-      seen.add(parentId);
-      const parent = byId.get(parentId);
-      if (!parent) {
-        unresolved.add(parentId);
-        continue;
+    const expandedIds = new Set(expanded.map((step) => step.id));
+    // maxDepth 限制的是祖先层数：同层可以有任意多个父节点，不能拿它当「总处理个数」
+    // （否则一次查询里 >32 个不同父节点会被误报为 unresolved）。
+    let frontier = pending;
+    for (let depth = 0; depth < maxDepth && frontier.length; depth++) {
+      const next: string[] = [];
+      for (const parentId of frontier) {
+        if (seen.has(parentId)) continue;
+        seen.add(parentId);
+        const parent = byId.get(parentId);
+        if (!parent) {
+          unresolved.add(parentId);
+          continue;
+        }
+        if (!expandedIds.has(parent.id)) {
+          expandedIds.add(parent.id);
+          expanded.push(parent);
+        }
+        if (parent.parentId) next.push(parent.parentId);
       }
-      if (!expanded.some((step) => step.id === parent.id)) expanded.push(parent);
-      if (parent.parentId) pending.push(parent.parentId);
+      frontier = next;
     }
-    for (const parentId of pending) unresolved.add(parentId);
+    for (const parentId of frontier) if (!seen.has(parentId)) unresolved.add(parentId);
     const result = [...new Map(expanded.map((step) => [step.id, step])).values()].sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id));
     return { steps: result, unresolvedParentIds: [...unresolved].sort() };
   }
@@ -515,23 +525,7 @@ export class Trace {
 
   /** 归档查询：ring 未命中时回退 JSONL 审计文件（跨重启/跨日期的历史可检索）。
    *  只扫最近 maxFiles 个日志文件、每文件最近 maxLines 行（本机工具量级足够）。 */
-  queryArchive(
-    traceId?: string,
-    filter: {
-      type?: string;
-      name?: string;
-      parentId?: string;
-      sessionId?: string;
-      pluginId?: string;
-      fromTs?: number;
-      toTs?: number;
-      beforeTs?: number;
-      status?: string;
-      errorCategory?: string;
-      limit?: number;
-    } = {},
-    opts: { maxFiles?: number; maxLinesPerFile?: number } = {},
-  ): TraceStep[] {
+  queryArchive(traceId?: string, filter: TraceQueryFilter = {}, opts: { maxFiles?: number; maxLinesPerFile?: number } = {}): TraceStep[] {
     const maxFiles = opts.maxFiles ?? 14;
     const maxLines = opts.maxLinesPerFile ?? 20_000;
     let files: string[] = [];
@@ -560,16 +554,7 @@ export class Trace {
           }
           if (!step || typeof step !== 'object' || !step.id || typeof step.ts !== 'number') continue;
           if (traceId && step.traceId !== traceId) continue;
-          if (filter.type && step.type !== filter.type) continue;
-          if (filter.name && step.name !== filter.name) continue;
-          if (filter.parentId && step.parentId !== filter.parentId) continue;
-          if (filter.sessionId && step.sessionId !== filter.sessionId) continue;
-          if (filter.pluginId && step.pluginId !== filter.pluginId) continue;
-          if (filter.fromTs !== undefined && step.ts < filter.fromTs) continue;
-          if (filter.toTs !== undefined && step.ts > filter.toTs) continue;
-          if (filter.beforeTs !== undefined && step.ts >= filter.beforeTs) continue;
-          if (filter.status && step.status !== filter.status) continue;
-          if (filter.errorCategory && step.errorCategory !== filter.errorCategory) continue;
+          if (!matchesTraceFilter(step, filter)) continue;
           out.push(step);
         }
       } catch {
@@ -580,23 +565,7 @@ export class Trace {
     return out;
   }
 
-  private queryArchiveIndex(
-    traceId: string,
-    filter: {
-      type?: string;
-      name?: string;
-      parentId?: string;
-      sessionId?: string;
-      pluginId?: string;
-      fromTs?: number;
-      toTs?: number;
-      beforeTs?: number;
-      status?: string;
-      errorCategory?: string;
-      limit?: number;
-    },
-    maxFiles: number,
-  ): TraceStep[] {
+  private queryArchiveIndex(traceId: string, filter: TraceQueryFilter, maxFiles: number): TraceStep[] {
     const out: TraceStep[] = [];
     const candidates: { offset: number; length: number; day: string }[] = [];
     let indexFiles: string[] = [];
@@ -658,9 +627,11 @@ export class Trace {
         candidates.push({ offset: entry.offset, length: entry.length, day });
       }
     }
-    const selected = filter.limit && filter.limit > 0 ? candidates.slice(-filter.limit) : candidates;
-    for (const candidate of selected) {
-      const raw = readAt(join(this.tracesDir, `${candidate.day}.jsonl`), candidate.offset, candidate.length);
+    // limit 必须在其余过滤之后才算数：先按 limit 截断候选再按 type/status 过滤会少返回
+    // （同一查询带 .idx 与无索引回退结果不一致）。从最新往旧读，命中数够了即停，避免全扫。
+    const limit = filter.limit && filter.limit > 0 ? filter.limit : 0;
+    for (let i = candidates.length - 1; i >= 0 && (!limit || out.length < limit); i--) {
+      const raw = readAt(join(this.tracesDir, `${candidates[i].day}.jsonl`), candidates[i].offset, candidates[i].length);
       if (!raw) continue;
       let step: TraceStep;
       try {
@@ -668,19 +639,9 @@ export class Trace {
       } catch {
         continue;
       }
-      if (filter.type && step.type !== filter.type) continue;
-      if (filter.name && step.name !== filter.name) continue;
-      if (filter.parentId && step.parentId !== filter.parentId) continue;
-      if (filter.sessionId && step.sessionId !== filter.sessionId) continue;
-      if (filter.pluginId && step.pluginId !== filter.pluginId) continue;
-      if (filter.fromTs !== undefined && step.ts < filter.fromTs) continue;
-      if (filter.toTs !== undefined && step.ts > filter.toTs) continue;
-      if (filter.beforeTs !== undefined && step.ts >= filter.beforeTs) continue;
-      if (filter.status && step.status !== filter.status) continue;
-      if (filter.errorCategory && step.errorCategory !== filter.errorCategory) continue;
-      out.push(step);
+      if (matchesTraceFilter(step, filter)) out.push(step);
     }
-    return out;
+    return out.reverse();
   }
 
   stats(): TraceStats {

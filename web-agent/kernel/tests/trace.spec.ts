@@ -325,6 +325,39 @@ describe('Trace 生命周期', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  test('父链补齐按祖先层数封顶，同层超过 32 个父节点一次补齐', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mh-trace-'));
+    try {
+      const trace = new Trace(new EventBus(), join(root, 'traces'));
+      const parents: string[] = [];
+      for (let i = 0; i < 40; i++) {
+        const parent = trace.startStep({ traceId: 'wide-run', turn: i, type: 'llm_call', name: 'llm' });
+        parent.finish();
+        parents.push(parent.id);
+        const child = trace.startStep({ traceId: 'wide-run', turn: i, type: 'tool_call', name: 'tool', parentId: parent.id });
+        child.finish();
+      }
+      const resolved = trace.resolveParentChain(trace.query('wide-run', { type: 'tool_call' }));
+      assert.deepEqual(resolved.unresolvedParentIds, [], '40 个不同父节点不得被误报为未解析');
+      assert.equal(resolved.steps.length, 80, '40 个子步骤 + 40 个父步骤都应补齐');
+
+      // 单链 40 层：maxDepth=32 仍生效，只补齐 32 层并明确报告边界父节点未解析。
+      let previous: string | undefined;
+      for (let i = 0; i < 40; i++) {
+        const step = trace.startStep({ traceId: 'deep-run', turn: i, type: 'system', name: `n${i}`, parentId: previous });
+        step.finish();
+        previous = step.id;
+      }
+      const leaves = trace.query('deep-run', { name: 'n39' });
+      const deep = trace.resolveParentChain([leaves[0]!]);
+      assert.equal(deep.steps.length, 33, '最多向下补齐 32 层祖先');
+      assert.equal(deep.unresolvedParentIds.length, 1, '第 33 层父节点应报告为未解析');
+      trace.dispose();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 /**
@@ -516,6 +549,44 @@ describe('Trace 归档读取与保留期（C2）', () => {
       t.pruneOld();
       assert.ok(!readdirSync(dir).includes(day(10)), '改 5 天后应清掉');
       t.dispose();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('归档索引查询的 limit 在类型过滤之后生效（与无索引回退一致）', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mh-trace-'));
+    try {
+      const dir = join(root, 'traces');
+      mkdirSync(dir, { recursive: true });
+      const today = new Date().toISOString().slice(0, 10);
+      const specs = ['tool_call', 'tool_call', 'tool_call', 'system'];
+      const lines: string[] = [];
+      const indexes: string[] = [];
+      let offset = 0;
+      specs.forEach((type, i) => {
+        const step = { id: `s${i}`, traceId: 'idx-limit', turn: 0, attempt: 0, type, name: 'n', status: 'done', ts: i + 1 };
+        const line = JSON.stringify(step);
+        lines.push(line);
+        indexes.push(JSON.stringify({ traceId: step.traceId, ts: step.ts, offset, length: Buffer.byteLength(line) }));
+        offset += Buffer.byteLength(line) + 1;
+      });
+      writeFileSync(join(dir, `${today}.jsonl`), `${lines.join('\n')}\n`, 'utf8');
+      writeFileSync(join(dir, `${today}.idx`), `${indexes.join('\n')}\n`, 'utf8');
+      const trace = new Trace(new EventBus(), dir);
+      const limited = trace.queryArchive('idx-limit', { type: 'tool_call', limit: 2 });
+      assert.deepEqual(
+        limited.map((step) => step.id),
+        ['s1', 's2'],
+        '先按类型过滤再取最近 2 条，而不是先截断候选再过滤',
+      );
+      const unfiltered = trace.queryArchive('idx-limit', { limit: 2 });
+      assert.deepEqual(
+        unfiltered.map((step) => step.id),
+        ['s2', 's3'],
+        '不带过滤时仍返回最近 2 条',
+      );
+      trace.dispose();
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
