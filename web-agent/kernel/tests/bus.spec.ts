@@ -337,6 +337,18 @@ describe('EventBus 监听器错误隔离（B7）与 async 短路语义（B11）'
     );
   });
 
+  test('深度保护错误不被隔离吞掉（emitAsync 仍拒绝）', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const bus = new EventBus();
+    // 监听器里同步 emit 自递归：emitAsync 的错误隔离不得把深度错误降级成「已解决」。
+    bus.on('storm', () => bus.emit(EventBus.event('storm')));
+    await assert.rejects(
+      () => bus.emitAsync(EventBus.event('storm')),
+      /递归深度/,
+      'emitAsync 必须让调用方感知事件风暴（静默解决会让上层以为派发成功）',
+    );
+  });
+
   test('派发期间自退订不跳过后续监听器（emit / emitAsync）', async () => {
     for (const mode of ['emit', 'emitAsync'] as const) {
       const bus = new EventBus();

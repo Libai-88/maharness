@@ -285,6 +285,7 @@ export class EventBus {
           const r = en.listener(e);
           if (r instanceof Promise) await this.watchSlowListener(r, en, e.type);
         } catch (err) {
+          this.rethrowIfDepth(err);
           console.error(`[bus] listener error on "${e.type}":`, err);
         }
       }
