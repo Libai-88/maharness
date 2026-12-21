@@ -287,32 +287,60 @@ describe('startServer 生命周期', () => {
     }
   });
 
-  test('成功启动 close 可重复 await、停止监听并释放 DB', async (t) => {
-    const { kernelStops, storeCloses } = watchResourceCleanup(t);
-
+  test('同一端口和数据目录反复启停，不累积监听器并保留会话', async (t) => {
     const port = await freePort();
+    const { kernelStops, storeCloses, serverCloses } = watchResourceCleanup(t);
     setServerEnv(port);
-    const started = await startServer();
-    assert.equal(started.kernel.rootDir, root, 'startServer 每次调用读取 AGENT_ROOT');
-    assert.equal((started.server.address() as { port: number }).port, port, 'startServer 每次调用读取 PORT');
-    assert.equal(started.server.listening, true, '启动后应正在监听');
-    assert.equal(typeof started.close, 'function', 'startServer 应返回 close()');
+    const exitListeners = process.listeners('exit');
+    let sessionId: string | undefined;
 
-    const dbFile = join(dataDir, 'agent.db');
-    assert.ok(existsSync(dbFile), '数据库应在启动后创建于临时 data 目录');
-    const settled = await Promise.allSettled([started.close(), started.close()]);
-
-    assert.equal(started.server.listening, false, 'close 后应停止监听');
-    assert.equal(kernelStops.length, 1, 'kernel.stop 只执行一次');
-    assert.equal(storeCloses.length, 1, 'store.close 只执行一次');
-    rmSync(dataDir, { recursive: true, force: true }); // Windows 上 DB 句柄未释放会抛
-    assert.equal(existsSync(dbFile), false, 'DB 句柄已释放，临时数据目录可删除');
-    for (const [index, result] of settled.entries()) {
-      assert.equal(
-        result.status,
-        'fulfilled',
-        `第 ${index + 1} 次 await close() 应成功：${result.status === 'rejected' ? describeError(result.reason) : ''}`,
-      );
+    for (let cycle = 1; cycle <= 3; cycle++) {
+      const started = await startServer();
+      try {
+        assert.equal(started.kernel.rootDir, root);
+        assert.equal((started.server.address() as { port: number }).port, port);
+        const response = await fetch(`http://127.0.0.1:${port}/api/security`);
+        assert.equal(response.status, 200);
+        await response.json();
+        if (sessionId) assert.equal(started.store.getSession(sessionId)?.id, sessionId);
+        else sessionId = started.store.createSession('test-model', '').id;
+      } finally {
+        const closing = started.close();
+        assert.equal(started.close(), closing);
+        await closing;
+      }
+      assert.equal(started.server.listening, false);
+      assert.equal(kernelStops.length, cycle);
+      assert.equal(storeCloses.length, cycle);
+      assert.equal(serverCloses.length, cycle);
+      assert.deepEqual(process.listeners('exit'), exitListeners);
     }
+    rmSync(dataDir, { recursive: true, force: true });
+    assert.equal(existsSync(join(dataDir, 'agent.db')), false);
+  });
+
+  test('插件释放出错仍清理追踪监听器和数据库，之后可重启', async (t) => {
+    const { storeCloses } = watchResourceCleanup(t);
+    setServerEnv(await freePort());
+    const exitListeners = process.listeners('exit');
+    const started = await startServer();
+    const dispose = started.kernel.plugins.dispose.bind(started.kernel.plugins);
+    const fault = new Error('plugin disposal fault');
+    t.mock.method(started.kernel.plugins, 'dispose', async () => {
+      await dispose();
+      throw fault;
+    });
+    await assert.rejects(started.close(), (error: unknown) => {
+      assert.ok(error instanceof AggregateError);
+      assert.deepEqual(error.errors, [fault]);
+      return true;
+    });
+    assert.equal(started.server.listening, false);
+    assert.deepEqual(storeCloses, [started.store]);
+    assert.deepEqual(process.listeners('exit'), exitListeners);
+    const restarted = await startServer();
+    await restarted.close();
+    assert.deepEqual(storeCloses, [started.store, restarted.store]);
+    assert.deepEqual(process.listeners('exit'), exitListeners);
   });
 });

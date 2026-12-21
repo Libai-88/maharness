@@ -6,8 +6,11 @@
  * AUTO_STOP_IDLE_MS（默认 30s，设 0 关闭）后优雅退出——「页面关了，后端就不该再跑」。
  */
 import dotenv from 'dotenv';
-import { readFileSync, watch } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
+import { once } from 'node:events';
+import { readFileSync, watch } from 'node:fs';
+import { createServer as createHttpServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 import { join, dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import express from 'express';
@@ -703,52 +706,18 @@ async function startServerResources(lifecycle: ServerLifecycle) {
     console.warn('[env] .env 监听不可用（改动后需重启生效）:', err instanceof Error ? err.message : String(err));
   }
 
-  // C-S1 + API-02：local/trusted 固定回环；remote 绑 MAHARNESS_BIND（默认 0.0.0.0）并启用 TLS
-  let server: ReturnType<express.Express['listen']>;
-  if (deployConfig.tls) {
-    const { createServer } = await import('node:https');
-    const { readFileSync } = await import('node:fs');
-    const httpsServer = createServer(
-      {
-        cert: readFileSync(deployConfig.tls.cert),
-        key: readFileSync(deployConfig.tls.key),
-      },
-      app,
-    );
-    httpsServer.listen(port, deployConfig.bindHost, () => {
-      console.log(`\n  Web Agent 已启动（remote 模式，HTTPS）: https://<host>:${port}（绑定 ${deployConfig.bindHost}）`);
-      console.log(`  沙箱根目录: ${kernel.config.get<string>('sandboxRoot', kernel.rootDir)}\n`);
-    });
-    server = httpsServer;
-  } else {
-    server = app.listen(port, deployConfig.bindHost, () => {
-      console.log(`\n  Web Agent 已启动: http://localhost:${port}`);
-      console.log(`  沙箱根目录: ${kernel.config.get<string>('sandboxRoot', kernel.rootDir)}\n`);
-    });
-  }
+  const { tls, bindHost } = deployConfig;
+  const server = tls
+    ? createHttpsServer({ cert: readFileSync(tls.cert), key: readFileSync(tls.key) }, app)
+    : createHttpServer(app);
   lifecycle.defer(() => closeHttpServer(server, closeStreams));
-  // L6 监听失败（端口占用等）以 reject 呈现给调用方——嵌入场景（selftest）可在
-  // finally 中清理资源后优雅退出，而不是被 process.exit 直接击穿。
-  await new Promise<void>((resolve, reject) => {
-    const onListening = () => {
-      detach();
-      resolve();
-    };
-    const onError = (err: Error) => {
-      detach();
-      reject(err);
-    };
-    const detach = () => {
-      server.off('listening', onListening);
-      server.off('error', onError);
-    };
-    server.on('listening', onListening);
-    server.on('error', onError);
-  });
-  // 监听成功后的运行期错误：记录不退出（进程存活状态由入口直跑场景的退出码体现）
+  await once(server.listen(port, bindHost), 'listening');
   server.on('error', (err) => console.error('[server] 运行期错误:', err.message));
-  scheduler?.start();
-  server.on('close', () => scheduler?.stop());
+  const address = tls ? `https://<host>:${port} (${bindHost})` : `http://localhost:${port}`;
+  console.log(`\n  Web Agent 已启动: ${address}`);
+  console.log(`  沙箱根目录: ${kernel.config.get<string>('sandboxRoot', kernel.rootDir)}\n`);
+  scheduler.start();
+  server.once('close', () => scheduler.stop());
   const close = () => {
     scheduler.stop();
     closeEnvWatcher();

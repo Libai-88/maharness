@@ -155,10 +155,16 @@ export class Kernel {
   }
 
   async stop(): Promise<void> {
-    await this.plugins.dispose();
-    this.cache.save(); // 缓存落盘（跨重启保留命中）
-    this.trace.flush(); // 轨迹队列兜底落盘（不必等定时器/进程退出钩子）
-    this.trace.dispose(); // 移除 exit 监听器（反复 start/stop 不累积）
+    try {
+      await this.plugins.dispose();
+      this.cache.save();
+    } finally {
+      try {
+        this.builtinTrace.flush();
+      } finally {
+        this.builtinTrace.dispose();
+      }
+    }
     this.bus.emit(EventBus.event('kernel.stopped', {}));
   }
 }

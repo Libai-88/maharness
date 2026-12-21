@@ -18,38 +18,51 @@ try {
       apiKey: 'recovery-key',
       model: 'recovery-model',
     });
-    const runId = 'process-recovery-run';
-    runtime.store.runs.create({
-      id: runId,
-      rootId: runId,
-      sessionId: session.id,
-      tenantId: 'default',
-      depth: 0,
-      objective: 'recover this task',
-      model: 'recovery-model',
-      providerId: 'recovery-provider',
-      status: 'running',
-      authorization: { workspace: sandboxRoot, profile: 'standard', readOnly: false, revision: 0 },
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      cost: 0,
-      tokensIn: 0,
-      tokensOut: 0,
-    });
-    runtime.store.runs.saveCheckpoint(runId, {
-      turn: 1,
-      history: [{ role: 'user', content: 'recover this task' }],
-      costUsd: 0,
-      toolResults: [{ name: 'write_once', ok: true }],
-    });
-    runtime.store.claimToolEffect(runId, 'write-once-key');
-    runtime.store.completeToolEffect(runId, 'write-once-key', { ok: true, data: { written: true } });
+    for (const runId of ['process-recovery-run', 'unknown-effect-run']) {
+      runtime.store.runs.create({
+        id: runId,
+        rootId: runId,
+        sessionId: runId === 'process-recovery-run' ? session.id : runtime.store.createSession('recovery-model', '').id,
+        tenantId: 'default',
+        depth: 0,
+        objective: 'recover this task',
+        model: 'recovery-model',
+        providerId: 'recovery-provider',
+        status: 'running',
+        authorization: { workspace: sandboxRoot, profile: 'standard', readOnly: false, revision: 0 },
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        cost: 0,
+        tokensIn: 0,
+        tokensOut: 0,
+      });
+      runtime.store.runs.saveCheckpoint(runId, {
+        turn: 1,
+        history: [
+          { role: 'user', content: 'recover this task' },
+          { role: 'assistant', content: '', tool_calls: [{ id: 'call-write', type: 'function', function: { name: 'write_once', arguments: '{}' } }] },
+        ],
+        costUsd: 0,
+        toolResults: [],
+        pending: true,
+        pendingTool: { name: 'write_once', toolCallId: 'call-write', sideEffect: 'write', effectKey: 'write-once-key' },
+      });
+      runtime.store.claimToolEffect(runId, 'write-once-key');
+    }
+    runtime.store.completeToolEffect('process-recovery-run', 'write-once-key', { ok: true, data: { written: true } });
     process.stdout.write(`${JSON.stringify({ ready: true, sessionId: session.id })}\n`);
     setInterval(() => undefined, 60_000).unref();
     await new Promise<void>(() => undefined);
   } else if (mode === 'verify') {
     if (!sessionId) throw new Error('RECOVERY_SESSION_ID is required');
-    const effectBefore = runtime.store.claimToolEffect('process-recovery-run', 'write-once-key');
+    const unknownId = 'unknown-effect-run';
+    const unknownBefore = runtime.store.runs.checkpoint(unknownId);
+    const blocked = await fetch(`http://127.0.0.1:${process.env.PORT}/api/v2/runs/${unknownId}/resume`, { method: 'POST' });
+    const blockedBody = await blocked.json() as { code?: string };
+    const unknownPreserved = runtime.runs.get(unknownId, 'default').status === 'interrupted'
+      && runtime.store.peekToolEffect(unknownId, 'write-once-key').state === 'pending'
+      && JSON.stringify(runtime.store.runs.checkpoint(unknownId)) === JSON.stringify(unknownBefore);
+    const effectBefore = runtime.store.peekToolEffect('process-recovery-run', 'write-once-key');
     if (effectBefore.state !== 'done') throw new Error(`recovered effect is not done: ${JSON.stringify(effectBefore)}`);
     const before = runtime.runs.get('process-recovery-run', 'default');
     if (before.status !== 'interrupted') throw new Error(`unexpected restored status: ${before.status}`);
@@ -67,16 +80,16 @@ try {
         ready: true,
         status: response.status,
         completed: streamText.includes('event: done') && run.status === 'completed',
+        recovered: streamText.includes('event: tool_recovered'),
         effectBefore,
+        blockedStatus: blocked.status,
+        blockedCode: blockedBody.code,
+        unknownPreserved,
       })}\n`,
     );
   } else {
     throw new Error(`unknown mode: ${mode}`);
   }
 } finally {
-  runtime.server.close();
-  runtime.closeEnvWatcher();
-  await runtime.runs.shutdown();
-  await runtime.kernel.stop();
-  runtime.store.close();
+  await runtime.close();
 }

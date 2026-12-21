@@ -2,15 +2,18 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { createServer, type Server } from 'node:http';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const fixture = fileURLToPath(new URL('./fixtures/process-recovery-child.ts', import.meta.url));
 
-function waitForLine(child: ChildProcess): Promise<Record<string, unknown>> {
+function waitForLine(child: ChildProcess, signal: AbortSignal): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
     let output = '';
     const onData = (chunk: Buffer | string) => {
       output += chunk.toString();
@@ -29,7 +32,7 @@ function waitForLine(child: ChildProcess): Promise<Record<string, unknown>> {
       output += chunk.toString();
     });
     child.once('error', reject);
-    child.once('exit', (code, signal) => reject(new Error(`fixture exited before ready: code=${code} signal=${signal}\n${output}`)));
+    child.once('close', (code, signal) => reject(new Error(`fixture exited before ready: code=${code} signal=${signal}\n${output}`)));
   });
 }
 
@@ -52,8 +55,9 @@ describe('真实服务进程强杀恢复', () => {
   test('同一数据目录重启后恢复 checkpoint 并保留已完成副作用账本', async () => {
     const root = mkdtempSync(join(tmpdir(), 'mh-process-recovery-'));
     const port = 38000 + Math.floor(Math.random() * 1000);
-    let providerServer: Server | undefined;
-    providerServer = createServer((_req, res) => {
+    let providerCalls = 0;
+    const providerServer = createServer((_req, res) => {
+      providerCalls++;
       res.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive', 'Cache-Control': 'no-cache' });
       res.write('data: {"choices":[{"delta":{"content":"recovered"}}]}\n\n');
       res.write('data: {"usage":{"prompt_tokens":10,"completion_tokens":2}}\n\n');
@@ -77,21 +81,25 @@ describe('真实服务进程强杀恢复', () => {
     let seed: ChildProcess | undefined;
     let verify: ChildProcess | undefined;
     try {
+      const signal = AbortSignal.timeout(60_000);
       seed = runFixture('seed', baseEnv);
-      const seeded = await waitForLine(seed);
+      const seeded = await waitForLine(seed, signal);
       const sessionId = String(seeded.sessionId ?? '');
       assert.match(sessionId, /^[0-9a-f-]{36}$/);
       await stopHard(seed);
       seed = undefined;
 
       verify = runFixture('verify', { ...baseEnv, RECOVERY_SESSION_ID: sessionId });
-      const result = await waitForLine(verify);
+      const [result, [code, exitSignal]] = await Promise.all([waitForLine(verify, signal), once(verify, 'close', { signal })]);
+      assert.equal(code, 0, `verify terminated with signal ${exitSignal}`);
       assert.equal(result.status, 202);
       assert.equal(result.completed, true);
+      assert.equal(result.recovered, true);
       assert.deepEqual(result.effectBefore, { state: 'done', result: { ok: true, data: { written: true } } });
-      await new Promise<void>((resolve, reject) =>
-        verify?.once('exit', (code) => (code === 0 ? resolve() : reject(new Error(`verify exited ${code}`)))),
-      );
+      assert.equal(result.blockedStatus, 409);
+      assert.equal(result.blockedCode, 'EFFECT_OUTCOME_UNKNOWN');
+      assert.equal(result.unknownPreserved, true);
+      assert.equal(providerCalls, 1, '仅已确认副作用的任务继续调用模型');
       verify = undefined;
     } finally {
       if (seed) await stopHard(seed);

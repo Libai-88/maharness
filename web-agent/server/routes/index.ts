@@ -209,24 +209,10 @@ export function registerRoutes(
   lifecycle?: ServerLifecycle,
 ) {
   app.use(express.json({ limit: '5mb' }));
-  let runs!: RunService;
-  const { automations, experience, runTools } = createHostServices(kernel, store, () => runs.maintenanceScope());
-  const snapshotResources = createWorkspaceSnapshots(kernel, lifecycle);
-  const workspaceSnapshots = snapshotResources.snapshots;
-  const sseLimiter = new SseConnectionLimiter(Math.max(1, kernel.config.get<number>('sse.maxConnections', 8)));
-  const deps = {
-    kernel,
-    store,
-    tracker,
-    ...(scheduler ? { scheduler } : {}),
-    automations,
-    experience,
-    workspaceSnapshots,
-    sseLimiter,
-    modelScope: () => runs.maintenanceScope(),
-    activeRunCount: (): number => runs.active.size,
-  };
-  runs = new RunService({
+  const modelScope = () => runs.maintenanceScope();
+  const { automations, experience, runTools } = createHostServices(kernel, store, modelScope);
+  const { snapshots: workspaceSnapshots, close: closeSnapshots } = createWorkspaceSnapshots(kernel, lifecycle);
+  const runs = new RunService({
     projectRoot: kernel.rootDir,
     plugins: kernel.plugins.resolveService('service:task-plugins') as import('../../kernel/task-plugins').TaskPluginService | undefined,
     store,
@@ -309,9 +295,20 @@ export function registerRoutes(
     },
   });
   lifecycle?.defer(() => runs.shutdown());
-  runs.attachMaintenance(() => {
-    snapshotResources.close();
-  });
+  runs.attachMaintenance(closeSnapshots);
+  const sseLimiter = new SseConnectionLimiter(Math.max(1, kernel.config.get<number>('sse.maxConnections', 8)));
+  const deps = {
+    kernel,
+    store,
+    tracker,
+    ...(scheduler ? { scheduler } : {}),
+    automations,
+    experience,
+    workspaceSnapshots,
+    sseLimiter,
+    modelScope,
+    activeRunCount: () => runs.active.size,
+  };
   registerRunRoutes(app, deps, runs);
   registerItemRoutes(app, deps, runs);
   scheduler?.attach(runs);

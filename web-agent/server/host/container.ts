@@ -6,23 +6,8 @@ import { AutomationService } from '../automations';
 import { ExperienceService } from '../experience';
 import { tenantSandboxRoot } from '../tenant-workspace';
 
-export interface HostServices {
-  automations: AutomationService;
-  experience: ExperienceService;
-  automationTools: ToolDef[];
-  runTools: () => ToolDef[];
-}
-
-/**
- * Explicit host-service composition boundary.
- *
- * Product services in this module are intentionally not plugins: they own
- * durable Run/tenant facts and must be constructed once for the host process.
- * Plugins continue to enter through kernel/plugin-api; first-party core plugins
- * use kernel/core-sdk. Routes receive narrow ports (server/host/ports.ts) instead
- * of constructing their own instances.
- */
-export function createHostServices(kernel: Kernel, store: Store, modelScope?: () => ModelCallScope): HostServices {
+/** Durable host services are scoped to one server instance. */
+export function createHostServices(kernel: Kernel, store: Store, modelScope: () => ModelCallScope) {
   const automations = new AutomationService(
     store,
     (tenant) => tenantSandboxRoot(kernel.config.get<string>('sandboxRoot', kernel.rootDir), tenant),
@@ -40,9 +25,9 @@ export function createHostServices(kernel: Kernel, store: Store, modelScope?: ()
       return chat?.providers ?? [];
     },
     emit: (type, data, traceId) => kernel.bus.emit({ type, data, ...(traceId ? { traceId } : {}), ts: Date.now() }),
-    ...(modelScope ? { modelScope } : {}),
+    modelScope,
     now: Date.now,
   });
   const runTools = (): ToolDef[] => [...kernel.plugins.capabilities('tool').map((capability) => capability.tool), ...automationTools];
-  return { automations, experience, automationTools, runTools };
+  return { automations, experience, runTools };
 }
