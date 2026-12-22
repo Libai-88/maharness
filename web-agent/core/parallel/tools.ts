@@ -45,7 +45,7 @@ export function registerParallelTool(ctx: PluginContext, runtime: ParallelRuntim
       sideEffect: 'external',
       limits: `一次最多 ${MAX_PARALLEL} 个并行子任务；成本 ≈ 多次 LLM 调用`,
       output:
-        '{results: [{taskId, objective, ok, answer, toolCalls, tokensIn, tokensOut, cost, traceId, error?, cancelled?}], completed, failed, cancelled, status}',
+        '{results: [{taskId, objective, ok, answer, toolCalls, tokensIn, tokensOut, cost, traceId, artifacts?, error?, cancelled?}], completed, failed, cancelled, status}',
       outputSchema: {
         type: 'object',
         required: ['results', 'completed', 'failed', 'cancelled', 'status'],

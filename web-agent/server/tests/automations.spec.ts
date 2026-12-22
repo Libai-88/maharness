@@ -979,6 +979,52 @@ describe('自动化结果投递与运行代次', () => {
     }
   });
 
+  test('交付证据模块缺口优先于静默提议并进入 attention', async () => {
+    const f = setup();
+    try {
+      const item = f.service.create(
+        'default',
+        { name: '文稿修订巡检', prompt: '修订文稿并汇报', trigger: { type: 'manual' }, deliveryPolicy: 'conditional' },
+        'user',
+      );
+      const occurrence = f.service.runNow('default', item.id);
+      const runId = occurrence.runId!;
+      await propose(f, runId, 'quiet', '文档已按模板修订');
+      f.store.runs.startTool(runId, 'patch-1', 'patch_document', '{}');
+      f.store.runs.finishTool(runId, 'patch-1', {
+        ok: true,
+        evidence: [
+          {
+            artifact: true,
+            kind: 'file',
+            label: '修订.docx',
+            ref: 'outputs/revision.docx',
+            value: {
+              format: 'docx',
+              version: 'v1',
+              appliedBlockIds: ['b1'],
+              skipped: [{ blockId: 'b2', reason: '目标原文不匹配，请重新读取' }],
+            },
+          },
+        ],
+      });
+      f.finishRun(runId, 'completed', {
+        verification: { type: 'task_verified', objective: '修订文稿', checks: [{ ok: true }], evidence: [] },
+      });
+      const receipt = f.store.automations.delivery.latest(occurrence.id);
+      assert.equal(receipt?.state, 'attention');
+      assert.equal(receipt?.decidedBy, 'rule');
+      assert.match(receipt?.reason ?? '', /文档修订跳过 1 项/);
+      assert.equal(receipt?.proposal?.intent, 'quiet');
+      assert.equal(
+        f.service.deliveries('default', { unreadOnly: true }).some((entry) => entry.automationId === item.id),
+        true,
+      );
+    } finally {
+      f.store.close();
+    }
+  });
+
   test('恢复执行生成新代次，旧代次 attention 不被新代次 quiet 清除', async () => {
     const f = setup();
     try {

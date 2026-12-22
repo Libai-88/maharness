@@ -28,6 +28,21 @@ export function terminal(run: RunRecord): boolean {
   return RUN_TERMINAL.has(run.status);
 }
 
+/** 复盘作用域按任务树展开：父运行包含其委派子运行，按 id 去重。 */
+export function expandRunTree(
+  store: { runs: { children(parentId: string, tenantId: string): RunRecord[] } },
+  runs: RunRecord[],
+): RunRecord[] {
+  const seen = new Map<string, RunRecord>();
+  const add = (run: RunRecord) => {
+    if (seen.has(run.id)) return;
+    seen.set(run.id, run);
+    for (const child of store.runs.children(run.id, run.tenantId)) add(child);
+  };
+  for (const run of runs) add(run);
+  return [...seen.values()];
+}
+
 export function verificationStatus(value: unknown): string | undefined {
   return isRecord(value) && typeof value.status === 'string' ? value.status : undefined;
 }

@@ -9,6 +9,7 @@ import { registerRunFileRoutes } from './run-files';
 import { streamRunEvents } from './run-events';
 export { streamRunEvents };
 import { RUN_TERMINAL } from '../../kernel/run';
+import { runTreeArtifacts } from '../run/tree';
 import { tenantIdOf } from './shared';
 import { parseRunPreferences, type RunPreferenceInput } from './run-preferences';
 import { agentMode, explicitNumber, flag, harnessProfile, messageText, resolveAcceptance, text } from './run-input';
@@ -154,7 +155,7 @@ export function registerRunRoutes(app: Express, deps: RouteDeps, service: RunSer
     '/api/v2/runs/:id/artifacts',
     wrap((req, res) => {
       const run = service.get(id(req), tenantIdOf(req));
-      res.json(deps.store.runs.artifacts(run.id));
+      res.json(runTreeArtifacts(deps.store.runs, run.id, run.tenantId));
     }),
   );
   app.get(

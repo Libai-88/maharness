@@ -1,5 +1,16 @@
+import type { RunEvidencePack } from '../../contracts/api';
 import type { RunRecord } from '../../kernel/run';
 import type { AutomationDeliveryProposal, AutomationDeliveryState } from './types';
+
+const EVIDENCE_ATTENTION_CODES = new Set([
+  'DOCUMENT_REVISION_NONE',
+  'DOCUMENT_REVISION_SKIPPED',
+  'REFERENCE_MISMATCH',
+  'REFERENCE_INCOMPLETE',
+  'REFERENCE_UNVERIFIED',
+  'EVIDENCE_PRUNED',
+  'VERIFICATION_FAILED',
+]);
 
 export interface DeliveryDecision {
   state: AutomationDeliveryState;
@@ -23,7 +34,12 @@ function completedDecision(policy: string, proposal?: AutomationDeliveryProposal
   return { state: 'report', reason: `未知投递策略（${policy}），保守汇报结果`, decidedBy: 'rule', proposal };
 }
 
-export function decideDelivery(run: RunRecord, policy: string, proposal?: AutomationDeliveryProposal): DeliveryDecision {
+export function decideDelivery(
+  run: RunRecord,
+  policy: string,
+  proposal?: AutomationDeliveryProposal,
+  evidence?: Pick<RunEvidencePack, 'status' | 'openRisks'>,
+): DeliveryDecision {
   const verification = run.verification as { status?: string } | undefined;
   if (run.problem?.code === 'EFFECT_OUTCOME_UNKNOWN') {
     return { state: 'attention', reason: run.problem.hint || '存在执行结果未知的操作，需要人工核对', decidedBy: 'rule', proposal };
@@ -34,6 +50,13 @@ export function decideDelivery(run: RunRecord, policy: string, proposal?: Automa
   }
   if (verification?.status === 'failed') {
     return { state: 'attention', reason: '任务验收未通过', decidedBy: 'rule', proposal };
+  }
+  const alert = evidence?.openRisks.find((risk) => EVIDENCE_ATTENTION_CODES.has(risk.code));
+  if (alert) {
+    return { state: 'attention', reason: `交付证据需要关注：${alert.summary}`, decidedBy: 'rule', proposal };
+  }
+  if (evidence?.status === 'blocked') {
+    return { state: 'attention', reason: '交付证据被阻断，需要人工核对', decidedBy: 'rule', proposal };
   }
   return completedDecision(policy, proposal);
 }

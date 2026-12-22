@@ -34,7 +34,7 @@ export function registerSubagentTool(ctx: PluginContext, runtime: SubagentRuntim
       costHint: 'high',
       sideEffect: 'external',
       limits: '子代理默认 12 轮（maxTurns 可放宽至 24）；成本 ≈ 多次 LLM 调用',
-      output: '{answer, toolCalls, tokensIn, tokensOut, cost, traceId}',
+      output: '{answer, toolCalls, tokensIn, tokensOut, cost, traceId, artifacts?}',
       outputSchema: {
         type: 'object',
         required: ['answer', 'toolCalls', 'tokensIn', 'tokensOut', 'cost', 'traceId'],
@@ -45,6 +45,7 @@ export function registerSubagentTool(ctx: PluginContext, runtime: SubagentRuntim
           tokensOut: { type: 'integer', minimum: 0 },
           cost: { type: 'number', minimum: 0 },
           traceId: { type: 'string' },
+          artifacts: { type: 'array' },
         },
       },
       timeoutMs: 240_000,

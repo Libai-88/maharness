@@ -1,11 +1,21 @@
 import type Database from 'better-sqlite3';
 import { resultPage } from '../../kernel/tool-journal';
+import type { ToolEvidence } from '../../kernel/types';
 
 export function readRunTool(db: Database.Database, runId: string, id: string, offset?: number, limit?: number) {
   const row = db.prepare('SELECT result FROM run_tool_calls_v2 WHERE run_id=? AND call_id=?').get(runId, id) as
     | { result: string | null }
     | undefined;
   return row?.result ? resultPage(id, row.result, offset, limit) : undefined;
+}
+
+export function runToolEvidence(db: Database.Database, runId: string) {
+  const rows = db
+    .prepare(
+      "SELECT call_id AS callId, name, json_extract(result,'$.evidence') AS evidence FROM run_tool_calls_v2 WHERE run_id=? AND status='succeeded' AND json_type(result,'$.evidence')='array' ORDER BY rowid LIMIT 200",
+    )
+    .all(runId) as { callId: string; name: string; evidence: string }[];
+  return rows.map((row) => ({ callId: row.callId, name: row.name, evidence: JSON.parse(row.evidence) as ToolEvidence[] }));
 }
 
 export function latestRunTool(db: Database.Database, runId: string, name: string) {

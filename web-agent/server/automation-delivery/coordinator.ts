@@ -3,6 +3,7 @@ import type { RunService } from '../run-service';
 import type { AutomationDefinition, AutomationOccurrence, AutomationOccurrenceState } from '../automations';
 import { RUN_TERMINAL, type RunEvent, type RunRecord } from '../../kernel/run';
 import type { ToolContext } from '../../kernel/types';
+import { EvidenceService } from '../evidence/service';
 import { decideDelivery } from './decision';
 import { normalizeDeliveryPolicy, type AutomationDeliveryReceipt, type AutomationDeliveryView } from './types';
 
@@ -39,12 +40,15 @@ function runReason(run: RunRecord): string | undefined {
 /** 管理自动化投递的代次判定、订阅、收据与工具提议；AutomationService 只做装配。 */
 export class AutomationDeliveryCoordinator {
   private readonly watches = new Map<string, () => void>();
+  private readonly evidence: EvidenceService;
 
   constructor(
     private readonly store: Store,
     private readonly getRuns: () => Runs | undefined,
     private readonly now: () => number,
-  ) {}
+  ) {
+    this.evidence = new EvidenceService(store.evidence, store.runs);
+  }
 
   attach(): void {
     const runs = this.getRuns();
@@ -134,7 +138,7 @@ export class AutomationDeliveryCoordinator {
     return {
       recorded: true,
       intent,
-      note: '已记录投递提议；最终是否静默由宿主规则判定，失败、中断、待审批、验收失败与未知状态不会被静默隐藏。',
+      note: '已记录投递提议；最终是否静默由宿主规则判定，失败、中断、待审批、验收失败、交付证据风险与未知状态不会被静默隐藏。',
     };
   }
 
@@ -212,7 +216,7 @@ export class AutomationDeliveryCoordinator {
     }
     if (!RUN_TERMINAL.has(run.status)) return this.store.automations.delivery.latest(occurrence.id);
     const proposal = this.store.automations.delivery.proposal(run.id, generation);
-    const decision = decideDelivery(run, policy, proposal);
+    const decision = decideDelivery(run, policy, proposal, this.evidenceSignal(run));
     return this.store.automations.delivery.upsert({
       tenantId: item.tenantId,
       automationId: item.id,
@@ -230,6 +234,14 @@ export class AutomationDeliveryCoordinator {
 
   private generation(runId: string): number {
     return Math.max(1, this.store.runs.events(runId).filter((event) => event.type === 'start').length);
+  }
+
+  private evidenceSignal(run: RunRecord) {
+    try {
+      return this.evidence.forRun(run.tenantId, run);
+    } catch {
+      return undefined;
+    }
   }
 
   private view(receipt: AutomationDeliveryReceipt): AutomationDeliveryView {

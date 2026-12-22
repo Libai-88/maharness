@@ -283,14 +283,25 @@ function registerPatchTool(ctx: PluginContext) {
           const input = await inputFile(args.path, tctx, ctx.kernel.rootDir);
           const word =
             input.format === 'docx' ? await documentService.patchWord(input.bytes, args.version, args.patches, tctx.signal) : undefined;
-          if (word && !word.bytes) return { ok: true, data: { format: input.format, changes: word.changes, skipped: word.skipped } };
+          if (word && !word.bytes)
+            return {
+              ok: true,
+              data: { format: input.format, changes: word.changes, skipped: word.skipped },
+              evidence: [
+                {
+                  kind: 'content' as const,
+                  label: 'Word 修订未应用',
+                  value: { format: input.format, appliedBlockIds: [], skipped: word.skipped },
+                },
+              ],
+            };
           const bytes = word?.bytes ?? (await documentService.patch(input.bytes, input.format, args.version, args.patches, tctx.signal));
           const current = await inputFile(args.path, tctx, ctx.kernel.rootDir);
           if (hash(current.bytes) !== args.version) throw new Error('FILE_VERSION_CONFLICT：处理期间原文件发生变化');
           const sources = [{ path: args.path, version: args.version }];
-          const revision = word ? { appliedBlockIds: word.changes.map((change) => change.blockId), skipped: word.skipped } : undefined;
-          const result = await publish(bytes, input.format, args.name ?? basename(args.path), tctx, sources, revision);
           const changes = word?.changes ?? args.patches.map((p) => ({ blockId: p.blockId, before: p.expected, after: p.text }));
+          const revision = { appliedBlockIds: changes.map((change) => change.blockId), skipped: word?.skipped ?? [] };
+          const result = await publish(bytes, input.format, args.name ?? basename(args.path), tctx, sources, revision);
           return { ...result, data: { ...result.data, changes } };
         } catch (error) {
           return { ok: false, error: error instanceof Error ? error.message : String(error) };

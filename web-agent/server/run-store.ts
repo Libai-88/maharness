@@ -1,4 +1,4 @@
-import { latestRunTool, listSessionViews, readRunHistory, readRunTool } from './run/tool-results';
+import { latestRunTool, listSessionViews, readRunHistory, readRunTool, runToolEvidence } from './run/tool-results';
 import { type HistorySearchRow, toHistorySearchHit } from './run/history-search';
 import type { ModelCallRecord } from '../kernel/model-call';
 import type Database from 'better-sqlite3';
@@ -32,6 +32,8 @@ export interface RunArtifact {
     draftVersion?: string;
     previousVersion?: string;
     count?: number;
+    appliedBlockIds?: string[];
+    skipped?: { blockId: string; reason: string }[];
   };
 }
 export const RUN_SCHEMA = `
@@ -290,6 +292,9 @@ export class RunRepository {
       ...(sideEffectOutcome ? { sideEffectOutcome } : {}),
       ...(failure ? { failure: JSON.parse(failure) as NonNullable<ToolResult['failure']> } : {}),
     }));
+  }
+  toolEvidence(runId: string) {
+    return runToolEvidence(this.db, runId);
   }
   transaction<T>(work: () => T): T {
     return defaultWriteQueue.run(() => this.db.transaction(work)()); // ADR 0007：单写者

@@ -7,6 +7,29 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Attachment, AttachmentContent, AttachmentTitle, AttachmentDescription } from '@/components/ui/attachment';
 
+function ArtifactMeta({ metadata, createdAt }: { metadata?: RunArtifact['metadata']; createdAt: number }) {
+  if (!metadata?.status && !metadata?.appliedBlockIds) return null;
+  const revisions = metadata.appliedBlockIds?.length ?? 0;
+  const skipped = metadata.skipped?.length ?? 0;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {metadata.status && (
+        <Badge variant={metadata.status === 'draft' ? 'secondary' : 'outline'}>{metadata.status === 'draft' ? '草稿' : '最终文件'}</Badge>
+      )}
+      {metadata.appliedBlockIds && (
+        <span className="text-xs text-muted-foreground">
+          修订 {revisions} 处{skipped > 0 ? ` · 跳过 ${skipped} 项` : ''}
+        </span>
+      )}
+      {metadata.status && (
+        <span className="text-xs text-muted-foreground">
+          {metadata.format?.toUpperCase()} · 已保存 {metadata.count ?? 0} 个内容块 · {new Date(createdAt).toLocaleString()}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function RunFileCard({
   file,
   onOpen,
@@ -26,17 +49,7 @@ function RunFileCard({
       <AttachmentContent>
         <AttachmentTitle>{file.label}</AttachmentTitle>
         <AttachmentDescription>{file.ref}</AttachmentDescription>
-        {file.metadata?.status && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant={file.metadata.status === 'draft' ? 'secondary' : 'outline'}>
-              {file.metadata.status === 'draft' ? '草稿' : '最终文件'}
-            </Badge>
-            <span className="text-xs text-muted-foreground">
-              {file.metadata.format?.toUpperCase()} · 已保存 {file.metadata.count ?? 0} 个内容块 ·{' '}
-              {new Date(file.createdAt).toLocaleString()}
-            </span>
-          </div>
-        )}
+        <ArtifactMeta metadata={file.metadata} createdAt={file.createdAt} />
       </AttachmentContent>
       <Button variant="outline" size="sm" onClick={() => withMaterial(onOpen)}>
         预览
@@ -82,7 +95,7 @@ export default function RunFiles({
     void (
       runId
         ? runsApi.artifacts(runId).then((files) => [files])
-        : runsApi.list(sessionId).then((runs) => Promise.all(runs.map((run) => runsApi.artifacts(run.id))))
+        : runsApi.list(sessionId).then((runs) => Promise.all(runs.filter((run) => !run.parentId).map((run) => runsApi.artifacts(run.id))))
     )
       .then((rows) => {
         if (alive) {

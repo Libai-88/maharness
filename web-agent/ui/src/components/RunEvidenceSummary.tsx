@@ -19,7 +19,7 @@ function statusTone(status: EvidenceStatus): string {
 }
 
 function EvidenceBody({ pack }: { pack: RunEvidencePack }) {
-  const hints = [...pack.summary.verified, ...pack.summary.unverified].slice(0, 4);
+  const hints = [...pack.summary.unverified, ...pack.summary.verified].slice(0, 4);
   const risks = pack.openRisks.slice(0, 3);
   return (
     <div className="mt-2 rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-xs" data-testid="run-evidence-summary">

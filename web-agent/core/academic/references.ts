@@ -87,6 +87,50 @@ export async function verifyCitation(input: Citation, signal?: AbortSignal, fetc
     };
   }
 }
+interface ProofData {
+  status?: unknown;
+  normalizedDoi?: unknown;
+  reasonCode?: unknown;
+  fields?: unknown;
+}
+function proofValueOf(data: unknown): Record<string, unknown> {
+  const proof = (data ?? {}) as ProofData;
+  const fields = Array.isArray(proof.fields) ? proof.fields : [];
+  const names = (status: string) =>
+    fields.flatMap((field) => {
+      const item = field as { field?: unknown; status?: unknown };
+      return item.status === status && typeof item.field === 'string' ? [item.field] : [];
+    });
+  const differentFields = names('different');
+  const unavailableFields = names('unavailable');
+  const doi = typeof proof.normalizedDoi === 'string' ? proof.normalizedDoi : undefined;
+  return {
+    status: typeof proof.status === 'string' ? proof.status : 'unverified',
+    ...(doi ? { doi } : {}),
+    ...(typeof proof.reasonCode === 'string' ? { reasonCode: proof.reasonCode } : {}),
+    ...(differentFields.length ? { differentFields } : {}),
+    ...(unavailableFields.length ? { unavailableFields } : {}),
+  };
+}
+function referenceEvidence(data: unknown) {
+  const value = proofValueOf(data);
+  const status = String(value.status);
+  const doi = typeof value.doi === 'string' ? value.doi : undefined;
+  const stage =
+    status === 'matched'
+      ? '题录核验通过'
+      : status === 'differences_found'
+        ? '题录核验发现差异'
+        : status === 'incomplete'
+          ? '题录核验信息不全'
+          : '题录未核验';
+  return {
+    kind: 'content' as const,
+    label: `${stage}${doi ? ` ${doi}` : ''}`,
+    ...(doi ? { ref: `https://doi.org/${doi}` } : {}),
+    value,
+  };
+}
 function registerSearchTool(ctx: PluginContext, fetcher: MetadataFetcher, lifetime: AbortSignal) {
   ctx.register({
     kind: 'tool',
@@ -110,12 +154,20 @@ function registerSearchTool(ctx: PluginContext, fetcher: MetadataFetcher, lifeti
       async handler(args: { query: string; limit?: number }, tctx: ToolContext) {
         const signal = tctx.signal ? AbortSignal.any([lifetime, tctx.signal]) : lifetime;
         try {
+          const results = await searchPapers(args?.query, args?.limit, signal, fetcher);
           return {
             ok: true,
             data: {
-              results: await searchPapers(args?.query, args?.limit, signal, fetcher),
+              results,
               limitation: '检索候选；只有摘要时仅能基于摘要判断',
             },
+            evidence: [
+              {
+                kind: 'content' as const,
+                label: `Crossref 检索候选 ${results.length} 条`,
+                value: { count: results.length, source: 'crossref' },
+              },
+            ],
           };
         } catch (error) {
           signal.throwIfAborted();
@@ -179,14 +231,16 @@ function registerVerifyTool(ctx: PluginContext, fetcher: MetadataFetcher, lifeti
       async handler(args: Citation, tctx: ToolContext) {
         const signal = tctx.signal ? AbortSignal.any([lifetime, tctx.signal]) : lifetime;
         const data = await verifyCitation(args, signal, fetcher);
+        const evidence = [referenceEvidence(data)];
         if ('retryable' in data && data.retryable)
           return {
             ok: false,
             error: data.reason,
             data,
+            evidence,
             failure: { code: data.reasonCode, retryable: true, retryDelayMs: data.retryDelayMs, outcome: 'not_started' },
           };
-        return { ok: true, data };
+        return { ok: true, data, evidence };
       },
     },
   });

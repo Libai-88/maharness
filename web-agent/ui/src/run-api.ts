@@ -25,7 +25,15 @@ export interface RunArtifact {
   label: string;
   ref: string;
   createdAt: number;
-  metadata?: { status?: 'draft' | 'final'; format?: string; draftId?: string; draftVersion?: string; count?: number };
+  metadata?: {
+    status?: 'draft' | 'final';
+    format?: string;
+    draftId?: string;
+    draftVersion?: string;
+    count?: number;
+    appliedBlockIds?: string[];
+    skipped?: { blockId: string; reason: string }[];
+  };
 }
 export type RunSummary = Pick<RunInfo, 'id' | 'sessionId' | 'parentId' | 'objective' | 'status' | 'origin' | 'updatedAt'>;
 export interface ModelCall {

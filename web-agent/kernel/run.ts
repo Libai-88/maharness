@@ -111,6 +111,14 @@ export interface ChildRunRequest {
   budgetTokens?: number;
   allowedTools?: string[];
 }
+interface ChildRunArtifact {
+  id: string;
+  kind: string;
+  label: string;
+  ref: string;
+  version?: string;
+  format?: string;
+}
 export interface ChildRunResult {
   runId: string;
   traceId: string;
@@ -121,6 +129,7 @@ export interface ChildRunResult {
   tokensOut: number;
   error?: string;
   cancelled: boolean;
+  artifacts?: ChildRunArtifact[];
 }
 export interface ToolFailure {
   retryDelayMs?: number;

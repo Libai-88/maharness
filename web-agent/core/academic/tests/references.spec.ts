@@ -145,6 +145,57 @@ test('Verification preserves the original user DOI and Chinese rate limits are r
   assert.equal(limited.reasonCode, 'rate_limited');
   assert.equal(limited.retryable, true);
 });
+test('reference tools emit traceable evidence without copying raw citation inputs', async () => {
+  const tools: ToolDef[] = [];
+  registerReferenceTools(
+    {
+      register(value: { kind?: string; tool?: ToolDef }) {
+        if (value.kind === 'tool' && value.tool) tools.push(value.tool);
+      },
+    } as never,
+    async (url) =>
+      url.includes('api.crossref.org')
+        ? {
+            finalUrl: url,
+            body: JSON.stringify({ message: { items: [{ DOI: '10.1234/test', title: ['A study'] }] } }),
+          }
+        : {
+            finalUrl: url,
+            body: JSON.stringify({
+              DOI: '10.1234/test',
+              title: ['A study'],
+              issued: { 'date-parts': [[2024]] },
+            }),
+          },
+  );
+  const verify = tools.find((tool) => tool.name === 'verify_reference')!;
+  const result = (await verify.handler({ doi: 'https://doi.org/10.1234/TEST', title: 'Secret supplied title', year: 2099 }, {
+    signal: new AbortController().signal,
+  } as never)) as {
+    ok: boolean;
+    evidence: { kind: string; label: string; ref?: string; value: Record<string, unknown> }[];
+  };
+  assert.equal(result.ok, true);
+  const proof = result.evidence[0];
+  assert.equal(proof?.kind, 'content');
+  assert.equal(proof?.ref, 'https://doi.org/10.1234/test');
+  assert.match(proof?.label ?? '', /题录核验发现差异/);
+  assert.deepEqual(proof?.value.differentFields, ['title', 'year']);
+  assert.ok(!JSON.stringify(result.evidence).includes('Secret supplied title'));
+
+  const missing = (await verify.handler({ title: 'Unknown' }, { signal: new AbortController().signal } as never)) as {
+    evidence: { label: string; value: Record<string, unknown> }[];
+  };
+  assert.match(missing.evidence[0]?.label ?? '', /题录未核验/);
+  assert.equal(missing.evidence[0]?.value.reasonCode, 'missing_doi');
+
+  const search = tools.find((tool) => tool.name === 'search_papers')!;
+  const found = (await search.handler({ query: 'example' }, { signal: new AbortController().signal } as never)) as {
+    evidence: { label: string; value: Record<string, unknown> }[];
+  };
+  assert.match(found.evidence[0]?.label ?? '', /Crossref 检索候选 1 条/);
+});
+
 test('both reference tools are scoped read-only and excluded from the recovery journal', () => {
   const tools: ToolDef[] = [];
   registerReferenceTools(

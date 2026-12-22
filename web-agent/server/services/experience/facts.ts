@@ -5,7 +5,7 @@ import type { Store } from '../../db';
 import type { ReviewEvaluationPolicy, ReviewEvaluationVersion } from './evaluation';
 import { REVIEW_DIMENSIONS, REVIEW_RUBRIC_VERSION, REVIEW_SYSTEM_PROMPT } from '../../review-rubric';
 import type { AIUserReview, FactAnomaly, FactLedger, FactRun, ReviewBudget, ReviewEvidenceRef } from '../../experience-store';
-import { jsonText, severityRank, stableHash, terminal, trimToTokens, verificationStatus } from './shared';
+import { expandRunTree, jsonText, severityRank, stableHash, terminal, trimToTokens, verificationStatus } from './shared';
 
 const FAST_INPUT_LIMIT = 4_000;
 const FAST_OUTPUT_LIMIT = 4_000;
@@ -100,7 +100,7 @@ export function aggregateAnomaly(
 }
 
 export function loadFactSources(store: Store, runs: RunRecord[]) {
-  return runs.map((run) => ({
+  return expandRunTree(store, runs).map((run) => ({
     run,
     events: store.runs.events(run.id),
     calls: store.runs.toolCalls(run.id),
@@ -474,7 +474,7 @@ export function buildEvidenceIndex(runs: RunRecord[], store: Store): ReviewEvide
   const push = (ref: ReviewEvidenceRef) => {
     if (!rows.some((item) => item.id === ref.id)) rows.push(ref);
   };
-  for (const run of runs) {
+  for (const run of expandRunTree(store, runs)) {
     push({ id: `run:${run.id}:goal`, kind: 'goal', runId: run.id, label: '任务目标', size: jsonText(run.objective).length });
     if (run.answer) push({ id: `run:${run.id}:answer`, kind: 'answer', runId: run.id, label: '最终回答', size: run.answer.length });
     if (run.verification)

@@ -66,7 +66,10 @@ test('Word tool publishes only verified edits and reports every skipped item', a
   assert.deepEqual(skipped.data.changes, []);
   assert.match(skipped.data.skipped[1].reason, /新旧原文相同/);
   assert.equal(skipped.data.path, undefined);
-  assert.equal(skipped.evidence, undefined);
+  assert.equal(skipped.evidence[0].artifact, undefined);
+  assert.equal(skipped.evidence[0].kind, 'content');
+  assert.deepEqual(skipped.evidence[0].value.appliedBlockIds, []);
+  assert.deepEqual(skipped.evidence[0].value.skipped, skipped.data.skipped);
   assert.equal(existsSync(join(root, 'outputs', 'skipped')), false);
   const stale = await run('stale', [date], '0'.repeat(64));
   assert.equal(stale.ok, false);

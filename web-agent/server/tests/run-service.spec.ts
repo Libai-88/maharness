@@ -16,6 +16,7 @@ import { Kernel } from '../../kernel';
 import { AgentRunner } from '../../core/chat/agent';
 import type { KernelLike, ToolDef } from '../../kernel/types';
 import { resolveRuleDescriptors, runtimeRuleDescriptor } from '../../kernel/rules';
+import { runTreeArtifacts } from '../run/tree';
 
 const provider: ProviderDef = { id: 'test', label: 'Test', defaultModel: 'test', async *chat() {} };
 const done = { type: 'assistant_done' as const, content: 'complete', reasoning: '', usage: { input: 10, output: 2 }, cost: 0.02 };
@@ -584,6 +585,50 @@ test('children inherit provider, permissions, and cancellation and settle the sh
   }
 });
 
+test('delegation returns child artifact references for parent tools', async () => {
+  let parentSaw: { artifacts?: { ref: string; version?: string; format?: string }[] } | undefined;
+  const { service, store, session } = setup({
+    approveApproval: () => false,
+    async *run(opts) {
+      if (opts.parentRunId) {
+        store.runs.startTool(opts.runId!, 'child-write', 'patch_document', '{}');
+        store.runs.finishTool(opts.runId!, 'child-write', {
+          ok: true,
+          evidence: [
+            {
+              artifact: true,
+              kind: 'file',
+              label: 'child.docx',
+              ref: 'outputs/child.docx',
+              value: { format: 'docx', version: 'child-v1', appliedBlockIds: ['b1'], skipped: [] },
+            },
+          ],
+        });
+        yield done;
+      } else {
+        parentSaw = await opts.delegate!({ objective: 'write child file', tools: 'all' });
+        yield done;
+      }
+    },
+  });
+  try {
+    const run = service.create(session, { message: 'delegate file work' });
+    await terminal(service, run.id);
+    assert.equal(parentSaw?.artifacts?.length, 1);
+    assert.deepEqual(
+      { ref: parentSaw?.artifacts?.[0]?.ref, version: parentSaw?.artifacts?.[0]?.version, format: parentSaw?.artifacts?.[0]?.format },
+      { ref: 'outputs/child.docx', version: 'child-v1', format: 'docx' },
+    );
+    assert.deepEqual(
+      runTreeArtifacts(store.runs, run.id, 'default').map((artifact) => artifact.ref),
+      ['outputs/child.docx'],
+    );
+  } finally {
+    await service.shutdown();
+    store.close();
+  }
+});
+
 test('parallel reservations cannot spend the same parent budget twice', async () => {
   const entered = deferred();
   const release = deferred();
@@ -1019,13 +1064,10 @@ test('maintenance model ledger start failure does not block shutdown', { timeout
     throw new Error('maintenance ledger unavailable');
   });
   try {
-    await assert.rejects(
-      async () => {
-        for await (const _chunk of callModel(provider, [], { model: 'test' }, 'connection_check', service.maintenanceScope())) {
-        }
-      },
-      /maintenance ledger unavailable/,
-    );
+    await assert.rejects(async () => {
+      for await (const _chunk of callModel(provider, [], { model: 'test' }, 'connection_check', service.maintenanceScope())) {
+      }
+    }, /maintenance ledger unavailable/);
     await service.shutdown();
     assert.equal(service.maintenancePending.size, 0);
   } finally {

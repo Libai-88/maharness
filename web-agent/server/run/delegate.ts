@@ -149,6 +149,17 @@ async function awaitChild(
     host.env.store.runs.releaseChild(child.id);
   }
   const finished = host.get(child.id, parent.tenantId);
+  const artifacts = host.env.store.runs
+    .artifacts(child.id)
+    .slice(0, 20)
+    .map((artifact) => ({
+      id: artifact.id,
+      kind: artifact.kind,
+      label: artifact.label,
+      ref: artifact.ref,
+      ...(artifact.metadata?.version ? { version: artifact.metadata.version } : {}),
+      ...(artifact.metadata?.format ? { format: artifact.metadata.format } : {}),
+    }));
 
   return {
     runId: child.id,
@@ -160,6 +171,7 @@ async function awaitChild(
     toolCalls: host.env.store.runs.toolCalls(child.id).length,
     error: finished.error ?? (finished.status === 'completed' ? undefined : `子任务状态: ${finished.status}`),
     cancelled: finished.status === 'cancelled',
+    ...(artifacts.length ? { artifacts } : {}),
   };
 }
 

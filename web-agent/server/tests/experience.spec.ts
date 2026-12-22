@@ -381,6 +381,80 @@ describe('AI 用户复盘', () => {
     }
   });
 
+  test('单个根运行的复盘覆盖委派子任务的工具失败、产物与证据索引', async () => {
+    const store = new Store(':memory:');
+    const provider = reviewProvider();
+    const { experience } = services(store, provider);
+    try {
+      const parent = addRun(store, {
+        objective: '主任务',
+        verification: { status: 'passed', objective: '主任务', checks: [{ ok: true }], evidence: [] },
+      });
+      const now = Date.now();
+      const child: RunRecord = {
+        ...parent,
+        id: randomUUID(),
+        parentId: parent.id,
+        depth: parent.depth + 1,
+        objective: '子任务',
+        cost: 0,
+        tokensIn: 0,
+        tokensOut: 0,
+        createdAt: now - 50,
+        updatedAt: now,
+      };
+      store.runs.create(child);
+      store.runs.update(
+        child,
+        {
+          status: 'completed',
+          answer: '子任务完成。',
+          verification: {
+            status: 'failed',
+            objective: '子任务',
+            checks: [{ ok: false, reason: '子任务验收失败' }],
+            evidence: [],
+          },
+        },
+        'done',
+        { status: 'completed' },
+      );
+      store.runs.startTool(child.id, 'child-read', 'read_file', 'missing.txt', { sideEffect: 'read' });
+      store.runs.finishTool(child.id, 'child-read', {
+        ok: false,
+        error: '文件不存在',
+        failure: { code: 'ENOENT', retryable: false, outcome: 'not_started' },
+      });
+      store.runs.startTool(child.id, 'child-write', 'write_file', 'outputs/child.md');
+      store.runs.finishTool(child.id, 'child-write', {
+        ok: true,
+        evidence: [{ artifact: true, kind: 'file', label: 'child.md', ref: 'outputs/child.md', value: { version: 'v1' } }],
+      });
+      const artifact = store.runs.artifacts(child.id)[0];
+      assert.ok(artifact);
+      const facts = buildFactLedger(store, 'default', [parent]);
+      assert.deepEqual(new Set(facts.runIds), new Set([parent.id, child.id]));
+      assert.equal(facts.totals.artifacts, 1);
+      assert.ok(facts.anomalies.some((anomaly) => anomaly.code === 'TOOL_FAILURE'));
+      assert.ok(facts.anomalies.some((anomaly) => anomaly.code === 'FALSE_SUCCESS'));
+      const index = buildEvidenceIndex([parent], store);
+      assert.ok(index.some((item) => item.id === `run:${child.id}:artifact:${artifact.id}`));
+      const estimate = experience.estimate({ runIds: [parent.id] }, 'default');
+      assert.equal(estimate.path, 'focused');
+      const created = experience.create({ runIds: [parent.id] }, 'default');
+      assert.deepEqual(created.sourceRunIds, [parent.id]);
+      await experience.settled(created.id)!;
+      const finished = experience.review(created.id, 'default');
+      assert.equal(
+        finished.status,
+        'completed',
+        JSON.stringify({ error: finished.error, evidenceGaps: finished.evidenceGaps, evidence: finished.evidence.length }),
+      );
+    } finally {
+      store.close();
+    }
+  });
+
   test('正常任务走快速路径、只发送选定证据并落在总 token 上限内', async () => {
     const store = new Store(':memory:');
     const seen: string[][] = [];
@@ -461,7 +535,7 @@ describe('AI 用户复盘', () => {
     const { experience } = services(store, provider);
     try {
       const runs = Array.from({ length: 10 }, (_, index) => {
-        const run = addRun(store, { objective: `长任务-${index}-` + '目标说明'.repeat(1_000) });
+        const run = addRun(store, { objective: `长任务-${index}-${'目标说明'.repeat(1_000)}` });
         store.runs.startTool(run.id, `bad-${index}`, 'read_file', `missing-${index}.txt`, { sideEffect: 'read' });
         store.runs.finishTool(run.id, `bad-${index}`, {
           ok: false,

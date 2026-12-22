@@ -9,6 +9,7 @@ import type {
 } from '../../contracts/api';
 import type { RunRecord } from '../../kernel/run';
 import type { RunArtifact } from '../run-store';
+import { collectModuleEvidence, type ModuleEvidenceCall } from './module-evidence';
 import { classifyRisk, type RiskToolSignal } from './risk';
 
 export interface RunEvidenceTool extends RiskToolSignal {
@@ -32,6 +33,7 @@ interface BuildRunInput {
   tools: RunEvidenceTool[];
   acceptances: EvidenceRiskAcceptance[];
   sourceEvents: string[];
+  toolEvidence: ModuleEvidenceCall[];
 }
 
 type VerificationState = 'verified' | 'partial' | 'failed' | 'missing';
@@ -146,11 +148,14 @@ function summaryOf(
 export function buildRunEvidence(input: BuildRunInput): RunEvidencePack {
   const { run, artifacts, tools } = input;
   const verification = parseVerification(run.verification);
-  const status = statusOf(run, verification.state, verification.checks);
-  const checks = buildChecks(verification.state, verification.checks);
+  const moduleEvidence = collectModuleEvidence({ artifacts, calls: input.toolEvidence });
+  const baseStatus = statusOf(run, verification.state, verification.checks);
+  const status = baseStatus === 'fresh' && moduleEvidence.gap ? 'partial' : baseStatus;
+  const checks = [...buildChecks(verification.state, verification.checks), ...moduleEvidence.checks];
   const refs = artifactRefs(artifacts);
   const evidenceRefs: EvidenceReference[] = [
     ...refs,
+    ...moduleEvidence.refs,
     ...toolRefs(tools),
     {
       id: `verification:${run.id}`,
@@ -159,6 +164,9 @@ export function buildRunEvidence(input: BuildRunInput): RunEvidencePack {
       freshness: 'fresh',
     },
   ];
+  const summary = summaryOf(run, artifacts, verification.state, verification.checks);
+  summary.verified.unshift(...moduleEvidence.verified);
+  summary.unverified.unshift(...moduleEvidence.unverified);
   return {
     id: input.id,
     version: input.version,
@@ -167,11 +175,11 @@ export function buildRunEvidence(input: BuildRunInput): RunEvidencePack {
     status,
     displayTier: 'summary',
     sourceVersion: input.sourceVersion,
-    summary: summaryOf(run, artifacts, verification.state, verification.checks),
+    summary,
     artifacts: refs,
     checks,
     skippedChecks: skippedChecksOf(run, verification.state),
-    openRisks: risksOf(run, tools, verification.state),
+    openRisks: [...moduleEvidence.risks, ...risksOf(run, tools, verification.state)].slice(0, 16),
     riskAcceptances: input.acceptances,
     riskHint: classifyRisk({
       kind: 'run',
