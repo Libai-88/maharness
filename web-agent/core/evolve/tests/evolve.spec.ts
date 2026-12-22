@@ -71,7 +71,7 @@ describe('自进化提案', () => {
           findingId: 'finding-1',
           severity: 'P1',
           evidenceRefs: ['run:run-x:verification'],
-          sourceRunIds: ['run-x'],
+          sourceRunIds: ['run-x', 'C:\\Users\\demo'],
           verification: {
             status: 'verified',
             runId: 'run-x',
@@ -88,9 +88,13 @@ describe('自进化提案', () => {
       assert.match(proposal, /验证运行：run-x/);
       assert.match(proposal, /闭环签名：sig-x/);
       const listed = service.list('default').find((item: { id: string }) => item.id === created.id);
-      const evidence = JSON.parse(listed.evidence) as { verification?: { status?: string; runId?: string } };
+      const evidence = JSON.parse(listed.evidence) as {
+        sourceRunIds?: string[];
+        verification?: { status?: string; runId?: string };
+      };
       assert.equal(evidence.verification?.status, 'verified');
       assert.equal(evidence.verification?.runId, 'run-x');
+      assert.equal(evidence.sourceRunIds?.[1], 'C:\\Users\\demo');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -20,7 +20,7 @@ const FM_OPEN = /^---[ \t]*\r?\n/;
 function unquote(v: string): string {
   const t = v.trim();
   if (t.length >= 2 && ((t[0] === '"' && t.endsWith('"')) || (t[0] === "'" && t.endsWith("'")))) {
-    return t.slice(1, -1).replace(/\\"/g, '"').replace(/\\'/g, "'");
+    return t.slice(1, -1).replace(/\\(["'\\])/g, '$1');
   }
   return t;
 }

@@ -8,7 +8,7 @@ import type { RunRecord } from '../../kernel/run';
 import type { GoalPlanSnapshot } from '../host/adapters/goal-plan';
 import { Store } from '../db';
 import { decideDelivery } from '../automation-delivery/decision';
-import { evaluateGoal } from '../goals/closure';
+import { evaluateGoal, evaluateRunGoal } from '../goals/closure';
 
 const roots: string[] = [];
 after(() => {
@@ -93,6 +93,28 @@ describe('Goal 闭环评估', () => {
     assert.equal(open.status, 'partial');
     assert.ok(open.unmet.some((line) => line.includes('计划未完成')));
     assert.ok(open.nextActions.some((line) => line.includes('完成计划剩余步骤')));
+  });
+
+  test('统一评估一次返回证据包与目标闭环，共享资料与产物校验结果', () => {
+    const f = fixture();
+    const input = join(f.root, 'input.txt');
+    writeFileSync(input, 'v1');
+    const material = f.store.materials.register('default', f.root, 'input.txt', f.root);
+    const run = { ...f.run, materials: [material] };
+    f.store.runs.create(run);
+    addArtifact(f.store, run, 'outputs/report.md', 'report');
+    const completed = complete(f.store, run);
+    const fresh = evaluateRunGoal(f.store, completed);
+    assert.equal(fresh.evidence.status, 'fresh');
+    assert.equal(fresh.goal.status, 'verified');
+    assert.equal(fresh.goal.evidenceVersion, fresh.evidence.version);
+
+    writeFileSync(input, 'v2');
+    const stale = evaluateRunGoal(f.store, completed);
+    assert.equal(stale.evidence.status, 'stale');
+    assert.equal(stale.goal.status, 'stale');
+    assert.ok(stale.evidence.openRisks.some((risk) => risk.code === 'MATERIAL_CHANGED'));
+    assert.ok(stale.goal.context.invalidated.some((item) => item.code === 'MATERIAL_CHANGED'));
   });
 
   test('产物缺失或资料变化使目标失效并给出恢复动作', () => {

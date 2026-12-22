@@ -2,8 +2,11 @@ import { createHash } from 'node:crypto';
 import type { EvidenceOpenRisk, RunEvidencePack } from '../../contracts/api';
 import type { RunRecord } from '../../kernel/run';
 import { buildContextSnapshot, type ContextSnapshot, type ContextStore } from '../context/fabric';
-import { EvidenceService } from '../evidence/service';
+import { inspectMaterials, type MaterialInspection } from '../context/materials';
+import { inspectArtifacts, type ArtifactFreshness } from '../evidence/artifact-freshness';
+import { EvidenceService, type RunInspectionStates } from '../evidence/service';
 import { currentPlan, type GoalPlanSnapshot } from '../host/adapters/goal-plan';
+import { runTreeArtifacts } from '../run/tree';
 
 export type GoalClosureStatus = 'verified' | 'partial' | 'blocked' | 'stale';
 
@@ -149,13 +152,27 @@ function signatureOf(
     .digest('hex');
 }
 
+function inspectRunStates(
+  store: ContextStore,
+  run: RunRecord,
+  options: RunInspectionStates = {},
+): { artifactState: ArtifactFreshness; materialState: MaterialInspection } {
+  return {
+    materialState: options.materialState ?? inspectMaterials(run),
+    artifactState: options.artifactState ?? inspectArtifacts(run, runTreeArtifacts(store.runs, run.id, run.tenantId)),
+  };
+}
+
 export function evaluateGoal(
   store: ContextStore,
   run: RunRecord,
-  options: { evidence?: RunEvidencePack; context?: ContextSnapshot; plan?: GoalPlanSnapshot } = {},
+  options: { evidence?: RunEvidencePack; context?: ContextSnapshot; plan?: GoalPlanSnapshot } & RunInspectionStates = {},
 ): GoalClosure {
-  const evidence = options.evidence ?? new EvidenceService(store.evidence, store.runs).forRun(run.tenantId, run);
-  const context = options.context ?? buildContextSnapshot(store, run, { evidence });
+  const { artifactState, materialState } = inspectRunStates(store, run, options);
+  const evidence =
+    options.evidence ??
+    new EvidenceService(store.evidence, store.runs).forRun(run.tenantId, run, Date.now(), { artifactState, materialState });
+  const context = options.context ?? buildContextSnapshot(store, run, { evidence, artifactState, materialState });
   const plan = options.plan ?? currentPlan(run.tenantId, run.sessionId);
   const planIssues = workItemIssues(plan, context, evidence);
   const planIncomplete = planOpen(plan) || planIssues.length > 0;
@@ -173,4 +190,14 @@ export function evaluateGoal(
     nextActions: nextActionsOf(status, evidence, context, planIncomplete, planIssues),
     signature: signatureOf(run, status, evidence, context, plan),
   };
+}
+
+export function evaluateRunGoal(store: ContextStore, run: RunRecord): { evidence: RunEvidencePack; goal: GoalClosure } {
+  const { artifactState, materialState } = inspectRunStates(store, run);
+  const evidence = new EvidenceService(store.evidence, store.runs).forRun(run.tenantId, run, Date.now(), {
+    artifactState,
+    materialState,
+  });
+  const goal = evaluateGoal(store, run, { evidence, artifactState, materialState });
+  return { evidence, goal };
 }

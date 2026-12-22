@@ -1,7 +1,7 @@
 import type { Express, NextFunction, Request, Response } from 'express';
 import type { FrameworkChanges } from '../framework-changes';
 import { EvidenceService } from '../evidence/service';
-import { evaluateGoal } from '../goals/closure';
+import { evaluateRunGoal } from '../goals/closure';
 import { RunError, type RunService } from '../run-service';
 import type { RouteDeps } from './shared';
 import { tenantIdOf } from './shared';
@@ -32,8 +32,8 @@ function registerRunEvidenceRoutes(app: Express, deps: RouteDeps, service: RunSe
     ctx.wrap((req, res) => {
       const tenantId = tenantIdOf(req);
       const run = service.get(ctx.id(req), tenantId);
-      const pack = evidence.forRun(tenantId, run);
-      res.json({ pack, goal: evaluateGoal(deps.store, run, { evidence: pack }) });
+      const result = evaluateRunGoal(deps.store, run);
+      res.json({ pack: result.evidence, goal: result.goal });
     }),
   );
   app.post(
@@ -44,8 +44,8 @@ function registerRunEvidenceRoutes(app: Express, deps: RouteDeps, service: RunSe
       const tenantId = tenantIdOf(req);
       const run = service.get(ctx.id(req), tenantId);
       const acceptance = acceptRisk(evidence, tenantId, `run:${run.id}`, req.body);
-      const pack = evidence.forRun(tenantId, run);
-      res.status(201).json({ acceptance, pack, goal: evaluateGoal(deps.store, run, { evidence: pack }) });
+      const result = evaluateRunGoal(deps.store, run);
+      res.status(201).json({ acceptance, pack: result.evidence, goal: result.goal });
     }),
   );
 }

@@ -3,10 +3,10 @@ import type { EvidenceReference, RunEvidencePack } from '../../contracts/api';
 import type { RunRecord } from '../../kernel/run';
 import { inspectArtifacts, type ArtifactFreshness } from '../evidence/artifact-freshness';
 import type { EvidenceRepository } from '../evidence/repository';
-import { EvidenceService } from '../evidence/service';
+import { EvidenceService, type RunInspectionStates } from '../evidence/service';
 import { runTreeArtifacts } from '../run/tree';
 import type { RunRepository } from '../run-store';
-import { inspectMaterials } from './materials';
+import { inspectMaterials, type MaterialInspection } from './materials';
 
 export interface ContextStore {
   runs: RunRepository;
@@ -58,8 +58,7 @@ function signatureOf(runId: string, objects: ContextObject[], invalidated: Conte
     .digest('hex');
 }
 
-function materialObjects(run: RunRecord, invalidated: ContextInvalidation[]): ContextObject[] {
-  const inspection = inspectMaterials(run);
+function materialObjects(inspection: MaterialInspection, invalidated: ContextInvalidation[]): ContextObject[] {
   invalidated.push(...inspection.invalidated);
   return inspection.items.map((item) => ({
     ref: item.ref,
@@ -123,12 +122,20 @@ function evidenceObject(run: RunRecord, pack: RunEvidencePack, invalidated: Cont
   };
 }
 
-export function buildContextSnapshot(store: ContextStore, run: RunRecord, options: { evidence?: RunEvidencePack } = {}): ContextSnapshot {
+export function buildContextSnapshot(
+  store: ContextStore,
+  run: RunRecord,
+  options: { evidence?: RunEvidencePack } & RunInspectionStates = {},
+): ContextSnapshot {
   const invalidated: ContextInvalidation[] = [];
-  const objects: ContextObject[] = materialObjects(run, invalidated);
+  const materialState = options.materialState ?? inspectMaterials(run);
+  const objects: ContextObject[] = materialObjects(materialState, invalidated);
   const artifacts = runTreeArtifacts(store.runs, run.id, run.tenantId);
-  objects.push(...artifactObjects(artifacts, inspectArtifacts(run, artifacts), invalidated));
-  const evidence = options.evidence ?? new EvidenceService(store.evidence, store.runs).forRun(run.tenantId, run);
+  const artifactState = options.artifactState ?? inspectArtifacts(run, artifacts);
+  objects.push(...artifactObjects(artifacts, artifactState, invalidated));
+  const evidence =
+    options.evidence ??
+    new EvidenceService(store.evidence, store.runs).forRun(run.tenantId, run, Date.now(), { artifactState, materialState });
   objects.push(evidenceObject(run, evidence, invalidated));
   return {
     runId: run.id,

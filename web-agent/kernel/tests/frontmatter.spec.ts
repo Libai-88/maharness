@@ -25,6 +25,12 @@ describe('parseFrontMatter（skills 生态兼容）', () => {
     assert.deepEqual(fmList(listYaml.data, 'allowed-tools'), ['Bash', 'Read']);
   });
 
+  it('引号值中的转义引号与反斜杠正确还原', () => {
+    const r = parseFrontMatter('---\npath: "C:\\\\Users\\\\demo"\nquote: "a\\"b"\n---\n');
+    assert.equal(fmString(r.data, 'path'), 'C:\\Users\\demo');
+    assert.equal(fmString(r.data, 'quote'), 'a"b');
+  });
+
   it('metadata 嵌套映射', () => {
     const r = parseFrontMatter('---\nname: x\nmetadata:\n  version: 3.21.1\n  task_type: research\n---\n');
     assert.deepEqual(fmMap(r.data, 'metadata'), { version: '3.21.1', task_type: 'research' });

@@ -3,8 +3,7 @@ import type { RunService } from '../run-service';
 import type { AutomationDefinition, AutomationOccurrence, AutomationOccurrenceState } from '../automations';
 import { RUN_TERMINAL, type RunEvent, type RunRecord } from '../../kernel/run';
 import type { ToolContext } from '../../kernel/types';
-import { EvidenceService } from '../evidence/service';
-import { evaluateGoal, type GoalClosure } from '../goals/closure';
+import { evaluateRunGoal } from '../goals/closure';
 import { decideDelivery } from './decision';
 import { normalizeDeliveryPolicy, type AutomationDeliveryReceipt, type AutomationDeliveryView } from './types';
 
@@ -41,15 +40,12 @@ function runReason(run: RunRecord): string | undefined {
 /** 管理自动化投递的代次判定、订阅、收据与工具提议；AutomationService 只做装配。 */
 export class AutomationDeliveryCoordinator {
   private readonly watches = new Map<string, () => void>();
-  private readonly evidence: EvidenceService;
 
   constructor(
     private readonly store: Store,
     private readonly getRuns: () => Runs | undefined,
     private readonly now: () => number,
-  ) {
-    this.evidence = new EvidenceService(store.evidence, store.runs);
-  }
+  ) {}
 
   attach(): void {
     const runs = this.getRuns();
@@ -217,8 +213,8 @@ export class AutomationDeliveryCoordinator {
     }
     if (!RUN_TERMINAL.has(run.status)) return this.store.automations.delivery.latest(occurrence.id);
     const proposal = this.store.automations.delivery.proposal(run.id, generation);
-    const evidence = this.evidenceSignal(run);
-    const decision = decideDelivery(run, policy, proposal, evidence, this.goalSignal(run, evidence));
+    const signals = this.deliverySignals(run);
+    const decision = decideDelivery(run, policy, proposal, signals.evidence, signals.goal);
     return this.store.automations.delivery.upsert({
       tenantId: item.tenantId,
       automationId: item.id,
@@ -238,19 +234,12 @@ export class AutomationDeliveryCoordinator {
     return Math.max(1, this.store.runs.events(runId).filter((event) => event.type === 'start').length);
   }
 
-  private evidenceSignal(run: RunRecord) {
+  private deliverySignals(run: RunRecord) {
     try {
-      return this.evidence.forRun(run.tenantId, run);
+      const result = evaluateRunGoal(this.store, run);
+      return { evidence: result.evidence, goal: result.goal };
     } catch {
-      return undefined;
-    }
-  }
-
-  private goalSignal(run: RunRecord, evidence: ReturnType<EvidenceService['forRun']> | undefined): GoalClosure | undefined {
-    try {
-      return evaluateGoal(this.store, run, evidence ? { evidence } : {});
-    } catch {
-      return undefined;
+      return {};
     }
   }
 
