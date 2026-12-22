@@ -38,17 +38,27 @@ function matchesRef(needle: string, candidates: string[]): boolean {
   });
 }
 
+function matchesArtifact(needle: string, object: { locator: string; label: string }): boolean {
+  const target = needle.trim().replace(/\\/g, '/');
+  if (!target) return false;
+  const locator = object.locator.replace(/\\/g, '/');
+  const label = object.label.replace(/\\/g, '/');
+  if (locator === target || locator.endsWith(`/${target}`) || label === target) return true;
+  const pathLike = target.includes('/') || /\.[a-z0-9]{1,8}$/i.test(target);
+  return !pathLike && label.includes(target);
+}
+
 function workItemIssues(plan: GoalPlanSnapshot | undefined, context: ContextSnapshot, evidence: RunEvidencePack): string[] {
   if (!plan?.workItems?.length) return [];
   const objectRefs = context.objects.flatMap((object) => [object.ref, object.locator, object.label]);
-  const artifactRefs = context.objects
-    .filter((object) => object.kind === 'artifact' || object.kind === 'material')
-    .flatMap((object) => [object.locator, object.label]);
+  const artifacts = context.objects.filter((object) => object.kind === 'artifact' || object.kind === 'material');
   const evidenceRefs = evidence.evidenceRefs.flatMap((ref) => [ref.id, ref.locator ?? '', ref.version ?? '']);
   const issues: string[] = [];
   for (const item of plan.workItems) {
     for (const expected of item.expectedArtifacts) {
-      if (!matchesRef(expected, artifactRefs)) issues.push(`工作项「${item.objective}」缺少预期产物：${expected}`);
+      if (!artifacts.some((object) => matchesArtifact(expected, object))) {
+        issues.push(`工作项「${item.objective}」缺少预期产物：${expected}`);
+      }
     }
     for (const ref of item.evidenceRefs) {
       if (!matchesRef(ref, [...objectRefs, ...evidenceRefs])) issues.push(`工作项「${item.objective}」缺少证据引用：${ref}`);

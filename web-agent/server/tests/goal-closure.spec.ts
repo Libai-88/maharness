@@ -238,6 +238,31 @@ describe('Goal 闭环评估', () => {
     assert.notEqual(objective.signature, first.signature);
   });
 
+  test('工作项预期产物匹配不会把相似文件名误判为已产出', () => {
+    const f = fixture();
+    f.store.runs.create(f.run);
+    addArtifact(f.store, f.run, 'outputs/report.md.bak', 'backup');
+    const completed = complete(f.store, f.run);
+    const workItem = {
+      id: 'report',
+      objective: '产出报告',
+      dependsOn: [],
+      expectedArtifacts: ['outputs/report.md'],
+      acceptance: ['报告存在'],
+      evidenceRefs: [`verification:${completed.id}`],
+    };
+    const plan: GoalPlanSnapshot = { ...donePlan, workItems: [workItem] };
+    const missing = evaluateGoal(f.store, completed, { plan });
+    assert.equal(missing.status, 'partial');
+    assert.ok(missing.unmet.some((line) => line.includes('缺少预期产物')));
+
+    addArtifact(f.store, completed, 'outputs/report.md', 'report');
+    const matched = evaluateGoal(f.store, completed, {
+      plan: { ...plan, workItems: [{ ...workItem, expectedArtifacts: ['report.md'] }] },
+    });
+    assert.equal(matched.status, 'verified');
+  });
+
   test('验收失败时目标为 blocked', () => {
     const f = fixture();
     f.store.runs.create(f.run);

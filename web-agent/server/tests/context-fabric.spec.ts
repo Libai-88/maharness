@@ -40,7 +40,7 @@ function fixture() {
     cost: 0,
     tokensIn: 0,
     tokensOut: 0,
-    authorization: { workspace: root, profile: 'standard', readOnly: false, revision: 0 },
+    authorization: { workspace: root, projectRoot: root, profile: 'standard', readOnly: false, revision: 0 },
   };
   return { store, root, run };
 }
@@ -132,5 +132,70 @@ describe('统一引用与失效上下文', () => {
     assert.equal(after.objects.find((object) => object.kind === 'evidence')?.freshness, 'stale');
     const diff = diffContext(before, after);
     assert.ok(diff.invalidated.some((item) => item.code === 'ARTIFACT_MISSING'));
+  });
+
+  test('受保护路径的资料和产物不会被读取并触发失效', () => {
+    const f = fixture();
+    mkdirSync(join(f.root, 'data'), { recursive: true });
+    writeFileSync(join(f.root, 'data', 'secret.txt'), 'secret');
+    const version = createHash('sha256').update('secret').digest('hex');
+    const material = {
+      id: `mat-${randomUUID()}`,
+      tenantId: 'default',
+      workspace: f.root,
+      path: 'data/secret.txt',
+      name: 'secret.txt',
+      format: 'txt',
+      size: 6,
+      version,
+      createdAt: 1,
+    };
+    const run = { ...f.run, materials: [material] };
+    f.store.runs.create(run);
+    addArtifact(f.store, run, '.env', 'TOKEN=secret');
+    const completed = complete(f.store, run);
+
+    const pack = new EvidenceService(f.store.evidence, f.store.runs).forRun('default', completed);
+    assert.equal(pack.status, 'stale');
+    assert.ok(pack.openRisks.some((risk) => risk.code === 'MATERIAL_DENIED'));
+    assert.ok(pack.openRisks.some((risk) => risk.code === 'ARTIFACT_DENIED'));
+    const context = buildContextSnapshot(f.store, completed, { evidence: pack });
+    assert.equal(context.fresh, false);
+    assert.ok(context.invalidated.some((item) => item.code === 'MATERIAL_DENIED'));
+    assert.ok(context.invalidated.some((item) => item.code === 'ARTIFACT_DENIED'));
+  });
+
+  test('项目根位于工作区子目录时，项目根下的受保护路径也不会被读取', () => {
+    const f = fixture();
+    const projectRoot = join(f.root, 'maharness', 'web-agent');
+    const ref = 'maharness/web-agent/data/secret.txt';
+    mkdirSync(join(projectRoot, 'data'), { recursive: true });
+    writeFileSync(join(f.root, ref), 'secret');
+    const version = createHash('sha256').update('secret').digest('hex');
+    const material = {
+      id: `mat-${randomUUID()}`,
+      tenantId: 'default',
+      workspace: f.root,
+      path: ref,
+      name: 'secret.txt',
+      format: 'txt',
+      size: 6,
+      version,
+      createdAt: 1,
+    };
+    const run = { ...f.run, authorization: { ...f.run.authorization, projectRoot }, materials: [material] };
+    f.store.runs.create(run);
+    addArtifact(f.store, run, ref, 'secret');
+    const completed = complete(f.store, run);
+
+    const pack = new EvidenceService(f.store.evidence, f.store.runs).forRun('default', completed);
+    assert.equal(pack.status, 'stale');
+    assert.ok(pack.openRisks.some((risk) => risk.code === 'MATERIAL_DENIED'));
+    assert.ok(pack.openRisks.some((risk) => risk.code === 'ARTIFACT_DENIED'));
+
+    const context = buildContextSnapshot(f.store, completed, { evidence: pack });
+    assert.equal(context.fresh, false);
+    assert.ok(context.invalidated.some((item) => item.code === 'MATERIAL_DENIED'));
+    assert.ok(context.invalidated.some((item) => item.code === 'ARTIFACT_DENIED'));
   });
 });

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import type { EvidenceOpenRisk, EvidenceReference } from '../../contracts/api';
 import type { RunRecord } from '../../kernel/run';
-import { resolveInSandbox } from '../../kernel/sandbox';
+import { isDeniedReadPath, resolveInSandbox } from '../../kernel/sandbox';
 import type { RunArtifact } from '../run-store';
 
 const HASH_VERSION = /^[a-f0-9]{64}$/i;
@@ -62,6 +62,16 @@ function changed(artifact: RunArtifact): Inspection {
   };
 }
 
+function denied(artifact: RunArtifact): Inspection {
+  const reason = `交付产物路径受保护：${artifact.ref}`;
+  return {
+    freshness: 'stale',
+    stale: true,
+    unverified: reason,
+    risk: { code: 'ARTIFACT_DENIED', summary: reason, severity: 'high', tag: 'security_sensitive' },
+  };
+}
+
 function inspectFile(run: RunRecord, artifact: RunArtifact, budget: Budget): Inspection {
   let file: string;
   try {
@@ -69,6 +79,7 @@ function inspectFile(run: RunRecord, artifact: RunArtifact, budget: Budget): Ins
   } catch {
     return missing(artifact, '路径不可读');
   }
+  if (isDeniedReadPath(file, run.authorization.workspace, run.authorization.projectRoot)) return denied(artifact);
   if (!existsSync(file)) return missing(artifact);
   const stat = statSync(file);
   if (!stat.isFile()) return missing(artifact, '不是普通文件');

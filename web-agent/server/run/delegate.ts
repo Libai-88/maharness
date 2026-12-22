@@ -40,6 +40,7 @@ function buildChild(parent: RunRecord, tenant: string, request: ChildRunRequest,
     status: 'queued',
     authorization: {
       workspace: parent.authorization.workspace,
+      projectRoot: parent.authorization.projectRoot,
       revision: parent.authorization.revision,
       profile: parent.authorization.profile,
       approval: parent.authorization.approval,

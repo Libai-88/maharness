@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
-
 import type { LLMMessage, Session } from '../../kernel/types';
 import { RUN_TERMINAL, type RunCheckpoint, type RunRecord } from '../../kernel/run';
 import { RunError } from '../run-types';
@@ -176,6 +175,7 @@ function buildAuthorization(args: RecordArgs): RunRecord['authorization'] {
   const full = mode.id === 'full';
   return {
     workspace,
+    projectRoot: host.env.projectRoot ?? workspace,
     ...permission,
     profile:
       full || input.authorization?.profile === 'standard' || rework?.authorization.profile === 'standard'

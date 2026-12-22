@@ -6,8 +6,10 @@ import type { AutomationDeliveryProposal, AutomationDeliveryState } from './type
 const EVIDENCE_ATTENTION_CODES = new Set([
   'ARTIFACT_MISSING',
   'ARTIFACT_CHANGED',
+  'ARTIFACT_DENIED',
   'MATERIAL_MISSING',
   'MATERIAL_CHANGED',
+  'MATERIAL_DENIED',
   'DOCUMENT_REVISION_NONE',
   'DOCUMENT_REVISION_SKIPPED',
   'REFERENCE_MISMATCH',

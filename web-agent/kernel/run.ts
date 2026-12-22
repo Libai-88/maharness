@@ -5,6 +5,8 @@ export type RunStatus = 'queued' | 'running' | 'waiting_approval' | 'stopping' |
 export type PermissionProfile = 'standard' | 'developer';
 export interface RunAuthorization {
   workspace: string;
+  /** 项目根，供沙箱外的读/写策略判定使用；缺省时沿用历史行为。 */
+  projectRoot?: string;
   profile: PermissionProfile;
   approval?: 'guarded' | 'unrestricted';
   readOnly: boolean;

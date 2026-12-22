@@ -3,14 +3,14 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import type { EvidenceOpenRisk, EvidenceReference } from '../../contracts/api';
 import type { Material } from '../../kernel/material';
 import type { RunRecord } from '../../kernel/run';
-import { resolveInSandbox } from '../../kernel/sandbox';
+import { isDeniedReadPath, resolveInSandbox } from '../../kernel/sandbox';
 
 const MAX_MATERIAL_HASH_BYTES = 64 * 1024 * 1024;
 const HASH_VERSION = /^[a-f0-9]{64}$/i;
 
 export interface MaterialInvalidation {
   ref: string;
-  code: 'MATERIAL_MISSING' | 'MATERIAL_CHANGED';
+  code: 'MATERIAL_MISSING' | 'MATERIAL_CHANGED' | 'MATERIAL_DENIED';
   reason: string;
 }
 
@@ -46,11 +46,21 @@ function inspectMaterial(material: Material, run: RunRecord, budget: { remaining
     risk: { code: 'MATERIAL_MISSING', summary: reason, severity: 'high', tag: 'material_mutation' },
     unverified: reason,
   });
+  const workspace = material.workspace || run.authorization.workspace;
   let file: string;
   try {
-    file = resolveInSandbox(material.workspace || run.authorization.workspace, material.path);
+    file = resolveInSandbox(workspace, material.path);
   } catch {
     return missing(`资料路径不可读：${material.path}`);
+  }
+  if (isDeniedReadPath(file, workspace, run.authorization.projectRoot)) {
+    const reason = `资料路径受保护：${material.path}`;
+    return {
+      freshness: 'stale',
+      invalidation: { ref, code: 'MATERIAL_DENIED', reason },
+      risk: { code: 'MATERIAL_DENIED', summary: reason, severity: 'high', tag: 'security_sensitive' },
+      unverified: reason,
+    };
   }
   if (!existsSync(file)) return missing(`资料文件不存在：${material.path}`);
   const stat = statSync(file);
