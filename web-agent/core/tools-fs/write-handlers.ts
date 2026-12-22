@@ -111,10 +111,19 @@ export async function writeFileHandler(
   tctx.quota?.invalidate?.();
   invalidateFileCaches(tctx);
   const relPath = relative(tctx.sandboxRoot, file);
+  const version = fileVersion(file);
   return {
     ok: true,
-    data: { path: relPath, bytes: nextBytes, version: fileVersion(file) },
-    evidence: [{ kind: 'file', artifact: true, label: `已写入 ${relPath}`, ref: relPath }],
+    data: { path: relPath, bytes: nextBytes, version },
+    evidence: [
+      {
+        kind: 'file',
+        artifact: true,
+        label: `已写入 ${relPath}`,
+        ref: relPath,
+        ...(version ? { value: { version } } : {}),
+      },
+    ],
   };
 }
 
@@ -189,17 +198,24 @@ export async function editFileHandler(
   atomicWrite(file, (bom ? '\ufeff' : '') + outcome.text);
   tctx.quota?.invalidate?.();
   invalidateFileCaches(tctx);
+  const version = fileVersion(file);
   return {
     ok: true,
     data: {
       path: relative(tctx.sandboxRoot, file),
       edits: outcome.applied,
-      version: fileVersion(file),
+      version,
       bytesBefore: guard.st.size,
       bytesAfter,
     },
     evidence: [
-      { kind: 'file', artifact: true, label: `已编辑 ${relative(tctx.sandboxRoot, file)}`, ref: relative(tctx.sandboxRoot, file) },
+      {
+        kind: 'file',
+        artifact: true,
+        label: `已编辑 ${relative(tctx.sandboxRoot, file)}`,
+        ref: relative(tctx.sandboxRoot, file),
+        ...(version ? { value: { version } } : {}),
+      },
     ],
   };
 }

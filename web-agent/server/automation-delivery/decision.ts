@@ -3,6 +3,8 @@ import type { RunRecord } from '../../kernel/run';
 import type { AutomationDeliveryProposal, AutomationDeliveryState } from './types';
 
 const EVIDENCE_ATTENTION_CODES = new Set([
+  'ARTIFACT_MISSING',
+  'ARTIFACT_CHANGED',
   'DOCUMENT_REVISION_NONE',
   'DOCUMENT_REVISION_SKIPPED',
   'REFERENCE_MISMATCH',

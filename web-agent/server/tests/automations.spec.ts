@@ -990,6 +990,7 @@ describe('自动化结果投递与运行代次', () => {
       const occurrence = f.service.runNow('default', item.id);
       const runId = occurrence.runId!;
       await propose(f, runId, 'quiet', '文档已按模板修订');
+      writeFileSync(join(f.root, 'revision.docx'), 'docx');
       f.store.runs.startTool(runId, 'patch-1', 'patch_document', '{}');
       f.store.runs.finishTool(runId, 'patch-1', {
         ok: true,
@@ -998,7 +999,7 @@ describe('自动化结果投递与运行代次', () => {
             artifact: true,
             kind: 'file',
             label: '修订.docx',
-            ref: 'outputs/revision.docx',
+            ref: 'revision.docx',
             value: {
               format: 'docx',
               version: 'v1',
@@ -1020,6 +1021,34 @@ describe('自动化结果投递与运行代次', () => {
         f.service.deliveries('default', { unreadOnly: true }).some((entry) => entry.automationId === item.id),
         true,
       );
+    } finally {
+      f.store.close();
+    }
+  });
+
+  test('交付产物缺失同样覆盖静默提议并进入 attention', async () => {
+    const f = setup();
+    try {
+      const item = f.service.create(
+        'default',
+        { name: '产物巡检', prompt: '生成文件并汇报', trigger: { type: 'manual' }, deliveryPolicy: 'conditional' },
+        'user',
+      );
+      const occurrence = f.service.runNow('default', item.id);
+      const runId = occurrence.runId!;
+      await propose(f, runId, 'quiet', '文件已生成');
+      f.store.runs.startTool(runId, 'write-1', 'write_file', '{}');
+      f.store.runs.finishTool(runId, 'write-1', {
+        ok: true,
+        evidence: [{ artifact: true, kind: 'file', label: '结果.txt', ref: 'missing.txt' }],
+      });
+      f.finishRun(runId, 'completed', {
+        verification: { type: 'task_verified', objective: '生成文件', checks: [{ ok: true }], evidence: [] },
+      });
+      const receipt = f.store.automations.delivery.latest(occurrence.id);
+      assert.equal(receipt?.state, 'attention');
+      assert.match(receipt?.reason ?? '', /交付产物不存在：missing.txt/);
+      assert.equal(receipt?.proposal?.intent, 'quiet');
     } finally {
       f.store.close();
     }

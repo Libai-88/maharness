@@ -1,8 +1,9 @@
 import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { FrameworkChange } from '../framework-changes';
 import type { RunRecord } from '../../kernel/run';
 import { Store } from '../db';
@@ -89,6 +90,38 @@ describe('交付证据包与风险画像', () => {
     assert.ok(!JSON.stringify(pack).includes('secret prompt'));
   });
 
+  test('交付产物缺失或被修改后证据包降为 stale 并生成新版本', () => {
+    const f = fixture();
+    const version = writeArtifact(f.run, 'outputs/report.md', 'original');
+    addToolCall(f.store, f.run.id, 'call-artifact', 'write_file', {
+      ok: true,
+      evidence: [{ artifact: true, kind: 'file', label: '报告', ref: 'outputs/report.md', value: { version } }],
+    });
+    finish(f.store, f.run, {
+      status: 'completed',
+      verification: { status: 'verified', objective: '', checks: [{ ok: true }], evidence: [] },
+    });
+    const fresh = f.evidence.forRun('default', f.run);
+    assert.equal(fresh.status, 'fresh');
+    assert.equal(fresh.artifacts[0]?.freshness, 'fresh');
+    assert.equal(fresh.checks.find((check) => check.name === 'artifact_integrity')?.status, 'passed');
+
+    writeFileSync(join(f.run.authorization.workspace, 'outputs/report.md'), 'tampered');
+    const changed = f.evidence.forRun('default', f.run);
+    assert.equal(changed.status, 'stale');
+    assert.equal(changed.version, fresh.version + 1);
+    assert.equal(changed.artifacts[0]?.freshness, 'stale');
+    assert.ok(changed.summary.unverified.some((item) => item.includes('交付产物在交付后被修改')));
+    assert.ok(changed.openRisks.some((risk) => risk.code === 'ARTIFACT_CHANGED'));
+    assert.equal(changed.checks.find((check) => check.name === 'artifact_integrity')?.status, 'failed');
+
+    rmSync(join(f.run.authorization.workspace, 'outputs/report.md'));
+    const missing = f.evidence.forRun('default', f.run);
+    assert.equal(missing.status, 'stale');
+    assert.equal(missing.version, changed.version + 1);
+    assert.ok(missing.openRisks.some((risk) => risk.code === 'ARTIFACT_MISSING'));
+  });
+
   test('缺验收为 partial，验收失败或运行失败为 blocked', () => {
     const missing = fixture();
     finish(missing.store, missing.run, { status: 'completed' });
@@ -168,6 +201,7 @@ describe('交付证据包与风险画像', () => {
 
   test('Word 修订跳过或全部未应用时暴露模块检查与风险，不伪装成 fresh', () => {
     const partial = fixture();
+    writeArtifact(partial.run, 'outputs/run/review.docx', 'docx');
     addToolCall(partial.store, partial.run.id, 'call-patch', 'patch_document', {
       ok: true,
       evidence: [
@@ -280,6 +314,7 @@ describe('交付证据包与风险画像', () => {
       updatedAt: f.run.updatedAt + 1,
     };
     f.store.runs.create(child);
+    writeArtifact(f.run, 'outputs/child/revision.docx', 'docx');
     addToolCall(f.store, child.id, 'child-patch', 'patch_document', {
       ok: true,
       evidence: [
@@ -383,11 +418,20 @@ describe('交付证据包与风险画像', () => {
   });
 });
 
+function writeArtifact(run: RunRecord, ref: string, content = 'artifact') {
+  const file = join(run.authorization.workspace, ref);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, content);
+  return createHash('sha256').update(content).digest('hex');
+}
+
 function addArtifact(store: Store, runId: string) {
+  const run = store.runs.get(runId, 'default');
+  const version = run ? writeArtifact(run, 'outputs/report.md', 'report') : '1';
   store.runs.startTool(runId, 'call-artifact', 'write_file', '{"path":"outputs/report.md"}');
   store.runs.finishTool(runId, 'call-artifact', {
     ok: true,
-    evidence: [{ artifact: true, kind: 'file', label: '报告', ref: 'outputs/report.md', value: { version: '1' } }],
+    evidence: [{ artifact: true, kind: 'file', label: '报告', ref: 'outputs/report.md', value: { version } }],
   });
 }
 

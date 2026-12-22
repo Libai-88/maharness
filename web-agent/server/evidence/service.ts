@@ -4,6 +4,7 @@ import type { FrameworkChange } from '../framework-changes';
 import type { RunRecord } from '../../kernel/run';
 import type { RunRepository } from '../run-store';
 import { descendantRuns } from '../run/tree';
+import { inspectArtifacts } from './artifact-freshness';
 import { buildChangeEvidence } from './collect-change';
 import { buildRunEvidence, type RunEvidenceTool } from './collect';
 import type { EvidenceRepository } from './repository';
@@ -36,6 +37,7 @@ export class EvidenceService {
     const subjectKey = `run:${run.id}`;
     const treeIds = [run.id, ...descendantRuns(this.runs, run.id, tenantId).map((item) => item.id)];
     const artifacts = treeIds.flatMap((id) => this.runs.artifacts(id));
+    const artifactState = inspectArtifacts(run, artifacts);
     const tools = toolSignals(this.runs.toolCalls(run.id));
     const toolEvidence = treeIds.flatMap((id) => this.runs.toolEvidence(id));
     const acceptances = this.repo.acceptances(tenantId, subjectKey);
@@ -46,6 +48,7 @@ export class EvidenceService {
       run.prunedAt ?? null,
       run.verification ?? null,
       artifacts.map((item) => [item.id, item.kind, item.ref, item.metadata?.version ?? null]),
+      artifactState.signature,
       tools.map((item) => [item.id, item.name, item.status, item.sideEffect ?? null, item.sideEffectOutcome ?? null]),
       toolEvidence.map((item) => [item.callId, item.name, item.evidence]),
       acceptances.map((item) => item.id),
@@ -65,6 +68,7 @@ export class EvidenceService {
       acceptances,
       sourceEvents: events,
       toolEvidence,
+      artifactState,
     });
     this.repo.saveVersion(tenantId, subjectKey, pack);
     return pack;
