@@ -12,6 +12,7 @@ export interface ArtifactFreshness {
   refs: EvidenceReference[];
   risks: EvidenceOpenRisk[];
   unverified: string[];
+  invalidated: { ref: string; code: string; reason: string }[];
   stale: boolean;
   signature: string;
 }
@@ -89,13 +90,18 @@ export function inspectArtifacts(run: RunRecord, artifacts: RunArtifact[]): Arti
   const refs: EvidenceReference[] = [];
   const risks: EvidenceOpenRisk[] = [];
   const unverified: string[] = [];
+  const invalidated: ArtifactFreshness['invalidated'] = [];
   const budget: Budget = { remaining: MAX_HASH_BYTES };
   let stale = false;
   for (const artifact of artifacts.slice(0, 50)) {
     const result = inspectArtifact(run, artifact, budget);
-    refs.push(artifactRef(artifact, result.freshness));
+    const ref = artifactRef(artifact, result.freshness);
+    refs.push(ref);
     if (result.stale) stale = true;
-    if (result.risk) risks.push(result.risk);
+    if (result.risk) {
+      risks.push(result.risk);
+      invalidated.push({ ref: ref.id, code: result.risk.code, reason: result.risk.summary });
+    }
     if (result.unverified) unverified.push(result.unverified);
   }
   const signature = createHash('sha256')
@@ -107,5 +113,5 @@ export function inspectArtifacts(run: RunRecord, artifacts: RunArtifact[]): Arti
       }),
     )
     .digest('hex');
-  return { refs, risks, unverified, stale, signature };
+  return { refs, risks, unverified, invalidated, stale, signature };
 }

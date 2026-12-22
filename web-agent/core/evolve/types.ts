@@ -33,6 +33,13 @@ export interface FindingInput {
   evidenceRefs: string[];
   sourceRunIds: string[];
   regressionId?: string;
+  verification?: {
+    status: 'verified' | 'review-only';
+    runId?: string;
+    signature?: string;
+    checkedAt: number;
+    evidenceRefs?: string[];
+  };
 }
 
 export interface UpsertInput {

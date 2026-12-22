@@ -5,6 +5,7 @@ import { RUN_TERMINAL, type RunRecord } from '../kernel/run';
 import { countMessageTokens, estimateTokens } from '../kernel/tokens';
 import type { Store } from './db';
 import { ExperienceError } from './experience-error';
+import { assertRegressionPass, evolutionVerification, type EvolutionVerificationSnapshot } from './society/verification';
 import { defaultReviewEvaluation, type ReviewEvaluationVersion } from './services/experience/evaluation';
 import type {
   AIUserReview,
@@ -524,12 +525,7 @@ export class ExperienceService {
     if (!run) throw new ExperienceError(404, 'VERIFICATION_RUN_NOT_FOUND', '验证运行不存在或不属于当前租户');
     if (!RUN_TERMINAL.has(run.status)) throw new ExperienceError(409, 'VERIFICATION_RUN_NOT_TERMINAL', '验证运行尚未结束');
     const verification = verificationStatus(run.verification);
-    if (input.outcome === 'passed' && run.status !== 'completed') {
-      throw new ExperienceError(409, 'REGRESSION_PASS_REQUIRES_COMPLETED_RUN', '只有已完成运行可以登记为回归通过');
-    }
-    if (input.outcome === 'passed' && (verification === 'failed' || verification === 'partial')) {
-      throw new ExperienceError(409, 'REGRESSION_PASS_CONFLICTS_WITH_VERIFICATION', '运行验收未通过，不能登记为回归通过');
-    }
+    if (input.outcome === 'passed') assertRegressionPass(this.deps.store, run, verification);
     const summary = input.summary.trim();
     if (!summary || summary.length > 2_000)
       throw new ExperienceError(400, 'INVALID_REGRESSION_RESULT', '回归结论不能为空且不能超过 2000 字');
@@ -575,6 +571,7 @@ export class ExperienceService {
       evidenceRefs: string[];
       sourceRunIds: string[];
       regressionId?: string;
+      verification?: EvolutionVerificationSnapshot;
     }) => { id: string } | undefined,
   ): ExperienceFinding {
     const finding = this.deps.store.experience.finding(findingId, tenantId);
@@ -584,12 +581,12 @@ export class ExperienceService {
     const reviewIds = finding.reviewIds ?? [finding.reviewId];
     const occurrences = finding.occurrences ?? reviewIds.length;
     const hasRepeatedEvidence = reviewIds.length >= 2 || occurrences >= 2;
-    const hasCriticalRegression =
-      (finding.severity === 'P0' || finding.severity === 'P1') && regressions.some((item) => item.status === 'passed');
+    const regression = regressions.find((item) => item.status === 'passed');
+    const hasCriticalRegression = (finding.severity === 'P0' || finding.severity === 'P1') && !!regression;
     if (!hasRepeatedEvidence && !hasCriticalRegression) {
       throw new ExperienceError(409, 'EVOLUTION_EVIDENCE_REQUIRED', '提交自进化需要至少两次复盘证据，或 P0/P1 问题的通过回归');
     }
-    const regression = regressions.find((item) => item.status === 'passed');
+    const verification = evolutionVerification(this.deps.store, regression, finding.evidenceRefs, this.now());
     const proposal = submit({
       name: `experience-${finding.category}-${finding.fingerprint.slice(0, 10)}`,
       description: `避免体验问题：${finding.title}`,
@@ -599,6 +596,7 @@ export class ExperienceService {
       evidenceRefs: finding.evidenceRefs,
       sourceRunIds: finding.sourceRunIds,
       ...(regression ? { regressionId: regression.id } : {}),
+      verification,
     });
     if (!proposal) throw new ExperienceError(503, 'EVOLVE_UNAVAILABLE', '自进化提案服务不可用或待处理提案已达上限');
     finding.evolutionProposalId = proposal.id;
@@ -1168,7 +1166,8 @@ export class ExperienceService {
     let structured = false;
     try {
       for await (const chunk of callModel(
-        provider, messages,
+        provider,
+        messages,
         {
           model,
           maxTokens,
@@ -1176,7 +1175,8 @@ export class ExperienceService {
           signal: controller.signal,
           ...(provider.capabilities?.structuredOutput ? { responseFormat: { type: 'json_object' as const } } : {}),
         },
-        purpose, this.deps.modelScope?.(),
+        purpose,
+        this.deps.modelScope?.(),
       )) {
         if (chunk.type === 'delta') text += chunk.text;
         else if (chunk.type === 'usage') {

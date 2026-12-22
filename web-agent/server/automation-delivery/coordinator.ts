@@ -4,6 +4,7 @@ import type { AutomationDefinition, AutomationOccurrence, AutomationOccurrenceSt
 import { RUN_TERMINAL, type RunEvent, type RunRecord } from '../../kernel/run';
 import type { ToolContext } from '../../kernel/types';
 import { EvidenceService } from '../evidence/service';
+import { evaluateGoal, type GoalClosure } from '../goals/closure';
 import { decideDelivery } from './decision';
 import { normalizeDeliveryPolicy, type AutomationDeliveryReceipt, type AutomationDeliveryView } from './types';
 
@@ -216,7 +217,8 @@ export class AutomationDeliveryCoordinator {
     }
     if (!RUN_TERMINAL.has(run.status)) return this.store.automations.delivery.latest(occurrence.id);
     const proposal = this.store.automations.delivery.proposal(run.id, generation);
-    const decision = decideDelivery(run, policy, proposal, this.evidenceSignal(run));
+    const evidence = this.evidenceSignal(run);
+    const decision = decideDelivery(run, policy, proposal, evidence, this.goalSignal(run, evidence));
     return this.store.automations.delivery.upsert({
       tenantId: item.tenantId,
       automationId: item.id,
@@ -239,6 +241,14 @@ export class AutomationDeliveryCoordinator {
   private evidenceSignal(run: RunRecord) {
     try {
       return this.evidence.forRun(run.tenantId, run);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private goalSignal(run: RunRecord, evidence: ReturnType<EvidenceService['forRun']> | undefined): GoalClosure | undefined {
+    try {
+      return evaluateGoal(this.store, run, evidence ? { evidence } : {});
     } catch {
       return undefined;
     }

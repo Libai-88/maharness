@@ -1,10 +1,13 @@
 import type { RunEvidencePack } from '../../contracts/api';
 import type { RunRecord } from '../../kernel/run';
+import type { GoalClosure } from '../goals/closure';
 import type { AutomationDeliveryProposal, AutomationDeliveryState } from './types';
 
 const EVIDENCE_ATTENTION_CODES = new Set([
   'ARTIFACT_MISSING',
   'ARTIFACT_CHANGED',
+  'MATERIAL_MISSING',
+  'MATERIAL_CHANGED',
   'DOCUMENT_REVISION_NONE',
   'DOCUMENT_REVISION_SKIPPED',
   'REFERENCE_MISMATCH',
@@ -36,11 +39,31 @@ function completedDecision(policy: string, proposal?: AutomationDeliveryProposal
   return { state: 'report', reason: `未知投递策略（${policy}），保守汇报结果`, decidedBy: 'rule', proposal };
 }
 
+function goalAttention(
+  goal: Pick<GoalClosure, 'status' | 'unmet' | 'plan'> | undefined,
+  proposal?: AutomationDeliveryProposal,
+): DeliveryDecision | undefined {
+  if (!goal) return undefined;
+  if (goal.plan && goal.status !== 'verified') {
+    return {
+      state: 'attention',
+      reason: `目标计划尚未闭环：${goal.unmet[0] ?? `状态 ${goal.status}`}`,
+      decidedBy: 'rule',
+      proposal,
+    };
+  }
+  if (goal.status === 'stale' || goal.status === 'blocked') {
+    return { state: 'attention', reason: `目标闭环未通过：${goal.unmet[0] ?? `状态 ${goal.status}`}`, decidedBy: 'rule', proposal };
+  }
+  return undefined;
+}
+
 export function decideDelivery(
   run: RunRecord,
   policy: string,
   proposal?: AutomationDeliveryProposal,
   evidence?: Pick<RunEvidencePack, 'status' | 'openRisks'>,
+  goal?: Pick<GoalClosure, 'status' | 'unmet' | 'plan'>,
 ): DeliveryDecision {
   const verification = run.verification as { status?: string } | undefined;
   if (run.problem?.code === 'EFFECT_OUTCOME_UNKNOWN') {
@@ -60,5 +83,7 @@ export function decideDelivery(
   if (evidence?.status === 'blocked') {
     return { state: 'attention', reason: '交付证据被阻断，需要人工核对', decidedBy: 'rule', proposal };
   }
+  const goalAlert = goalAttention(goal, proposal);
+  if (goalAlert) return goalAlert;
   return completedDecision(policy, proposal);
 }

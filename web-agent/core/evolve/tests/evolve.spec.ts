@@ -59,6 +59,43 @@ describe('自进化提案', () => {
     }
   });
 
+  it('体验提案携带验证快照并写入提案文件与元数据', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mh-evolve-'));
+    try {
+      const { service } = load(root);
+      const created = service.proposeFromFinding(
+        {
+          name: 'verified-skill',
+          description: '验证通过的技能提案',
+          reason: '回归验证通过',
+          findingId: 'finding-1',
+          severity: 'P1',
+          evidenceRefs: ['run:run-x:verification'],
+          sourceRunIds: ['run-x'],
+          verification: {
+            status: 'verified',
+            runId: 'run-x',
+            signature: 'sig-x',
+            checkedAt: 1_700_000_000_000,
+            evidenceRefs: ['run:run-x:verification'],
+          },
+        },
+        'default',
+      );
+      assert.ok(created);
+      const proposal = readFileSync(join(root, 'skill-proposals', `${created.id}.md`), 'utf8');
+      assert.match(proposal, /已验证回归/);
+      assert.match(proposal, /验证运行：run-x/);
+      assert.match(proposal, /闭环签名：sig-x/);
+      const listed = service.list('default').find((item: { id: string }) => item.id === created.id);
+      const evidence = JSON.parse(listed.evidence) as { verification?: { status?: string; runId?: string } };
+      assert.equal(evidence.verification?.status, 'verified');
+      assert.equal(evidence.verification?.runId, 'run-x');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('提案按租户隔离，跨租户不可见也不可采纳', async () => {
     const root = mkdtempSync(join(tmpdir(), 'mh-evolve-'));
     try {

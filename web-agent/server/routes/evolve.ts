@@ -2,6 +2,8 @@
  * server/routes/evolve.ts —— 技能提案（自进化）端点
  */
 import type { Express } from 'express';
+import { ExperienceError } from '../experience';
+import { assertProposalVerification } from '../society/verification';
 import { tenantIdOf, type RouteDeps } from './shared';
 
 interface EvolveService {
@@ -38,7 +40,18 @@ export function registerEvolveRoutes(app: Express, deps: RouteDeps): void {
   app.post('/api/evolve/:id/accept', async (req, res) => {
     const s = svc();
     if (!s) return res.status(503).json({ error: 'evolve 插件未加载' });
-    const r = s.accept(String(req.params.id), tenantIdOf(req));
+    const tenantId = tenantIdOf(req);
+    const id = String(req.params.id);
+    const proposal = s.list(tenantId).find((item) => (item as { id?: string }).id === id) as { evidence?: string } | undefined;
+    if (proposal?.evidence) {
+      try {
+        assertProposalVerification(deps.store, tenantId, proposal.evidence);
+      } catch (error) {
+        if (error instanceof ExperienceError) return res.status(error.status).json({ code: error.code, error: error.message });
+        throw error;
+      }
+    }
+    const r = s.accept(id, tenantId);
     if (!r.ok) return res.status(400).json(r);
     await reloadSkills();
     res.json({ ok: true, name: r.name });

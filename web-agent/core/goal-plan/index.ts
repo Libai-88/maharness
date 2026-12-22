@@ -5,8 +5,9 @@
  * 计划状态实时通过 plan.updated 事件推送（前端显示计划卡片）。
  * H14 会话隔离：计划按 sessionId 存取（Map + LRU，上限 50），多会话互不串扰。
  */
+import { existsSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { Plugin, ToolContext } from '../../kernel/plugin-api';
-import { join } from 'node:path';
 import { canTransition, loadPlans, savePlans, MAX_PLANS, type PlanState, type PlanWorkItem, type StepStatus } from './store';
 
 export type { PlanState, PlanWorkItem, StepStatus } from './store';
@@ -31,6 +32,36 @@ export function currentPlanForSession(tenantId = 'default', sessionId = '_defaul
 function splitKey(key: string): { tenantId: string; sessionId: string } {
   const index = key.indexOf('\u0000');
   return index < 0 ? { tenantId: 'default', sessionId: key } : { tenantId: key.slice(0, index), sessionId: key.slice(index + 1) };
+}
+
+function missingExpectedArtifacts(plan: PlanState, tctx: ToolContext): string[] {
+  const root = resolve(tctx.authorization?.workspace ?? tctx.sandboxRoot ?? '.');
+  const missing: string[] = [];
+  for (const item of plan.workItems ?? []) {
+    for (const expected of item.expectedArtifacts) {
+      const target = expected.trim();
+      if (!target || !/[/\\.]/.test(target) || /^[a-z][a-z0-9+.-]*:\/\//i.test(target)) continue;
+      const file = resolve(root, target);
+      const rel = relative(root, file);
+      if (!rel || rel.startsWith('..') || isAbsolute(rel)) continue;
+      if (!existsSync(file)) missing.push(`${item.id}:${target}`);
+    }
+  }
+  return missing;
+}
+
+function completionError(plan: PlanState, tctx: ToolContext): string | undefined {
+  const unfinished = plan.steps.map((step, index) => ({ step, index })).filter(({ step }) => step.status !== 'done');
+  if (unfinished.length) {
+    const detail = unfinished
+      .slice(0, 6)
+      .map(({ step, index }) => `${index + 1}. ${step.title} (${step.status})`)
+      .join('；');
+    return `还有 ${unfinished.length} 个步骤未完成：${detail}${unfinished.length > 6 ? '；…' : ''}`;
+  }
+  const missing = missingExpectedArtifacts(plan, tctx);
+  if (missing.length) return `工作项预期产物不存在：${missing.slice(0, 6).join('；')}`;
+  return undefined;
 }
 
 /** 读取并刷新 LRU 近期性 */
@@ -288,16 +319,8 @@ export default {
           const key = sessionKey(tctx);
           const p = getPlan(key);
           if (!p) return { ok: false, error: '还没有计划' };
-          const unfinished = p.steps.map((step, index) => ({ step, index })).filter(({ step }) => step.status !== 'done');
-          if (unfinished.length) {
-            return {
-              ok: false,
-              error: `还有 ${unfinished.length} 个步骤未完成：${unfinished
-                .slice(0, 6)
-                .map(({ step, index }) => `${index + 1}. ${step.title} (${step.status})`)
-                .join('；')}${unfinished.length > 6 ? '；…' : ''}`,
-            };
-          }
+          const error = completionError(p, tctx);
+          if (error) return { ok: false, error };
           p.completed = true;
           p.updatedAt = Date.now();
           if (args.summary) (p.steps[p.steps.length - 1] as { note?: string }).note = String(args.summary);

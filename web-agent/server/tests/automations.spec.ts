@@ -1054,6 +1054,35 @@ describe('自动化结果投递与运行代次', () => {
     }
   });
 
+  test('附加资料在运行后被修改同样覆盖静默提议并进入 attention', async () => {
+    const f = setup();
+    try {
+      const item = f.service.create(
+        'default',
+        { name: '资料巡检', prompt: '核对输入资料', trigger: { type: 'manual' }, deliveryPolicy: 'conditional' },
+        'user',
+      );
+      const occurrence = f.service.runNow('default', item.id);
+      const runId = occurrence.runId!;
+      await propose(f, runId, 'quiet', '资料核对完成');
+      const file = join(f.root, 'input.txt');
+      writeFileSync(file, 'v1');
+      const material = f.store.materials.register('default', f.root, 'input.txt', f.root);
+      const run = f.store.runs.get(runId, 'default')!;
+      f.store.runs.update(run, { materials: [material] });
+      writeFileSync(file, 'v2');
+      f.finishRun(runId, 'completed', {
+        verification: { type: 'task_verified', objective: '核对输入资料', checks: [{ ok: true }], evidence: [] },
+      });
+      const receipt = f.store.automations.delivery.latest(occurrence.id);
+      assert.equal(receipt?.state, 'attention');
+      assert.match(receipt?.reason ?? '', /资料文件在附加后被修改/);
+      assert.equal(receipt?.proposal?.intent, 'quiet');
+    } finally {
+      f.store.close();
+    }
+  });
+
   test('恢复执行生成新代次，旧代次 attention 不被新代次 quiet 清除', async () => {
     const f = setup();
     try {

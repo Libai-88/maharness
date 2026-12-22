@@ -854,13 +854,14 @@ describe('AI 用户复盘', () => {
       assert.deepEqual(new Set(repeated.sourceRunIds), new Set([firstRun.id, secondRun.id]));
       assert.equal(experience.findings('default').length, 1);
 
-      let submitted: { name: string; findingId: string } | undefined;
+      let submitted: { name: string; findingId: string; verification?: { status?: string } } | undefined;
       const evolved = experience.evolveFinding(finding.id, 'default', (input) => {
         submitted = input;
         return { id: 'proposal123' };
       });
       assert.equal(submitted?.findingId, finding.id);
       assert.match(submitted?.name ?? '', /^experience-/);
+      assert.equal(submitted?.verification?.status, 'review-only');
       assert.equal(evolved.evolutionProposalId, 'proposal123');
     } finally {
       store.close();
@@ -916,6 +917,32 @@ describe('AI 用户复盘', () => {
       experience.updateFinding(finding.id, 'default', 'fixing');
       experience.updateFinding(finding.id, 'default', 'verifying');
 
+      const staleRun = addRun(store, {
+        verification: { status: 'passed', objective: '验证', checks: [{ ok: true, reason: '问题消失' }], evidence: [] },
+      });
+      store.runs.startTool(staleRun.id, 'missing-artifact', 'write_file', '{}');
+      store.runs.finishTool(staleRun.id, 'missing-artifact', {
+        ok: true,
+        evidence: [
+          {
+            artifact: true,
+            kind: 'file',
+            label: '缺失报告',
+            ref: `outputs/missing-${staleRun.id}.md`,
+            value: { version: 'a'.repeat(64) },
+          },
+        ],
+      });
+      assert.throws(
+        () =>
+          experience.recordRegressionResult(finding.id, 'default', {
+            outcome: 'passed',
+            runId: staleRun.id,
+            summary: '人工判断通过',
+          }),
+        (error: unknown) => error instanceof ExperienceError && error.code === 'REGRESSION_PASS_CONFLICTS_WITH_GOAL_CLOSURE',
+      );
+
       const failedRun = addRun(store, {
         verification: { status: 'failed', objective: '验证', checks: [{ ok: false, reason: '问题仍存在' }], evidence: [] },
       });
@@ -945,6 +972,18 @@ describe('AI 用户复盘', () => {
         result.regression.evidenceRefs.some((ref) => ref.startsWith(`run:${verificationRun.id}:`)),
         true,
       );
+
+      let verification: { status?: string; runId?: string } | undefined;
+      const p1 = store.experience.finding(finding.id, 'default')!;
+      p1.severity = 'P1';
+      store.experience.putFinding(p1);
+      const evolved = experience.evolveFinding(finding.id, 'default', (input) => {
+        verification = input.verification;
+        return { id: 'proposal-verified' };
+      });
+      assert.equal(verification?.status, 'verified');
+      assert.equal(verification?.runId, verificationRun.id);
+      assert.equal(evolved.evolutionProposalId, 'proposal-verified');
 
       experience.updateFinding(finding.id, 'default', 'reopened');
       experience.updateFinding(finding.id, 'default', 'triaged');

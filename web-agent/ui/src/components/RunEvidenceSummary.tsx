@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { EvidenceStatus, RunEvidencePack } from '../generated/contracts';
+import type { EvidenceStatus, GoalClosureStatus, GoalClosureWire, RunEvidencePack } from '../generated/contracts';
 import { runsApi } from '../run-api';
 
 const STATUS_LABELS: Record<EvidenceStatus, string> = {
@@ -12,13 +12,43 @@ const STATUS_LABELS: Record<EvidenceStatus, string> = {
 
 const LEVEL_LABELS = { low: '低风险', medium: '中风险', high: '高风险', unknown: '风险未知' } as const;
 
+const GOAL_LABELS: Record<GoalClosureStatus, string> = {
+  verified: '目标已闭环',
+  partial: '目标未闭环',
+  stale: '目标已失效',
+  blocked: '目标被阻断',
+};
+
 function statusTone(status: EvidenceStatus): string {
   if (status === 'blocked' || status === 'stale') return 'text-destructive';
   if (status === 'partial') return 'text-state-attention';
   return 'text-state-success';
 }
 
-function EvidenceBody({ pack }: { pack: RunEvidencePack }) {
+function goalTone(status: GoalClosureStatus): string {
+  if (status === 'blocked' || status === 'stale') return 'text-destructive';
+  if (status === 'partial') return 'text-state-attention';
+  return 'text-state-success';
+}
+
+function GoalBody({ goal }: { goal: GoalClosureWire }) {
+  return (
+    <div className="mt-1 border-t border-border/60 pt-1" data-testid="run-goal-closure">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <span className="font-medium">目标闭环</span>
+        <span className={goalTone(goal.status)}>{GOAL_LABELS[goal.status]}</span>
+        {goal.plan && <span className="text-muted-foreground">计划：{goal.plan.completed ? '已完成' : '未完成'}</span>}
+        {goal.context.invalidated.length > 0 && <span className="text-destructive">失效引用 {goal.context.invalidated.length}</span>}
+      </div>
+      {goal.unmet.length > 0 && <p className="mt-1 break-words text-state-attention">未满足：{goal.unmet.slice(0, 3).join('；')}</p>}
+      {goal.nextActions.length > 0 && (
+        <p className="mt-1 break-words text-muted-foreground">下一步：{goal.nextActions.slice(0, 2).join('；')}</p>
+      )}
+    </div>
+  );
+}
+
+function EvidenceBody({ pack, goal }: { pack: RunEvidencePack; goal?: GoalClosureWire | null }) {
   const hints = [...pack.summary.unverified, ...pack.summary.verified].slice(0, 4);
   const risks = pack.openRisks.slice(0, 3);
   return (
@@ -47,12 +77,14 @@ function EvidenceBody({ pack }: { pack: RunEvidencePack }) {
           {pack.skippedChecks.map((item) => `${item.name}（${item.reason}）`).join('；')}
         </p>
       )}
+      {goal && <GoalBody goal={goal} />}
     </div>
   );
 }
 
 export default function RunEvidenceSummary({ runId }: { runId: string }) {
   const [pack, setPack] = useState<RunEvidencePack | null>(null);
+  const [goal, setGoal] = useState<GoalClosureWire | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let alive = true;
@@ -61,6 +93,7 @@ export default function RunEvidenceSummary({ runId }: { runId: string }) {
       .then((value) => {
         if (alive) {
           setPack(value.pack);
+          setGoal(value.goal ?? null);
           setFailed(false);
         }
       })
@@ -73,5 +106,5 @@ export default function RunEvidenceSummary({ runId }: { runId: string }) {
   }, [runId]);
   if (failed) return <p className="mt-2 text-xs text-muted-foreground">证据摘要暂不可用（不影响任务结果）。</p>;
   if (!pack) return null;
-  return <EvidenceBody pack={pack} />;
+  return <EvidenceBody pack={pack} goal={goal} />;
 }

@@ -1,4 +1,4 @@
-import type { RunEvidencePack } from './generated/contracts';
+import type { GoalClosureWire, RunEvidencePack } from './generated/contracts';
 import type { MaterialRef } from './material-api';
 import { api, type ChatHandlers, type ErrorKind } from './api';
 import { fullAccessRiskAccepted, harnessProfileOf, readAgentMode, type AgentMode, type HarnessProfile } from './harness-profile';
@@ -131,7 +131,7 @@ export const runsApi = {
   list: (sessionId?: string) => api<RunInfo[]>(`/api/v2/runs${sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ''}`),
   summaries: () => api<RunSummary[]>('/api/v2/runs?summary=1'),
   get: (id: string) => api<RunInfo>(`/api/v2/runs/${id}`),
-  evidence: (id: string) => api<{ pack: RunEvidencePack }>(`/api/v2/runs/${id}/evidence`),
+  evidence: (id: string) => api<{ pack: RunEvidencePack; goal?: GoalClosureWire }>(`/api/v2/runs/${id}/evidence`),
   create: (
     session: string,
     message: string,

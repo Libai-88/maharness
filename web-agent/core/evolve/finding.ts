@@ -1,6 +1,19 @@
 import type { ProposalRepo } from './proposals';
 import type { FindingInput, ProposalMeta } from './types';
 
+function verificationLines(verification: FindingInput['verification']): string[] {
+  if (!verification) return [];
+  return [
+    '## 验证快照',
+    '',
+    `- 状态：${verification.status === 'verified' ? '已验证回归' : '仅复盘证据（人工采纳前需补回归）'}`,
+    ...(verification.runId ? [`- 验证运行：${verification.runId}`] : []),
+    ...(verification.signature ? [`- 闭环签名：${verification.signature}`] : []),
+    `- 检查时间：${new Date(verification.checkedAt).toISOString()}`,
+    '',
+  ];
+}
+
 /** 从体验 finding 生成技能提案；只写提案，不自动采纳。 */
 export function proposeFromFinding(repo: ProposalRepo, input: FindingInput, tenantId = 'default'): ProposalMeta | undefined {
   const name = input.name.replace(/[^\w.\u4e00-\u9fa5-]/g, '').slice(0, 60);
@@ -27,6 +40,7 @@ export function proposeFromFinding(repo: ProposalRepo, input: FindingInput, tena
     `- 来源运行：${input.sourceRunIds.join(', ') || '未记录'}`,
     `- 证据：${input.evidenceRefs.join(', ') || '未记录'}`,
     '',
+    ...verificationLines(input.verification),
     '## 禁止事项',
     '',
     '- 不自动批准副作用、不篡改事实、不把本提案当作已采纳规则。',
@@ -46,6 +60,7 @@ export function proposeFromFinding(repo: ProposalRepo, input: FindingInput, tena
         sourceRunIds: input.sourceRunIds,
         evidenceRefs: input.evidenceRefs,
         regressionId: input.regressionId,
+        verification: input.verification,
       }),
       tenantId,
     }) ?? undefined

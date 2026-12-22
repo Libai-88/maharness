@@ -70,6 +70,7 @@ function writeProposal(dir: string, proposal: ProposalMeta, body: string): void 
     `updated-at: ${proposal.updatedAt}`,
     `seen: ${proposal.seen}`,
     `question: ${scalar((proposal.question ?? '').slice(0, 200))}`,
+    ...(proposal.evidence ? [`evidence: ${scalar(proposal.evidence)}`] : []),
     '---',
     '',
     body,

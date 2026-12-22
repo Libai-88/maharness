@@ -1,7 +1,18 @@
 import { currentPlanForSession } from '../../../core/goal-plan';
 
 export interface GoalPlanSnapshot {
-  workItems?: Array<{ dependsOn: string[] }>;
+  objective: string;
+  steps: Array<{ title: string; status: string; note?: string; blockedReason?: string }>;
+  workItems?: Array<{
+    id: string;
+    objective: string;
+    dependsOn: string[];
+    expectedArtifacts: string[];
+    acceptance: string[];
+    evidenceRefs: string[];
+  }>;
+  current: number;
+  completed: boolean;
 }
 
 /** Server adapter for the goal-plan plugin; routes/services receive only this shape. */

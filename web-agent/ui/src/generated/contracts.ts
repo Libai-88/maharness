@@ -156,6 +156,42 @@ export interface RunEvidencePack {
   supersededAt?: number;
 }
 
+export interface ContextInvalidationWire {
+  ref: string;
+  code: string;
+  reason: string;
+}
+
+export interface ContextSnapshotWire {
+  runId: string;
+  invalidated: ContextInvalidationWire[];
+  fresh: boolean;
+  signature: string;
+}
+
+export interface GoalPlanWire {
+  objective: string;
+  steps: Array<{ title: string; status: string; note?: string }>;
+  completed: boolean;
+  current: number;
+}
+
+export type GoalClosureStatus = 'verified' | 'partial' | 'blocked' | 'stale';
+
+export interface GoalClosureWire {
+  runId: string;
+  objective: string;
+  status: GoalClosureStatus;
+  evidenceStatus: EvidenceStatus;
+  evidenceVersion: number;
+  context: ContextSnapshotWire;
+  plan?: GoalPlanWire;
+  unmet: string[];
+  risks: EvidenceOpenRisk[];
+  nextActions: string[];
+  signature: string;
+}
+
 /** 会话消息行（/api/sessions/:id/messages）。 */
 export interface Message {
   id: string;

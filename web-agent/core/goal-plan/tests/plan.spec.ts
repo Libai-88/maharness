@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import goalPlan from '../index';
@@ -57,6 +57,44 @@ describe('计划步骤状态机', () => {
     assert.equal(canTransition('done', 'in_progress'), true);
     assert.equal(canTransition('done', 'blocked'), false);
     assert.equal(canTransition('blocked', 'done'), false);
+  });
+
+  test('工作项预期产物缺失时拒绝收尾，产物落盘后可完成', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'mh-plan-artifacts-'));
+    try {
+      const tools = loadTools(root);
+      const ctx = {
+        ...tctx,
+        sandboxRoot: root,
+        authorization: { workspace: root, profile: 'standard', readOnly: false, revision: 0 },
+      };
+      const created = await tools.get('create_plan')!.handler(
+        {
+          objective: '交付报告',
+          steps: ['产出报告'],
+          workItems: [
+            {
+              id: 'report',
+              objective: '产出报告',
+              expectedArtifacts: ['outputs/report.md'],
+              acceptance: ['报告存在'],
+            },
+          ],
+        },
+        ctx,
+      );
+      assert.equal(created.ok, true);
+      await tools.get('update_plan_progress')!.handler({ stepIndex: 0, status: 'done' }, ctx);
+      const missing = await tools.get('complete_goal')!.handler({ summary: '完成' }, ctx);
+      assert.equal(missing.ok, false);
+      assert.match(String(missing.error), /预期产物不存在/);
+      mkdirSync(join(root, 'outputs'), { recursive: true });
+      writeFileSync(join(root, 'outputs/report.md'), 'report');
+      const completed = await tools.get('complete_goal')!.handler({ summary: '完成' }, ctx);
+      assert.equal(completed.ok, true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test('update/complete 通过同一状态机，未完成步骤不能收尾', async () => {

@@ -8,6 +8,7 @@ import type {
   RunEvidencePack,
 } from '../../contracts/api';
 import type { RunRecord } from '../../kernel/run';
+import type { MaterialInspection } from '../context/materials';
 import type { RunArtifact } from '../run-store';
 import type { ArtifactFreshness } from './artifact-freshness';
 import { collectModuleEvidence, type ModuleEvidenceCall } from './module-evidence';
@@ -19,7 +20,7 @@ export interface RunEvidenceTool extends RiskToolSignal {
 }
 
 interface VerificationShape {
-  status?: 'verified' | 'partial' | 'failed';
+  status?: 'verified' | 'passed' | 'partial' | 'failed';
   type?: string;
   checks?: { ok: boolean; reason?: string }[];
 }
@@ -36,6 +37,7 @@ interface BuildRunInput {
   sourceEvents: string[];
   toolEvidence: ModuleEvidenceCall[];
   artifactState: ArtifactFreshness;
+  materialState: MaterialInspection;
 }
 
 type VerificationState = 'verified' | 'partial' | 'failed' | 'missing';
@@ -44,7 +46,7 @@ function parseVerification(value: unknown): { state: VerificationState; checks: 
   if (!value || typeof value !== 'object') return { state: 'missing', checks: [] };
   const shape = value as VerificationShape;
   const checks = Array.isArray(shape.checks) ? shape.checks : [];
-  if (shape.status === 'verified' || shape.type === 'task_verified') return { state: 'verified', checks };
+  if (shape.status === 'verified' || shape.status === 'passed' || shape.type === 'task_verified') return { state: 'verified', checks };
   if (shape.status === 'failed' || shape.type === 'task_failed') return { state: 'failed', checks };
   if (shape.status === 'partial' || shape.type === 'task_partial') return { state: 'partial', checks };
   return { state: 'missing', checks: [] };
@@ -94,6 +96,22 @@ function artifactCheck(artifactState: ArtifactFreshness): EvidenceCheck[] {
   }
   const status = artifactState.refs.every((ref) => ref.freshness === 'fresh') ? 'passed' : 'partial';
   return [{ name: 'artifact_integrity', status, required: false }];
+}
+
+function materialCheck(materialState: MaterialInspection): EvidenceCheck[] {
+  if (!materialState.refs.length) return [];
+  if (materialState.stale) {
+    return [
+      {
+        name: 'material_integrity',
+        status: 'failed',
+        required: true,
+        reason: materialState.unverified.slice(0, 3).join('；') || '资料引用缺失或已变化',
+      },
+    ];
+  }
+  const status = materialState.refs.every((ref) => ref.freshness === 'fresh') ? 'passed' : 'partial';
+  return [{ name: 'material_integrity', status, required: false }];
 }
 
 function risksOf(run: RunRecord, tools: RunEvidenceTool[], state: ReturnType<typeof parseVerification>['state']): EvidenceOpenRisk[] {
@@ -152,22 +170,30 @@ function summaryOf(
   return { done, notDone, verified, unverified };
 }
 
-export function buildRunEvidence(input: BuildRunInput): RunEvidencePack {
-  const { run, artifacts, tools, artifactState } = input;
-  const verification = parseVerification(run.verification);
-  const moduleEvidence = collectModuleEvidence({ artifacts, calls: input.toolEvidence });
-  const baseStatus = statusOf(run, verification.state, verification.checks);
-  const status =
-    baseStatus === 'blocked'
-      ? baseStatus
-      : artifactState.stale
-        ? 'stale'
-        : baseStatus === 'fresh' && moduleEvidence.gap
-          ? 'partial'
-          : baseStatus;
-  const checks = [...buildChecks(verification.state, verification.checks), ...moduleEvidence.checks, ...artifactCheck(artifactState)];
-  const refs = artifactState.refs;
-  const evidenceRefs: EvidenceReference[] = [
+function evidenceStatusFor(
+  baseStatus: EvidenceStatus,
+  artifactState: ArtifactFreshness,
+  materialState: MaterialInspection,
+  moduleEvidence: ReturnType<typeof collectModuleEvidence>,
+): EvidenceStatus {
+  if (baseStatus === 'blocked') return baseStatus;
+  if (artifactState.stale || materialState.stale) return 'stale';
+  if (baseStatus === 'fresh' && (moduleEvidence.gap || materialState.refs.some((ref) => ref.freshness !== 'fresh'))) {
+    return 'partial';
+  }
+  return baseStatus;
+}
+
+function runReferences(
+  run: RunRecord,
+  verification: ReturnType<typeof parseVerification>,
+  refs: EvidenceReference[],
+  materialState: MaterialInspection,
+  moduleEvidence: ReturnType<typeof collectModuleEvidence>,
+  tools: RunEvidenceTool[],
+): EvidenceReference[] {
+  return [
+    ...materialState.refs,
     ...refs,
     ...moduleEvidence.refs,
     ...toolRefs(tools),
@@ -178,9 +204,25 @@ export function buildRunEvidence(input: BuildRunInput): RunEvidencePack {
       freshness: 'fresh',
     },
   ];
+}
+
+export function buildRunEvidence(input: BuildRunInput): RunEvidencePack {
+  const { run, artifacts, tools, artifactState, materialState } = input;
+  const verification = parseVerification(run.verification);
+  const moduleEvidence = collectModuleEvidence({ artifacts, calls: input.toolEvidence });
+  const baseStatus = statusOf(run, verification.state, verification.checks);
+  const status = evidenceStatusFor(baseStatus, artifactState, materialState, moduleEvidence);
+  const checks = [
+    ...buildChecks(verification.state, verification.checks),
+    ...materialCheck(materialState),
+    ...moduleEvidence.checks,
+    ...artifactCheck(artifactState),
+  ];
+  const refs = artifactState.refs;
+  const evidenceRefs = runReferences(run, verification, refs, materialState, moduleEvidence, tools);
   const summary = summaryOf(run, artifacts, verification.state, verification.checks);
   summary.verified.unshift(...moduleEvidence.verified);
-  summary.unverified.unshift(...artifactState.unverified, ...moduleEvidence.unverified);
+  summary.unverified.unshift(...materialState.unverified, ...artifactState.unverified, ...moduleEvidence.unverified);
   return {
     id: input.id,
     version: input.version,
@@ -193,7 +235,10 @@ export function buildRunEvidence(input: BuildRunInput): RunEvidencePack {
     artifacts: refs,
     checks,
     skippedChecks: skippedChecksOf(run, verification.state),
-    openRisks: [...artifactState.risks, ...moduleEvidence.risks, ...risksOf(run, tools, verification.state)].slice(0, 16),
+    openRisks: [...materialState.risks, ...artifactState.risks, ...moduleEvidence.risks, ...risksOf(run, tools, verification.state)].slice(
+      0,
+      16,
+    ),
     riskAcceptances: input.acceptances,
     riskHint: classifyRisk({
       kind: 'run',
