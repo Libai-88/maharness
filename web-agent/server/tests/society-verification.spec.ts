@@ -191,6 +191,11 @@ describe('可验证的代理社会回归校验', () => {
       const ok = await callAccept();
       assert.equal(ok.statusCode, 200);
       assert.equal(accepted, 1);
+      assert.throws(
+        () =>
+          assertProposalVerification(store, 'default', JSON.stringify({ verification: { ...snapshot, signature: 'tampered-signature' } })),
+        (error: unknown) => error instanceof ExperienceError && error.code === 'EVOLUTION_VERIFICATION_STALE',
+      );
 
       store.runs.startTool(run.id, 'missing-artifact', 'write_file', '{}');
       store.runs.finishTool(run.id, 'missing-artifact', {

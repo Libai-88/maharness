@@ -203,6 +203,41 @@ describe('Goal 闭环评估', () => {
     assert.equal(quiet.state, 'quiet');
   });
 
+  test('计划目标、步骤说明与工作项要求变化会改变目标闭环签名', () => {
+    const f = fixture();
+    f.store.runs.create(f.run);
+    addArtifact(f.store, f.run, 'outputs/report.md', 'report');
+    const completed = complete(f.store, f.run);
+    const base: GoalPlanSnapshot = {
+      ...donePlan,
+      workItems: [
+        {
+          id: 'report',
+          objective: '产出报告',
+          dependsOn: [],
+          expectedArtifacts: ['outputs/report.md'],
+          acceptance: ['报告存在'],
+          evidenceRefs: [`verification:${completed.id}`],
+        },
+      ],
+    };
+    const first = evaluateGoal(f.store, completed, { plan: base });
+    assert.equal(first.status, 'verified');
+    const acceptance = evaluateGoal(f.store, completed, {
+      plan: { ...base, workItems: [{ ...base.workItems![0]!, acceptance: ['报告可读'] }] },
+    });
+    const stepNote = evaluateGoal(f.store, completed, {
+      plan: { ...base, steps: [{ title: '完成报告', status: 'done', note: '补充说明' }] },
+    });
+    const objective = evaluateGoal(f.store, completed, { plan: { ...base, objective: '交付新报告' } });
+    assert.equal(acceptance.status, 'verified');
+    assert.equal(stepNote.status, 'verified');
+    assert.equal(objective.status, 'verified');
+    assert.notEqual(acceptance.signature, first.signature);
+    assert.notEqual(stepNote.signature, first.signature);
+    assert.notEqual(objective.signature, first.signature);
+  });
+
   test('验收失败时目标为 blocked', () => {
     const f = fixture();
     f.store.runs.create(f.run);

@@ -129,6 +129,24 @@ function nextActionsOf(
   return [...new Set(actions)].slice(0, 4);
 }
 
+function planMarker(plan: GoalPlanSnapshot | undefined) {
+  if (!plan) return null;
+  return {
+    objective: plan.objective,
+    completed: plan.completed,
+    current: plan.current,
+    steps: plan.steps.map((step) => [step.title, step.status, step.note ?? null, step.blockedReason ?? null]),
+    workItems: (plan.workItems ?? []).map((item) => [
+      item.id,
+      item.objective,
+      item.dependsOn,
+      item.expectedArtifacts,
+      item.acceptance,
+      item.evidenceRefs,
+    ]),
+  };
+}
+
 function signatureOf(
   run: RunRecord,
   status: GoalClosureStatus,
@@ -139,14 +157,14 @@ function signatureOf(
   return createHash('sha256')
     .update(
       JSON.stringify([
-        'goal-closure-v1',
+        'goal-closure-v2',
         run.id,
         run.status,
         status,
         evidence.status,
         evidence.sourceVersion,
         context.signature,
-        plan ? [plan.completed, plan.steps.map((step) => step.status), plan.workItems?.map((item) => item.id) ?? []] : null,
+        planMarker(plan),
       ]),
     )
     .digest('hex');
