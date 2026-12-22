@@ -11,7 +11,7 @@ export { streamRunEvents };
 import { RUN_TERMINAL } from '../../kernel/run';
 import { tenantIdOf } from './shared';
 import { parseRunPreferences, type RunPreferenceInput } from './run-preferences';
-import { agentMode, explicitNumber, flag, harnessProfile, resolveAcceptance, text } from './run-input';
+import { agentMode, explicitNumber, flag, harnessProfile, messageText, resolveAcceptance, text } from './run-input';
 
 function runModeInput(
   body: {
@@ -69,11 +69,12 @@ export function registerRunRoutes(app: Express, deps: RouteDeps, service: RunSer
         : undefined;
       if (frameworkChange && changes.isBusy(frameworkChange.id)) throw new RunError(409, 'CHANGE_BUSY', '隔离副本正在检查或采纳');
       if (frameworkChange?.state === 'adopted') throw new RunError(409, 'CHANGE_ALREADY_ADOPTED', '该修改已采纳，请创建新的隔离副本');
-      const acceptance = resolveAcceptance(body);
+      const message = messageText(body);
+      const acceptance = resolveAcceptance(body, message);
       if (body.budgetPolicy !== undefined && !['advisory', 'enforce'].includes(body.budgetPolicy))
         throw new RunError(400, 'INVALID_INPUT', '费用策略无效');
       const record = service.create(session, {
-        message: text(body.message, '消息'),
+        message,
         images: body.images as string[] | undefined,
         provider: body.provider === undefined ? undefined : text(body.provider, '供应商'),
         materials: body.materials,

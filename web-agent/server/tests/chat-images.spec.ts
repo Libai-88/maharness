@@ -209,4 +209,46 @@ describe('对话图片输入', () => {
     assert.equal(replay.status, 202);
     assert.equal(((await replay.json()) as { runId: string }).runId, runId);
   });
+
+  test('纯图片消息可省略文字，任务目标回退为图片占位并正常调用模型', async () => {
+    const response = await createRun({ message: '', images: [IMG_A] });
+    assert.equal(response.status, 202);
+    const { runId } = (await response.json()) as { runId: string };
+    await waitIdle();
+    assert.ok(imageUrlsOf(providerRequests.at(-1) ?? {}).includes(IMG_A));
+    assert.equal(started!.store.runs.get(runId, 'default')?.objective, '（图片）');
+
+    const listed = await fetch(`${base}/api/sessions/${sessionId}/messages`);
+    const messages = (await listed.json()) as Array<{ role: string; content: string | null; images?: string[] }>;
+    const saved = messages.filter((message) => message.role === 'user').at(-1);
+    assert.equal(saved?.content, '');
+    assert.deepEqual(saved?.images, [IMG_A]);
+  });
+
+  test('空文本无图片仍拒绝，旧对话路由同样接受纯图片消息', async () => {
+    const v2 = await createRun({ message: '' });
+    assert.equal(v2.status, 400);
+    const legacyEmpty = await fetch(`${base}/api/sessions/${sessionId}/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ message: '' }),
+    });
+    assert.equal(legacyEmpty.status, 400);
+    assert.equal(((await legacyEmpty.json()) as { code?: string }).code, 'INVALID_MESSAGE');
+
+    const legacyImageOnly = await fetch(`${base}/api/sessions/${sessionId}/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ images: [IMG_B] }),
+    });
+    assert.equal(legacyImageOnly.status, 200);
+    await legacyImageOnly.body?.cancel();
+    await waitIdle();
+    const saved = started!.store
+      .listMessages(sessionId)
+      .filter((message) => message.role === 'user')
+      .at(-1);
+    assert.equal(saved?.content, '');
+    assert.deepEqual(saved?.images, [IMG_B]);
+  });
 });

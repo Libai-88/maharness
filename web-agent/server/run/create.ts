@@ -149,7 +149,7 @@ function buildRecord(args: RecordArgs): RunRecord {
     tenantId,
     rootId: id,
     depth: 0,
-    objective: input.message,
+    objective: input.message || '（图片）',
     providerId: provider.id,
     model: input.model || session.model || provider.model,
     status: 'queued',

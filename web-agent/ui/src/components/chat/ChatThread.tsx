@@ -34,7 +34,7 @@ interface Props {
   onSend: (text: string) => void;
   onDraft?: (text: string) => void;
   canResend: boolean;
-  onResend: (text: string, requestKey?: string) => void;
+  onResend: (text: string, requestKey?: string, images?: string[]) => void;
   modelTag: string;
   squad?: { total: number; done: number; failed: number; running: Record<string, string> };
   pattedId?: string | null;
@@ -86,7 +86,7 @@ interface TurnProps {
   item: ChatTurn;
   freshKeys: ReadonlySet<string>;
   canResend: boolean;
-  onResend: (text: string, requestKey?: string) => void;
+  onResend: (text: string, requestKey?: string, images?: string[]) => void;
   modelTag: string;
   squad?: Props['squad'];
   pattedId?: Props['pattedId'];

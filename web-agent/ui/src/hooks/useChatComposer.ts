@@ -20,11 +20,6 @@ interface Options {
 
 export type ChatComposerController = ReturnType<typeof useChatComposer>;
 
-function emptyDraftNotice(images: string[]): undefined {
-  if (images.length > 0) toast.info('先写一句说明，图片会一起发送');
-  return undefined;
-}
-
 function attachmentsStayForNextTurn(materials: MaterialRef[], images: string[]): boolean {
   if (materials.length === 0 && images.length === 0) return false;
   toast.info('本轮运行中仅支持文字补充，附件会保留到下一轮');
@@ -82,7 +77,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
     async (textOverride?: string) => {
       const text = (textOverride ?? input).trim();
       if (uploading) return;
-      if (!text) return emptyDraftNotice(images);
+      if (!text && images.length === 0) return;
       if (streaming) {
         if (text.startsWith('/')) {
           toast.info('运行中不能执行斜杠命令，请等本轮结束后发送');
@@ -102,7 +97,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
         setEmojiOpen(false);
         return;
       }
-      if (!text || (!sessionKey && !text.startsWith('/'))) return;
+      if (!sessionKey && !text.startsWith('/')) return;
       const full = text.startsWith('/') || !quote ? text : `【引用 ${quote.author}】\n${quote.text}\n\n${text}`; // 命令不带引用
       if (textOverride === undefined && text) {
         setInputHist((previous) => [text, ...previous].slice(0, 30));
@@ -208,7 +203,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
   const text = input.trim();
   const canSubmit = queueMode
     ? !!text && !text.startsWith('/') && !queueing && !uploading && materials.length + images.length === 0
-    : (!!sessionKey || text.startsWith('/')) && !!text && !streaming && !uploading;
+    : (!!sessionKey || text.startsWith('/')) && (!!text || images.length > 0) && !streaming && !uploading;
   return {
     sessionKey,
     canSubmit,

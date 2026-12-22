@@ -28,13 +28,31 @@ export function flag(value: unknown, label: string): boolean | undefined {
   return value;
 }
 
+/** 旧对话入口的消息校验：允许带图空消息，其余沿用非空、长度与编码限制。 */
+export function legacyMessageText(body: Record<string, unknown>): string {
+  const hasImages = Array.isArray(body.images) && body.images.length > 0;
+  const message = body.message === undefined && hasImages ? '' : body.message;
+  if (typeof message !== 'string' || (!message.trim() && !hasImages) || message.length > 1_000_000)
+    throw new RunError(400, 'INVALID_MESSAGE', '消息不能为空或超出长度限制');
+  if (/\uFFFD|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(message))
+    throw new RunError(400, 'INVALID_ENCODING', '消息包含无法识别的编码字符');
+  return message;
+}
+
+/** 允许带图消息省略文字；没有图片时空消息仍按原有规则拒绝。 */
+export function messageText(body: Record<string, unknown>): string {
+  const hasImages = Array.isArray(body.images) && body.images.length > 0;
+  if (hasImages && (body.message === undefined || (typeof body.message === 'string' && !body.message.trim()))) return '';
+  return text(body.message, '消息');
+}
+
 /** 验收条件入参校验：数量上限与任务契约冲突提前拒绝，避免创建后才发现无效验收。 */
-export function resolveAcceptance(body: Record<string, unknown>): TaskCriterion[] | undefined {
+export function resolveAcceptance(body: Record<string, unknown>, objective: string): TaskCriterion[] | undefined {
   if (body.acceptance !== undefined && (!Array.isArray(body.acceptance) || body.acceptance.length > 100))
     throw new RunError(400, 'INVALID_INPUT', '验收条件必须为数组');
   const acceptance = body.acceptance as TaskCriterion[] | undefined;
   if (!acceptance) return acceptance;
-  const issues = validateTaskContract({ objective: text(body.message, '消息'), acceptance });
+  const issues = validateTaskContract({ objective: objective || '（图片）', acceptance });
   if (issues.length) throw new RunError(400, 'INVALID_ACCEPTANCE', issues.join('；'));
   return acceptance;
 }

@@ -126,7 +126,7 @@ async function dispatchSend(
   requestKey?: string,
   images?: string[],
 ) {
-  const sid = sendTarget(text, deps.activeId);
+  const sid = sendTarget(text, deps.activeId) ?? (images?.length && deps.activeId ? deps.activeId : null);
   deps.setPendingInference(null);
   if (deps.streaming || sid === null) return;
   if (text.trim().startsWith('/')) return runSlash(deps, sid, text);

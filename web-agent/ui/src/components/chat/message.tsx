@@ -41,6 +41,7 @@ import {
 import { cn } from '@/lib/utils';
 import { ActivityLog } from './ActivityLog';
 import AssistantAvatar from './AssistantAvatar';
+import { MessageImages } from './MessageImages';
 
 function MessageMenu({
   message,
@@ -53,7 +54,7 @@ function MessageMenu({
   message: ChatMessage;
   children: React.ReactNode;
   canResend: boolean;
-  onResend: (text: string, requestKey?: string) => void;
+  onResend: (text: string, requestKey?: string, images?: string[]) => void;
   onQuote?: (message: ChatMessage) => void;
   onRemove?: (id: string) => void;
 }) {
@@ -89,7 +90,7 @@ function MessageMenu({
           </ContextMenuItem>
           {message.role === 'user' ? (
             canResend && (
-              <ContextMenuItem data-testid="menu-resend" onSelect={() => onResend(message.content)}>
+              <ContextMenuItem data-testid="menu-resend" onSelect={() => onResend(message.content, undefined, message.images)}>
                 <IconRefresh />
                 重新发送
               </ContextMenuItem>
@@ -194,7 +195,7 @@ function FailurePart({
   part: Extract<ChatPart, { kind: 'failure' }>;
   retryText?: string;
   canResend: boolean;
-  onResend: (text: string, requestKey?: string) => void;
+  onResend: (text: string, requestKey?: string, images?: string[]) => void;
 }) {
   return (
     <Alert variant="destructive" role="status" data-testid="message-failure" title={part.raw}>
@@ -220,7 +221,7 @@ export function UserMessage({
 }: {
   message: ChatMessage;
   canResend: boolean;
-  onResend: (text: string, requestKey?: string) => void;
+  onResend: (text: string, requestKey?: string, images?: string[]) => void;
   onQuote?: (message: ChatMessage) => void;
   onRemove?: (id: string) => void;
 }) {
@@ -230,27 +231,20 @@ export function UserMessage({
         <Bubble align="end" variant="secondary" className="chat-user-bubble max-w-[86%] sm:max-w-[82%]">
           <MessageMenu message={message} canResend={canResend} onResend={onResend} onQuote={onQuote} onRemove={onRemove}>
             <BubbleContent data-testid="msg-bubble-user" tabIndex={0} aria-label="你发送的消息，按 Enter 打开操作菜单">
-              {message.images && message.images.length > 0 && (
-                <div data-testid="msg-user-images" className="mb-1.5 flex flex-wrap gap-1.5">
-                  {message.images.map((url, index) => (
-                    <img
-                      // biome-ignore lint/suspicious/noArrayIndexKey: 历史消息图片没有独立 id，顺序与内容摘要共同定位
-                      key={`${index}-${url.slice(-12)}`}
-                      src={url}
-                      alt={`消息图片 ${index + 1}`}
-                      className="max-h-48 max-w-full rounded-lg border border-border/60 object-contain"
-                      loading="lazy"
-                    />
-                  ))}
-                </div>
-              )}
-              <span className="whitespace-pre-wrap">{message.content}</span>
+              <MessageImages images={message.images} className={message.content ? 'mb-1.5' : undefined} />
+              {message.content && <span className="whitespace-pre-wrap">{message.content}</span>}
             </BubbleContent>
           </MessageMenu>
         </Bubble>
         {canResend && (
           <MessageFooter className="justify-end opacity-100 transition-opacity sm:opacity-0 sm:group-hover/message:opacity-100 sm:group-focus-within/message:opacity-100 motion-reduce:transition-none">
-            <Button variant="ghost" size="icon-xs" title="重试这条消息" aria-label="重试这条消息" onClick={() => onResend(message.content)}>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              title="重试这条消息"
+              aria-label="重试这条消息"
+              onClick={() => onResend(message.content, undefined, message.images)}
+            >
               <IconRefresh size={12} />
             </Button>
           </MessageFooter>
@@ -293,7 +287,7 @@ export const AssistantRun = memo(function AssistantRun({
   run: ChatRun;
   retryText?: string;
   canResend: boolean;
-  onResend: (text: string, requestKey?: string) => void;
+  onResend: (text: string, requestKey?: string, images?: string[]) => void;
   modelTag: string;
   squad?: { total: number; done: number; failed: number; running: Record<string, string> };
   patted?: boolean;

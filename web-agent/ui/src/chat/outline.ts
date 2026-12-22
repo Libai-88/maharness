@@ -80,7 +80,7 @@ export function buildSessionOutline(timeline: ChatTimelineItem[], options: Outli
     if (!anchorId) continue;
     const lastRun = item.runs.at(-1);
     const ts = item.user?.ts ?? lastRun?.message.ts;
-    const userTitle = firstLine(item.user?.content, limit);
+    const userTitle = firstLine(item.user?.content, limit) || (item.user?.images?.length ? '图片消息' : '');
     entries.push({
       id: item.id,
       anchorId,

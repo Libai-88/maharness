@@ -135,8 +135,8 @@ export default function ChatView({
 
   useEffect(() => () => window.clearTimeout(patTimerRef.current), []);
   const resend = useCallback(
-    (text: string, requestKey?: string) => {
-      if (text.trim() && !streaming) onSend(text, undefined, requestKey);
+    (text: string, requestKey?: string, images?: string[]) => {
+      if ((text.trim() || images?.length) && !streaming) onSend(text, undefined, requestKey, images);
     },
     [streaming, onSend],
   );

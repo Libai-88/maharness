@@ -5,14 +5,16 @@ import { tenantIdOf, type RouteDeps } from './shared';
 import { streamRunEvents } from './runs';
 import type { CreateRunInput } from '../run/create';
 import { parseRunPreferences } from './run-preferences';
+import { legacyMessageText } from './run-input';
 
 function legacyChatInput(
   body: Record<string, unknown>,
   principalRole: RunRecord['principalRole'],
   requestKey: string | undefined,
+  message: string,
 ): CreateRunInput {
   return {
-    message: body.message as string,
+    message,
     images: body.images as string[] | undefined,
     model: body.model as string | undefined,
     provider: body.provider as string | undefined,
@@ -60,17 +62,14 @@ export function registerChatRoutes(app: Express, deps: RouteDeps, service: RunSe
         if (!prior) throw new RunError(409, 'LEGACY_CHECKPOINT', '旧断点仅供查看；请确认已发生的操作后发起新任务');
         run = service.resume(prior.id, tenant, role);
       } else {
-        if (typeof body.message !== 'string' || !body.message.trim() || body.message.length > 1_000_000)
-          throw new RunError(400, 'INVALID_MESSAGE', '消息不能为空或超出长度限制');
-        if (/\uFFFD|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(body.message))
-          throw new RunError(400, 'INVALID_ENCODING', '消息包含无法识别的编码字符');
+        const message = legacyMessageText(body);
         if (
           (body.model !== undefined && (typeof body.model !== 'string' || !body.model.trim())) ||
           (body.provider !== undefined && (typeof body.provider !== 'string' || !body.provider.trim()))
         )
           throw new RunError(400, 'INVALID_MODEL', '模型与供应商标识必须为有效文本');
         if (body.systemPrompt !== undefined) throw new RunError(400, 'UNSUPPORTED_OVERRIDE', '请通过用户规则配置提示词');
-        run = service.create(session, legacyChatInput(body, role, req.get('Idempotency-Key')));
+        run = service.create(session, legacyChatInput(body, role, req.get('Idempotency-Key'), message));
       }
       streamRunEvents(req, res, run, deps, service);
     } catch (error) {
