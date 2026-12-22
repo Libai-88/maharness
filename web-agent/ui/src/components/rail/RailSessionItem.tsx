@@ -16,6 +16,7 @@ export default function RailSessionItem({ session, ctx }: { session: Session; ct
       managing={ctx.managing}
       selected={ctx.selected.has(session.id)}
       unread={ctx.unread(session)}
+      attention={ctx.attention(session)}
       typing={ctx.streamingId === session.id}
       editing={ctx.editingId === session.id}
       draft={ctx.draft}

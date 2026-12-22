@@ -25,6 +25,9 @@ export default function RailShell(
     groups: RailGroups;
     ctx: RailRowContext;
     closeMobile: () => void;
+    attentionCount: number;
+    attentionOnly: boolean;
+    onToggleAttention: () => void;
   },
 ) {
   return (
@@ -35,7 +38,14 @@ export default function RailShell(
 
       <SidebarContent className="ms-content">
         <RailTopSlot {...props} />
-        <RailSessionList sessions={props.sessions} groups={props.groups} ctx={props.ctx} />
+        <RailSessionList
+          sessions={props.sessions}
+          groups={props.groups}
+          ctx={props.ctx}
+          attentionCount={props.attentionCount}
+          attentionOnly={props.attentionOnly}
+          onToggleAttention={props.onToggleAttention}
+        />
         {props.hasMoreSessions ? <SidebarLoadMore loading={props.loadingMoreSessions} onLoad={props.onLoadMoreSessions} /> : null}
       </SidebarContent>
 

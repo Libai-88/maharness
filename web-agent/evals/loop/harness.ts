@@ -282,7 +282,7 @@ export async function runCase(
 ): Promise<Sample> {
   const workspace = join(dir, 'workspace');
   mkdirSync(workspace, { recursive: true });
-  task.setup(workspace);
+  await task.setup(workspace);
   prepare?.(dir);
   const sample = newSample(target, task);
   const started = Date.now();
@@ -313,7 +313,7 @@ export async function runCase(
     sample.tokensOut = final.tokensOut;
     sample.answer = (final.answer ?? '').slice(0, 4000);
     try {
-      sample.checks = task.checks(workspace);
+      sample.checks = await task.checks(workspace);
     } catch (error) {
       sample.checks = [{ name: '题面断言可执行', passed: false }];
       sample.error = `CHECK_ERROR: ${error instanceof Error ? error.message : String(error)}`;

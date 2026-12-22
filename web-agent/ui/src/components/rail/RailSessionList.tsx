@@ -12,11 +12,39 @@ import RailEmpty from './RailEmpty';
 import type { RailRowContext } from './rail-row-context';
 import type { RailGroups } from './rail-utils';
 
-export default function RailSessionList({ sessions, groups, ctx }: { sessions: Session[]; groups: RailGroups; ctx: RailRowContext }) {
+export default function RailSessionList({
+  sessions,
+  groups,
+  ctx,
+  attentionCount,
+  attentionOnly,
+  onToggleAttention,
+}: {
+  sessions: Session[];
+  groups: RailGroups;
+  ctx: RailRowContext;
+  attentionCount: number;
+  attentionOnly: boolean;
+  onToggleAttention: () => void;
+}) {
   const row = (session: Session) => <RailSessionItem key={session.id} session={session} ctx={ctx} />;
 
   return (
     <>
+      {attentionCount > 0 || attentionOnly ? (
+        <button
+          type="button"
+          className="ms-attention-filter"
+          data-active={attentionOnly}
+          aria-pressed={attentionOnly}
+          onClick={onToggleAttention}
+          title={attentionOnly ? '显示全部会话' : '只看等待审批或需要检查的会话'}
+        >
+          <span className="ms-attention-filter-dot" aria-hidden="true" />
+          需要我处理 {attentionCount}
+          {attentionOnly ? ' · 只看这些' : ''}
+        </button>
+      ) : null}
       {sessions.length === 0 ? <RailEmpty /> : null}
       {groups.pinned.length > 0 ? (
         <RailSection label="置顶" bucket="pinned" count={groups.pinned.length}>

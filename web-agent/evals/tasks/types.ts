@@ -12,8 +12,8 @@ export type TaskPack = {
   id: string;
   name: string;
   prompt: string;
-  setup(workspace: string): void;
-  checks(workspace: string): Check[];
+  setup(workspace: string): void | Promise<void>;
+  checks(workspace: string): Check[] | Promise<Check[]>;
   /** 本题额外启用的插件（默认 skills / tools-fs / powershell）。 */
   plugins?: string[];
   /** 本题的模型调用上限；省略用 --max-calls。 */

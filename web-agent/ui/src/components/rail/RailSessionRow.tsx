@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import type { Session } from '../../types';
 import { displayTitle } from '../../voice';
+import { attentionLabel, type RailAttention } from './rail-attention';
 import { railTime, sessionPreview } from './rail-utils';
 
 export interface RailRowProps {
@@ -27,6 +28,7 @@ export interface RailRowProps {
   managing: boolean;
   selected: boolean;
   unread: boolean;
+  attention?: RailAttention;
   typing: boolean;
   editing: boolean;
   draft: string;
@@ -65,7 +67,7 @@ function RailRenameField({ draft, onDraft, onArm, onCommit, onCancel }: RailRowP
   );
 }
 
-function RailRowMain({ session, active, unread, typing, managing, onSelect, onStartEdit }: RailRowProps) {
+function RailRowMain({ session, active, unread, attention, typing, managing, onSelect, onStartEdit }: RailRowProps) {
   return (
     <button
       type="button"
@@ -89,6 +91,15 @@ function RailRowMain({ session, active, unread, typing, managing, onSelect, onSt
       <span className="ms-row-body">
         <span className="ms-row-head">
           {unread ? <span className="ms-row-unread" role="img" aria-label="未读" /> : null}
+          {attention ? (
+            <span
+              className="ms-row-attention"
+              data-kind={attention.kind}
+              role="img"
+              aria-label={attentionLabel(attention.kind)}
+              title={attentionLabel(attention.kind)}
+            />
+          ) : null}
           <span className="ms-row-title">{displayTitle(session.title)}</span>
         </span>
         <span className="ms-row-preview">

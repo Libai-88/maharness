@@ -3,6 +3,7 @@ import type { Session } from '../types';
 import { useSidebar } from '@/components/ui/sidebar';
 import RailShell from './rail/RailShell';
 import { useRailEdit } from './rail/use-rail-edit';
+import { useRailAttention } from './rail/use-rail-attention';
 import { useRailReads } from './rail/use-rail-reads';
 import { useRailSelect } from './rail/use-rail-select';
 import type { RailRowContext } from './rail/rail-row-context';
@@ -20,10 +21,10 @@ export default memo(function Sidebar(props: SidebarProps) {
     onDelete: props.onDelete,
   });
   const { reads, markRead } = useRailReads(props.activeId);
-  const groups = railGroups(props.sessions);
+  const { attention, visibleSessions, attentionCount, attentionOnly, toggleAttention } = useRailAttention(props.sessions);
+  const groups = railGroups(visibleSessions);
 
   const closeMobile = () => setOpenMobile(false);
-
   const pick = (session: Session) => {
     if (desk.managing) {
       desk.toggle(session.id);
@@ -41,6 +42,7 @@ export default memo(function Sidebar(props: SidebarProps) {
     streamingId: props.streamingId,
     editingId: edit.editingId,
     draft: edit.draft,
+    attention: (session) => attention[session.id],
     unread: (session) => isUnread(session, { activeId: props.activeId, managing: desk.managing, reads }),
     onDraft: edit.setDraft,
     onArm: edit.arm,
@@ -54,5 +56,18 @@ export default memo(function Sidebar(props: SidebarProps) {
     onDelete: desk.askDelete,
   };
 
-  return <RailShell {...props} desk={desk} edit={edit} groups={groups} ctx={ctx} closeMobile={closeMobile} />;
+  return (
+    <RailShell
+      {...props}
+      sessions={visibleSessions}
+      desk={desk}
+      edit={edit}
+      groups={groups}
+      ctx={ctx}
+      closeMobile={closeMobile}
+      attentionCount={attentionCount}
+      attentionOnly={attentionOnly}
+      onToggleAttention={toggleAttention}
+    />
+  );
 });

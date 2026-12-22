@@ -450,6 +450,50 @@
   border-radius: 1px;
   background: var(--ms-amber);
 }
+.ms-row-attention {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.ms-row-attention[data-kind="approval"] {
+  background: var(--ms-amber);
+  box-shadow: 0 0 0 2px rgb(163 101 27 / 0.16);
+}
+.ms-row-attention[data-kind="failed"] {
+  background: var(--ms-danger);
+}
+.ms-row-attention[data-kind="running"] {
+  background: var(--ms-moss);
+}
+.ms-attention-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 12px 2px;
+  padding: 4px 9px;
+  border: 1px solid var(--ms-rule-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ms-ink-2);
+  font-size: 11.5px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.ms-attention-filter:hover {
+  background: var(--ms-wash);
+}
+.ms-attention-filter[data-active="true"] {
+  border-color: var(--ms-amber);
+  color: var(--ms-amber);
+  background: rgb(163 101 27 / 0.08);
+}
+.ms-attention-filter-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ms-amber);
+}
 .ms-row-dots {
   display: inline-flex;
   align-items: center;
