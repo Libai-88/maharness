@@ -257,7 +257,6 @@ export interface TraceStep extends CacheTraceFields {
   ts: number;
   endTs?: number;
 }
-
 // 前端会话中的本地消息（含流式状态与工具调用过程）
 export interface ChatMessage {
   id: string;
@@ -286,6 +285,7 @@ export interface ChatMessage {
   requestKey?: string; // 幂等键：失败重试复用
   taskVerification?: TaskVerificationInfo;
   view?: unknown;
+  images?: string[];
   sysKind?: 'join';
   /** join 消息中被邀请入群的成员名 */
   member?: string;

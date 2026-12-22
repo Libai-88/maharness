@@ -28,6 +28,7 @@ export function mapMessageRow(r: MessageRow): Message {
     traceId: (r.trace_id as string) ?? undefined,
     taskVerification: r.task_verification ? (JSON.parse(r.task_verification as string) as Message['taskVerification']) : undefined,
     view: r.view_json ? (JSON.parse(r.view_json as string) as unknown) : undefined,
+    images: r.images_json ? (JSON.parse(r.images_json as string) as string[]) : undefined,
     createdAt: r.created_at as number,
   };
 }

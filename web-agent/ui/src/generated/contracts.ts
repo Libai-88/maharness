@@ -176,6 +176,8 @@ export interface Message {
   taskVerification?: TaskVerification;
   /** 生成式 UI 视图（ViewPayload v1）；前端先校验再渲染，未知形状降级。 */
   view?: unknown;
+  /** 用户消息附带的图片（data URL：png/jpeg/webp/gif，单条最多 4 张）。 */
+  images?: string[];
 }
 
 /** 长会话消息分页响应（带 limit/before 时返回对象；不带参数仍返回旧数组）。 */

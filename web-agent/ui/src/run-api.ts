@@ -136,12 +136,14 @@ export const runsApi = {
     requestKey?: string,
     fullAccess?: { confirm: boolean; acceptRisk: boolean; overrideReadOnly?: boolean },
     preferences?: { reasoningEffort?: string; contextPreset?: string },
+    images?: string[],
   ) =>
     api<{ runId: string; run: RunInfo }>(`/api/v2/sessions/${session}/runs`, {
       method: 'POST',
       headers: { 'Idempotency-Key': requestKey ?? crypto.randomUUID() },
       body: JSON.stringify({
         message,
+        images: images?.length ? images : undefined,
         model: model || undefined,
         provider: provider || undefined,
         frameworkChangeId,
@@ -253,6 +255,7 @@ export async function streamChat(
   session: string,
   body: {
     message?: string;
+    images?: string[];
     model?: string;
     provider?: string;
     resume?: boolean;
@@ -297,6 +300,7 @@ export async function streamChat(
               overrideReadOnly: body.overrideReadOnly === true || agentMode === 'full',
             },
             { reasoningEffort: body.reasoningEffort, contextPreset: body.contextPreset },
+            body.images,
           )
         ).run;
     h.onRun?.(record);

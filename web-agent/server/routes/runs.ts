@@ -10,35 +10,8 @@ import { streamRunEvents } from './run-events';
 export { streamRunEvents };
 import { RUN_TERMINAL } from '../../kernel/run';
 import { tenantIdOf } from './shared';
-import { validateTaskContract, type TaskCriterion } from '../../kernel/task-verifier';
 import { parseRunPreferences, type RunPreferenceInput } from './run-preferences';
-
-function text(value: unknown, label: string): string {
-  if (typeof value !== 'string' || !value.trim() || value.length > 1_000_000)
-    throw new RunError(400, 'INVALID_INPUT', `${label}必须是有效文本`);
-  return value;
-}
-function explicitNumber(value: unknown, label: string): number | undefined {
-  if (value === undefined) return;
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new RunError(400, 'INVALID_INPUT', `${label}必须是非负数`);
-  return value;
-}
-function harnessProfile(value: unknown): 'guided' | 'freehand' | undefined {
-  if (value === undefined) return undefined;
-  if (value !== 'guided' && value !== 'freehand') throw new RunError(400, 'INVALID_INPUT', '模型面档位只能是 guided 或 freehand');
-  return value;
-}
-function agentMode(value: unknown): 'minimal' | 'standard' | 'full' | undefined {
-  if (value === undefined) return undefined;
-  if (value !== 'minimal' && value !== 'standard' && value !== 'full')
-    throw new RunError(400, 'INVALID_INPUT', 'Agent 模式只能是 minimal、standard 或 full');
-  return value;
-}
-function flag(value: unknown, label: string): boolean | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== 'boolean') throw new RunError(400, 'INVALID_INPUT', `${label} 必须是布尔值`);
-  return value;
-}
+import { agentMode, explicitNumber, flag, harnessProfile, resolveAcceptance, text } from './run-input';
 
 function runModeInput(
   body: {
@@ -96,17 +69,12 @@ export function registerRunRoutes(app: Express, deps: RouteDeps, service: RunSer
         : undefined;
       if (frameworkChange && changes.isBusy(frameworkChange.id)) throw new RunError(409, 'CHANGE_BUSY', '隔离副本正在检查或采纳');
       if (frameworkChange?.state === 'adopted') throw new RunError(409, 'CHANGE_ALREADY_ADOPTED', '该修改已采纳，请创建新的隔离副本');
-      if (body.acceptance !== undefined && (!Array.isArray(body.acceptance) || body.acceptance.length > 100))
-        throw new RunError(400, 'INVALID_INPUT', '验收条件必须为数组');
-      const acceptance = body.acceptance as TaskCriterion[] | undefined;
-      if (acceptance) {
-        const issues = validateTaskContract({ objective: text(body.message, '消息'), acceptance });
-        if (issues.length) throw new RunError(400, 'INVALID_ACCEPTANCE', issues.join('；'));
-      }
+      const acceptance = resolveAcceptance(body);
       if (body.budgetPolicy !== undefined && !['advisory', 'enforce'].includes(body.budgetPolicy))
         throw new RunError(400, 'INVALID_INPUT', '费用策略无效');
       const record = service.create(session, {
         message: text(body.message, '消息'),
+        images: body.images as string[] | undefined,
         provider: body.provider === undefined ? undefined : text(body.provider, '供应商'),
         materials: body.materials,
         reworkOfRunId: body.reworkOfRunId === undefined ? undefined : text(body.reworkOfRunId, '原任务'),

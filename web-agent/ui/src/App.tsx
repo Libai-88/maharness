@@ -384,8 +384,8 @@ export default function App() {
       onToggleSettings={toggleSettings}
       onSetSessionMode={(mode) => void setSessionMode(mode)}
       onSelectModel={(id) => void selectModel(id)}
-      onSend={(text, materials, requestKey) => {
-        void send(text, undefined, materials, requestKey);
+      onSend={(text, materials, requestKey, images) => {
+        void send(text, undefined, materials, requestKey, images);
       }}
       onStop={stop}
       onResume={resumeTask}

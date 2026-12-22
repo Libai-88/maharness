@@ -288,8 +288,8 @@ export class SqliteSessionRepo implements SessionPort {
     const msg: Message = { ...m, id: randomUUID(), createdAt: Date.now() };
     const write = this.db.transaction(() => {
       this.db
-        .prepare(`INSERT INTO messages (id, session_id, role, content, reasoning, tool_calls, tool_call_id, tokens_in, tokens_out, cost, trace_id, task_verification, view_json, created_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .prepare(`INSERT INTO messages (id, session_id, role, content, reasoning, tool_calls, tool_call_id, tokens_in, tokens_out, cost, trace_id, task_verification, view_json, images_json, created_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(
           msg.id,
           msg.sessionId,
@@ -304,6 +304,7 @@ export class SqliteSessionRepo implements SessionPort {
           msg.traceId ?? null,
           msg.taskVerification ? JSON.stringify(msg.taskVerification) : null,
           msg.view !== undefined ? JSON.stringify(msg.view) : null,
+          msg.images?.length ? JSON.stringify(msg.images) : null,
           msg.createdAt,
         );
       indexMessage(this.db, { id: msg.id, sessionId: msg.sessionId, role: msg.role, content: msg.content });

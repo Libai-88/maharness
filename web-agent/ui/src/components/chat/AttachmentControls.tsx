@@ -3,7 +3,8 @@ import type { ChatComposerController } from '../../hooks/useChatComposer';
 import { materialApi, type Material } from '../../material-api';
 import { fileApi } from '../../api';
 import { toast } from 'sonner';
-import { ArrowUp, FileText, Folder, FolderOpen, Paperclip, X } from 'lucide-react';
+import { ArrowUp, FileText, Folder, FolderOpen, ImagePlus, Paperclip, X } from 'lucide-react';
+import { MAX_COMPOSER_IMAGES } from '../../hooks/useComposerImages';
 import { Button } from '@/components/ui/button';
 import {
   Attachment,
@@ -131,6 +132,86 @@ function MaterialChip({ material, onView, onRemove }: { material: Material; onVi
   );
 }
 
+/** 添加对话图片：选中的图片加入本地草稿，发送时随消息提交；也支持粘贴/拖入。 */
+function ComposerImagePicker({ composer }: { composer: ChatComposerController }) {
+  const picker = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        className="sr-only"
+        aria-label="添加对话图片"
+        onChange={(event) => {
+          void composer.addImages(Array.from(event.target.files ?? []));
+          event.target.value = '';
+        }}
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="rounded-full"
+        data-testid="add-image-btn"
+        disabled={composer.images.length >= MAX_COMPOSER_IMAGES}
+        title="选择图片，也可以直接粘贴或拖入"
+        onClick={() => picker.current?.click()}
+      >
+        <ImagePlus className="text-muted-foreground" />
+        添加图片
+      </Button>
+    </>
+  );
+}
+
+/** 待发送图片缩略图，点叉移除。 */
+function ComposerImageDrafts({ composer }: { composer: ChatComposerController }) {
+  if (!composer.images.length) return null;
+  return (
+    <div className="flex flex-wrap gap-2" data-testid="composer-images">
+      {composer.images.map((url, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: 图片草稿没有独立 id，位置与内容摘要共同定位
+        <div key={`${index}-${url.slice(-12)}`} className="relative">
+          <img src={url} alt={`待发送图片 ${index + 1}`} className="size-16 rounded-lg border border-border/60 object-cover" />
+          <button
+            type="button"
+            aria-label={`移除图片 ${index + 1}`}
+            className="absolute -top-1.5 -right-1.5 inline-flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:text-foreground"
+            onClick={() => composer.removeImage(index)}
+          >
+            <X size={12} />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 资料预览对话框（拆出以控制主组件函数长度）。 */
+function MaterialPreviewDialog({ material, onClose }: { material?: Material; onClose: () => void }) {
+  return (
+    <Dialog
+      open={Boolean(material)}
+      onOpenChange={(value) => {
+        if (!value) onClose();
+      }}
+    >
+      <DialogContent className="flex h-[85dvh] max-w-5xl flex-col sm:max-w-5xl">
+        <DialogHeader>
+          <DialogTitle>{material?.name ?? '文件预览'}</DialogTitle>
+        </DialogHeader>
+        {material && (
+          <Suspense fallback={<Spinner />}>
+            <MaterialViewer material={material} />
+          </Suspense>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function AttachmentControls({ composer }: { composer: ChatComposerController }) {
   const upload = useRef<HTMLInputElement>(null);
   const [viewing, setViewing] = useState<Material>();
@@ -160,14 +241,18 @@ export default function AttachmentControls({ composer }: { composer: ChatCompose
           {composer.uploading ? <Spinner /> : <Paperclip className="text-muted-foreground" />}
           添加文件
         </Button>
+        <ComposerImagePicker composer={composer} />
         <WorkspacePicker
           key={composer.sessionKey}
           session={composer.sessionKey}
           disabled={full || !composer.sessionKey}
           onPick={composer.addMaterial}
         />
-        <span className="chat-attach-hint pl-1.5 text-[11px] text-muted-foreground/80">可拖入文件 · 单个 ≤20 MB · 最多 10 个</span>
+        <span className="chat-attach-hint pl-1.5 text-[11px] text-muted-foreground/80">
+          可拖入或粘贴图片 · 图片 ≤3 MB/最多 {MAX_COMPOSER_IMAGES} 张 · 文件 ≤20 MB/最多 10 个
+        </span>
       </div>
+      <ComposerImageDrafts composer={composer} />
       {composer.materials.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {composer.materials.map((material) => (
@@ -180,23 +265,7 @@ export default function AttachmentControls({ composer }: { composer: ChatCompose
           ))}
         </div>
       )}
-      <Dialog
-        open={Boolean(viewing)}
-        onOpenChange={(value) => {
-          if (!value) setViewing(undefined);
-        }}
-      >
-        <DialogContent className="flex h-[85dvh] max-w-5xl flex-col sm:max-w-5xl">
-          <DialogHeader>
-            <DialogTitle>{viewing?.name ?? '文件预览'}</DialogTitle>
-          </DialogHeader>
-          {viewing && (
-            <Suspense fallback={<Spinner />}>
-              <MaterialViewer material={viewing} />
-            </Suspense>
-          )}
-        </DialogContent>
-      </Dialog>
+      <MaterialPreviewDialog material={viewing} onClose={() => setViewing(undefined)} />
     </section>
   );
 }

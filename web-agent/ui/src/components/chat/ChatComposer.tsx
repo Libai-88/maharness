@@ -2,6 +2,7 @@ import type { ChatComposerController } from '../../hooks/useChatComposer';
 import { AnimatePresence, m } from 'motion/react';
 import { EASE_SNAPPY } from '../../motion/tokens';
 import AttachmentControls from './AttachmentControls';
+import { handleComposerDrop, handleComposerPaste } from './composer-events';
 import ComposerQuoteBar from './ComposerQuoteBar';
 import ComposerTray from './ComposerTray';
 import QueueHint from './QueueHint';
@@ -111,12 +112,7 @@ export default function ChatComposer({
               onDragOver={(event) => {
                 if (event.dataTransfer.types.includes('Files')) event.preventDefault();
               }}
-              onDrop={(event) => {
-                if (event.dataTransfer.files.length) {
-                  event.preventDefault();
-                  void composer.uploadFiles(Array.from(event.dataTransfer.files));
-                }
-              }}
+              onDrop={(event) => handleComposerDrop(composer, event)}
               onSubmit={(event) => {
                 event.preventDefault();
                 if (hasModels) composer.submit();
@@ -144,6 +140,7 @@ export default function ChatComposer({
                     composer.setCmdIdx(0);
                   }}
                   onKeyDown={composer.onKeyDown}
+                  onPaste={(event) => handleComposerPaste(composer, event)}
                   disabled={!hasModels}
                   className="chat-composer-input max-h-[min(12dvh,7rem)] min-h-14"
                 />

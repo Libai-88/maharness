@@ -208,6 +208,9 @@ export function registerRoutes(
   scheduler?: Scheduler,
   lifecycle?: ServerLifecycle,
 ) {
+  // 带图消息（最多 4 张 data URL）需要比普通 JSON 更大的请求体上限，仅对发送入口放宽。
+  const largeJson = express.json({ limit: '24mb' });
+  app.use((req, res, next) => (/^\/api\/(v2\/)?sessions\/[^/]+\/(runs|chat)$/.test(req.path) ? largeJson(req, res, next) : next()));
   app.use(express.json({ limit: '5mb' }));
   const modelScope = () => runs.maintenanceScope();
   const { automations, experience, runTools } = createHostServices(kernel, store, modelScope);

@@ -106,6 +106,17 @@ async function refreshAfterSend(deps: ChatSendDeps) {
   }
 }
 
+async function runSlash(deps: ChatSendDeps, sid: string, text: string): Promise<void> {
+  await runSlashCommand(text.trim(), sid, {
+    activeId: deps.activeId,
+    setMessages: deps.setMessages,
+    setSessions: deps.setSessions,
+    setSel: deps.setSel,
+    createSession: deps.createSession,
+    resetSessionView: deps.resetSessionView,
+  });
+}
+
 async function dispatchSend(
   deps: ChatSendDeps,
   handlers: (id: string) => ChatHandlers,
@@ -113,23 +124,22 @@ async function dispatchSend(
   frameworkChangeId?: string,
   materials?: MaterialRef[],
   requestKey?: string,
+  images?: string[],
 ) {
   const sid = sendTarget(text, deps.activeId);
   deps.setPendingInference(null);
   if (deps.streaming || sid === null) return;
-  if (text.trim().startsWith('/')) {
-    await runSlashCommand(text.trim(), sid, {
-      activeId: deps.activeId,
-      setMessages: deps.setMessages,
-      setSessions: deps.setSessions,
-      setSel: deps.setSel,
-      createSession: deps.createSession,
-      resetSessionView: deps.resetSessionView,
-    });
-    return;
-  }
+  if (text.trim().startsWith('/')) return runSlash(deps, sid, text);
   const key = requestKey ?? crypto.randomUUID();
-  const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: 'user', content: text, ts: Date.now(), requestKey: key };
+  const attached = images?.length ? images : undefined;
+  const userMsg: ChatMessage = {
+    id: `u-${Date.now()}`,
+    role: 'user',
+    content: text,
+    images: attached,
+    ts: Date.now(),
+    requestKey: key,
+  };
   const assistantMsg: ChatMessage = {
     id: `a-${Date.now()}`,
     role: 'assistant',
@@ -149,6 +159,7 @@ async function dispatchSend(
     sid,
     {
       message: text,
+      images: attached,
       model: deps.sel?.model ?? '',
       provider: deps.sel?.provider ?? '',
       frameworkChangeId,
@@ -167,8 +178,8 @@ async function dispatchSend(
 export function useChatSend(deps: ChatSendDeps) {
   const makeStreamHandlers = useStreamHandlers(deps);
   const send = useCallback(
-    (text: string, frameworkChangeId?: string, materials?: MaterialRef[], requestKey?: string) =>
-      dispatchSend(deps, makeStreamHandlers, text, frameworkChangeId, materials, requestKey),
+    (text: string, frameworkChangeId?: string, materials?: MaterialRef[], requestKey?: string, images?: string[]) =>
+      dispatchSend(deps, makeStreamHandlers, text, frameworkChangeId, materials, requestKey, images),
     [deps, makeStreamHandlers],
   );
   const confirmInference = useCallback(

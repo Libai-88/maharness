@@ -4,11 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { commandsApi } from '../api';
 import type { ChatMessage, CommandInfo } from '../types';
 import { AGENT_NAME } from '../voice';
+import { useComposerImages } from './useComposerImages';
 import { useComposerUpload } from './useComposerUpload';
 import { useQueueSupplement } from './useQueueSupplement';
 
 interface Options {
-  onSend: (text: string, materials?: MaterialRef[]) => void;
+  onSend: (text: string, materials?: MaterialRef[], requestKey?: string, images?: string[]) => void;
   onStop: () => void;
   streaming: boolean;
   sessionKey?: string;
@@ -19,9 +20,36 @@ interface Options {
 
 export type ChatComposerController = ReturnType<typeof useChatComposer>;
 
+function emptyDraftNotice(images: string[]): undefined {
+  if (images.length > 0) toast.info('先写一句说明，图片会一起发送');
+  return undefined;
+}
+
+function attachmentsStayForNextTurn(materials: MaterialRef[], images: string[]): boolean {
+  if (materials.length === 0 && images.length === 0) return false;
+  toast.info('本轮运行中仅支持文字补充，附件会保留到下一轮');
+  return true;
+}
+
+function sentAttachments(
+  command: boolean,
+  materials: MaterialRef[],
+  images: string[],
+): [MaterialRef[] | undefined, undefined, string[] | undefined] {
+  const refs = command ? undefined : materials.map(({ id, version }) => ({ id, version }));
+  return [refs, undefined, command || images.length === 0 ? undefined : images];
+}
+
+function filterCommands(input: string, commands: CommandInfo[]): CommandInfo[] {
+  if (!input.startsWith('/')) return [];
+  const query = input.slice(1).toLowerCase();
+  return commands.filter((command) => !query || command.name.startsWith(query));
+}
+
 export function useChatComposer({ onSend, onStop, streaming, sessionKey, pendingInference, activeRunId, onQueueSupplement }: Options) {
   const [input, setInput] = useState('');
   const { materials, setMaterials, addMaterial, uploadFiles, uploading } = useComposerUpload(sessionKey, setInput);
+  const { images, addImages, removeImage, resetImages } = useComposerImages(sessionKey);
   const { queueMode, queueing, queuedNotice, enqueue } = useQueueSupplement({ streaming, activeRunId, onQueueSupplement });
   const [inferenceAcceptance, setInferenceAcceptance] = useState('');
   const [commands, setCommands] = useState<CommandInfo[]>([]);
@@ -48,31 +76,20 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
     if (!pendingInference) setInferenceAcceptance('');
   }, [pendingInference]);
 
-  const matched = useMemo(
-    () =>
-      input.startsWith('/')
-        ? commands.filter((command) => {
-            const query = input.slice(1).toLowerCase();
-            return !query || command.name.startsWith(query);
-          })
-        : [],
-    [commands, input],
-  );
+  const matched = useMemo(() => filterCommands(input, commands), [commands, input]);
 
   const submit = useCallback(
     async (textOverride?: string) => {
       const text = (textOverride ?? input).trim();
-      if (!text || uploading) return;
+      if (uploading) return;
+      if (!text) return emptyDraftNotice(images);
       if (streaming) {
         if (text.startsWith('/')) {
           toast.info('运行中不能执行斜杠命令，请等本轮结束后发送');
           return;
         }
         if (!queueMode) return;
-        if (materials.length > 0) {
-          toast.info('本轮运行中仅支持文字补充，附件会保留到下一轮');
-          return;
-        }
+        if (attachmentsStayForNextTurn(materials, images)) return;
         const queued = !quote ? text : `【引用 ${quote.author}】\n${quote.text}\n\n${text}`;
         if (!(await enqueue(queued))) return;
         if (textOverride === undefined) {
@@ -95,10 +112,11 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
       setQuote(null);
       setCmdOpen(false);
       setEmojiOpen(false);
-      onSend(full, text.startsWith('/') ? undefined : materials.map(({ id, version }) => ({ id, version })));
+      onSend(full, ...sentAttachments(text.startsWith('/'), materials, images));
       setMaterials([]);
+      if (!text.startsWith('/')) resetImages();
     },
-    [enqueue, input, onSend, queueMode, quote, streaming, sessionKey, materials, uploading],
+    [enqueue, images, input, onSend, queueMode, quote, resetImages, streaming, sessionKey, materials, uploading],
   );
 
   const quoteMessage = useCallback((message: ChatMessage) => {
@@ -189,7 +207,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
 
   const text = input.trim();
   const canSubmit = queueMode
-    ? !!text && !text.startsWith('/') && !queueing && !uploading && materials.length === 0
+    ? !!text && !text.startsWith('/') && !queueing && !uploading && materials.length + images.length === 0
     : (!!sessionKey || text.startsWith('/')) && !!text && !streaming && !uploading;
   return {
     sessionKey,
@@ -202,6 +220,9 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
     addMaterial,
     uploadFiles,
     uploading,
+    images,
+    addImages,
+    removeImage,
     input,
     setInput,
     inferenceAcceptance,

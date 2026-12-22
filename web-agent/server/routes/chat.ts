@@ -13,6 +13,7 @@ function legacyChatInput(
 ): CreateRunInput {
   return {
     message: body.message as string,
+    images: body.images as string[] | undefined,
     model: body.model as string | undefined,
     provider: body.provider as string | undefined,
     principalRole,

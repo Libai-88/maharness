@@ -108,7 +108,7 @@ export function replayMessages(rows: Message[]): ChatMessage[] {
     }
     if (m.role === 'user') {
       flush();
-      out.push({ id: m.id, role: 'user', content: m.content ?? '', ts: m.createdAt });
+      out.push({ id: m.id, role: 'user', content: m.content ?? '', images: m.images, ts: m.createdAt });
       continue;
     }
     // assistant

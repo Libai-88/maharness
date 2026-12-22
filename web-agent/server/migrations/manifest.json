@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 26,
+  "schemaVersion": 27,
   "minSupportedVersion": 15,
   "migrations": [
     {
@@ -73,6 +73,12 @@
       "file": "012_v26_evidence_pack.sql",
       "description": "delivery evidence pack snapshots and risk acceptance records",
       "sha256": "0351655817ecc2711e18ceef93a483c03c970080245db7217466d521074dc242"
+    },
+    {
+      "version": 27,
+      "file": "013_v27_message_images.sql",
+      "description": "user message image attachments stored as validated data URLs",
+      "sha256": "ea3c23d1ff351bcc564a518d050f5339187abb8e0c2a149a349f6371e98f9755"
     }
   ]
 }

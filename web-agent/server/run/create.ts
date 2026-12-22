@@ -7,11 +7,12 @@ import { RunError } from '../run-types';
 import type { RunService } from '../run-service';
 import { isAgentMode, modeFromLegacy, resolveAgentMode } from '../host/adapters/chat';
 import { preferenceFields, preferenceFingerprint } from './model-preferences';
+import { imageFingerprints, requireValidImages, storedHistoryMessages } from './images';
 type AgentMode = 'minimal' | 'standard' | 'full';
 import { FULL_ACCESS_NOTICE_VERSION } from '../host/adapters/chat';
-
 export type CreateRunInput = {
   message: string;
+  images?: string[];
   reworkOfRunId?: string;
   materials?: import('../../kernel/material').MaterialRef[];
   provider?: string;
@@ -75,6 +76,7 @@ function fingerprintOf(input: CreateRunInput): string {
     input.overrideReadOnly === true,
   ];
   if (input.materials?.length) parts.push(input.materials.map(({ id, version }) => ({ id, version })));
+  if (input.images?.length) parts.push(imageFingerprints(input.images));
   if (input.origin) parts.push(input.origin);
   if (input.reworkOfRunId) parts.push({ reworkOfRunId: input.reworkOfRunId });
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
@@ -266,15 +268,11 @@ function previousFreehandCheckpoint(host: Host, session: Session, record: RunRec
 /** 初始历史是任务快照：只带可复用的对话与资料引用，不重建临时上下文。 */
 function buildHistory(host: Host, session: Session, input: CreateRunInput, record: RunRecord, materials: Materials): LLMMessage[] {
   const seed = record.harnessProfile === 'freehand' ? previousFreehandCheckpoint(host, session, record) : undefined;
-  const history: LLMMessage[] = seed
-    ? [...seed]
-    : host.env.store
-        .listMessages(session.id)
-        .filter((message) => message.role === 'user' || (message.role === 'assistant' && !message.toolCalls?.length))
-        .map((message) => ({ role: message.role, content: message.content }));
+  const history: LLMMessage[] = seed ? [...seed] : storedHistoryMessages(host.env.store.listMessages(session.id));
   history.push({
     role: 'user',
     content: input.message,
+    ...(input.images?.length ? { images: input.images } : {}),
     context: { id: `task:${record.id}`, source: 'user', scope: 'run', trust: 'user', retention: 'required' },
   });
   if (!materials.length) return history;
@@ -327,6 +325,7 @@ function persistCreate(
       sessionId: session.id,
       role: 'user',
       content: input.message,
+      images: input.images,
       traceId: record.id,
     }).id;
     const event = host.env.store.runs.create(record, input.requestKey);
@@ -361,6 +360,7 @@ function guardFullAccess(session: Session, input: CreateRunInput, mode: AgentMod
 export function createRun(host: Host, session: Session, input: CreateRunInput): RunRecord {
   const tenantId = session.tenantId ?? 'default';
   requireValidMaterials(input);
+  requireValidImages(input.images);
   const fingerprint = fingerprintOf(input);
   const prior = priorRequest(host, tenantId, session.id, input, fingerprint);
   if (prior) return prior;

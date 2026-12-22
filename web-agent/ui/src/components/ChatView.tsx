@@ -32,7 +32,7 @@ interface Props {
   loadingEarlierMessages?: boolean;
   onLoadEarlierMessages?: () => void;
   streaming: boolean;
-  onSend: (text: string, materials?: MaterialRef[], requestKey?: string) => void;
+  onSend: (text: string, materials?: MaterialRef[], requestKey?: string, images?: string[]) => void;
   pendingInference?: { objective: string; rationale: string; confidence: number } | null;
   onConfirmInference?: (objective: string, acceptance: string) => void;
   onStop: () => void;

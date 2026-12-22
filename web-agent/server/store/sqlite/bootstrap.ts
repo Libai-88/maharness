@@ -15,7 +15,7 @@ import { decryptSecret, isEncrypted } from '../../secrets';
 import { BASELINE_SCHEMA } from './baseline-schema';
 
 /** 数据库 schema 当前版本；结构变更必须追加不可变迁移文件并同步 manifest。 */
-export const DB_SCHEMA_VERSION = 26;
+export const DB_SCHEMA_VERSION = 27;
 
 export interface MigrationSources {
   configFile: string;

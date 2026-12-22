@@ -230,6 +230,20 @@ export function UserMessage({
         <Bubble align="end" variant="secondary" className="chat-user-bubble max-w-[86%] sm:max-w-[82%]">
           <MessageMenu message={message} canResend={canResend} onResend={onResend} onQuote={onQuote} onRemove={onRemove}>
             <BubbleContent data-testid="msg-bubble-user" tabIndex={0} aria-label="你发送的消息，按 Enter 打开操作菜单">
+              {message.images && message.images.length > 0 && (
+                <div data-testid="msg-user-images" className="mb-1.5 flex flex-wrap gap-1.5">
+                  {message.images.map((url, index) => (
+                    <img
+                      // biome-ignore lint/suspicious/noArrayIndexKey: 历史消息图片没有独立 id，顺序与内容摘要共同定位
+                      key={`${index}-${url.slice(-12)}`}
+                      src={url}
+                      alt={`消息图片 ${index + 1}`}
+                      className="max-h-48 max-w-full rounded-lg border border-border/60 object-contain"
+                      loading="lazy"
+                    />
+                  ))}
+                </div>
+              )}
               <span className="whitespace-pre-wrap">{message.content}</span>
             </BubbleContent>
           </MessageMenu>

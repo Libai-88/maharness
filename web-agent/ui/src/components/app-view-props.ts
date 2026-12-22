@@ -91,7 +91,7 @@ export interface AppViewProps {
   onToggleSettings: () => void;
   onSetSessionMode: (mode: string) => void;
   onSelectModel: (id: string) => void;
-  onSend: (text: string, materials?: MaterialRef[], requestKey?: string) => void;
+  onSend: (text: string, materials?: MaterialRef[], requestKey?: string, images?: string[]) => void;
   onStop: () => void;
   onResume: () => Promise<void>;
   onApproval: (id: string, approved: boolean) => void;
