@@ -27,9 +27,10 @@ export default {
     registerSubagentHooks(ctx, runtime);
     const externalAgents = externalAgentsFromConfig(ctx.kernel.config.get<unknown>('externalAgents', []));
     registerExternalAgentTool(ctx, externalAgents);
+    const writable = externalAgents.filter((adapter) => adapter.allowWrite).length;
     ctx.logger.info(
       externalAgents.length
-        ? `工具就绪: run_subagent / run_external_agent（已启用外部代理 ${externalAgents.length} 个）`
+        ? `工具就绪: run_subagent / run_external_agent${writable ? ' / apply_external_changes' : ''}（已启用外部代理 ${externalAgents.length} 个，可写 ${writable} 个）`
         : '工具就绪: run_subagent（子代理：独立循环 + 只读白名单 + 自我审查）',
     );
   },

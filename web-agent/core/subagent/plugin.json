@@ -15,7 +15,7 @@
   },
   "permissions": {
     "capabilities": {
-      "tool": ["run_subagent", "run_review", "run_external_agent"],
+      "tool": ["run_subagent", "run_review", "run_external_agent", "apply_external_changes"],
       "persona": ["subagent-rules"],
       "role": ["reviewer"]
     }

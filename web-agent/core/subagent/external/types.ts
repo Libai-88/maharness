@@ -1,4 +1,4 @@
-export type ExternalAgentMode = 'read' | 'review';
+export type ExternalAgentMode = 'read' | 'review' | 'write';
 
 export interface ExternalAgentUsage {
   inputTokens?: number;
@@ -25,6 +25,8 @@ export interface ExternalAgentResult {
   costStatus: 'reported' | 'unknown';
   durationMs: number;
   cancelled: boolean;
+  /** 写模式在隔离 worktree 中产生的变更；由 apply_external_changes 在用户确认后应用。 */
+  change?: import('./change-types').ExternalAgentChange;
 }
 
 export interface ExternalAgentAdapter {
@@ -32,6 +34,8 @@ export interface ExternalAgentAdapter {
   readonly displayName: string;
   readonly protocol: 'jsonl';
   readonly timeoutMs: number;
+  /** 仅显式 allowWrite=true 的配置才允许写模式（在隔离 worktree 中执行）。 */
+  readonly allowWrite: boolean;
   run(request: ExternalAgentRunRequest): Promise<ExternalAgentResult>;
 }
 
@@ -39,6 +43,7 @@ export interface ExternalAgentConfig {
   id: string;
   displayName?: string;
   enabled?: boolean;
+  allowWrite?: boolean;
   command: string;
   args?: string[];
   timeoutMs?: number;

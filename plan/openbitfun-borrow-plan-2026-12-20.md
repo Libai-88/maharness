@@ -245,7 +245,7 @@ maharness 已有内部委派基础设施（`core/subagent`、`core/parallel`、`
 
 ### 5.5 实施记录（2026-12-20）
 
-**状态：C1 只读外部子代理 MVP 已落地（默认关闭）；C2 隔离 worktree 写回流与 C3 loopback MCP 回桥尚未实现。**
+**状态：C1 只读外部子代理 MVP 已落地（默认关闭）；C2 隔离 worktree 写回流与证据回流已补齐（2026-12-26）；C3 loopback MCP 回桥尚未实现。**
 
 - 新模块 `core/subagent/external/`：
   - `types.ts`：`ExternalAgentAdapter` / `ExternalAgentRunRequest` / `ExternalAgentResult` SPI。
@@ -256,6 +256,17 @@ maharness 已有内部委派基础设施（`core/subagent`、`core/parallel`、`
 - 假外部 Agent fixture：`core/subagent/external/tests/fixtures/fake-agent.mjs`，支持正常输出、未知成本、非零退出、非法 JSON、慢任务超时/取消与环境泄漏探针。
 - 测试：`core/subagent/external/tests/external-agent.spec.ts` 4/4 通过（默认关闭与去重、usage/未知成本与密钥不透传、失败/超时/取消、工具父级隔离与不存在代理拒绝）。
 - 局限（诚实登记）：C1 的只读/审查目前依赖工具语义与外部 CLI 自律，尚未做 OS 级只读隔离；写任务隔离 worktree（C2）、外部过程进入 EvidencePack 来源（C2）、loopback MCP 回桥与 turn 凭据撤销（C3）仍在后续迭代。
+
+#### C2 实施记录（2026-12-26）
+
+**状态：隔离 worktree 写任务、diff/待确认应用、RunEvidencePack 外部来源回流已落地。**
+
+- 写模式开关：`ExternalAgentConfig.allowWrite`（默认 false，只有显式 `allowWrite: true` 的启用代理才允许 `mode: 'write'`）；`run_external_agent` 增加 `mode: 'write'`，`assessApproval` 对写模式要求用户审批（只读/审查不额外加审批）。`apply_external_changes` 工具风险 high + approval，沿用执行器审批模型。
+- 隔离执行：`core/subagent/external/worktree.ts` 在系统临时目录创建 detached Git worktree，叠加当前工作区未提交改动/未跟踪文件（跳过凭据、`data`、`node_modules` 等受限路径与符号链接）后提交基线；外部代理的 `workspace` 指向 worktree 内的对应子目录，原工作区不被直接写入；执行结束立即 `git worktree remove --force`，不残留 worktree。
+- diff/应用：`capture` 用基线 commit 生成 `--name-status -z` 与有界 diff（≤200KB，超出标记 `diffTruncated`）；变更文件快照存临时目录并计算 `digest`（≤300 文件才 `applyable`）。`pending.ts` 进程内保存待确认变更（30 分钟 TTL，最多 8 条），`apply_external_changes` 校验 `changeId`/`digest`/租户/任务归属、变更快照 hash 与原工作区基线（并发改动时拒绝“原工作区已变化”），写入失败回滚备份，应用后清理快照。
+- 证据回流：`run_external_agent` 与 `apply_external_changes` 返回 `ToolEvidence`（`kind: custom`，`value.type: external_agent_result|external_agent_apply`，`source: external_agent`，只带 answer 摘要≤300 字、diff 指纹/文件清单与 `costStatus`，不塞完整 diff/大日志）；新增 `server/evidence/external-evidence.ts` 接入 `collectModuleEvidence`：引用 `kind: external_agent`，未知成本与待确认变更分别产生 `EXTERNAL_AGENT_COST_UNKNOWN` / `EXTERNAL_AGENT_CHANGES_PENDING` 风险（tag `external_agent`），待确认变更令证据 `gap=true`（fresh → partial），应用后记 `external_agent_apply` 通过并解除缺口；`contracts/api.ts` 的 `EvidenceRefKind` / `EvidenceRiskTag` 加入 `external_agent` 并重新生成 UI 契约；`risk.ts` 为含 `run_external_agent`/`apply_external_changes` 的运行加 `external_agent` 标签（不改变既有 `external_side_effect` 高危判定）。
+- 测试：`core/subagent/external/tests/external-write.spec.ts` 4 例（默认关闭与审批、非 Git/未授权拒绝、隔离 worktree diff + 指纹/并发/归属校验 + 应用、删除与空变更）；`server/tests/external-evidence.spec.ts` 3 例（待确认缺口、应用后闭环、只读未知成本）；外部代理回归 11/11。
+- 诚实边界：写模式要求工作区是至少有一次提交的 Git 仓库；被 `.gitignore` 忽略的文件与符号链接不纳入变更；pending 只在当前服务进程内有效（重启/过期需重跑）；未运行变更后的验证命令，验证结果仍以任务自身的验收记录为准。
 
 ---
 

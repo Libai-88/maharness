@@ -108,11 +108,13 @@ export class JsonlExternalAgentAdapter implements ExternalAgentAdapter {
   readonly id: string;
   readonly displayName: string;
   readonly timeoutMs: number;
+  readonly allowWrite: boolean;
 
   constructor(private readonly config: ExternalAgentConfig) {
     this.id = config.id;
     this.displayName = config.displayName ?? config.id;
     this.timeoutMs = Math.max(1000, Math.min(600_000, Math.floor(config.timeoutMs ?? 120_000)));
+    this.allowWrite = config.allowWrite === true;
   }
 
   run(request: ExternalAgentRunRequest): Promise<ExternalAgentResult> {

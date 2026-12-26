@@ -63,13 +63,14 @@ export interface TaskVerification {
 /** 证据包状态：缺证据不伪装 fresh，输入变化先 stale，必要验证失败 blocked。 */
 export type EvidenceStatus = 'fresh' | 'partial' | 'stale' | 'blocked' | 'superseded';
 export type EvidenceDisplayTier = 'none' | 'summary' | 'evidence_refs' | 'full_pack';
-export type EvidenceRefKind = 'material' | 'artifact' | 'tool' | 'verification' | 'trace' | 'diff' | 'review' | 'run';
+export type EvidenceRefKind = 'material' | 'artifact' | 'tool' | 'verification' | 'trace' | 'diff' | 'review' | 'run' | 'external_agent';
 export type EvidenceRiskTag =
   | 'framework_kernel'
   | 'security_sensitive'
   | 'external_side_effect'
   | 'material_mutation'
   | 'automation_external_trigger'
+  | 'external_agent'
   | 'prompt_injection_sensitive'
   | 'generated_large_diff'
   | 'docs_only'

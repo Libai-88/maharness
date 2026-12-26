@@ -1,6 +1,7 @@
 import type { EvidenceCheck, EvidenceOpenRisk, EvidenceReference } from '../../contracts/api';
 import type { ToolEvidence } from '../../kernel/types';
 import type { RunArtifact } from '../run-store';
+import { collectExternalEvidence } from './external-evidence';
 
 export interface ModuleEvidenceCall {
   callId: string;
@@ -278,12 +279,13 @@ function referenceOutcome(reports: ReferenceReport[]): Outcome {
 export function collectModuleEvidence(input: { artifacts: RunArtifact[]; calls: ModuleEvidenceCall[] }): ModuleEvidenceResult {
   const document = documentOutcome(patchReports(input.calls, input.artifacts));
   const references = referenceOutcome(referenceReports(input.calls));
+  const external = collectExternalEvidence(input.calls);
   return {
-    checks: [...document.checks, ...references.checks],
-    risks: [...document.risks, ...references.risks],
-    verified: [...document.verified, ...references.verified],
-    unverified: [...document.unverified, ...references.unverified],
-    refs: [...document.refs, ...references.refs],
-    gap: document.gap || references.gap,
+    checks: [...document.checks, ...references.checks, ...external.checks],
+    risks: [...document.risks, ...references.risks, ...external.risks],
+    verified: [...document.verified, ...references.verified, ...external.verified],
+    unverified: [...document.unverified, ...references.unverified, ...external.unverified],
+    refs: [...document.refs, ...references.refs, ...external.refs],
+    gap: document.gap || references.gap || external.gap,
   };
 }

@@ -1,4 +1,6 @@
 import process from 'node:process';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
@@ -8,6 +10,18 @@ if (input.objective?.includes('fail')) process.exit(3);
 if (input.objective?.includes('garbage')) {
   process.stdout.write('not json\n');
   process.exit(0);
+}
+if (input.mode === 'write' && !input.objective?.includes('noop')) {
+  const target = (name) => join(input.workspace, name);
+  const write = (name, content) => {
+    mkdirSync(dirname(target(name)), { recursive: true });
+    writeFileSync(target(name), content);
+  };
+  if (input.objective?.includes('edit')) {
+    write('a.txt', 'hello\nworld\n');
+    write('nested/new.txt', 'new file\n');
+  }
+  if (input.objective?.includes('delete')) rmSync(target('old.txt'), { force: true });
 }
 const usage = input.objective?.includes('unknown-cost') ? undefined : { inputTokens: 11, outputTokens: 7, costUsd: 0.01 };
 process.stdout.write(

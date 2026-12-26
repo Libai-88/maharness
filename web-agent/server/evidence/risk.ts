@@ -56,6 +56,7 @@ function toolTags(tools: RiskToolSignal[]): EvidenceRiskTag[] {
   if (names.some((name) => EXTERNAL_READ_RE.test(name))) tags.push('prompt_injection_sensitive');
   if (tools.some((tool) => WRITE_TOOL_RE.test(tool.name) && MUTATION_HINT_RE.test(tool.name))) tags.push('material_mutation');
   if (names.some((name) => SECURITY_RE.test(name))) tags.push('security_sensitive');
+  if (names.some((name) => /external_agent/.test(name))) tags.push('external_agent');
   return tags;
 }
 
@@ -70,6 +71,7 @@ const CHECKS: Record<EvidenceRiskTag, { recommended: string[]; required: string[
   external_side_effect: { recommended: ['side-effect check'], required: [] },
   material_mutation: { recommended: ['material version check'], required: [] },
   automation_external_trigger: { recommended: ['trigger source review', 'side-effect check'], required: [] },
+  external_agent: { recommended: ['review external agent change'], required: [] },
   prompt_injection_sensitive: { recommended: ['external input review'], required: [] },
   generated_large_diff: { recommended: ['diff summary review'], required: [] },
   docs_only: { recommended: [], required: [] },
@@ -83,6 +85,7 @@ const TAG_REASONS: Record<EvidenceRiskTag, string> = {
   external_side_effect: '存在外部副作用或网络/命令类工具',
   material_mutation: '存在文件或材料写入信号',
   automation_external_trigger: '由网址或工作区文件变化自动触发，可能在你不操作时执行',
+  external_agent: '结果来自外部代理进程，成本与输出由其自行报告',
   prompt_injection_sensitive: '工具会读取外部网页、搜索或 MCP 内容',
   generated_large_diff: 'diff 行数或变更文件数较大',
   docs_only: '变更仅涉及文档',
