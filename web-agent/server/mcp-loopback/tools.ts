@@ -1,4 +1,4 @@
-import type { McpToolSchema } from '../../core/mcp/server';
+import type { McpToolSchema } from '../host/adapters/mcp';
 import type { ToolResult } from '../../kernel/plugin-api';
 import { LOOPBACK_MAX_DEPTH, type LoopbackToolDeps, type LoopbackTurnCall } from './types';
 

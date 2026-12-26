@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
-import { handleMcpRpc, type McpRpcResponse } from '../../core/mcp/server';
+import { handleMcpRpc, type McpRpcResponse } from '../host/adapters/mcp';
 import { LoopbackTurnRegistry, type LoopbackRevokeResult } from './registry';
 import { exposedToolSchemas, invokeLoopbackTool } from './tools';
 import type { LoopbackIssuedTurn, LoopbackToolDeps, LoopbackTurnBinding, LoopbackTurnCall } from './types';

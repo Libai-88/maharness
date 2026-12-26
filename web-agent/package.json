@@ -56,7 +56,7 @@
     "e2e": "npm --prefix ui run e2e",
     "build": "npm run ui:typecheck && npm run ui:build && npm run typecheck",
     "eval:composition": "tsx scripts/composition-live.ts",
-    "check:boundaries": "node --import tsx --test kernel/tests/dependency-boundary.spec.ts",
+    "check:boundaries": "node --import tsx --test kernel/tests/dependency-boundary.spec.ts server/tests/boundary.spec.ts",
     "check:quality": "npm run lint && npm run typecheck && npm run check:boundaries && npm run check:complexity && npm run check:framework && npm run check:contracts && npm run check:coverage",
     "test:coverage": "node scripts/run-tests.mjs --coverage",
     "db:export": "tsx scripts/db-migrate.ts export",

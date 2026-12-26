@@ -20,6 +20,7 @@ const ALLOWED_ADAPTERS = [
   'host/adapters/document.ts',
   'host/adapters/goal-plan.ts',
   'host/adapters/items.ts',
+  'host/adapters/mcp.ts',
   'host/adapters/skills.ts',
   'host/adapters/terminal.ts',
 ];
