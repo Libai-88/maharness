@@ -9,6 +9,7 @@ const GROUPS: { label: string; items: SettingsNavItem[] }[] = [
       { key: 'general', label: '通用' },
       { key: 'providers', label: '模型' },
       { key: 'context', label: '对话与上下文' },
+      { key: 'memory', label: '记忆' },
     ],
   },
   {

@@ -8,6 +8,7 @@ export const STATE_LABELS: Record<string, string> = {
   cancelled: '已取消',
   failed: '失败',
   running: '运行中',
+  retrying: '等待重试',
   skipped: '已跳过',
 };
 
@@ -155,14 +156,16 @@ export function occurrenceView(occurrence: AutomationOccurrence): {
   const tone =
     occurrence.state === 'failed'
       ? 'danger'
-      : occurrence.state === 'running'
+      : occurrence.state === 'running' || occurrence.state === 'retrying'
         ? 'active'
         : occurrence.state === 'completed'
           ? 'success'
           : 'muted';
   const outcome = occurrence.runMissing
     ? '运行记录已删除'
-    : (occurrence.run?.error ?? occurrence.reason ?? STATE_LABELS[occurrence.state] ?? occurrence.state);
+    : occurrence.state === 'retrying'
+      ? (occurrence.reason ?? '等待自动重试')
+      : (occurrence.run?.error ?? occurrence.reason ?? STATE_LABELS[occurrence.state] ?? occurrence.state);
   const running = Boolean(occurrence.run && ['queued', 'running', 'waiting_approval'].includes(occurrence.run.status));
   return { outcome, tone, running };
 }

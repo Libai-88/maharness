@@ -198,6 +198,33 @@ async function setup(page: Page) {
         },
       };
     else if (path === '/api/workspaces') data = [{ id: 'workspace', path: 'D:/workspace', current: true }];
+    else if (path === '/api/memory')
+      data = {
+        facts: [],
+        total: 0,
+        stats: {
+          total: 0,
+          active: 0,
+          pinned: 0,
+          expired: 0,
+          revoked: 0,
+          blocks: 0,
+          limits: { factsPerTenant: 500, blocksPerTenant: 32, factTextMax: 1000, blockNameMax: 64, blockContentMax: 2000 },
+        },
+      };
+    else if (path === '/api/memory/blocks')
+      data = {
+        blocks: [],
+        stats: {
+          total: 0,
+          active: 0,
+          pinned: 0,
+          expired: 0,
+          revoked: 0,
+          blocks: 0,
+          limits: { factsPerTenant: 500, blocksPerTenant: 32, factTextMax: 1000, blockNameMax: 64, blockContentMax: 2000 },
+        },
+      };
     else if (path === '/api/files/tree') data = { entries: [{ name: 'README.md', type: 'file', size: 40 }] };
     else if (path === '/api/files/read') data = { path: 'README.md', text: fileText };
     else if (path === '/api/files/write') {
@@ -903,7 +930,7 @@ for (const width of [390, 900, 1440]) {
     await openSettings(page);
     await checkAccessibility(page);
     await page.screenshot({ path: testInfo.outputPath('settings.png') });
-    for (const name of ['模型', '对话与上下文', '规则与技能', '高级']) {
+    for (const name of ['模型', '对话与上下文', '记忆', '规则与技能', '高级']) {
       const tab = page.getByRole('tab', { name, exact: true });
       await tab.scrollIntoViewIfNeeded();
       await tab.click();

@@ -12,6 +12,7 @@ describe('长期记忆 schema', () => {
       source: 'agent',
       confidence: 0.8,
       conflictsWith: [],
+      pinned: false,
       tenantId: 'default',
     });
     assert.equal(isFactActive(fact, 10), true);

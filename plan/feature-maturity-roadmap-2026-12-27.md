@@ -25,8 +25,8 @@
 | 聊天会话与导出 | OpenHands、opencode、LibreChat、ChatGPT/Claude Code 会话模型 | L3- | `server/routes/sessions.ts`（列表/分页/搜索/改名/归档/置顶/批量删除/checkpoint）；`ui` 侧栏与消息分页；**Wave 1 新增** `session-branch.ts` 分叉与 Markdown/JSON 导出、`SessionBranchMenu`、单测 + E2E | 消息级分叉 UI 与分支谱系视图、编辑后重发、导出保留图片、会话合并/搬迁 | Wave 3 |
 | 编码会话 CodingSession | Vibe Kanban、OpenHands、Conductor、Claude Code worktree | L3- | `server/coding/*` 持久 linked worktree、轮次提交、diff/digest；**Wave 1 新增** merge 审批（绑定 headSha/digest/targetBaseSha）、冲突自动中止回滚、`merged` 状态、复述分支名清理 worktree/分支；`CodingSessionsPanel` UI；3 个新后端测试 + 既有 7 个 coding 测试 + E2E | 按轮次 diff/单轮回滚、冲突解决 UI、worktree 丢失恢复、会话搜索/批量管理、PR 状态同步 | Wave 2（前两项 P1，其余 P2） |
 | 通用交互卡片与密钥库 | OpenHands confirmation mode、Open WebUI tools approval、Vaultwarden 类本机密钥生命周期 | L3- | `core/chat/card-*`、`server/cards/*`、`SecretVault` 本机加密、question/secret/approval 卡片、卡片 token/幂等/过期、聊天与工作台提醒；E2E `cards-coding.spec.ts` | 卡片历史中心/按会话筛选、密钥列表与轮换/撤销 UI、卡片过期清理策略、审批审计导出 | Wave 3 |
-| 记忆 Memory | Mem0、Letta（MemGPT）、Zep | L2 | `core/memory/*` 支持 facts/blocks/向量/打分/隐私与 Agent 工具 `remember_fact` / `recall_facts` / `forget_fact`；`data/memory.json` 持久化 | **无用户可见管理面/CRUD API**；无事实编辑/置顶/过期/冲突合并；500 facts / 200 租户 / 32 blocks 配额下的检索与清理策略；无记忆导入导出 | **Wave 2 P0** |
-| 自动化 Automations | n8n、Huginn、Temporal（本地轻量替代 Dagu） | L2+ | `server/automations.ts`、`automation-delivery/*`、`automation-schedule.ts`、`scheduler.ts`：once/schedule/file/url/manual 触发、时区、下次触发、投递策略/回执/静默/未读、风险提示 | 可配置重试/退避与 misfire 宽限策略、失败告警聚合、并发/幂等键、暂停/恢复与手动立即运行、导入导出 | **Wave 2 P0** |
+| 记忆 Memory | Mem0、Letta（MemGPT）、Zep | L3- | `core/memory/*` 支持 facts/blocks/向量/打分/隐私与 Agent 工具 `remember_fact` / `recall_facts` / `forget_fact`；**Wave 2 新增** `MemoryAdminService` + `server/routes/memory.ts`（列表搜索/筛选/新建/编辑/置顶/撤回/恢复/删除/批量清理/核心块 CRUD + 容量与权限校验）与设置页 `MemorySection`（统计条、长期记忆卡、核心块卡、确认弹窗）；`memory-admin.spec.ts` 6 例 + `memory-settings.spec.ts` 3 例 | 记忆导入导出、冲突合并 UI、长期记忆自动提炼策略 | Wave 3 |
+| 自动化 Automations | n8n、Huginn、Temporal（本地轻量替代 Dagu） | L3- | `server/automations.ts`、`automation-delivery/*`、`automation-schedule.ts`、`scheduler.ts` 基础触发/投递/风险提示；**Wave 2 新增** schema v29 可配置 `retryPolicy`（含首次 1–5 次、等待 0–1h、退避倍率 1–10）与 `misfireGraceMs`（0–7 天）、`retrying` 状态与 `attempts/nextRetryAt`、`tickRetries` 自动重试/投递终态回调、工具 schema 3.1.0；`AutomationDraftPanel`「失败与补跑」区与履历重试展示；`automation-resilience.spec.ts` 5 例 + `automations-view.spec.ts` 11 例 | 失败告警聚合、并发/幂等键可配置、自动化导入导出 | Wave 3 |
 | MCP 生态 | modelcontextprotocol/servers、FastMCP、mcp-use | L3 | `core/mcp/*`：stdio/http 连接、OAuth、协议、resources、sampling、server 端、registry 与安全测试；设置页与审批链路 | 工具级授权策略 UI、prompt 模板面板、连接健康度诊断与自动重连策略 | Wave 3（P1/P2） |
 | 技能 Skills | Anthropic Agent Skills、开源 skills 市场生态 | L3- | 技能注册/锁定/版本/依赖/回滚、5 份快照、评测与在线市场；`SkillsOnlineMarket` 与本地市场；UI 重设计测试 | 技能级权限与沙箱差异说明、安装前静态风险扫描、市场来源签名/校验 | Wave 3（P2） |
 | 插件 Plugin | OpenHands runtime、VS Code Extension Host 思路 | L3- | `plugins/*` 清单、进程隔离、原子重载与回滚、授权 grants、诊断与测试；`plugin-grants.spec.ts` | 插件资源配额面板、崩溃自动重启策略可视化、插件状态导出 | Wave 3（P2） |
@@ -38,7 +38,7 @@
 | 缓存、成本与可观测 | Langfuse、LiteLLM、OpenTelemetry | L3 | `server` stats/trace/cache、L1/L2/L3 缓存、成本统计、checkpoint、运行诊断；多组测试与 `trace/stats` UI | 预算阈值告警、按功能域成本归因导出、追踪采样策略配置 UI | Wave 4（P2） |
 | SDK / CLI / Headless | opencode、OpenAI Codex CLI、OpenHands SDK | L3- | typed approvals、`answerUserInput`、CLI 参数与交互审批、协议 fixture 对照、受控 loopback MCP 回桥与 turn 凭据撤销 | 与 ACP 客户端联调的端到端脚本、SDK 事件流订阅示例、离线协议兼容报告 | Wave 3（P1/P2） |
 | 安全、权限与审计 | OpenHands security、本机 least-privilege 实践 | L3 | local/trusted/remote 模式、读/写角色、mutation token、审批 token、密钥加密、审计表、422 条安全测试 | 统一权限中心 UI（当前策略分散在设置页）、审计日志筛选/导出、密钥轮换流程 | Wave 3（P2） |
-| 本地持久化与迁移 | SQLite WAL、Litestream 备份思路 | L3 | SQLite + 不可变迁移 SQL + manifest checksum（schema v28）、`db.spec.ts` 升级/分页/迁移测试、复杂度基线 | 一键备份/恢复校验、迁移前自动备份提示、数据目录占用仪表 | Wave 4（P2） |
+| 本地持久化与迁移 | SQLite WAL、Litestream 备份思路 | L3 | SQLite + 不可变迁移 SQL + manifest checksum（schema v29）、`db.spec.ts` 升级/分页/迁移测试、复杂度基线 | 一键备份/恢复校验、迁移前自动备份提示、数据目录占用仪表 | Wave 4（P2） |
 | UI/UX 与无障碍 | shadcn/ui、Radix UI、Motion、LibreChat/LobeChat | L3 | 侧栏 5 入口、渐变/层级设计系统、响应式与布局单测、键盘 `/` 搜索、E2E 全量回归；本轮新增分支/导出/合并/清理入口 | 复杂长会话的虚拟滚动打磨、审批卡键盘可达性专项回归、空态引导补齐 | Wave 3（P2） |
 
 ## 3. Wave 1（本轮已落地）
@@ -55,17 +55,23 @@
 - UI：编码会话面板新增「合并回基准分支」审批表单（无远端/密钥字段）、审批结果摘要、清理确认区（必须复述分支名）；会话状态显示「已合并/已清理」；审批卡元信息展示 `base` 短 SHA。
 - 测试：`server/tests/coding-merge.spec.ts` 3 例覆盖合并成功/基准移动/审批后过期/脏工作区/分支不符/冲突回滚/清理确认与运行中拒绝；既有 `coding.spec.ts` 7 例回归通过；`coding-panel.spec.tsx` 6 例；`cards-coding.spec.ts` 新增 1 条合并审批 + 清理 E2E。
 
-## 4. Wave 2 计划（下一批 P0/P1）
+## 4. Wave 2（本轮已落地，2026-12-27）
 
-1. **记忆管理面（P0）**：对标 Mem0/Letta。
-   - 新增 `/api/memory` 列表/搜索/新增/编辑/删除/置顶/批量清理 API（走 host port，不让 server 直接 import core）。
-   - 设置或独立「记忆」页：搜索、按作用域/类型筛选、编辑、忘记、容量进度；与本机 `memory.json` 迁移策略明确。
-   - 验收：UI CRUD 闭环、跨租户隔离、与 Agent 工具读写一致、配额上限可视化、失败回滚与单测/E2E。
-2. **自动化韧性（P0）**：对标 n8n/Temporal/Dagu。
-   - 增加可配置重试/退避、misfire 宽限与补跑策略、暂停/恢复、手动立即运行、失败原因聚合与运行历史筛选。
-   - 验收：重启后调度状态可恢复；投递失败不丢记录；重试上限与幂等键生效；UI 可见并可操作；单测覆盖时钟推进与失败分支。
-3. **CodingSession 2.1（P1）**：按轮次 diff/回滚、合并冲突后显式提示与重试路径、worktree 外部丢失时的安全清理恢复、会话搜索；对标 Vibe Kanban/Conductor。
-   - 验收：选择任一历史轮次查看其 diff；单轮回滚需确认并保持审批摘要一致；缺少 worktree 时能安全清理记录且不误删路径。
+### 4.1 记忆管理面（P0，对标 Mem0/Letta）
+- Core/Admin：`MemoryAdminService`（`core/memory/admin.ts`、`admin-helpers.ts`、`admin-types.ts`）提供列表/统计、事实新建/编辑/撤回/恢复/永久删除/批量清理与核心块读写；沿用事实上限、核心块 32 上限、敏感内容拒绝、冲突引用过滤与事务持久化；`server/host/adapters/memory.ts` 走宿主端口，不让路由直接 import core。
+- API：`GET /api/memory?q=&filter=all|active|pinned|expired|revoked&limit=&offset=`、`POST /api/memory/facts`、`PATCH /api/memory/facts/:id`、`POST /api/memory/facts/:id/revoke|restore`、`DELETE /api/memory/facts/:id`、`POST /api/memory/cleanup`、`GET /api/memory/blocks`、`PUT/DELETE /api/memory/blocks/:name`；错误码覆盖 `MEMORY_SENSITIVE`、`MEMORY_LIMIT_REACHED`、`MEMORY_BLOCK_LIMIT`、`MEMORY_CONFLICT_NOT_FOUND` 等；只读写走既有 403 `USER_AUTHORIZATION_REQUIRED`。
+- UI：设置新增「记忆」页（`MemorySection`，导航 04 记忆 / 05 规则与技能 / 06 高级）——容量与置顶/核心块统计条、搜索 200ms 防抖 + 状态筛选、新建/编辑内联表单、置顶、撤回/恢复、删除确认、批量清理确认、核心块新增/编辑/删除确认；写操作串行防重入，失败保留表单并显示后端错误。
+- 测试：`server/tests/memory-admin.spec.ts` 6 例（列表筛选/CRUD/撤回恢复/清理/核心块/敏感拒绝与只读 403）；`ui/e2e/memory-settings.spec.ts` 3 例（完整事实管理闭环、核心块 CRUD、保存失败保留表单）；设置页既有 E2E mock 与 tab 数组已补齐「记忆」。
+
+### 4.2 自动化韧性（P0，对标 n8n/Temporal/Dagu）
+- 数据/迁移：schema v29（`015_v29_automation_resilience.sql`，表重建幂等加列）——`automations.retry_max_attempts/retry_backoff_ms/retry_backoff_multiplier/misfire_grace_ms`，`automation_occurrences.attempts/next_retry_at` 与重试索引；默认 `maxAttempts=1`、`backoffMs=60s`、`multiplier=2`、`misfireGraceMs=24h`，兼容旧行为。`AUTOMATION_SCHEMA` 保持 v28 基础列，避免新库重放 v29 冲突。
+- 调度/状态：新增 `retrying` 状态与 `attempts/nextRetryAt`；`tickRetries` 按退避策略重试（上限 1–5 次、等待 0–1h、倍率 1–10、单次延迟上限 24h），自动化暂停/取消/未确认时停止重试，活跃 run 冲突时延后 60 秒；`tickDue` 按每条自动化自己的补跑窗口跳过错过计划并记录原因（0 表示关闭补跑）；投递协调器把 `retrying` 视为冻结终态，run 失败终态回调幂等调度重试；`automation_update` 修改重试/补跑策略会重新进入待确认并清空 `nextDueAt`。
+- 工具/UI：`automation_create` / `automation_update` 工具 schema 3.1.0 暴露 `retryPolicy` 与 `misfireGraceMs`；`AutomationDraftPanel` 新增「04 失败与补跑」区（最大尝试次数、首次等待秒数、退避倍率、补跑窗口），`AutomationRow` 显示策略摘要，执行履历显示「等待重试」、第 N 次尝试、下次重试时间与失败原因。
+- 测试：`server/tests/automation-resilience.spec.ts` 5 例（默认值/非法参数/更新重确认、指数退避完整时钟推进与上限、暂停中断重试、补跑窗口 0/自定义/超窗、工具 schema）；`ui/e2e/automations-view.spec.ts` 11 例（新增策略字段创建/回填/保存断言、等待重试履历）。
+
+### 4.3 下一批（Wave 3 P1 候选）
+- CodingSession 2.1：按轮次 diff/回滚、合并冲突显式提示与重试、worktree 外部丢失时安全清理、会话搜索；对标 Vibe Kanban/Conductor。
+- 记忆与自动化继续打磨：记忆导入导出/冲突合并 UI/自动提炼策略；自动化失败告警聚合、并发与幂等键配置、导入导出。
 
 ## 5. Wave 3 / Wave 4（P1/P2 储备）
 

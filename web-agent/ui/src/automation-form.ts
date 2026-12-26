@@ -14,6 +14,10 @@ export interface AutomationDraft {
   path: string;
   url: string;
   deliveryPolicy: string;
+  retryMaxAttempts: string;
+  retryBackoffSec: string;
+  retryBackoffMultiplier: string;
+  misfireGraceMs: string;
 }
 
 export interface AutomationTemplate {
@@ -85,6 +89,10 @@ export function emptyDraft(): AutomationDraft {
     path: '',
     url: '',
     deliveryPolicy: 'inherit',
+    retryMaxAttempts: '1',
+    retryBackoffSec: '60',
+    retryBackoffMultiplier: '2',
+    misfireGraceMs: '86400000',
   };
 }
 
@@ -114,8 +122,21 @@ function missingTarget(form: AutomationDraft): string[] {
   return [];
 }
 
+function missingResilience(form: AutomationDraft): string[] {
+  const missing: string[] = [];
+  const attempts = Number(form.retryMaxAttempts);
+  if (!Number.isInteger(attempts) || attempts < 1 || attempts > 5) missing.push('重试次数');
+  const backoffSec = Number(form.retryBackoffSec);
+  if (!Number.isFinite(backoffSec) || backoffSec < 0 || backoffSec > 3600) missing.push('重试等待');
+  const multiplier = Number(form.retryBackoffMultiplier);
+  if (!Number.isFinite(multiplier) || multiplier < 1 || multiplier > 10) missing.push('退避倍率');
+  const grace = Number(form.misfireGraceMs);
+  if (!Number.isFinite(grace) || grace < 0) missing.push('补跑窗口');
+  return missing;
+}
+
 export function missingFormFields(form: AutomationDraft): string[] {
-  return [...missingBasics(form), ...missingSchedule(form), ...missingTarget(form)];
+  return [...missingBasics(form), ...missingSchedule(form), ...missingTarget(form), ...missingResilience(form)];
 }
 
 function buildOnceTrigger(form: AutomationDraft): AutomationTrigger {
@@ -151,6 +172,12 @@ export function draftToCreateInput(form: AutomationDraft): AutomationCreateInput
     prompt: form.prompt.trim(),
     trigger: buildTrigger(form),
     deliveryPolicy: form.deliveryPolicy,
+    retryPolicy: {
+      maxAttempts: Number(form.retryMaxAttempts),
+      backoffMs: Math.round(Number(form.retryBackoffSec) * 1000),
+      backoffMultiplier: Number(form.retryBackoffMultiplier),
+    },
+    misfireGraceMs: Math.round(Number(form.misfireGraceMs)),
   };
   if (!input.name || !input.prompt) throw new Error('请填写名称和要执行的任务');
   return input;
@@ -169,6 +196,12 @@ export function toForm(item: Automation): AutomationDraft {
   form.prompt = item.prompt;
   form.kind = item.trigger.type;
   form.deliveryPolicy = item.deliveryPolicy ?? 'inherit';
+  if (item.retryPolicy) {
+    form.retryMaxAttempts = String(item.retryPolicy.maxAttempts);
+    form.retryBackoffSec = String(Math.max(0, Math.round(item.retryPolicy.backoffMs / 1000)));
+    form.retryBackoffMultiplier = String(item.retryPolicy.backoffMultiplier);
+  }
+  if (Number.isFinite(item.misfireGraceMs)) form.misfireGraceMs = String(item.misfireGraceMs);
   if (item.trigger.type === 'once') {
     const value = new Date(item.trigger.at);
     form.at = new Date(item.trigger.at - value.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);

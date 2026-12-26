@@ -9,6 +9,8 @@ export interface MemoryFact {
   expiresAt?: number;
   revokedAt?: number;
   conflictsWith: string[];
+  /** 置顶事实在召回评分中始终优先，且不会在容量淘汰时先被清掉。 */
+  pinned: boolean;
   /** 记忆所属租户；旧数据缺省为 default。 */
   tenantId: string;
 }
@@ -18,6 +20,7 @@ export interface MemoryFactInput {
   confidence?: number;
   expiresAt?: number;
   conflictsWith?: string[];
+  pinned?: boolean;
   tenantId?: string;
 }
 
@@ -32,6 +35,7 @@ export function normalizeFact(raw: Partial<MemoryFact> & { id: string; text: str
     ...(Number.isFinite(raw.expiresAt) ? { expiresAt: raw.expiresAt } : {}),
     ...(Number.isFinite(raw.revokedAt) ? { revokedAt: raw.revokedAt } : {}),
     conflictsWith: Array.isArray(raw.conflictsWith) ? raw.conflictsWith.filter((id): id is string => typeof id === 'string') : [],
+    pinned: raw.pinned === true,
     tenantId: typeof raw.tenantId === 'string' && raw.tenantId.trim() ? raw.tenantId.trim() : 'default',
   };
 }
@@ -49,6 +53,7 @@ export function buildFact(id: string, text: string, now: number, input: MemoryFa
     confidence: input.confidence ?? 0.8,
     expiresAt: input.expiresAt,
     conflictsWith: input.conflictsWith ?? [],
+    pinned: input.pinned === true,
     tenantId: input.tenantId ?? 'default',
   });
 }

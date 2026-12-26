@@ -12,6 +12,7 @@ import { SettingsHeading } from './settings-common';
 import AdvancedSection from './settings/AdvancedSection';
 import ContextSection from './settings/ContextSection';
 import { GeneralTab } from './settings/GeneralTab';
+import MemorySection from './settings/memory/MemorySection';
 import ProvidersTab from './settings/ProvidersTab';
 import SettingsNav from './settings/SettingsNav';
 import type { SettingTab } from './settings/settings-types';
@@ -33,21 +34,58 @@ interface Props {
   onBrandChange: (b: Brand) => void;
 }
 
-export default function SettingsView({
-  skillsWorkspace,
-  providers,
-  onChanged,
-  theme,
-  onThemeChange,
-  brand,
-  onBrandChange,
-  onStartTask,
-  onOpenPlugins,
-  onOpenRuns,
-  onOpenStats,
-  pluginNav = [],
-  onOpenPluginNav,
-}: Props) {
+type PanelsProps = Omit<Props, 'onOpenPluginNav' | 'pluginNav'> & {
+  pluginNav: PluginNavItem[];
+  onOpenPluginNav?: (key: string) => void;
+  onModels: () => void;
+};
+
+function SettingsPanels(props: PanelsProps) {
+  return (
+    <ScrollArea className="settings-scroll min-h-0 min-w-0 flex-1">
+      <div className="settings-content">
+        <TabsContent value="general" className="settings-panel">
+          <GeneralTab
+            providers={props.providers}
+            onModels={props.onModels}
+            onChanged={props.onChanged}
+            onStart={props.onStartTask}
+            theme={props.theme}
+            onThemeChange={props.onThemeChange}
+            brand={props.brand}
+            onBrandChange={props.onBrandChange}
+          />
+        </TabsContent>
+        <TabsContent value="providers" className="settings-panel">
+          <ProvidersTab providers={props.providers} onChanged={props.onChanged} />
+        </TabsContent>
+        <TabsContent value="context" className="settings-panel">
+          <ContextSection />
+        </TabsContent>
+        <TabsContent value="memory" className="settings-panel">
+          <MemorySection />
+        </TabsContent>
+        <TabsContent value="rules" className="settings-panel">
+          <SettingsHeading index="05" title="规则与技能" description="人设、项目规则与技能都随工作区自动生效。" />
+          <PersonaPanel />
+          <SettingsRulesSection />
+          <SettingsSkillsSection workspace={props.skillsWorkspace} />
+        </TabsContent>
+        <TabsContent value="advanced" className="settings-panel">
+          <AdvancedSection
+            onOpenPlugins={props.onOpenPlugins}
+            onOpenRuns={props.onOpenRuns}
+            onOpenStats={props.onOpenStats}
+            pluginNav={props.pluginNav}
+            onOpenPluginNav={props.onOpenPluginNav}
+          />
+        </TabsContent>
+      </div>
+    </ScrollArea>
+  );
+}
+
+export default function SettingsView({ pluginNav = [], ...props }: Props) {
   const [tab, setTab] = useState<SettingTab>('general');
   const mobile = useIsMobile();
   return (
@@ -58,43 +96,7 @@ export default function SettingsView({
       className="settings-clear min-h-0 min-w-0 flex-1 gap-0"
     >
       <SettingsNav />
-      <ScrollArea className="settings-scroll min-h-0 min-w-0 flex-1">
-        <div className="settings-content">
-          <TabsContent value="general" className="settings-panel">
-            <GeneralTab
-              providers={providers}
-              onModels={() => setTab('providers')}
-              onChanged={onChanged}
-              onStart={onStartTask}
-              theme={theme}
-              onThemeChange={onThemeChange}
-              brand={brand}
-              onBrandChange={onBrandChange}
-            />
-          </TabsContent>
-          <TabsContent value="providers" className="settings-panel">
-            <ProvidersTab providers={providers} onChanged={onChanged} />
-          </TabsContent>
-          <TabsContent value="context" className="settings-panel">
-            <ContextSection />
-          </TabsContent>
-          <TabsContent value="rules" className="settings-panel">
-            <SettingsHeading index="04" title="规则与技能" description="人设、项目规则与技能都随工作区自动生效。" />
-            <PersonaPanel />
-            <SettingsRulesSection />
-            <SettingsSkillsSection workspace={skillsWorkspace} />
-          </TabsContent>
-          <TabsContent value="advanced" className="settings-panel">
-            <AdvancedSection
-              onOpenPlugins={onOpenPlugins}
-              onOpenRuns={onOpenRuns}
-              onOpenStats={onOpenStats}
-              pluginNav={pluginNav}
-              onOpenPluginNav={onOpenPluginNav}
-            />
-          </TabsContent>
-        </div>
-      </ScrollArea>
+      <SettingsPanels {...props} pluginNav={pluginNav} onModels={() => setTab('providers')} />
     </Tabs>
   );
 }

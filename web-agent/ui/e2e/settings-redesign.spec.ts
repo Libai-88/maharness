@@ -4,7 +4,17 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
-const TABS = ['通用', '模型', '对话与上下文', '规则与技能', '高级'];
+const TABS = ['通用', '模型', '对话与上下文', '记忆', '规则与技能', '高级'];
+
+const memoryStats = {
+  total: 0,
+  active: 0,
+  pinned: 0,
+  expired: 0,
+  revoked: 0,
+  blocks: 0,
+  limits: { factsPerTenant: 500, blocksPerTenant: 32, factTextMax: 1000, blockNameMax: 64, blockContentMax: 2000 },
+};
 
 const provider = {
   id: 'design',
@@ -266,6 +276,8 @@ async function setup(page: Page) {
         },
       };
     else if (path === '/api/workspaces') data = [{ id: 'workspace', path: 'D:/workspace', current: true }];
+    else if (path === '/api/memory') data = { facts: [], total: 0, stats: memoryStats };
+    else if (path === '/api/memory/blocks') data = { blocks: [], stats: memoryStats };
     else if (path === '/api/files/tree') data = { entries: [{ name: 'README.md', type: 'file', size: 40 }] };
     else if (path === '/api/git/status') data = { repo: true, branch: 'main', ahead: 0, staged: [], changes: [] };
     else if (/\/config$/.test(path)) data = { config: {} };

@@ -59,6 +59,8 @@ function scheduleData() {
       revision: 7,
       nextDueAt: now + 30 * 60_000,
       trigger: { type: 'url', url: 'https://www.example.com/news' },
+      retryPolicy: { maxAttempts: 3, backoffMs: 60_000, backoffMultiplier: 2 },
+      misfireGraceMs: 3_600_000,
     }),
     makeAutomation('paused-file', {
       name: '报告改动汇总',
@@ -116,6 +118,9 @@ function routeAutomations(page: Page, initial: { automations: Automation[]; occu
         name: String(body?.name ?? ''),
         prompt: String(body?.prompt ?? ''),
         trigger: body?.trigger as AutomationTrigger,
+        deliveryPolicy: body?.deliveryPolicy as string | undefined,
+        retryPolicy: body?.retryPolicy as Automation['retryPolicy'],
+        misfireGraceMs: body?.misfireGraceMs as number | undefined,
         state: 'draft',
         approval: 'pending',
         revision: 0,
@@ -229,6 +234,7 @@ test('值守时刻表按状态与下一班排序，操作走真实接口契约',
   const earlyRow = page.locator('[data-automation-id="active-early"]');
   await expect(earlyRow).toContainText('已启用');
   await expect(earlyRow).toContainText('example.com');
+  await expect(earlyRow).toContainText('失败重试 3 次（1 分钟 × 2 退避） · 1 小时内可补跑');
   await expect(earlyRow.getByRole('button', { name: '立即运行' })).toBeVisible();
   const lateRow = page.locator('[data-automation-id="active-late"]');
   await expect(lateRow).toContainText('随时');
@@ -280,11 +286,22 @@ test('空态模板签预填起草台，校验缺失项并支持新建与修改',
   await expect(page.getByLabel('名称')).toHaveValue('每天晚间收尾');
   await expect(page.getByLabel('要执行的任务')).toHaveValue('回顾今天的实验记录与待办，整理明天的重点。');
   await expect(page.getByTestId('automation-draft-preview')).toContainText('每天 21:00');
+  await page.getByRole('combobox', { name: '失败重试次数' }).click();
+  await page.getByRole('option', { name: '最多 3 次' }).click();
+  await page.getByLabel('首次重试等待（秒）').fill('30');
+  await page.getByLabel('退避倍率').fill('2.5');
+  await page.getByRole('combobox', { name: '补跑窗口' }).click();
+  await page.getByRole('option', { name: '1 小时' }).click();
   await expect(page.getByRole('button', { name: '创建自动化', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: '创建自动化', exact: true }).click();
   await expect(page.locator('[data-sonner-toast]').filter({ hasText: '自动化已保存' })).toBeVisible();
   const posted = calls.find((call) => call.method === 'POST' && call.path === '/api/automations');
-  expect(posted?.body).toMatchObject({ name: '每天晚间收尾', trigger: { type: 'schedule', recurrence: 'daily', time: '21:00' } });
+  expect(posted?.body).toMatchObject({
+    name: '每天晚间收尾',
+    trigger: { type: 'schedule', recurrence: 'daily', time: '21:00' },
+    retryPolicy: { maxAttempts: 3, backoffMs: 30_000, backoffMultiplier: 2.5 },
+    misfireGraceMs: 3_600_000,
+  });
   const row = page.getByTestId('automation-row').filter({ hasText: '每天晚间收尾' });
   await expect(row).toContainText('待确认');
 
@@ -292,16 +309,51 @@ test('空态模板签预填起草台，校验缺失项并支持新建与修改',
   await page.getByRole('menuitem', { name: '修改', exact: true }).click();
   await expect(page.getByTestId('automation-draft-title')).toHaveText('修改自动化');
   await expect(page.getByLabel('名称')).toHaveValue('每天晚间收尾');
+  await expect(page.getByRole('combobox', { name: '失败重试次数' })).toContainText('最多 3 次');
+  await expect(page.getByLabel('首次重试等待（秒）')).toHaveValue('30');
+  await expect(page.getByLabel('退避倍率')).toHaveValue('2.5');
+  await expect(page.getByRole('combobox', { name: '补跑窗口' })).toContainText('1 小时');
   await page.getByLabel('名称').fill('每天晚间收尾（修订）');
   await page.getByRole('button', { name: '保存修改', exact: true }).click();
   await expect(page.locator('[data-sonner-toast]').filter({ hasText: '自动化已更新，请检查确认状态' })).toBeVisible();
   const patched = calls.find((call) => call.method === 'PATCH' && call.path === '/api/automations/created-1');
-  expect(patched?.body).toMatchObject({ revision: 0, patch: { name: '每天晚间收尾（修订）' } });
+  expect(patched?.body).toMatchObject({
+    revision: 0,
+    patch: {
+      name: '每天晚间收尾（修订）',
+      retryPolicy: { maxAttempts: 3, backoffMs: 30_000, backoffMultiplier: 2.5 },
+      misfireGraceMs: 3_600_000,
+    },
+  });
 
   await page.getByRole('button', { name: '新建自动化', exact: true }).click();
   await expect(page.getByTestId('automation-draft-title')).toHaveText('新建自动化');
   await expect(page.getByLabel('名称')).toHaveValue('');
   await expect(page.locator('#automation-name')).toBeFocused();
+});
+
+test('等待重试在履历中展示尝试次数、下次重试时间与失败原因', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await setupTaskPage(page);
+  const data = scheduleData();
+  data.occurrences = [
+    makeOccurrence('occ-retry', 'active-early', {
+      state: 'retrying',
+      attempts: 2,
+      nextRetryAt: Date.now() + 120_000,
+      reason: '第 2/3 次尝试失败：模型超时；2 分钟后自动重试',
+      run: { status: 'failed', sessionId: 'task-session', error: '模型超时' },
+    }),
+    ...data.occurrences,
+  ];
+  await routeAutomations(page, data);
+  await openAutomations(page);
+  const history = page.getByTestId('automation-history-active-early');
+  await history.locator('summary').click();
+  await expect(history).toContainText('等待重试');
+  await expect(history).toContainText('第 2 次尝试');
+  await expect(history).toContainText('下次重试');
+  await expect(history).toContainText('第 2/3 次尝试失败：模型超时；2 分钟后自动重试');
 });
 
 test('加载骨架、错误重试与恢复状态', async ({ page }) => {

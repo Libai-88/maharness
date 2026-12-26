@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { PluginContext } from '../../kernel/plugin-api';
@@ -6,10 +6,22 @@ import { buildFact, normalizeFact, type MemoryFact, type MemoryFactInput } from 
 import { inspectMemoryText } from './privacy';
 
 const MAX_FACTS = 500;
-const MAX_FACTS_PER_TENANT = 200;
+export const MAX_FACTS_PER_TENANT = 200;
+export const FACT_TEXT_MAX = 1000;
 export const BLOCK_NAME_MAX = 32;
 export const BLOCK_CONTENT_MAX = 1000;
 export const MAX_BLOCKS_PER_TENANT = 32;
+
+export class MemoryRuntimeError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'MemoryRuntimeError';
+  }
+}
 
 export type Fact = MemoryFact;
 
@@ -35,6 +47,8 @@ export interface MemoryRuntime {
   vectors: Record<string, number[]>;
   embedding(): EmbeddingService | undefined;
   persist(): void;
+  /** 同步事务：任何一步失败都会恢复内存快照，持久化失败抛 MemoryRuntimeError。 */
+  transaction<T>(mutate: () => T): T;
   blockKey(tenantId: string, name: string): string;
   setBlock(tenantId: string, name: string, content: string): MemoryBlock;
   deleteBlock(tenantId: string, name: string): boolean;
@@ -83,12 +97,25 @@ function loadMemory(memoryFile: string): MemoryData {
   }
 }
 
-function saveMemory(memoryFile: string, data: MemoryData): void {
+function saveMemoryStrict(memoryFile: string, data: MemoryData): void {
+  mkdirSync(dirname(memoryFile), { recursive: true });
+  const tmp = `${memoryFile}.${process.pid}.${Date.now()}.tmp`;
   try {
-    mkdirSync(dirname(memoryFile), { recursive: true });
-    const tmp = `${memoryFile}.tmp`;
     writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
     renameSync(tmp, memoryFile);
+  } catch (error) {
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      /* 清理临时文件失败不覆盖原始错误 */
+    }
+    throw error;
+  }
+}
+
+function saveMemory(memoryFile: string, data: MemoryData): void {
+  try {
+    saveMemoryStrict(memoryFile, data);
   } catch {
     /* 持久化失败不阻断对话 */
   }
@@ -97,7 +124,7 @@ function saveMemory(memoryFile: string, data: MemoryData): void {
 function evictFacts(facts: Fact[], vectors: Record<string, number[]>, keep: number, tenantId?: string): void {
   const pool = tenantId ? facts.filter((fact) => fact.tenantId === tenantId) : facts;
   if (pool.length <= keep) return;
-  for (const removed of [...pool].sort((a, b) => a.ts - b.ts).slice(0, pool.length - keep)) {
+  for (const removed of [...pool].sort((a, b) => Number(a.pinned) - Number(b.pinned) || a.ts - b.ts).slice(0, pool.length - keep)) {
     const index = facts.indexOf(removed);
     if (index >= 0) facts.splice(index, 1);
     delete vectors[removed.id];
@@ -111,8 +138,10 @@ function createRemember(
   persist: () => void,
 ): MemoryRuntime['remember'] {
   return async (text, input = {}) => {
-    if (inspectMemoryText(text).sensitive) return undefined;
-    const f = buildFact(randomUUID(), text, Date.now(), input);
+    const normalized = text.trim();
+    if (!normalized || normalized.length > FACT_TEXT_MAX) return undefined;
+    if (inspectMemoryText(normalized).sensitive) return undefined;
+    const f = buildFact(randomUUID(), normalized, Date.now(), input);
     for (const conflictId of f.conflictsWith) {
       const conflict = facts.find((item) => item.id === conflictId && item.tenantId === f.tenantId);
       if (conflict && !conflict.conflictsWith.includes(f.id)) conflict.conflictsWith.push(f.id);
@@ -123,7 +152,7 @@ function createRemember(
     const embedding = getEmbedding();
     if (embedding) {
       try {
-        const vector = await embedding.embed(text.slice(0, 500));
+        const vector = await embedding.embed(normalized.slice(0, 500));
         if (vector.length) vectors[f.id] = vector;
       } catch {
         /* embedding 不可用 → 保留 bigram 路径 */
@@ -131,6 +160,53 @@ function createRemember(
     }
     persist();
     return f;
+  };
+}
+
+interface MemorySnapshot {
+  facts: Fact[];
+  blocks: Record<string, MemoryBlock>;
+  vectors: Record<string, number[]>;
+}
+
+function snapshotMemory(facts: Fact[], blocks: Record<string, MemoryBlock>, vectors: Record<string, number[]>): MemorySnapshot {
+  return {
+    facts: facts.map((fact) => ({ ...fact, conflictsWith: [...fact.conflictsWith] })),
+    blocks: Object.fromEntries(Object.entries(blocks).map(([key, block]) => [key, { ...block }])),
+    vectors: Object.fromEntries(Object.entries(vectors).map(([key, vector]) => [key, [...vector]])),
+  };
+}
+
+function restoreMemory(facts: Fact[], blocks: Record<string, MemoryBlock>, vectors: Record<string, number[]>, snap: MemorySnapshot): void {
+  facts.splice(0, facts.length, ...snap.facts);
+  for (const key of Object.keys(blocks)) delete blocks[key];
+  Object.assign(blocks, snap.blocks);
+  for (const key of Object.keys(vectors)) delete vectors[key];
+  Object.assign(vectors, snap.vectors);
+}
+
+function createTransaction(
+  memoryFile: string,
+  facts: Fact[],
+  blocks: Record<string, MemoryBlock>,
+  vectors: Record<string, number[]>,
+): MemoryRuntime['transaction'] {
+  return <T>(mutate: () => T): T => {
+    const snap = snapshotMemory(facts, blocks, vectors);
+    let result: T;
+    try {
+      result = mutate();
+    } catch (error) {
+      restoreMemory(facts, blocks, vectors, snap);
+      throw error;
+    }
+    try {
+      saveMemoryStrict(memoryFile, { facts, blocks, vectors });
+    } catch {
+      restoreMemory(facts, blocks, vectors, snap);
+      throw new MemoryRuntimeError(500, 'MEMORY_PERSIST_FAILED', '保存长期记忆失败，请检查数据目录权限或磁盘空间');
+    }
+    return result;
   };
 }
 
@@ -144,6 +220,7 @@ export function createMemoryRuntime(ctx: PluginContext): MemoryRuntime {
   });
 
   const persist = () => saveMemory(memoryFile, { facts, blocks, vectors });
+  const transaction = createTransaction(memoryFile, facts, blocks, vectors);
   const blockKey = (tenantId: string, name: string): string => `${tenantId}\0${name}`;
   const setBlock = (tenantId: string, name: string, content: string): MemoryBlock => {
     blocks[blockKey(tenantId, name)] = { content, ts: Date.now() };
@@ -165,6 +242,7 @@ export function createMemoryRuntime(ctx: PluginContext): MemoryRuntime {
     vectors,
     embedding: () => embedding,
     persist,
+    transaction,
     blockKey,
     setBlock,
     deleteBlock,

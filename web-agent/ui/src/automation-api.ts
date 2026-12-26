@@ -16,14 +16,22 @@ export type AutomationTrigger =
   | { type: 'file'; path: string }
   | { type: 'url'; url: string };
 
+export interface AutomationRetryPolicy {
+  maxAttempts: number;
+  backoffMs: number;
+  backoffMultiplier: number;
+}
+
 export interface AutomationOccurrence {
   id: string;
   automationId: string;
   occurrenceKey: string;
   dueAt: number;
-  state: 'running' | 'completed' | 'failed' | 'cancelled' | 'skipped';
+  state: 'running' | 'retrying' | 'completed' | 'failed' | 'cancelled' | 'skipped';
   reason?: string;
   runId?: string;
+  attempts?: number;
+  nextRetryAt?: number;
   updatedAt: number;
   run?: { status: string; sessionId: string; answer?: string; error?: string };
   runMissing?: boolean;
@@ -38,6 +46,8 @@ export interface Automation extends WorkbenchAutomation {
   materials: { id: string; version: string }[];
   trigger: AutomationTrigger;
   deliveryPolicy?: string;
+  retryPolicy?: AutomationRetryPolicy;
+  misfireGraceMs?: number;
   /** 服务端生成的确定性风险提示（只提示与建议验证，不阻断创建/确认）。 */
   riskHint?: RiskPolicyHint;
   createdAt: number;
@@ -49,6 +59,8 @@ export interface AutomationCreateInput {
   prompt: string;
   trigger: AutomationTrigger;
   deliveryPolicy?: string;
+  retryPolicy?: AutomationRetryPolicy;
+  misfireGraceMs?: number;
 }
 
 export const automationApi = {

@@ -48,6 +48,35 @@ const TONE_DOTS = {
   muted: 'bg-muted-foreground/50',
 } as const;
 
+function HistoryHeadline({ occurrence, view }: { occurrence: AutomationOccurrence; view: ReturnType<typeof occurrenceView> }) {
+  return (
+    <>
+      <span className="font-medium text-foreground/85">{STATE_LABELS[occurrence.state] ?? occurrence.state}</span>
+      {(occurrence.attempts ?? 1) > 1 && (
+        <span className="text-[11px] text-muted-foreground tabular-nums">第 {occurrence.attempts} 次尝试</span>
+      )}
+      <span className="text-muted-foreground tabular-nums">{formatTime(occurrence.dueAt)}</span>
+      {occurrence.state === 'retrying' && occurrence.nextRetryAt && (
+        <span className="text-[11px] text-state-landed tabular-nums">下次重试 {formatTime(occurrence.nextRetryAt)}</span>
+      )}
+      <span
+        className={`min-w-0 flex-1 truncate ${
+          occurrence.state === 'failed'
+            ? 'text-state-danger'
+            : occurrence.state === 'retrying'
+              ? 'text-state-landed'
+              : 'text-muted-foreground'
+        }`}
+      >
+        {view.outcome}
+      </span>
+      {occurrence.run && (
+        <span className="text-[11px] text-muted-foreground">{runLabels[occurrence.run.status as RunStatus] ?? occurrence.run.status}</span>
+      )}
+    </>
+  );
+}
+
 function HistoryItem({
   item,
   occurrence,
@@ -74,16 +103,7 @@ function HistoryItem({
           onClick={() => occurrence.run && onOpenSession(occurrence.run.sessionId)}
           className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/40 enabled:hover:text-foreground disabled:cursor-default"
         >
-          <span className="font-medium text-foreground/85">{STATE_LABELS[occurrence.state] ?? occurrence.state}</span>
-          <span className="text-muted-foreground tabular-nums">{formatTime(occurrence.dueAt)}</span>
-          <span className={`min-w-0 flex-1 truncate ${occurrence.state === 'failed' ? 'text-state-danger' : 'text-muted-foreground'}`}>
-            {view.outcome}
-          </span>
-          {occurrence.run && (
-            <span className="text-[11px] text-muted-foreground">
-              {runLabels[occurrence.run.status as RunStatus] ?? occurrence.run.status}
-            </span>
-          )}
+          <HistoryHeadline occurrence={occurrence} view={view} />
         </button>
         {delivery && <DeliveryMeta delivery={delivery} answer={occurrence.run?.answer} />}
       </div>

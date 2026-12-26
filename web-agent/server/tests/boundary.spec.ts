@@ -21,6 +21,7 @@ const ALLOWED_ADAPTERS = [
   'host/adapters/goal-plan.ts',
   'host/adapters/items.ts',
   'host/adapters/mcp.ts',
+  'host/adapters/memory.ts',
   'host/adapters/skills.ts',
   'host/adapters/terminal.ts',
 ];

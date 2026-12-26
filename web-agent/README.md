@@ -47,7 +47,8 @@ npm run start:all  # 生产模式：构建前端后单端口启动 → http://lo
   长文档支持分段草稿、回读及最终发布，中断后可检查和下载已保存文件。使用范围、恢复规则与真实模型验收命令见 [办公与学习工作台](docs/WORKBENCH.md)。
 
 - **工作台与事项**：用自然语言记录个人安排、新建或更新项目和笔记，关联资料，在专属会话执行并确认结果。工作台聚合今日事项、逾期提醒、待确认自动化、运行、产物、项目与笔记；完整工作台保留项目、笔记与复盘。见 [个人事项与工作台](docs/PERSONAL-ITEMS.md)。
-- **自动化**：用自然语言创建手动、单次、每日、工作日、每周、每月、文件变化或公开 URL 变化任务。一次性预约可立即生效；周期、文件和 URL 触发必须由用户确认。执行历史、下次运行和审批等待均在工作台与自动化页展示。
+- **自动化**：用自然语言创建手动、单次、每日、工作日、每周、每月、文件变化或公开 URL 变化任务。一次性预约可立即生效；周期、文件和 URL 触发必须由用户确认。执行历史、下次运行和审批等待均在工作台与自动化页展示。可配置失败重试（含首次最多 5 次、指数退避）与补跑窗口（不补跑/1 小时/6 小时/24 小时/3 天/7 天）；等待重试、尝试次数与下次重试时间在执行履历展示。
+- **记忆**：设置 → 记忆管理跨会话长期记忆与每轮常驻的核心记忆块：搜索与状态筛选、新建/编辑/置顶/撤回/恢复/删除、按过期与撤回批量清理、容量与核心块上限统计；对话内 Agent 记忆工具读写同一份本机数据，敏感凭据内容拒绝保存。
 - **AI 用户复盘**：在运行诊断或工作台主动选择已结束运行，由完成任务的同一模型读取精简事实和按需证据，评价能力发现、工具契约、状态反馈、错误恢复、效率与结果可用性。事实、AI 评分和人工校准分开保存；建议经人工采纳后进入体验问题池。
 - **已下线**：AI 劳动组织层与 AI 社会运行层（部门、制度版本、角色调度、组织账本）已于 2026-12 移除——它们偏离了「Agent 的工作环境」这个定位。历史验收记录留在 [AI 社会验收证据](docs/AI-SOCIETY-ACCEPTANCE.md)，仅供追溯；数据库中的 17 张 `organization_*` 表仅作为已发布迁移的兼容层保留，领域代码已无读写者，经审计决定不执行 drop（见 [框架审计](../plan/framework-audit-2026-12.md)）。
 - **对话**：输入消息，Enter 发送。Agent 会自动调用工具（读文件/写文件/列目录）并展示执行过程。会话标题旁「会话操作」菜单可创建分支会话（复制整段对话；后端同时支持按 `messageId` 截断到某条可见消息），或导出 Markdown / JSON 文件。
@@ -228,14 +229,14 @@ export default {
 
 ## 2026 迭代能力
 
-- **本地编码会话与通用卡片**（2026-12-26~27）：schema v28 持久通用交互卡片（question / secret / approval，本机加密 `SecretVault`）与 CodingSession；CodingSession v2 补齐合并回基准分支审批（`headSha + diff digest + targetBaseSha` 二次校验、冲突自动 abort）和需复述分支名的 worktree/分支清理；会话分叉与 Markdown/JSON 导出已接入标题栏菜单。功能成熟度清单与各模块对标开源专精项目的路线图见 [功能成熟度路线图](../plan/feature-maturity-roadmap-2026-12-27.md)，保持单机本地 Agent Harness 边界，不引入多主机/配对/心跳/Team Room。
+- **本地编码会话、通用卡片、记忆管理与自动化韧性**（2026-12-26~27）：schema v29 持久通用交互卡片、CodingSession 与自动化重试/补跑策略（`retryPolicy`、`misfireGraceMs`、`retrying` 状态、`attempts/nextRetryAt`）；CodingSession v2 补齐合并回基准分支审批（`headSha + diff digest + targetBaseSha` 二次校验、冲突自动 abort）和需复述分支名的 worktree/分支清理；会话分叉与 Markdown/JSON 导出已接入标题栏菜单；设置 → 记忆新增长期记忆与核心记忆块管理面（搜索/筛选/新建/编辑/置顶/撤回/恢复/删除/批量清理，调用量与上限统计），自动化表单新增失败重试与补跑窗口配置。功能成熟度清单与各模块对标开源专精项目的路线图见 [功能成熟度路线图](../plan/feature-maturity-roadmap-2026-12-27.md)，保持单机本地 Agent Harness 边界，不引入多主机/配对/心跳/Team Room。
 - **Agent 回归评测**（`npm run eval`）：确定性回放 golden 场景（`evals/cases/`），断言工具序列/最终答案/L1 缓存命中——agent 循环（决策-行动-观测/钩子/缓存）的回归保护，零 API 成本。可用 `npm run eval -- --record <name> <task>` 在真实 provider 下录制新场景。
 - **统一验收回放**（`npm run eval:acceptance`）：读取 `evals/targets.json` 的 Provider/模型目标矩阵，所有目标跑同一任务包与同一套机器断言；报告 schema 3 带任务包指纹和 `comparable` 状态，目标级验收覆盖字段会被拒绝，矩阵不完整即非零退出。目标格式见 `evals/targets.example.json`。
 - **真实模型 live 评测**（`npm run eval:live`）：从 `EVAL_*` 或 `NEWAPI_*` 读取模型配置，按 `evals/live-cases.json` 采样回答，再用 LLM-as-judge 按 rubric 打分；无 key 时明确跳过。它测模型行为，补偿确定回放测不到的泛化与指令遵循。
 - **任务复杂度模型路由**：`config.json` 配置 `agent.modelRouting`（任务类型 → provider，如 `{ "问答": "deepseek", "代码": "deepseek@deepseek-reasoner" }`）——按 `classifyTask` 让简单任务走便宜模型、复杂任务走强模型；命中 `model-route` 入 Trace 可观测。
 - **Provider Gateway**：`service:provider-gateway` 统一暴露 Provider、模型能力、任务/能力路由、健康与 embedding；`GET /api/providers/gateway` 提供不含地址和密钥的只读快照。
 - **对抗审查子代理**：`run_review` 工具用全新上下文的独立审查者审查产出（生成/评估分离），输出 `{verdict, issues, confidence}`；也可 `handoff_to('reviewer')` 把会话交给审查者角色。
-- **分层记忆**：核心记忆块（`set/list/delete_memory_block`，每轮常驻注入）+ 档案记忆（`remember/recall/forget_fact`，按需检索）——agent 用工具自管理的两级记忆；事实与核心块都按租户隔离，事实带来源、置信度、TTL、撤回与冲突关系。
+- **分层记忆**：核心记忆块（`set/list/delete_memory_block`，每轮常驻注入）+ 档案记忆（`remember/recall/forget_fact`，按需检索）——agent 用工具自管理的两级记忆；事实与核心块都按租户隔离，事实带来源、置信度、TTL、撤回与冲突关系。设置 → 记忆提供同一份本机数据的用户管理界面（搜索、筛选、新建/编辑/置顶/撤回/恢复/删除、批量清理过期与已撤回、核心块 CRUD、容量上限统计）。
 - **MCP 客户端**：`config.json` 配置 `mcp.servers`（stdio 或 http 传输），把 MCP 生态工具（filesystem/github/memory 等）拉进能力注册表（`mcp_*` 前缀）；`mcp_status` 查看连接状态、熔断健康与 OAuth 状态，`mcp_reconnect` 在 server 重启或令牌轮换后重连并刷新工具。HTTP server 支持 `headers`、`auth: { type: "bearer", tokenEnv: "MCP_TOKEN" }`、401 后的 `auth.refresh` 换新，以及 OAuth 2.1 授权码 + PKCE（`mcp_oauth_login` 生成授权链接，`mcp_oauth_complete` 用回调 code 换 token，token 存插件私有存储并自动 refresh）。`tools` / `resources` / `prompts` 都是显式 allowlist；`mcp_registry_search` / `mcp_registry_install` 可搜索并安装 registry 条目，但只接受 npm stdio（固定 `npx -y` 包）或 https remote，registry 提供的 env/命令模板不直接落地。可用 `maxCallsPerMinute` / `maxConcurrentCalls` 限制资源；`circuitBreaker.failureThreshold` / `cooldownMs` 控制连续失败后的快速失败与半开探测。
 - **MCP server**：`config.json` 的 `mcp.server.enabled=true` 时，在 `/api/plugins/mcp/rpc` 暴露 JSON-RPC 端点；只有 `mcp.server.tools` allowlist 内的工具可被外部 MCP 客户端调用。
 - **依赖 DAG 多代理**：`run_parallel` 支持 `id` / `dependsOn` / `publish`；无依赖任务同批并发，下游只接收上游结构化结论，成功结果可写入会话共享黑板。

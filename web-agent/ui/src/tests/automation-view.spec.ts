@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Automation, AutomationOccurrence } from '../automation-api';
+import { formatWaitDuration, retryPolicySummary } from '../automation-resilience-view';
 import {
   automationCounts,
   automationStateView,
@@ -13,7 +14,7 @@ import {
   triggerSummary,
   triggerTimeBlock,
 } from '../automation-view';
-import { buildTrigger, emptyDraft, missingFormFields, toForm, triggerPreview } from '../automation-form';
+import { buildTrigger, draftToCreateInput, emptyDraft, missingFormFields, toForm, triggerPreview } from '../automation-form';
 
 function automation(id: string, patch: Partial<Automation> = {}): Automation {
   return {
@@ -116,6 +117,29 @@ describe('执行履历时间线', () => {
     expect(lastRunView([running])).toMatchObject({ tone: 'active', error: null });
     expect(lastRunView([])).toEqual({ label: '尚未运行', error: null, tone: 'muted' });
   });
+
+  it('等待重试显示原因与活跃态，重试策略摘要包含退避和补跑窗口', () => {
+    const retrying = occurrence('o4', {
+      state: 'retrying',
+      attempts: 2,
+      nextRetryAt: 1_000,
+      reason: '第 2/3 次尝试失败：模型超时；2 分钟后自动重试',
+    });
+    expect(occurrenceView(retrying)).toMatchObject({
+      tone: 'active',
+      running: false,
+      outcome: '第 2/3 次尝试失败：模型超时；2 分钟后自动重试',
+    });
+    expect(formatWaitDuration(45_000)).toBe('45 秒');
+    expect(formatWaitDuration(7_200_000)).toBe('2 小时');
+    expect(retryPolicySummary({})).toBe('失败不自动重试 · 1 天内可补跑');
+    expect(
+      retryPolicySummary({
+        retryPolicy: { maxAttempts: 3, backoffMs: 60_000, backoffMultiplier: 2 },
+        misfireGraceMs: 0,
+      }),
+    ).toBe('失败重试 3 次（1 分钟 × 2 退避） · 不补跑');
+  });
 });
 
 describe('自动化起草台纯函数', () => {
@@ -151,5 +175,30 @@ describe('自动化起草台纯函数', () => {
     expect(() => buildTrigger({ ...emptyDraft(), kind: 'url', url: ' ' })).toThrow('请填写要监控的公开网址');
     expect(triggerPreview({ ...emptyDraft(), kind: 'file' })).toMatchObject({ ready: false });
     expect(triggerPreview({ ...emptyDraft(), kind: 'manual' })).toMatchObject({ ready: true });
+  });
+
+  it('校验重试与补跑策略并随输入序列化、回填', () => {
+    const invalid = { ...emptyDraft(), retryMaxAttempts: '9', retryBackoffSec: '-1', retryBackoffMultiplier: '0' };
+    expect(missingFormFields(invalid)).toEqual(expect.arrayContaining(['重试次数', '重试等待', '退避倍率']));
+    const form = {
+      ...emptyDraft(),
+      name: '失败重试任务',
+      prompt: '继续整理',
+      kind: 'manual' as const,
+      retryMaxAttempts: '3',
+      retryBackoffSec: '30',
+      retryBackoffMultiplier: '2.5',
+      misfireGraceMs: '3600000',
+    };
+    const input = draftToCreateInput(form);
+    expect(input.retryPolicy).toEqual({ maxAttempts: 3, backoffMs: 30_000, backoffMultiplier: 2.5 });
+    expect(input.misfireGraceMs).toBe(3_600_000);
+    const item = automation('a2', { ...input, trigger: input.trigger });
+    expect(toForm(item)).toMatchObject({
+      retryMaxAttempts: '3',
+      retryBackoffSec: '30',
+      retryBackoffMultiplier: '2.5',
+      misfireGraceMs: '3600000',
+    });
   });
 });

@@ -15,6 +15,7 @@
   },
   "permissions": {
     "capabilities": {
+      "service": ["memory"],
       "tool": [
         "remember_fact",
         "recall_facts",

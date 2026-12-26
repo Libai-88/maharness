@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 28,
+  "schemaVersion": 29,
   "minSupportedVersion": 15,
   "migrations": [
     {
@@ -85,6 +85,12 @@
       "file": "014_v28_cards_coding.sql",
       "description": "interaction cards and persistent local coding sessions",
       "sha256": "8f3b8f8d38cf102493dd4392ae4cef3335064689fc33befe39dfdb84a71f7e72"
+    },
+    {
+      "version": 29,
+      "file": "015_v29_automation_resilience.sql",
+      "description": "automation failure retries with exponential backoff and configurable misfire grace",
+      "sha256": "ff38ab23de881fd3277ea14cf2a4d32e765dfb223442f5307a52c3b204a21c01"
     }
   ]
 }

@@ -5,11 +5,8 @@
  * （JSON body 解析、健康检查）；共享工具见 shared.ts，L3 缓存预热见 warmup.ts。
  */
 import express from 'express';
-import { createHash } from 'node:crypto';
 import type { Express } from 'express';
 import type { Kernel } from '../../kernel';
-import type { RunRecord } from '../../kernel/run';
-import type { LLMMessage, ProviderDef, ToolDef } from '../../kernel/types';
 import type { Store } from '../db';
 import type { ClientTracker } from '../client-tracker';
 import { registerHealthRoutes } from './health';
@@ -40,35 +37,33 @@ import { registerCommandRoutes } from './commands';
 import { registerTenantRoutes } from './tenants';
 import { registerScheduleRoutes } from './schedules';
 import { registerAutomationRoutes } from './automations';
+import { registerMemoryRoutes } from './memory';
 import { registerWorkbenchRoutes } from './workbench';
 import { registerExperienceRoutes } from './experience';
 import type { Scheduler } from '../scheduler';
 import { createHostServices } from '../host/container';
-import { WorkspaceSnapshots } from '../store/workspace-snapshots';
 import { getChatRuntime, SseConnectionLimiter, type RouteDeps } from './shared';
-import { freehandSystemPrompt, modeOfRecord, toolAllowedByMode } from '../host/adapters/chat';
+import { freehandSystemPrompt, modeOfRecord } from '../host/adapters/chat';
 import type { ServerLifecycle } from '../lifecycle';
 import { RunService } from '../run-service';
 import { registerItemRoutes } from './items';
 import { registerRunRoutes } from './runs';
 import { getRunner } from './shared';
 import { tenantSandboxRoot } from '../tenant-workspace';
-import {
-  loadPromptRules,
-  personaRuleDescriptor,
-  resolveRuleDescriptors,
-  runtimeRuleDescriptor,
-  type PromptRulesResult,
-} from '../../kernel/rules';
+import { loadPromptRules } from '../../kernel/rules';
 import { runtimeClockContext } from '../runtime-context';
-import { firstTurnToolNames, toolCatalogBudget } from '../../kernel/tool-discovery';
 import { activationTools, resolveRoleSurface } from './role-surface';
+import { configuredReasoningChoice, resolveReasoningEffort } from '../usecases/model-defaults';
 import {
-  configuredContextPreset,
-  configuredReasoningChoice,
-  resolveEffectiveContextWindow,
-  resolveReasoningEffort,
-} from '../usecases/model-defaults';
+  authorizationContextOf,
+  buildContextMessages,
+  buildRuleResolution,
+  createWorkspaceSnapshots,
+  fileUndoHooks,
+  readPersonaContext,
+  resolveContextWindow,
+  resolveRunSurface,
+} from './run-assembly';
 
 export { refreshChatProviders, refreshChatPersonas } from './shared';
 
@@ -79,131 +74,6 @@ export {
 } from './health';
 export type { ReadinessChecks, ReadinessSnapshot, StorageSnapshot, StorageStatus } from './health';
 export { STORAGE_CAPACITY_THRESHOLDS } from './health';
-
-/** 有效配置解析：优先运行快照选择，其次配置 preset，最后按上游模型窗口/兜底值计算。 */
-function resolveContextWindow(provider: ProviderDef, model: string, record: RunRecord, kernel: Kernel): number {
-  const cap = provider.models?.find((item) => item.modelId === model);
-  return resolveEffectiveContextWindow({
-    ...(cap?.contextWindow ? { modelWindow: cap.contextWindow } : {}),
-    configuredMax: kernel.config.get<number>('context.maxTokens', 60_000),
-    configuredPreset: configuredContextPreset(kernel.config),
-    override: record.contextTokens ?? record.contextPreset,
-  });
-}
-
-/** 空文本上下文不发模型：严格 provider 会拒绝空 user 消息；图片-only 上下文保留。 */
-function hasContextContent(message: { content: string | null; images?: string[] }): boolean {
-  return Boolean(message.images?.length) || Boolean(message.content?.trim());
-}
-
-type PersonaContextSource = {
-  getUserContext?: (
-    activation?: { objective?: string; activeTools?: readonly string[] },
-    partition?: 'all' | 'stable' | 'activated',
-  ) => LLMMessage[];
-};
-
-/** persona 上下文是系统注入的旁路信息；空白文本在这里统一丢弃，避免进入模型请求。 */
-function readPersonaContext(
-  chat: PersonaContextSource,
-  objective: string,
-  activeTools: readonly string[],
-  partition: 'all' | 'stable' | 'activated' = 'all',
-): LLMMessage[] {
-  return (chat.getUserContext?.({ objective, activeTools }, partition) ?? []).filter(hasContextContent);
-}
-
-/** 首轮工具目录与按 run 授权的工具集；persona 激活只认这一份快照。 */
-function resolveRunSurface(record: RunRecord, runTools: () => ToolDef[], contextWindow: number) {
-  const allowed = record.toolNames?.length ? new Set(record.toolNames) : undefined;
-  const mode = modeOfRecord(record);
-  const all = runTools().filter((tool) => toolAllowedByMode(mode, tool));
-  const availableTools = allowed ? all.filter((tool) => allowed.has(tool.name)) : all;
-  const initialTools =
-    mode.surface.toolScope === 'shell'
-      ? availableTools.map((tool) => tool.name)
-      : firstTurnToolNames(availableTools, toolCatalogBudget(contextWindow));
-  return { availableTools, initialTools };
-}
-
-/** 规则描述符合并：运行时规则、用户指令、条件人设与工作区规则统一去重。 */
-function buildRuleResolution(
-  record: RunRecord,
-  userContext: ReturnType<typeof readPersonaContext>,
-  rules: Pick<PromptRulesResult, 'resolution'>,
-) {
-  const instructionDescriptor = userInstructionDescriptor(record);
-  const resolvedRules = resolveRuleDescriptors([
-    runtimeRuleDescriptor(),
-    instructionDescriptor,
-    ...userContext.map(personaRuleDescriptor),
-    ...rules.resolution.applied,
-  ]);
-  return {
-    ...resolvedRules,
-    ignored: [
-      ...rules.resolution.ignored,
-      ...resolvedRules.ignored.filter((rule) => !rules.resolution.ignored.some((item) => item.id === rule.id)),
-    ],
-    conflicts: [...rules.resolution.conflicts, ...resolvedRules.conflicts],
-  };
-}
-
-/** 稳定头上下文：常驻人设、规则段与授权事实；条件人设和时钟走尾部 ephemeral。 */
-function buildContextMessages(
-  mode: ReturnType<typeof modeOfRecord>,
-  stablePersonas: ReturnType<typeof readPersonaContext>,
-  rules: Pick<PromptRulesResult, 'segments'>,
-  authorizationContext: ReturnType<typeof authorizationContextOf>,
-): LLMMessage[] {
-  if (mode.id === 'minimal') return [authorizationContext];
-  return [
-    ...stablePersonas,
-    ...rules.segments.map((segment) => ({
-      role: 'user' as const,
-      content: segment.text,
-      context: {
-        id: segment.descriptor.id,
-        source: segment.descriptor.label,
-        scope: 'workspace' as const,
-        trust: 'user' as const,
-        retention: 'required' as const,
-      },
-    })),
-    authorizationContext,
-  ];
-}
-
-/** 文件回滚快照：配置读取、启动清理与执行钩子。 */
-function createWorkspaceSnapshots(kernel: Kernel, lifecycle?: ServerLifecycle) {
-  const snapshots = new WorkspaceSnapshots({
-    dataDir: kernel.paths.data,
-    projectRoot: kernel.rootDir,
-    maxFileBytes: kernel.config.get<number>('files.undo.maxFileBytes', 1_048_576),
-    maxFiles: kernel.config.get<number>('files.undo.maxFiles', 20_000),
-    maxRunBytes: kernel.config.get<number>('files.undo.maxRunBytes', 268_435_456),
-    maxBlobBytes: kernel.config.get<number>('files.undo.maxBlobBytes', 67_108_864),
-    maxMergeConcurrency: kernel.config.get<number>('files.undo.mergeConcurrency', 4),
-    maxTurns: kernel.config.get<number>('files.undo.maxTurns', 200),
-  });
-  const prune = () => snapshots.pruneOlderThan(kernel.config.get<number>('files.undo.retentionDays', 7) * 24 * 60 * 60 * 1000);
-  prune();
-  // 进程常驻时也要清理过期快照；unref 不阻止进程退出。
-  const timer = setInterval(prune, 6 * 60 * 60 * 1000);
-  timer.unref();
-  const close = () => clearInterval(timer);
-  lifecycle?.defer(close);
-  return { snapshots, close };
-}
-
-function fileUndoHooks(kernel: Kernel, snapshots: WorkspaceSnapshots, record: RunRecord) {
-  const freehand = modeOfRecord(record).id === 'minimal';
-  if (!kernel.config.get<boolean>('files.undo.enabled', freehand)) return {};
-  return {
-    onBeforeMutation: (turn: number) => snapshots.beginTurn(record.id, turn, record.authorization.workspace),
-    onSnapshotEnd: (turn: number) => snapshots.endTurn(record.id, turn, record.authorization.workspace),
-  };
-}
 
 export function registerRoutes(
   app: Express,
@@ -218,7 +88,7 @@ export function registerRoutes(
   app.use((req, res, next) => (/^\/api\/(v2\/)?sessions\/[^/]+\/(runs|chat)$/.test(req.path) ? largeJson(req, res, next) : next()));
   app.use(express.json({ limit: '5mb' }));
   const modelScope = () => runs.maintenanceScope();
-  const { automations, experience, runTools } = createHostServices(kernel, store, modelScope);
+  const { automations, experience, memory, runTools } = createHostServices(kernel, store, modelScope);
   const { snapshots: workspaceSnapshots, close: closeSnapshots } = createWorkspaceSnapshots(kernel, lifecycle);
   const runs = new RunService({
     projectRoot: kernel.rootDir,
@@ -315,6 +185,7 @@ export function registerRoutes(
     ...(scheduler ? { scheduler } : {}),
     automations,
     experience,
+    ...(memory ? { memory } : {}),
     workspaceSnapshots,
     sseLimiter,
     modelScope,
@@ -352,6 +223,7 @@ function registerResourceRoutes(app: Express, deps: RouteDeps, runs: RunService)
   registerTenantRoutes(app, deps); // OPS-01 租户注册表
   registerScheduleRoutes(app, deps); // 长任务到点续跑
   registerAutomationRoutes(app, deps);
+  registerMemoryRoutes(app, deps);
   registerWorkbenchRoutes(app, deps);
   registerExperienceRoutes(app, deps);
   registerChatRoutes(app, deps, runs);
@@ -369,32 +241,4 @@ function registerResourceRoutes(app: Express, deps: RouteDeps, runs: RunService)
   registerCodingRoutes(app, deps); // 本地 CodingSession
   registerEventRoutes(app, deps); // 全局事件流（SSE）
   registerCommandRoutes(app, deps); // 斜杠命令
-}
-
-/** 授权上下文是模型必须知道的运行事实；freehand 也只保留这一条系统消息。 */
-function userInstructionDescriptor(record: RunRecord) {
-  return {
-    id: `user-instruction:${record.id}`,
-    label: '当前用户指令',
-    source: 'user' as const,
-    scope: 'run' as const,
-    priority: 900,
-    trust: 'user' as const,
-    contentHash: createHash('sha256').update(record.objective).digest('hex'),
-    active: true,
-  };
-}
-
-function authorizationContextOf(record: RunRecord) {
-  return {
-    role: 'system' as const,
-    content: `工作区: ${record.authorization.workspace}\n授权: ${record.authorization.profile}${record.authorization.readOnly ? '；变更需要审批' : ''}`,
-    context: {
-      id: 'authorization',
-      source: 'runtime-authorization',
-      scope: 'runtime' as const,
-      trust: 'core' as const,
-      retention: 'required' as const,
-    },
-  };
 }

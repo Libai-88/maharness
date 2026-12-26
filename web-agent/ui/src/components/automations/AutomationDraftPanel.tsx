@@ -100,6 +100,100 @@ function DeliveryField({ form, onChange }: { form: AutomationDraft; onChange: (n
   );
 }
 
+const MISFIRE_OPTIONS = [
+  { value: '0', label: '不补跑（错过即跳过）' },
+  { value: '3600000', label: '1 小时' },
+  { value: '21600000', label: '6 小时' },
+  { value: '86400000', label: '24 小时（默认）' },
+  { value: '259200000', label: '3 天' },
+  { value: '604800000', label: '7 天' },
+];
+
+function RetryFields({ form, onChange }: { form: AutomationDraft; onChange: (next: AutomationDraft) => void }) {
+  return (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="automation-retry-max-attempts">失败重试</Label>
+        <Select value={form.retryMaxAttempts} onValueChange={(value) => onChange({ ...form, retryMaxAttempts: value })}>
+          <SelectTrigger id="automation-retry-max-attempts" aria-label="失败重试次数">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {['1', '2', '3', '4', '5'].map((value) => (
+              <SelectItem key={value} value={value}>
+                {value === '1' ? '1 次（不自动重试）' : `最多 ${value} 次`}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="automation-retry-backoff-sec">首次重试等待（秒）</Label>
+        <Input
+          id="automation-retry-backoff-sec"
+          aria-label="首次重试等待（秒）"
+          type="number"
+          min={0}
+          max={3600}
+          step={1}
+          value={form.retryBackoffSec}
+          onChange={(event) => onChange({ ...form, retryBackoffSec: event.target.value })}
+        />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="automation-retry-multiplier">退避倍率</Label>
+        <Input
+          id="automation-retry-multiplier"
+          aria-label="退避倍率"
+          type="number"
+          min={1}
+          max={10}
+          step={0.5}
+          value={form.retryBackoffMultiplier}
+          onChange={(event) => onChange({ ...form, retryBackoffMultiplier: event.target.value })}
+        />
+      </div>
+    </>
+  );
+}
+
+function MisfireField({ form, onChange }: { form: AutomationDraft; onChange: (next: AutomationDraft) => void }) {
+  const known = MISFIRE_OPTIONS.some((option) => option.value === form.misfireGraceMs);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor="automation-misfire-grace">错过计划的补跑窗口</Label>
+      <Select value={form.misfireGraceMs} onValueChange={(value) => onChange({ ...form, misfireGraceMs: value })}>
+        <SelectTrigger id="automation-misfire-grace" aria-label="补跑窗口">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {MISFIRE_OPTIONS.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+          {!known && <SelectItem value={form.misfireGraceMs}>{`自定义（${form.misfireGraceMs} ms）`}</SelectItem>}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+function ResilienceFields({ form, onChange }: { form: AutomationDraft; onChange: (next: AutomationDraft) => void }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <RetryFields form={form} onChange={onChange} />
+      </div>
+      <MisfireField form={form} onChange={onChange} />
+      <p className="text-[11px] leading-relaxed text-muted-foreground">
+        运行失败后按等待时间与倍率自动重试（含首次最多 5
+        次）；错过计划时间在窗口内仍会补跑，超出则跳过并记录原因。修改重试或补跑策略会要求重新确认。
+      </p>
+    </div>
+  );
+}
+
 function DraftPreview({ form }: { form: AutomationDraft }) {
   const preview = triggerPreview(form);
   return (
@@ -189,6 +283,10 @@ export default function AutomationDraftPanel({ form, editing, saving, missing, o
               周期、文件和网址监控会在任务真正启用前要求确认。每次运行沿用当前模型、任务权限与审批边界。
             </p>
           </div>
+        </fieldset>
+        <fieldset className="min-w-0 border-0 p-0">
+          <SectionTitle index="04">失败与补跑</SectionTitle>
+          <ResilienceFields form={form} onChange={onChange} />
         </fieldset>
         <DraftFooter editing={editing} saving={saving} missing={missing} onCancelEdit={onCancelEdit} />
       </form>

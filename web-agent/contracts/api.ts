@@ -686,3 +686,88 @@ export interface CodingCleanupResponse {
   ok: boolean;
   session: CodingSessionWire;
 }
+
+// ---------- 长期记忆管理面 ----------
+
+export type MemoryFactStatusWire = 'active' | 'expired' | 'revoked';
+export type MemoryFactFilterWire = 'all' | MemoryFactStatusWire | 'pinned';
+export type MemorySourceWire = 'user' | 'agent' | 'tool' | 'import' | 'system';
+
+export interface MemoryFactWire {
+  id: string;
+  text: string;
+  ts: number;
+  source: MemorySourceWire;
+  confidence: number;
+  expiresAt?: number;
+  revokedAt?: number;
+  conflictsWith: string[];
+  pinned: boolean;
+  tenantId: string;
+  status: MemoryFactStatusWire;
+}
+
+export interface MemoryBlockWire {
+  name: string;
+  content: string;
+  ts: number;
+}
+
+export interface MemoryLimitsWire {
+  factsPerTenant: number;
+  blocksPerTenant: number;
+  factTextMax: number;
+  blockNameMax: number;
+  blockContentMax: number;
+}
+
+export interface MemoryStatsWire {
+  total: number;
+  active: number;
+  pinned: number;
+  expired: number;
+  revoked: number;
+  blocks: number;
+  limits: MemoryLimitsWire;
+}
+
+export interface MemoryListResponse {
+  facts: MemoryFactWire[];
+  total: number;
+  stats: MemoryStatsWire;
+}
+
+export interface MemoryFactMutationResponse {
+  fact: MemoryFactWire;
+  stats: MemoryStatsWire;
+}
+
+export interface MemoryDeleteResponse {
+  removed: string;
+  count: number;
+  stats: MemoryStatsWire;
+}
+
+export interface MemoryCleanupResponse {
+  removed: number;
+  ids: string[];
+  stats: MemoryStatsWire;
+}
+
+export interface MemoryBlocksResponse {
+  blocks: MemoryBlockWire[];
+  stats: MemoryStatsWire;
+}
+
+export interface MemoryBlockSaveResponse {
+  block: MemoryBlockWire;
+  blocks: MemoryBlockWire[];
+  stats: MemoryStatsWire;
+}
+
+export interface MemoryBlockDeleteResponse {
+  removed: string;
+  blockCount: number;
+  blocks: MemoryBlockWire[];
+  stats: MemoryStatsWire;
+}

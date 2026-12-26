@@ -1,6 +1,7 @@
 import type { ToolDef } from '../../kernel/types';
 import type { AutomationService } from '../automations';
 import type { ExperienceService } from '../experience';
+import type { MemoryAdminService } from './adapters/memory';
 
 /**
  * Narrow host-service ports consumed by HTTP routes and read-only projections.
@@ -37,6 +38,7 @@ export type AutomationPort = AutomationReadPort & AutomationWritePort & Automati
 export interface HostPorts {
   automations?: AutomationPort;
   experience?: ExperiencePort;
+  memory?: MemoryAdminService;
 }
 
 export interface HostToolPorts {

@@ -5,6 +5,7 @@ import type { Store } from '../db';
 import { AutomationService } from '../automations';
 import { ExperienceService } from '../experience';
 import { tenantSandboxRoot } from '../tenant-workspace';
+import type { MemoryAdminService } from './adapters/memory';
 
 /** Durable host services are scoped to one server instance. */
 export function createHostServices(kernel: Kernel, store: Store, modelScope: () => ModelCallScope) {
@@ -28,6 +29,7 @@ export function createHostServices(kernel: Kernel, store: Store, modelScope: () 
     modelScope,
     now: Date.now,
   });
+  const memory = kernel.plugins.resolveService('service:memory') as MemoryAdminService | undefined;
   const runTools = (): ToolDef[] => [...kernel.plugins.capabilities('tool').map((capability) => capability.tool), ...automationTools];
-  return { automations, experience, runTools };
+  return { automations, experience, ...(memory ? { memory } : {}), runTools };
 }

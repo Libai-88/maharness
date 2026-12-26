@@ -1,5 +1,6 @@
 import type { Automation, AutomationOccurrence } from '../../automation-api';
 import { deliveryPolicyLabel } from '../../automation-delivery-view';
+import { retryPolicySummary } from '../../automation-resilience-view';
 import { lastRunView, nextRunHint, triggerSummary } from '../../automation-view';
 import AutomationActions from './AutomationActions';
 import AutomationHistory from './AutomationHistory';
@@ -61,6 +62,9 @@ function RowBody({ item, editing, history }: Pick<Props, 'item' | 'editing' | 'h
         <span className="shrink-0 tabular-nums">{nextRunHint(item)}</span>
         <span className={`shrink-0 tabular-nums ${last.tone === 'danger' ? 'text-state-danger' : ''}`}>{last.label}</span>
         <span className="shrink-0">{deliveryPolicyLabel(item.deliveryPolicy)}</span>
+        <span className="shrink-0" title={retryPolicySummary(item)}>
+          {retryPolicySummary(item)}
+        </span>
       </div>
       {last.error && (
         <p

@@ -27,6 +27,7 @@ function isAuditTerminal(occurrence: AutomationOccurrence): boolean {
   return (
     occurrence.state === 'completed' ||
     occurrence.state === 'cancelled' ||
+    occurrence.state === 'retrying' ||
     occurrence.state === 'skipped' ||
     (occurrence.state === 'failed' && occurrence.reason !== LEGACY_INTERRUPTED_REASON)
   );
@@ -45,6 +46,7 @@ export class AutomationDeliveryCoordinator {
     private readonly store: Store,
     private readonly getRuns: () => Runs | undefined,
     private readonly now: () => number,
+    private readonly onRunTerminal?: (item: AutomationDefinition, occurrence: AutomationOccurrence, run: RunRecord, now: number) => void,
   ) {}
 
   attach(): void {
@@ -215,7 +217,7 @@ export class AutomationDeliveryCoordinator {
     const proposal = this.store.automations.delivery.proposal(run.id, generation);
     const signals = this.deliverySignals(run);
     const decision = decideDelivery(run, policy, proposal, signals.evidence, signals.goal);
-    return this.store.automations.delivery.upsert({
+    const receipt = this.store.automations.delivery.upsert({
       tenantId: item.tenantId,
       automationId: item.id,
       occurrenceId: occurrence.id,
@@ -228,6 +230,8 @@ export class AutomationDeliveryCoordinator {
       ...(decision.proposal ? { proposal: decision.proposal } : {}),
       now,
     });
+    if (RUN_TERMINAL.has(run.status)) this.onRunTerminal?.(item, occurrence, run, now);
+    return receipt;
   }
 
   private generation(runId: string): number {

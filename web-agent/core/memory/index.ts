@@ -3,18 +3,34 @@
  * runtime 负责持久化与租户上限，hooks 负责注入/教训，tools 负责读写工具。
  */
 import type { Plugin } from '../../kernel/plugin-api';
+import { MemoryAdminService } from './admin';
 import { createMemoryRuntime } from './runtime';
 import { registerMemoryHooks } from './hooks';
 import { registerMemoryTools } from './tools';
 
 export { cosineSimilarity, memoryScore } from './scoring';
+export type {
+  MemoryBlockView,
+  MemoryCleanupMode,
+  MemoryFactCreateInput,
+  MemoryFactFilter,
+  MemoryFactPatch,
+  MemoryFactStatus,
+  MemoryFactView,
+  MemoryLimits,
+  MemoryListQuery,
+  MemoryListResult,
+  MemoryStats,
+} from './admin-types';
 
 export default {
   id: 'memory',
   name: '长期记忆',
-  version: '0.1.0',
+  version: '0.2.0',
   onLoad(ctx) {
     const runtime = createMemoryRuntime(ctx);
+    const admin = new MemoryAdminService(runtime);
+    ctx.register({ kind: 'service', service: { id: 'memory', instance: admin } });
     registerMemoryHooks(ctx, runtime);
     registerMemoryTools(ctx, runtime);
     ctx.logger.info(
