@@ -40,7 +40,11 @@ try {
         turn: 1,
         history: [
           { role: 'user', content: 'recover this task' },
-          { role: 'assistant', content: '', tool_calls: [{ id: 'call-write', type: 'function', function: { name: 'write_once', arguments: '{}' } }] },
+          {
+            role: 'assistant',
+            content: '',
+            tool_calls: [{ id: 'call-write', type: 'function', function: { name: 'write_once', arguments: '{}' } }],
+          },
         ],
         costUsd: 0,
         toolResults: [],
@@ -58,10 +62,11 @@ try {
     const unknownId = 'unknown-effect-run';
     const unknownBefore = runtime.store.runs.checkpoint(unknownId);
     const blocked = await fetch(`http://127.0.0.1:${process.env.PORT}/api/v2/runs/${unknownId}/resume`, { method: 'POST' });
-    const blockedBody = await blocked.json() as { code?: string };
-    const unknownPreserved = runtime.runs.get(unknownId, 'default').status === 'interrupted'
-      && runtime.store.peekToolEffect(unknownId, 'write-once-key').state === 'pending'
-      && JSON.stringify(runtime.store.runs.checkpoint(unknownId)) === JSON.stringify(unknownBefore);
+    const blockedBody = (await blocked.json()) as { code?: string };
+    const unknownPreserved =
+      runtime.runs.get(unknownId, 'default').status === 'interrupted' &&
+      runtime.store.peekToolEffect(unknownId, 'write-once-key').state === 'pending' &&
+      JSON.stringify(runtime.store.runs.checkpoint(unknownId)) === JSON.stringify(unknownBefore);
     const effectBefore = runtime.store.peekToolEffect('process-recovery-run', 'write-once-key');
     if (effectBefore.state !== 'done') throw new Error(`recovered effect is not done: ${JSON.stringify(effectBefore)}`);
     const before = runtime.runs.get('process-recovery-run', 'default');

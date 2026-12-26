@@ -198,6 +198,24 @@ export function removeProvider(deps: ProviderDeps, id: string, body: Record<stri
   return { ok: true };
 }
 
+interface ProbePayload {
+  usage?: { prompt_tokens?: number; completion_tokens?: number; input_tokens?: number; output_tokens?: number };
+  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+  model?: string;
+  modelVersion?: string;
+}
+
+async function fetchProbe(url: string, init: RequestInit & { signal: AbortSignal }, signal?: AbortSignal): Promise<Response> {
+  return fetchWithPublicRedirects(url, { ...init, signal: signal ? AbortSignal.any([signal, init.signal]) : init.signal });
+}
+
+async function readProbePayload(value: Response): Promise<ProbePayload> {
+  return (await value
+    .clone()
+    .json()
+    .catch(() => ({}))) as ProbePayload;
+}
+
 /** 连接测试：按协议发最小请求，返回真实往返延迟（替代前端伪造的 Math.random） */
 export async function testProvider(deps: ProviderDeps, body: Record<string, unknown>) {
   const { store } = deps;
@@ -219,27 +237,22 @@ export async function testProvider(deps: ProviderDeps, body: Record<string, unkn
   const pid = providerId ? String(providerId) : undefined;
   try {
     const [pingUrl, pingInit] = buildPing(base, protocol, String(useKey ?? ''), String(model));
-    const r = await observeModelRequest(String(providerId ?? 'draft'), String(model), 1, async (signal) => {
-      const value = await fetchWithPublicRedirects(pingUrl, {
-        ...pingInit,
-        signal: signal ? AbortSignal.any([signal, pingInit.signal]) : pingInit.signal,
-      });
-      const parsed = (await value
-        .clone()
-        .json()
-        .catch(() => ({}))) as {
-        usage?: { prompt_tokens?: number; completion_tokens?: number };
-        usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
-        model?: string;
-        modelVersion?: string;
-      };
-      return {
-        value,
-        input: parsed.usage?.prompt_tokens ?? parsed.usageMetadata?.promptTokenCount,
-        output: parsed.usage?.completion_tokens ?? parsed.usageMetadata?.candidatesTokenCount,
-        actualModel: parsed.model ?? parsed.modelVersion,
-      };
-    }, deps.modelScope?.());
+    const r = await observeModelRequest(
+      String(providerId ?? 'draft'),
+      String(model),
+      1,
+      async (signal) => {
+        const value = await fetchProbe(pingUrl, pingInit, signal);
+        const parsed = await readProbePayload(value);
+        return {
+          value,
+          input: parsed.usage?.prompt_tokens ?? parsed.usageMetadata?.promptTokenCount,
+          output: parsed.usage?.completion_tokens ?? parsed.usageMetadata?.candidatesTokenCount,
+          actualModel: parsed.model ?? parsed.modelVersion,
+        };
+      },
+      deps.modelScope?.(),
+    );
     const latencyMs = Date.now() - started;
     if (!r.ok) {
       // H5：不回显远端 body（内网探针/错误页可能泄露内部信息）——只给状态码
@@ -288,25 +301,31 @@ export async function checkToolCall(deps: ProviderDeps, id: string, body: Record
   try {
     await assertProviderBaseUrl(provider.baseUrl);
     const probe = buildModelToolCheck(provider.baseUrl, provider.protocol, provider.apiKey, model);
-    const response = await observeModelRequest(provider.id, model, 256, async (signal) => {
-      const value = await fetchWithPublicRedirects(probe.url, {
-        ...probe.init,
-        signal: signal ? AbortSignal.any([signal, probe.init.signal]) : probe.init.signal,
-      });
-      const parsed = (await value
-        .clone()
-        .json()
-        .catch(() => ({}))) as {
-        usage?: { prompt_tokens?: number; completion_tokens?: number; input_tokens?: number; output_tokens?: number };
-        model?: string;
-      };
-      return {
-        value,
-        input: parsed.usage?.prompt_tokens ?? parsed.usage?.input_tokens,
-        output: parsed.usage?.completion_tokens ?? parsed.usage?.output_tokens,
-        actualModel: parsed.model,
-      };
-    }, deps.modelScope?.());
+    const response = await observeModelRequest(
+      provider.id,
+      model,
+      256,
+      async (signal) => {
+        const value = await fetchWithPublicRedirects(probe.url, {
+          ...probe.init,
+          signal: signal ? AbortSignal.any([signal, probe.init.signal]) : probe.init.signal,
+        });
+        const parsed = (await value
+          .clone()
+          .json()
+          .catch(() => ({}))) as {
+          usage?: { prompt_tokens?: number; completion_tokens?: number; input_tokens?: number; output_tokens?: number };
+          model?: string;
+        };
+        return {
+          value,
+          input: parsed.usage?.prompt_tokens ?? parsed.usage?.input_tokens,
+          output: parsed.usage?.completion_tokens ?? parsed.usage?.output_tokens,
+          actualModel: parsed.model,
+        };
+      },
+      deps.modelScope?.(),
+    );
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
       throw new UsecaseError(502, `工具调用检测失败（HTTP ${response.status}），未改变既有能力判定`);

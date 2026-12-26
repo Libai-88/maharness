@@ -96,8 +96,7 @@ function narrowChildAuthorization(parent: RunRecord, child: RunRecord): void {
   child.principalRole = parent.principalRole;
   child.toolNames = child.toolNames?.filter((name) => !parent.toolNames || parent.toolNames.includes(name));
   const grant = intersectPluginGrant(child.authorization.pluginDevelopment, parent.authorization.pluginDevelopment);
-  child.authorization.pluginDevelopment =
-    child.authorization.readOnly || !grant?.enabled ? undefined : grant;
+  child.authorization.pluginDevelopment = child.authorization.readOnly || !grant?.enabled ? undefined : grant;
 }
 
 /** 父任务恢复后，把仍有断点且授权未收窄的子任务一并拉起；不满足的子任务保持中断并记录原因。 */

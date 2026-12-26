@@ -707,9 +707,7 @@ async function startServerResources(lifecycle: ServerLifecycle) {
   }
 
   const { tls, bindHost } = deployConfig;
-  const server = tls
-    ? createHttpsServer({ cert: readFileSync(tls.cert), key: readFileSync(tls.key) }, app)
-    : createHttpServer(app);
+  const server = tls ? createHttpsServer({ cert: readFileSync(tls.cert), key: readFileSync(tls.key) }, app) : createHttpServer(app);
   lifecycle.defer(() => closeHttpServer(server, closeStreams));
   await once(server.listen(port, bindHost), 'listening');
   server.on('error', (err) => console.error('[server] 运行期错误:', err.message));

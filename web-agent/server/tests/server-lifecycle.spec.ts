@@ -257,9 +257,13 @@ describe('startServer 生命周期', () => {
     setServerEnv(port);
     const started = await startServer();
     let markEntered!: () => void;
-    const entered = new Promise<void>((resolve) => { markEntered = resolve; });
+    const entered = new Promise<void>((resolve) => {
+      markEntered = resolve;
+    });
     let release!: () => void;
-    const backup = new Promise<void>((resolve) => { release = resolve; });
+    const backup = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     t.mock.method(started.store, 'backupTo', () => {
       markEntered();
       return backup;
@@ -268,7 +272,12 @@ describe('startServer 生命周期', () => {
     client.on('error', () => {});
     try {
       client.end();
-      await Promise.race([entered, once(client, 'close').then(() => { throw new Error('Backup did not start'); })]);
+      await Promise.race([
+        entered,
+        once(client, 'close').then(() => {
+          throw new Error('Backup did not start');
+        }),
+      ]);
       const closed = new Promise<void>((resolve) => client.once('close', resolve));
       client.destroy();
       await closed;

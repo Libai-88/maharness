@@ -2,7 +2,7 @@
  * server/routes/events.ts —— 全局事件流（前端实时面板，SSE）
  */
 import { randomUUID } from 'node:crypto';
-import type { Express } from 'express';
+import type { Express, Response } from 'express';
 import { APPROVAL_TIMEOUT } from '../host/adapters/chat';
 import { approvalTokens } from './approvals';
 import { getChatRuntime, SseConnectionLimiter, tenantIdOf, type RouteDeps } from './shared';
@@ -30,6 +30,22 @@ const SSE_EVENT_TYPES = new Set([
 ]);
 /** SSE 单连接待发缓冲上限：write 返回 false（内核缓冲满）且超过该值 → 销毁连接（慢客户端背压保护） */
 const SSE_BACKPRESSURE_BYTES = 1_048_576;
+
+/** 向一条 SSE 连接写一帧事件；序列化失败或连接已关闭时静默跳过。 */
+function writeSseEvent(res: Response, type: string, data: unknown, traceId?: string): void {
+  let frame: string;
+  try {
+    frame = `event: event\ndata: ${JSON.stringify({ type, traceId, data, ts: Date.now() })}\n\n`;
+  } catch {
+    return;
+  }
+  try {
+    // M2 背压：缓冲满则销毁连接，慢客户端会自动重连
+    if (!res.write(frame) && res.writableLength > SSE_BACKPRESSURE_BYTES) res.destroy();
+  } catch {
+    /* 已关闭 */
+  }
+}
 
 /** SSE 事件的租户可见性；sessionTenant 返回该会话所属租户（不存在返回 undefined）。 */
 export function sseEventVisible(
@@ -64,10 +80,12 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
   app.get('/api/events', (req, res) => {
     const tenantId = tenantIdOf(req);
     const sessionTenant = (sessionId: string) => deps.store.getSession(sessionId)?.tenantId;
-    if (!connectionLimiter.tryAcquire(res, () => {
-      cleanup();
-      res.end();
-    })) {
+    if (
+      !connectionLimiter.tryAcquire(res, () => {
+        cleanup();
+        res.end();
+      })
+    ) {
       res.setHeader('Retry-After', '15');
       return res.status(429).json({ error: '实时事件连接数已达上限，请稍后重试' });
     }
@@ -83,25 +101,11 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
     res.write('retry: 15000\n\n');
     tracker?.onConnect(res);
     res.write(`: connection ${connectionId}\n\n`);
-    const writeEvent = (type: string, data: unknown, traceId?: string): void => {
-      let frame: string;
-      try {
-        frame = `event: event\ndata: ${JSON.stringify({ type, traceId, data, ts: Date.now() })}\n\n`;
-      } catch {
-        return;
-      }
-      try {
-        // M2 背压：缓冲满则销毁连接，慢客户端会自动重连
-        if (!res.write(frame) && res.writableLength > SSE_BACKPRESSURE_BYTES) res.destroy();
-      } catch {
-        /* 已关闭 */
-      }
-    };
     // 新连接回放未完成事项：审批是唯一“服务端在等、用户看不见”的状态，必须立刻亮卡
     try {
       for (const a of getChatRuntime(kernel)?.listApprovals() ?? []) {
         if (!a.sessionId || !deps.store.getSession(a.sessionId, tenantId)) continue;
-        writeEvent('approval.requested', {
+        writeSseEvent(res, 'approval.requested', {
           approvalId: a.id,
           name: a.name,
           summary: a.summary,
@@ -137,7 +141,8 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
           const live = getChatRuntime(kernel)
             ?.listApprovals()
             .find((a) => a.id === d.approvalId);
-          writeEvent(
+          writeSseEvent(
+            res,
             e.type,
             {
               ...d,
@@ -158,7 +163,7 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
           return;
         }
       }
-      writeEvent(e.type, e.data, e.traceId);
+      writeSseEvent(res, e.type, e.data, e.traceId);
     });
     let cleaned = false;
     const cleanup = (): void => {

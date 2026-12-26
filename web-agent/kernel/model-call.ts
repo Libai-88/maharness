@@ -149,12 +149,29 @@ export function modelOutputBudget(provider: ProviderDef, model: string, window?:
   return { limit: known ? Math.min(caps.maxOutput, reserve ?? caps.maxOutput) : 4096, source: known ? 'model' : 'default' };
 }
 
+function resolveModelPrice(provider: ProviderDef, model: string): { in: number; out: number } | undefined {
+  const known = provider.models?.find((item) => item.modelId === model);
+  const candidate =
+    provider.priceSource === 'unknown'
+      ? undefined
+      : known && known.source !== 'inferred'
+        ? { in: known.priceIn, out: known.priceOut }
+        : model === provider.defaultModel
+          ? provider.prices
+          : undefined;
+  if (!candidate || !Number.isFinite(candidate.in) || candidate.in < 0 || !Number.isFinite(candidate.out) || candidate.out < 0) {
+    return undefined;
+  }
+  return candidate;
+}
+
 /** The only production boundary allowed to invoke a provider adapter. */
 export async function* callModel(
   provider: ProviderDef,
   messages: LLMMessage[],
   options: ChatOptions,
-  purpose: ModelPurpose = 'agent', scopeOverride?: ModelCallScope,
+  purpose: ModelPurpose = 'agent',
+  scopeOverride?: ModelCallScope,
 ): AsyncGenerator<LLMChunk> {
   const scope = scopeOverride ?? scopes.getStore();
   const signal = scope ? (options.signal ? AbortSignal.any([scope.signal, options.signal]) : scope.signal) : options.signal;
@@ -162,22 +179,7 @@ export async function* callModel(
   const modelPrice = provider.models?.find((model) => model.modelId === options.model);
   const contextWindow =
     modelPrice && Number.isSafeInteger(modelPrice.contextWindow) && modelPrice.contextWindow > 0 ? modelPrice.contextWindow : undefined;
-  const candidatePrice =
-    provider.priceSource === 'unknown'
-      ? undefined
-      : modelPrice && modelPrice.source !== 'inferred'
-        ? { in: modelPrice.priceIn, out: modelPrice.priceOut }
-        : options.model === provider.defaultModel
-          ? provider.prices
-          : undefined;
-  const price =
-    candidatePrice &&
-    Number.isFinite(candidatePrice.in) &&
-    candidatePrice.in >= 0 &&
-    Number.isFinite(candidatePrice.out) &&
-    candidatePrice.out >= 0
-      ? candidatePrice
-      : undefined;
+  const price = resolveModelPrice(provider, options.model);
   const outputLimit = options.maxTokens ?? modelOutputBudget(provider, options.model).limit;
   if (!Number.isSafeInteger(outputLimit) || outputLimit < 0) throw new ModelAdmissionError('无效的模型输出上限');
   const record: ModelCallRecord = {
@@ -315,7 +317,8 @@ export async function observeModelRequest<T>(
     adapter,
     [{ role: 'user', content: 'Provider connection / tool capability probe' }],
     { model, maxTokens },
-    'connection_check', scopeOverride,
+    'connection_check',
+    scopeOverride,
   )) {
     /* consume the explicit maintenance call */
   }
