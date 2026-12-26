@@ -279,8 +279,13 @@ BYOA 是更值得 maharness 借鉴的路径：`npx cumora agent computer` 配对
 
 ## 7. 验证与下一步
 
-- 本轮已完成：接手收尾 B / C2 / D / C3（提交 `4f977ed`、`6861360`、`3739d27`、`df97c5b`）；最终全量复验捕获并修复 C3 loopback 直连 core 的分层违例（新增 `server/host/adapters/mcp.ts`，并把 `server/tests/boundary.spec.ts` 纳入 `check:boundaries`）。最终 `npm run check:quality` EXIT=0（边界 7/7）、后端全量 **2132 例（2130 passed / 2 skipped / 0 failed）**、`npm run test:security` **422/422**。本报告已按「本地 Agent Harness」范围修订并与 `HANDOFF.md` / `plan/handover-2026-12-26.md` / `plan/openbitfun-borrow-plan-2026-12-20.md` 同步。
-- 建议下一次开发直接从 **P1 的本地 EngineAdapter 契约、fake engine 测试与本地并发治理** 开始，其次是把 C2+C3+D 接成一条可运行的本地外部 Agent 链路；CodingSession 与卡片协议随 P2 进入；**不做 Computer 多主机/Team Room/P3**。
+- 本轮已完成：接手收尾 B / C2 / D / C3（提交 `4f977ed`、`6861360`、`3739d27`、`df97c5b`）；最终全量复验捕获并修复 C3 loopback 直连 core 的分层违例（新增 `server/host/adapters/mcp.ts`，并把 `server/tests/boundary.spec.ts` 纳入 `check:boundaries`）。本报告已按「本地 Agent Harness」范围修订并与 `HANDOFF.md` / `plan/handover-2026-12-26.md` / `plan/openbitfun-borrow-plan-2026-12-20.md` 同步。
+- **P1 已落地（2026-12-26）**：本地 `EngineAdapter v1` + 本地并发/节流治理 + 本地引擎设置闭环。
+  - 核心：`core/subagent/external/types.ts` 扩展 `EngineAdapter`（`engineVersion: 1`、`maxConcurrency`、`sessionResume`、`probe()`、`status()`）与 `rate_limited` / `engine_busy` 失败码、`queueWaitMs` / `retryAfterMs`；新增 `LocalEngineScheduler`（并发上限、最小启动间隔、FIFO 排队上限、取消排队、429/Retry-After 冷却，`EngineQueueError`）、`local-engine-utils.ts`（仅读探测 PATH/PATHEX、`Retry-After` 解析、非零退出分类）与 `LocalEngineRuntime`（配置变化才重建适配器，保留未变引擎的 scheduler/会话状态）；`process-adapter.ts` 重写为 `JsonlExternalAgentAdapter implements EngineAdapter`，保留原 JSONL 解析、隔离环境、Windows taskkill/进程组终止与隔离 worktree 写模式；`sessionResume` 采用按 workspace 记住并透传 `sessionId` 的 CLI 续接，交互式 `steer/stop` 留给 P2。
+  - 配置与接口：`externalAgents` 经 `normalizeExternalAgentConfigs` 校验/夹紧（最多 32 个，坏项与重复 id 跳过并返回错误列表，默认关闭）；新增 `service:local-engines` 宿主服务与 `GET/PUT /api/local-engines`、`POST /api/local-engines/probe`（revision 乐观并发，409/400/503 语义明确）；`contracts/api.ts` 增加本地引擎 wire 类型并重新生成 UI 契约；`externalAgents` 热更新时重建 runtime 并撤销/重挂 `run_external_agent` 与 `apply_external_changes`。
+  - 界面：设置 → 模型页签新增「本地引擎」管理区（`LocalEnginesSection` + 卡片/表单/编辑器 hooks），支持新增/编辑/删除、测试命令、启停、写模式与连续会话开关，并展示运行中、排队、冷却、最近失败与最近耗时；同时修复技能市场在异常响应下 `items` 缺失导致页面崩溃的防御问题。
+  - 验收：本地引擎核心 9 例 + 既有外部代理 11 例（定向 **20 passed**）、服务端 local-engines **5 passed**、UI local-engines **3 passed**；后端全量 **2146 例（2144 passed / 2 skipped / 0 failed）**、`npm run test:security` **422/422**、UI 单测 **43 文件 / 186 例**、`ui:typecheck` / `ui:build` 通过、`settings-redesign.spec.ts` **10 passed**、`npm run check:quality` EXIT=0（边界 7/7）。
+- 下一步进入 **P2：`CodingSession v1` + Question/Approval/Secret 卡**（尚未开始）；**不做 Computer 多主机/Team Room/P3**。
 - 未完成的手动验收（与本调研无关）：真实供应商显式缓存资源 / GPT-5.6+ explicit 渠道 live 验收需持有 Key 后按缓存方案手动执行。
 
 ## 8. 来源
