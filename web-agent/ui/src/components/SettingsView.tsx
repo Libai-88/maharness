@@ -6,14 +6,13 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import PersonaPanel from './PersonaPanel';
-import ProvidersSection from './SettingsProviders';
 import SettingsRulesSection from './SettingsRulesSection';
 import SettingsSkillsSection from './SettingsSkillsSection';
 import { SettingsHeading } from './settings-common';
 import AdvancedSection from './settings/AdvancedSection';
 import ContextSection from './settings/ContextSection';
 import { GeneralTab } from './settings/GeneralTab';
-import RoutingSection from './settings/RoutingSection';
+import ProvidersTab from './settings/ProvidersTab';
 import SettingsNav from './settings/SettingsNav';
 import type { SettingTab } from './settings/settings-types';
 import './settings/settings-theme.css';
@@ -74,8 +73,7 @@ export default function SettingsView({
             />
           </TabsContent>
           <TabsContent value="providers" className="settings-panel">
-            <ProvidersSection providers={providers} onChanged={onChanged} />
-            <RoutingSection providers={providers} />
+            <ProvidersTab providers={providers} onChanged={onChanged} />
           </TabsContent>
           <TabsContent value="context" className="settings-panel">
             <ContextSection />

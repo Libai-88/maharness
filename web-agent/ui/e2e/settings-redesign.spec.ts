@@ -76,6 +76,14 @@ async function setup(page: Page) {
     { id: 'backup@backup-model', provider: 'backup', model: 'backup-model', label: '备用模型', reasoning: true, contextWindow: 64000 },
   ];
   let config = structuredClone(initialConfig);
+  let enginesRevision = 1;
+  let localEngines = {
+    revision: 'engines-1',
+    engines: [] as Record<string, unknown>[],
+    errors: [] as string[],
+    enabled: 0,
+    writable: 0,
+  };
   let permission = {
     workspace: 'D:/workspace',
     profile: 'standard',
@@ -173,6 +181,30 @@ async function setup(page: Page) {
         };
         data = { ok: true, revision: 'config-2' };
       } else data = config;
+    } else if (path === '/api/local-engines') {
+      if (method === 'PUT') {
+        const engines = Array.isArray(body.engines) ? (body.engines as Record<string, unknown>[]) : [];
+        enginesRevision += 1;
+        localEngines = {
+          revision: `engines-${enginesRevision}`,
+          engines,
+          errors: [],
+          enabled: engines.filter((engine) => engine.enabled === true).length,
+          writable: engines.filter((engine) => engine.enabled === true && engine.allowWrite === true).length,
+        };
+        data = { ok: true, revision: localEngines.revision };
+      } else data = localEngines;
+    } else if (path === '/api/local-engines/probe') {
+      const id = String(body.id ?? '');
+      const engine = localEngines.engines.find((item) => item.id === id);
+      data = {
+        ok: true,
+        engineId: id,
+        command: typeof engine?.command === 'string' ? engine.command : '',
+        resolvedPath: '/opt/fake-agent',
+        durationMs: 3,
+        checkedAt: Date.now(),
+      };
     } else if (path === '/api/stats') data = stats;
     else if (path === '/api/plugins')
       data = [
@@ -217,6 +249,7 @@ async function setup(page: Page) {
       };
     else if (path === '/api/skills')
       data = { installed: [{ name: 'design-skill', description: '界面设计指南', source: 'user' }], market: [] };
+    else if (path === '/api/skills/market/search') data = { ok: true, total: 0, page: 1, pageSize: 20, items: [] };
     else if (path === '/api/skills/user/design-skill/read') data = { content: '# Design\n\n组件规范' };
     else if (path === '/api/skills/lock') data = { skills: [] };
     else if (path === '/api/rules')
@@ -534,3 +567,30 @@ for (const [width, height] of [
     }
   });
 }
+
+test('本地引擎设置：新增、测试命令、启停与删除均走本地 API', async ({ page }) => {
+  const mutations = await setup(page);
+  await openSettings(page, '模型');
+  await expect(page.getByText('本地引擎', { exact: true })).toBeVisible();
+  await expect(page.getByText(/还没有配置本地引擎/)).toBeVisible();
+  await page.getByRole('button', { name: '新增引擎' }).click();
+  const form = page.getByRole('form', { name: '新增本地引擎' });
+  await form.getByLabel('显示名称').fill('本地假引擎');
+  await form.getByLabel('引擎标识').fill('fake-engine');
+  await form.getByLabel('启动命令').fill('fake-agent');
+  await form.getByLabel('启动参数').fill('--run\n--json');
+  await form.getByRole('button', { name: '保存引擎' }).click();
+  await expect(page.getByText('本地假引擎', { exact: true })).toBeVisible();
+  await expect(page.getByText('fake-agent --run --json')).toBeVisible();
+  const savedPut = mutations.find((item) => item.path === '/api/local-engines' && item.method === 'PUT');
+  expect(savedPut?.body.engines).toMatchObject([
+    { id: 'fake-engine', command: 'fake-agent', args: ['--run', '--json'], enabled: true, maxConcurrency: 2 },
+  ]);
+  await page.getByRole('button', { name: '测试命令' }).click();
+  await expect(page.getByText(/命令可用：\/opt\/fake-agent/)).toBeVisible();
+  await page.getByRole('switch', { name: '停用本地引擎 本地假引擎' }).click();
+  await expect(page.getByRole('switch', { name: '启用本地引擎 本地假引擎' })).toBeVisible();
+  await page.getByRole('button', { name: '删除', exact: true }).click();
+  await page.getByRole('button', { name: '删除引擎', exact: true }).click();
+  await expect(page.getByText(/还没有配置本地引擎/)).toBeVisible();
+});

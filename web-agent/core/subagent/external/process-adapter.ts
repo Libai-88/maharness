@@ -1,5 +1,17 @@
+// core/subagent/external/process-adapter.ts —— 单机 CLI 引擎适配器（JSONL 协议 + 本地并发治理）。
 import { spawn, type ChildProcess } from 'node:child_process';
-import type { ExternalAgentAdapter, ExternalAgentConfig, ExternalAgentResult, ExternalAgentRunRequest, ExternalAgentUsage } from './types';
+import { LocalEngineScheduler, EngineQueueError, type EngineLease } from './local-engine-scheduler';
+import { classifyNonzeroExit, clampEngineInt, resolveLocalExecutable } from './local-engine-utils';
+import type {
+  EngineAdapter,
+  EngineProbeResult,
+  EngineRuntimeStatus,
+  ExternalAgentConfig,
+  ExternalAgentFailure,
+  ExternalAgentResult,
+  ExternalAgentRunRequest,
+  ExternalAgentUsage,
+} from './types';
 
 const MAX_OUTPUT = 256 * 1024;
 const ENV_KEYS = ['PATH', 'Path', 'PATHEXT', 'SystemRoot', 'COMSPEC', 'TEMP', 'TMP', 'HOME', 'USERPROFILE', 'LANG', 'LC_ALL'];
@@ -62,12 +74,14 @@ function parseLastJsonLine(stdout: string): Record<string, unknown> | undefined 
   return undefined;
 }
 
-function failedResult(
-  failure: 'timeout' | 'cancelled' | 'spawn_error' | 'nonzero_exit' | 'invalid_output',
-  error: string,
-  durationMs: number,
-  extra: { exitCode?: number | null; cancelled?: boolean } = {},
-): ExternalAgentResult {
+interface FailureExtra {
+  exitCode?: number | null;
+  cancelled?: boolean;
+  queueWaitMs?: number;
+  retryAfterMs?: number;
+}
+
+function failedResult(failure: ExternalAgentFailure, error: string, durationMs: number, extra: FailureExtra = {}): ExternalAgentResult {
   return {
     ok: false,
     failure,
@@ -76,19 +90,25 @@ function failedResult(
     durationMs,
     cancelled: extra.cancelled ?? false,
     ...(extra.exitCode !== undefined ? { exitCode: extra.exitCode } : {}),
+    ...(extra.queueWaitMs !== undefined ? { queueWaitMs: extra.queueWaitMs } : {}),
+    ...(extra.retryAfterMs !== undefined ? { retryAfterMs: extra.retryAfterMs } : {}),
   };
 }
 
-function closeResult(code: number | null, stdout: string, stderr: string, started: number): ExternalAgentResult {
+function closeResult(code: number | null, stdout: string, stderr: string, started: number, queueWaitMs: number): ExternalAgentResult {
   const durationMs = Date.now() - started;
-  const parsed = parseLastJsonLine(stdout);
   if (code !== 0) {
-    return failedResult('nonzero_exit', `外部代理退出码 ${code}${stderr ? `: ${stderr.slice(0, 200)}` : ''}`, durationMs, {
+    const classified = classifyNonzeroExit(stdout, stderr);
+    const detail = stderr ? `: ${stderr.trim().slice(0, 200)}` : '';
+    return failedResult(classified.failure, `外部代理退出码 ${code}${detail}`, durationMs, {
       exitCode: code,
+      queueWaitMs,
+      ...(classified.retryAfterMs !== undefined ? { retryAfterMs: classified.retryAfterMs } : {}),
     });
   }
+  const parsed = parseLastJsonLine(stdout);
   if (!parsed || typeof parsed.answer !== 'string') {
-    return failedResult('invalid_output', '外部代理未返回合法 JSON 结果', durationMs, { exitCode: code });
+    return failedResult('invalid_output', '外部代理未返回合法 JSON 结果', durationMs, { exitCode: code, queueWaitMs });
   }
   const { usage, costStatus } = parseUsage(parsed.usage);
   return {
@@ -100,30 +120,137 @@ function closeResult(code: number | null, stdout: string, stderr: string, starte
     costStatus,
     durationMs,
     cancelled: false,
+    queueWaitMs,
   };
 }
 
-export class JsonlExternalAgentAdapter implements ExternalAgentAdapter {
+interface SpawnContext {
+  request: ExternalAgentRunRequest;
+  started: number;
+  signal: AbortSignal;
+  isTimedOut: () => boolean;
+  queueWaitMs: number;
+  sessionId?: string;
+}
+
+export class JsonlExternalAgentAdapter implements EngineAdapter {
   readonly protocol = 'jsonl' as const;
+  readonly engineVersion = 1 as const;
   readonly id: string;
   readonly displayName: string;
   readonly timeoutMs: number;
   readonly allowWrite: boolean;
+  readonly maxConcurrency: number;
+  readonly sessionResume: boolean;
+  private readonly command: string;
+  private readonly args: string[];
+  private readonly scheduler: LocalEngineScheduler;
+  private readonly sessionIds = new Map<string, string>();
 
-  constructor(private readonly config: ExternalAgentConfig) {
+  constructor(config: ExternalAgentConfig) {
     this.id = config.id;
     this.displayName = config.displayName ?? config.id;
-    this.timeoutMs = Math.max(1000, Math.min(600_000, Math.floor(config.timeoutMs ?? 120_000)));
+    this.command = config.command;
+    this.args = config.args ?? [];
+    this.timeoutMs = clampEngineInt(config.timeoutMs, 120_000, 1_000, 600_000);
     this.allowWrite = config.allowWrite === true;
+    this.maxConcurrency = clampEngineInt(config.maxConcurrency, 2, 1, 8);
+    this.sessionResume = config.sessionResume === true;
+    this.scheduler = new LocalEngineScheduler({
+      maxConcurrency: this.maxConcurrency,
+      minIntervalMs: clampEngineInt(config.minIntervalMs, 500, 0, 60_000),
+      rateLimitCooldownMs: clampEngineInt(config.rateLimitCooldownMs, 60_000, 0, 600_000),
+      queueLimit: clampEngineInt(config.maxQueue, 8, 0, 64),
+    });
+  }
+
+  async probe(): Promise<EngineProbeResult> {
+    const checkedAt = Date.now();
+    const started = Date.now();
+    const resolvedPath = resolveLocalExecutable(this.command);
+    return {
+      ok: resolvedPath !== undefined,
+      engineId: this.id,
+      command: this.command,
+      ...(resolvedPath ? { resolvedPath } : { error: `找不到可执行文件：${this.command}` }),
+      durationMs: Date.now() - started,
+      checkedAt,
+    };
+  }
+
+  status(): EngineRuntimeStatus {
+    return this.scheduler.snapshot(this.id);
   }
 
   run(request: ExternalAgentRunRequest): Promise<ExternalAgentResult> {
     const started = Date.now();
-    if (!request.objective.trim()) {
-      return Promise.resolve(failedResult('invalid_output', '目标不能为空', 0));
+    if (!request.objective.trim()) return Promise.resolve(failedResult('invalid_output', '目标不能为空', 0));
+    const controller = new AbortController();
+    let timedOut = false;
+    const onExternalAbort = () => controller.abort();
+    if (request.signal?.aborted) controller.abort();
+    else request.signal?.addEventListener('abort', onExternalAbort, { once: true });
+    const timeout = setTimeout(
+      () => {
+        timedOut = true;
+        controller.abort();
+      },
+      Math.max(1, Math.min(request.timeoutMs ?? this.timeoutMs, this.timeoutMs)),
+    );
+    const cleanup = () => {
+      clearTimeout(timeout);
+      request.signal?.removeEventListener('abort', onExternalAbort);
+    };
+    return this.runScheduled(request, started, controller.signal, () => timedOut).finally(cleanup);
+  }
+
+  private async runScheduled(
+    request: ExternalAgentRunRequest,
+    started: number,
+    signal: AbortSignal,
+    isTimedOut: () => boolean,
+  ): Promise<ExternalAgentResult> {
+    let lease: EngineLease;
+    try {
+      lease = await this.scheduler.acquire(signal);
+    } catch (error) {
+      if (isTimedOut()) return failedResult('timeout', '外部代理执行超时', Date.now() - started);
+      if (error instanceof EngineQueueError && error.code === 'engine_busy') {
+        return failedResult('engine_busy', error.message, Date.now() - started);
+      }
+      return failedResult('cancelled', '外部代理已取消', Date.now() - started, { cancelled: true });
     }
+    const settle = (result: ExternalAgentResult) => {
+      this.scheduler.recordResult(result);
+      if (result.ok && this.sessionResume && result.externalSessionId) {
+        this.sessionIds.set(request.workspace, result.externalSessionId);
+      }
+      return result;
+    };
+    try {
+      if (isTimedOut()) return settle(failedResult('timeout', '外部代理执行超时', Date.now() - started, { queueWaitMs: lease.waitedMs }));
+      if (signal.aborted) {
+        return settle(failedResult('cancelled', '外部代理已取消', Date.now() - started, { cancelled: true, queueWaitMs: lease.waitedMs }));
+      }
+      const sessionId = this.sessionResume ? this.sessionIds.get(request.workspace) : undefined;
+      const result = await this.spawnAndWait({
+        request,
+        started,
+        signal,
+        isTimedOut,
+        queueWaitMs: lease.waitedMs,
+        ...(sessionId ? { sessionId } : {}),
+      });
+      return settle(result);
+    } finally {
+      lease.release();
+    }
+  }
+
+  private spawnAndWait(context: SpawnContext): Promise<ExternalAgentResult> {
+    const { request, started, signal, isTimedOut, queueWaitMs, sessionId } = context;
     return new Promise((resolve) => {
-      const child = spawn(this.config.command, this.config.args ?? [], {
+      const child = spawn(this.command, this.args, {
         cwd: request.workspace,
         env: sanitizedEnv(),
         stdio: ['pipe', 'pipe', 'pipe'],
@@ -133,35 +260,37 @@ export class JsonlExternalAgentAdapter implements ExternalAgentAdapter {
       let stdout = '';
       let stderr = '';
       let settled = false;
-      let timeout: ReturnType<typeof setTimeout> | undefined;
       const finish = (result: ExternalAgentResult) => {
         if (settled) return;
         settled = true;
-        if (timeout) clearTimeout(timeout);
-        request.signal?.removeEventListener('abort', onAbort);
+        signal.removeEventListener('abort', onAbort);
         resolve(result);
       };
       const onAbort = () => {
         terminate(child);
-        finish(failedResult('cancelled', '外部代理已取消', Date.now() - started, { cancelled: true }));
+        const timedOut = isTimedOut();
+        finish(
+          timedOut
+            ? failedResult('timeout', '外部代理执行超时', Date.now() - started, { queueWaitMs })
+            : failedResult('cancelled', '外部代理已取消', Date.now() - started, { cancelled: true, queueWaitMs }),
+        );
       };
-      timeout = setTimeout(
-        () => {
-          terminate(child);
-          finish(failedResult('timeout', '外部代理执行超时', Date.now() - started));
-        },
-        Math.min(request.timeoutMs ?? this.timeoutMs, this.timeoutMs),
-      );
-      request.signal?.addEventListener('abort', onAbort, { once: true });
-      child.on('error', (error) => finish(failedResult('spawn_error', error.message, Date.now() - started)));
+      signal.addEventListener('abort', onAbort, { once: true });
+      child.on('error', (error) => finish(failedResult('spawn_error', error.message, Date.now() - started, { queueWaitMs })));
       child.stdout?.on('data', (chunk: Buffer) => {
         stdout = boundedAppend(stdout, chunk);
       });
       child.stderr?.on('data', (chunk: Buffer) => {
         stderr = boundedAppend(stderr, chunk);
       });
-      child.on('close', (code) => finish(closeResult(code, stdout, stderr, started)));
-      child.stdin?.end(`${JSON.stringify({ objective: request.objective, mode: request.mode, workspace: request.workspace })}\n`);
+      child.on('close', (code) => finish(closeResult(code, stdout, stderr, started, queueWaitMs)));
+      const payload: Record<string, unknown> = {
+        objective: request.objective,
+        mode: request.mode,
+        workspace: request.workspace,
+        ...(sessionId ? { sessionId } : {}),
+      };
+      child.stdin?.end(`${JSON.stringify(payload)}\n`);
     });
   }
 }

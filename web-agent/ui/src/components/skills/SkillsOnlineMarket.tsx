@@ -28,9 +28,11 @@ function useOnlineMarket() {
     try {
       const result = await skillsMarketApi.search(keyword, page);
       if (current !== requestId.current) return;
+      const items = Array.isArray(result?.items) ? result.items : [];
+      const total = typeof result?.total === 'number' ? result.total : items.length;
       setState((prev) => ({
-        items: page === 1 ? result.items : [...prev.items, ...result.items],
-        total: result.total,
+        items: page === 1 ? items : [...prev.items, ...items],
+        total,
         page,
         loading: false,
         error: null,

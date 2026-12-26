@@ -1,8 +1,12 @@
+// core/subagent/external/types.ts —— 本地外部引擎适配契约（EngineAdapter v1）。
+// 这里只描述本机 CLI 引擎的输入输出与可观测面；不涉及远程主机、配对或团队协调。
+
 export type ExternalAgentMode = 'read' | 'review' | 'write';
 
 export interface ExternalAgentUsage {
   inputTokens?: number;
   outputTokens?: number;
+  totalTokens?: number;
   costUsd?: number;
 }
 
@@ -10,14 +14,24 @@ export interface ExternalAgentRunRequest {
   objective: string;
   mode: ExternalAgentMode;
   workspace: string;
+  /** 单次调用覆盖的超时时间；排队时间也计入，避免无限等待。 */
   timeoutMs?: number;
   signal?: AbortSignal;
 }
 
+export type ExternalAgentFailure =
+  | 'timeout'
+  | 'cancelled'
+  | 'spawn_error'
+  | 'nonzero_exit'
+  | 'invalid_output'
+  | 'rate_limited'
+  | 'engine_busy';
+
 export interface ExternalAgentResult {
   ok: boolean;
   answer?: string;
-  failure?: 'timeout' | 'cancelled' | 'spawn_error' | 'nonzero_exit' | 'invalid_output';
+  failure?: ExternalAgentFailure;
   error?: string;
   exitCode?: number | null;
   externalSessionId?: string;
@@ -25,18 +39,20 @@ export interface ExternalAgentResult {
   costStatus: 'reported' | 'unknown';
   durationMs: number;
   cancelled: boolean;
-  /** 写模式在隔离 worktree 中产生的变更；由 apply_external_changes 在用户确认后应用。 */
+  /** 进入执行前的本地排队耗时（毫秒）。 */
+  queueWaitMs?: number;
+  /** 限流时引擎建议的最短重试等待（毫秒）。 */
+  retryAfterMs?: number;
   change?: import('./change-types').ExternalAgentChange;
 }
 
 export interface ExternalAgentAdapter {
-  readonly id: string;
-  readonly displayName: string;
-  readonly protocol: 'jsonl';
-  readonly timeoutMs: number;
-  /** 仅显式 allowWrite=true 的配置才允许写模式（在隔离 worktree 中执行）。 */
-  readonly allowWrite: boolean;
-  run(request: ExternalAgentRunRequest): Promise<ExternalAgentResult>;
+  id: string;
+  displayName: string;
+  protocol: 'jsonl';
+  timeoutMs: number;
+  allowWrite: boolean;
+  run(req: ExternalAgentRunRequest): Promise<ExternalAgentResult>;
 }
 
 export interface ExternalAgentConfig {
@@ -47,4 +63,50 @@ export interface ExternalAgentConfig {
   command: string;
   args?: string[];
   timeoutMs?: number;
+  /** 同一引擎同时运行的最大进程数（1–8，默认 2）。 */
+  maxConcurrency?: number;
+  /** 两次启动之间的最小间隔（毫秒，默认 500）。 */
+  minIntervalMs?: number;
+  /** 命中限流后的冷却时长（毫秒，默认 60000）。 */
+  rateLimitCooldownMs?: number;
+  /** 等待队列上限（默认 8；0 表示不排队）。 */
+  maxQueue?: number;
+  /** 是否把上一轮返回的 sessionId 透传给下一轮（默认关闭）。 */
+  sessionResume?: boolean;
+}
+
+export interface EngineProbeResult {
+  ok: boolean;
+  engineId: string;
+  command: string;
+  resolvedPath?: string;
+  error?: string;
+  durationMs: number;
+  checkedAt: number;
+}
+
+/** 本地引擎的运行快照，供设置页与 API 观测；不持久化。 */
+export interface EngineRuntimeStatus {
+  engineId: string;
+  enabled: boolean;
+  running: number;
+  queued: number;
+  maxConcurrency: number;
+  maxQueue: number;
+  minIntervalMs: number;
+  rateLimitCooldownMs: number;
+  cooldownRemainingMs: number;
+  nextStartInMs: number;
+  lastFailure?: ExternalAgentFailure;
+  lastFailureAt?: number;
+  lastDurationMs?: number;
+}
+
+/** EngineAdapter v1：在既有外部代理契约上补探测、并发治理与观测。 */
+export interface EngineAdapter extends ExternalAgentAdapter {
+  readonly engineVersion: 1;
+  readonly maxConcurrency: number;
+  readonly sessionResume: boolean;
+  probe(): Promise<EngineProbeResult>;
+  status(): EngineRuntimeStatus;
 }

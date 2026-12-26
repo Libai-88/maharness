@@ -433,3 +433,72 @@ export interface AutomationDeliveryViewWire extends AutomationDeliveryReceiptWir
   answerPreview?: string;
   unread: boolean;
 }
+
+// ---------- 本地外部引擎（单机 Agent Harness）----------
+
+export type LocalEngineFailureWire =
+  | 'timeout'
+  | 'cancelled'
+  | 'spawn_error'
+  | 'nonzero_exit'
+  | 'invalid_output'
+  | 'rate_limited'
+  | 'engine_busy';
+
+export interface LocalEngineStatusWire {
+  engineId: string;
+  enabled: boolean;
+  running: number;
+  queued: number;
+  maxConcurrency: number;
+  maxQueue: number;
+  minIntervalMs: number;
+  rateLimitCooldownMs: number;
+  cooldownRemainingMs: number;
+  nextStartInMs: number;
+  lastFailure?: LocalEngineFailureWire;
+  lastFailureAt?: number;
+  lastDurationMs?: number;
+}
+
+export interface LocalEngineConfigWire {
+  id: string;
+  displayName: string;
+  enabled: boolean;
+  allowWrite: boolean;
+  command: string;
+  args: string[];
+  timeoutMs: number;
+  maxConcurrency: number;
+  minIntervalMs: number;
+  rateLimitCooldownMs: number;
+  maxQueue: number;
+  sessionResume: boolean;
+}
+
+export interface LocalEngineWire extends LocalEngineConfigWire {
+  status?: LocalEngineStatusWire;
+}
+
+export interface LocalEnginesResponse {
+  revision: string;
+  engines: LocalEngineWire[];
+  errors: string[];
+  enabled: number;
+  writable: number;
+}
+
+export interface LocalEngineSaveResponse {
+  ok: true;
+  revision: string;
+}
+
+export interface LocalEngineProbeResponse {
+  ok: boolean;
+  engineId: string;
+  command: string;
+  resolvedPath?: string;
+  error?: string;
+  durationMs: number;
+  checkedAt: number;
+}

@@ -26,6 +26,7 @@ import { registerFileRoutes } from './files';
 import { registerMaterialRoutes } from './materials';
 import { registerGitRoutes } from './git';
 import { registerConfigRoutes } from './config';
+import { registerLocalEngineRoutes } from './local-engines';
 import { registerPluginRoutes } from './plugins';
 import { registerTraceRoutes } from './trace';
 import { registerStatsRoutes } from './stats';
@@ -350,6 +351,7 @@ function registerResourceRoutes(app: Express, deps: RouteDeps, runs: RunService)
   registerMaterialRoutes(app, deps);
   registerGitRoutes(app, deps); // Git
   registerConfigRoutes(app, deps); // 运行时配置 + 元信息
+  registerLocalEngineRoutes(app, deps); // 本地外部引擎配置/状态/探测
   registerPluginRoutes(app, deps); // 插件管理 + 能力注册表
   registerTraceRoutes(app, deps); // Trace 观测
   registerStatsRoutes(app, deps); // 统计

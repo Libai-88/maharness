@@ -11,7 +11,7 @@ import { createSubagentRuntime } from './runtime';
 import { registerSubagentTool } from './tools-subagent';
 import { registerReviewTool } from './tools-review';
 import { registerSubagentHooks } from './hooks';
-import { externalAgentsFromConfig } from './external/registry';
+import { LocalEngineRuntime } from './external/local-engine-runtime';
 import { registerExternalAgentTool } from './external/tool';
 
 export { parseReview } from './review-parse';
@@ -25,12 +25,24 @@ export default {
     registerSubagentTool(ctx, runtime);
     registerReviewTool(ctx, runtime);
     registerSubagentHooks(ctx, runtime);
-    const externalAgents = externalAgentsFromConfig(ctx.kernel.config.get<unknown>('externalAgents', []));
-    registerExternalAgentTool(ctx, externalAgents);
-    const writable = externalAgents.filter((adapter) => adapter.allowWrite).length;
+    const localEngines = new LocalEngineRuntime();
+    const initial = localEngines.applyConfig(ctx.kernel.config.get<unknown>('externalAgents', []));
+    ctx.provide('service:local-engines', {
+      snapshot: () => localEngines.snapshot(),
+      probe: (id: string) => localEngines.probe(id),
+    });
+    let disposeTools = registerExternalAgentTool(ctx, () => localEngines.adapters());
+    ctx.watchConfig('externalAgents', (value) => {
+      const next = localEngines.applyConfig(value);
+      disposeTools();
+      disposeTools = registerExternalAgentTool(ctx, () => localEngines.adapters());
+      ctx.logger.info(
+        `外部代理配置已更新：启用 ${next.enabled} 个，可写 ${next.writable} 个${next.errors.length ? `（忽略 ${next.errors.length} 个无效项）` : ''}`,
+      );
+    });
     ctx.logger.info(
-      externalAgents.length
-        ? `工具就绪: run_subagent / run_external_agent${writable ? ' / apply_external_changes' : ''}（已启用外部代理 ${externalAgents.length} 个，可写 ${writable} 个）`
+      initial.enabled
+        ? `工具就绪: run_subagent / run_external_agent${initial.writable ? ' / apply_external_changes' : ''}（已启用外部代理 ${initial.enabled} 个，可写 ${initial.writable} 个）`
         : '工具就绪: run_subagent（子代理：独立循环 + 只读白名单 + 自我审查）',
     );
   },

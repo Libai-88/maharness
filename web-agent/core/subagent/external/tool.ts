@@ -93,9 +93,15 @@ async function runWrite(adapter: ExternalAgentAdapter, objective: string, tctx: 
   }
 }
 
-function externalToolHandler(adapters: ExternalAgentAdapter[]) {
+type ExternalAgentSource = ExternalAgentAdapter[] | (() => ExternalAgentAdapter[]);
+
+function sourceAdapters(source: ExternalAgentSource): ExternalAgentAdapter[] {
+  return typeof source === 'function' ? source() : source;
+}
+
+function externalToolHandler(source: ExternalAgentSource) {
   return async (args: ExternalToolArgs, tctx: ToolContext): Promise<ToolResult> => {
-    const request = resolveRequest(adapters, args);
+    const request = resolveRequest(sourceAdapters(source), args);
     if ('error' in request) return { ok: false, error: request.error };
     if (request.mode === 'write') return runWrite(request.adapter, request.objective, tctx);
     return runRegular(request.adapter, request.objective, request.mode, tctx);
@@ -109,7 +115,7 @@ function assessExternalApproval(args: unknown): { needsApproval: boolean; reason
     : { needsApproval: false, reason: '' };
 }
 
-export function externalAgentToolDef(adapters: ExternalAgentAdapter[]): ToolDef {
+export function externalAgentToolDef(source: ExternalAgentSource): ToolDef {
   return {
     version: '1.0.0',
     permissions: ['process'],
@@ -141,7 +147,7 @@ export function externalAgentToolDef(adapters: ExternalAgentAdapter[]): ToolDef 
       additionalProperties: false,
     },
     outputSchema: { type: 'object' },
-    handler: externalToolHandler(adapters),
+    handler: externalToolHandler(source),
   };
 }
 
@@ -205,10 +211,15 @@ export function applyExternalChangesToolDef(): ToolDef {
   };
 }
 
-export function registerExternalAgentTool(ctx: PluginContext, adapters: ExternalAgentAdapter[]): void {
-  if (!adapters.length) return;
-  ctx.register({ kind: 'tool', tool: externalAgentToolDef(adapters) });
+/** 按当前启用的引擎注册工具，返回撤销函数；配置热更新时由插件先撤销再重建。 */
+export function registerExternalAgentTool(ctx: PluginContext, source: ExternalAgentSource): () => void {
+  const adapters = sourceAdapters(source);
+  if (!adapters.length) return () => {};
+  const disposers: (() => void)[] = [ctx.register({ kind: 'tool', tool: externalAgentToolDef(source) })];
   if (adapters.some((adapter) => adapter.allowWrite)) {
-    ctx.register({ kind: 'tool', tool: applyExternalChangesToolDef() });
+    disposers.push(ctx.register({ kind: 'tool', tool: applyExternalChangesToolDef() }));
   }
+  return () => {
+    for (const dispose of disposers.splice(0)) dispose();
+  };
 }
