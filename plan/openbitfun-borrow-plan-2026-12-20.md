@@ -245,7 +245,7 @@ maharness 已有内部委派基础设施（`core/subagent`、`core/parallel`、`
 
 ### 5.5 实施记录（2026-12-20）
 
-**状态：C1 只读外部子代理 MVP 已落地（默认关闭）；C2 隔离 worktree 写回流与证据回流已补齐（2026-12-26）；C3 loopback MCP 回桥尚未实现。**
+**状态：C1 只读外部子代理 MVP 已落地（默认关闭）；C2 隔离 worktree 写回流与证据回流已补齐（2026-12-26）；C3 loopback MCP 回桥与 turn 凭据撤销已补齐（2026-12-26，默认关闭，需 `MAHARNESS_MCP_LOOPBACK=1` 显式开启）。**
 
 - 新模块 `core/subagent/external/`：
   - `types.ts`：`ExternalAgentAdapter` / `ExternalAgentRunRequest` / `ExternalAgentResult` SPI。
@@ -255,7 +255,7 @@ maharness 已有内部委派基础设施（`core/subagent`、`core/parallel`、`
 - 接线：`core/subagent/index.ts` 在插件加载时读取配置 `externalAgents`，仅当有启用代理时注册工具；`plugin.json` 工具能力白名单加入 `run_external_agent`。
 - 假外部 Agent fixture：`core/subagent/external/tests/fixtures/fake-agent.mjs`，支持正常输出、未知成本、非零退出、非法 JSON、慢任务超时/取消与环境泄漏探针。
 - 测试：`core/subagent/external/tests/external-agent.spec.ts` 4/4 通过（默认关闭与去重、usage/未知成本与密钥不透传、失败/超时/取消、工具父级隔离与不存在代理拒绝）。
-- 局限（诚实登记）：C1 的只读/审查目前依赖工具语义与外部 CLI 自律，尚未做 OS 级只读隔离；写任务隔离 worktree（C2）、外部过程进入 EvidencePack 来源（C2）、loopback MCP 回桥与 turn 凭据撤销（C3）仍在后续迭代。
+- 局限（诚实登记）：C1 的只读/审查目前依赖工具语义与外部 CLI 自律，尚未做 OS 级只读隔离；写任务隔离 worktree 与证据回流（C2）、loopback MCP 回桥与 turn 凭据撤销（C3）已于 2026-12-26 补齐（见下）。
 
 #### C2 实施记录（2026-12-26）
 
@@ -267,6 +267,18 @@ maharness 已有内部委派基础设施（`core/subagent`、`core/parallel`、`
 - 证据回流：`run_external_agent` 与 `apply_external_changes` 返回 `ToolEvidence`（`kind: custom`，`value.type: external_agent_result|external_agent_apply`，`source: external_agent`，只带 answer 摘要≤300 字、diff 指纹/文件清单与 `costStatus`，不塞完整 diff/大日志）；新增 `server/evidence/external-evidence.ts` 接入 `collectModuleEvidence`：引用 `kind: external_agent`，未知成本与待确认变更分别产生 `EXTERNAL_AGENT_COST_UNKNOWN` / `EXTERNAL_AGENT_CHANGES_PENDING` 风险（tag `external_agent`），待确认变更令证据 `gap=true`（fresh → partial），应用后记 `external_agent_apply` 通过并解除缺口；`contracts/api.ts` 的 `EvidenceRefKind` / `EvidenceRiskTag` 加入 `external_agent` 并重新生成 UI 契约；`risk.ts` 为含 `run_external_agent`/`apply_external_changes` 的运行加 `external_agent` 标签（不改变既有 `external_side_effect` 高危判定）。
 - 测试：`core/subagent/external/tests/external-write.spec.ts` 4 例（默认关闭与审批、非 Git/未授权拒绝、隔离 worktree diff + 指纹/并发/归属校验 + 应用、删除与空变更）；`server/tests/external-evidence.spec.ts` 3 例（待确认缺口、应用后闭环、只读未知成本）；外部代理回归 11/11。
 - 诚实边界：写模式要求工作区是至少有一次提交的 Git 仓库；被 `.gitignore` 忽略的文件与符号链接不纳入变更；pending 只在当前服务进程内有效（重启/过期需重跑）；未运行变更后的验证命令，验证结果仍以任务自身的验收记录为准。
+
+#### C3 实施记录（2026-12-26）
+
+**状态：受控 loopback MCP 回桥已落地（默认关闭，`MAHARNESS_MCP_LOOPBACK=1` 显式开启时随宿主启动）。**
+
+- 端点与凭据：新增 `server/mcp-loopback/`。`bridge.ts` 的 `McpLoopbackBridge` 硬编码仅监听 `127.0.0.1`（端口 0 临时分配，URL `/mcp/<turn_ref>`，仅 POST JSON-RPC，请求体上限 64KB，复用 `core/mcp/server.ts` 的 `handleMcpRpc`，其工具入参放宽为结构描述 `McpToolSchema`）。`registry.ts` 为每个父轮次签发独立随机 `turnRef` 与 32 字节随机凭据（返回给宿主一次，表内只存 SHA-256 哈希，不写磁盘、不打印日志），绑定租户/会话/父任务/工作区/父任务 id/深度/祖先链；认证用 `timingSafeEqual`，过期、撤销、未知/错误凭据分别拒绝。
+- 工具白名单：`tools.ts` 只暴露 `search_materials`（工作区有界只读搜索，跳过 `.env`/密钥/依赖目录/数据目录/符号链接，最多 300 文件、5 层、512KB/文件）、`get_skill`（已安装技能只读读取）、`run_internal_subagent`（只读/低副作用；支持 `spawn`/`wait`/`cancel`，内部只读子任务映射到 `RunService.delegate` 的 `tools:'read'`、`maxTurns:12`）。只读身份（`principalRole:'readonly'`）在 `tools/list` 中隐藏且调用返回 `FORBIDDEN_READONLY`；写工具永不进入白名单，即使未来登记也走 `approveWriteTool` 逐项审批，仅凭 turn 凭据直接返回 `APPROVAL_REQUIRED`；`wait`/`cancel` 只能操作本 turn 直接派生的子任务（`CHILD_NOT_OWNED`），结果只回直接父级。
+- 深度与祖先链：外部链最大嵌套 2 层（`LOOPBACK_MAX_DEPTH=2`），depth=2 再派发返回 `DEPTH_LIMIT`；签发时拒绝祖先链包含当前 runId/sessionId 的 `LOOPBACK_ANCESTRY_CYCLE`，spawn 前再次校验防回派。
+- 父轮次结束撤销：`RunService` 新增 `onTerminal(listener)`，在终态 `state` 事件发布后通知；`bridge-host.ts` 的 `startLoopbackBridge` 注册该监听，父任务进入 completed/failed/cancelled/interrupted 即按 runId/祖先链撤销整个 turn 家族，凭据立即 401 `Turn credential revoked`，并对登记的子任务逐个 `abort` + `RunService.cancel` 回收。`bridge.close()` 也会撤销全部活动 turn；`getLoopbackBridge()` 供宿主/外部适配器签发父轮次凭据。
+- 接线与能力声明：`server/index.ts` 在 `registerRoutes` 之后调用 `startLoopbackBridge({ enabled: process.env.MAHARNESS_MCP_LOOPBACK === '1', ... })`，并通过 `lifecycle.defer` 关闭；`server/capabilities.ts` 新增 `host.mcpLoopbackBridge: 'conditional-flag'`，`mcp-loopback-bridge` 从 `unsupported` 移除。
+- 测试：`server/tests/mcp-loopback.spec.ts` 5 例（仅 127.0.0.1 绑定与 401 校验/白名单/写工具 `APPROVAL_REQUIRED`、只读不能派活、Spawn/Wait 归属/深度 2/祖先链/父轮次撤销并取消子任务、`startLoopbackBridge` 显式开启与终态回调撤销、工作区有界搜索跳过敏感路径）；`capabilities.spec.ts` 更新并全部通过；`core/mcp` 与 `run-service` 回归合计 49/49；`npm run check:quality` 全绿（日志 `D:\Temp\maharness-c3-quality.log`）。
+- 诚实边界：凭据签发目前是宿主进程内 API（`getLoopbackBridge()?.issueTurn(...)`），尚未接入具体的外部主 Agent 适配器配置界面；回桥工具只含只读/低副作用与内部只读子任务，写工具仍只做逐项审批拒绝策略未开放执行；凭据与子任务登记均在进程内存，重启即失效（符合“不写磁盘”约束）；`run_internal_subagent` 依赖父任务在执行中（`PARENT_NOT_ACTIVE` 时拒绝）。
 
 ---
 
@@ -306,7 +318,7 @@ maharness 不需要新 Runtime；以现有 `RunService` + `contracts/api.ts` + H
 
 ### 6.4 实施记录（2026-12-20）
 
-- 能力握手：新增 `server/capabilities.ts`（`AGENT_PROTOCOL_VERSION = '2026-12-20.1'`）并在 `server/routes/health.ts` 注册 `GET /api/v2/capabilities`；显式声明 9 个 supported 高层用例、`streamCursor: 'Last-Event-ID'`、宿主能力，以及 `python-sdk` / `multi-device-relay` / `mcp-loopback-bridge` 三项 unsupported。
+- 能力握手：新增 `server/capabilities.ts`（`AGENT_PROTOCOL_VERSION = '2026-12-20.1'`）并在 `server/routes/health.ts` 注册 `GET /api/v2/capabilities`；显式声明 9 个 supported 高层用例、`streamCursor: 'Last-Event-ID'`、宿主能力，以及 `python-sdk` / `multi-device-relay` / `mcp-loopback-bridge` 三项 unsupported（2026-12-26 C3 落地后 `mcp-loopback-bridge` 已从 unsupported 移除，改为 `host.mcpLoopbackBridge: 'conditional-flag'`，见 5.5 C3 记录）。
 - TS SDK：新增 `sdk/`（`client.ts`、`sse.ts`、`headless.ts`、`index.ts`），零 UI/服务端依赖：
   - `MaharnessClient` 封装 capabilities / createSession / startRun（自动 `Idempotency-Key`）/ getRun / cancelRun / resumeRun / respondApproval / events(afterCursor)，错误统一抛带状态码与 `code` 的 `MaharnessApiError`。
   - `readSse` 支持分块、CRLF、注释、多行 data；`events` 显式发送 `Last-Event-ID`，只产出带合法整数 seq 的事件。
@@ -323,7 +335,7 @@ maharness 不需要新 Runtime；以现有 `RunService` + `contracts/api.ts` + H
 - Headless CLI：`scripts/headless-cli.ts` 新增 `--prompt/-p`（=message）、`--workspace`（=workspace-id 别名）、`--max-turns`（1–500 整数）、`--budget`（正数美元 → `budgetUsd` + `budgetPolicy: 'enforce'`）、`--interactive/-i`（TTY 内用 readline 逐次询问 y/N，默认拒绝；非 TTY 报错；与 `--json` 互斥）；非交互模式继续永不自动批准，退出码 completed=0 / waiting_approval=2 / 其他=1。
 - 共享协议 fixture：新增 `contracts/fixtures/agent-protocol-v1.json`（12 帧 SSE：running → start → 工具读写 → active 审批（含 token/元信息）→ running → delta → task_verified → completed → done，附 terminalRun）。SDK 测试 `sdk/tests/protocol-fixture.spec.ts` 验证审批回调、`POST /api/approvals/:id` 请求体 `{approved, approvalToken}`、参数透传、事件顺序与游标、非交互 waiting；UI 测试 `ui/src/tests/protocol-fixture.spec.ts` 以同一份 fixture 经 `subscribeRun` 校验审批回调 token/元信息、`task_verified`、`done` 与终态一致；`sdk/tests/headless-cli.spec.ts` 覆盖 CLI 别名与非法参数；`server/tests/run-harness-profile.spec.ts` 增加 `maxTurns` 落库与 400 校验用例。
 - 验证：SDK 定向 13/13、UI fixture 1/1、`run-harness-profile.spec.ts` 9/9；`npm run check:quality` 全绿（日志 `D:\Temp\maharness-d-quality.log`，期间将 `server/run/create.ts` 压回 400 行并将 CLI `main` 的打印/退出码拆成 `reportResult`/`exitCodeOf` 以满足复杂度门禁）。
-- 剩余边界：缓存方案真实供应商 live 验收仍需手动持 Key；C3 loopback MCP 回桥仍未做；Python binding、公网认证网关、跨进程 Shared App Server 仍按非目标未做。
+- 剩余边界：缓存方案真实供应商 live 验收仍需手动持 Key；C3 loopback 回桥的凭据签发尚未接入外部主 Agent 配置界面；Python binding、公网认证网关、跨进程 Shared App Server 仍按非目标未做。
 
 ---
 

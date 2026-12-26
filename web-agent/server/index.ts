@@ -24,6 +24,7 @@ import { resolveSecretKey } from './secrets';
 import { createSecretBox } from '../kernel/secret-box';
 import { assertTenantStorage, invalidateTenantStorage } from './tenant-quota';
 import { assertTenantToolCall } from './tenant-limits';
+import { startLoopbackBridge } from './mcp-loopback/bridge-host';
 import { registerRoutes, refreshChatProviders, refreshChatPersonas } from './routes';
 import { requestErrorHandler } from './http/error-handler';
 import { isSafeWorkspaceRoot } from './routes/workspaces';
@@ -595,6 +596,7 @@ async function startServerResources(lifecycle: ServerLifecycle) {
     console.log(`[approvals] 重启清理 ${recovered.orphaned} 条未决审批；任务由用户手动恢复`);
   }
   const { runs, closeStreams } = registerRoutes(app, kernel, store, tracker, scheduler, lifecycle);
+  startLoopbackBridge({ enabled: process.env.MAHARNESS_MCP_LOOPBACK === '1', kernel, store, runs, lifecycle });
   lifecycle.defer(() => scheduler.shutdown());
 
   // ---- 插件 API 能力：前端是插件的一部分的数据通道 ----

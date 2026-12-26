@@ -1,5 +1,5 @@
 import type { Session } from '../kernel/types';
-import { RUN_TERMINAL, type RunCheckpoint, type RunEvent, type RunRecord } from '../kernel/run';
+import { RUN_TERMINAL, type RunCheckpoint, type RunEvent, type RunRecord, type RunStatus } from '../kernel/run';
 import type { ModelCallScope } from '../kernel/model-call';
 
 import { ACTIVE_RUN_STATES } from './run-store';
@@ -67,6 +67,7 @@ export class RunService {
   readonly maintenanceAbort = new AbortController();
   maintenanceCleanup?: () => void;
   readonly maintenancePending = new Map<string, { promise: Promise<void>; resolve(): void }>();
+  private readonly terminalListeners = new Set<(runId: string, status: RunStatus) => void>();
   constructor(readonly env: RunEnvironment) {
     env.store.runs.interruptActive();
     this.pool = new ExecutionPool(env.executionSlots ?? 16);
@@ -118,8 +119,24 @@ export class RunService {
     this.maintenanceCleanup = cleanup;
   }
 
+  /** 订阅任务终态（completed/failed/cancelled/interrupted）通知；返回取消订阅函数。 */
+  onTerminal(listener: (runId: string, status: RunStatus) => void): () => void {
+    this.terminalListeners.add(listener);
+    return () => this.terminalListeners.delete(listener);
+  }
+
   publish(event: RunEvent): void {
     this.journal.publish(event);
+    if (event.type !== 'state') return;
+    const status = event.data.status;
+    if (typeof status !== 'string' || !RUN_TERMINAL.has(status as RunStatus)) return;
+    for (const listener of [...this.terminalListeners]) {
+      try {
+        listener(event.runId, status as RunStatus);
+      } catch {
+        /* 终态监听失败不能阻断任务事件发布 */
+      }
+    }
   }
   subscribe(id: string, listener: (event: RunEvent) => void): () => void {
     return this.journal.subscribe(id, listener);

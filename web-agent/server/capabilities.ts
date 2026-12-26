@@ -28,8 +28,9 @@ export function capabilitiesSnapshot(): CapabilitiesSnapshot {
       automations: true,
       evidencePacks: true,
       externalAgents: 'conditional-config',
+      mcpLoopbackBridge: 'conditional-flag',
       desktopNotifications: 'unsupported',
     },
-    unsupported: ['python-sdk', 'multi-device-relay', 'mcp-loopback-bridge'],
+    unsupported: ['python-sdk', 'multi-device-relay'],
   };
 }

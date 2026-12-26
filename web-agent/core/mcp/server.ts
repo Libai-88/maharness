@@ -1,7 +1,14 @@
-import type { ToolDef, ToolResult } from '../../kernel/plugin-api';
+import type { ToolResult } from '../../kernel/plugin-api';
+
+/** 端点只需要工具的公开描述，不依赖插件 ToolDef 的执行字段。 */
+export interface McpToolSchema {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
 
 export interface McpServerOptions {
-  tools: ToolDef[];
+  tools: McpToolSchema[];
   allowlist: ReadonlySet<string>;
   invoke: (name: string, args: unknown) => Promise<ToolResult>;
   version?: string;
