@@ -5,6 +5,8 @@
 - 目的：判断 Cumora 哪些机制/实现值得被 **本地 Agent Harness** 的 maharness 缝合；不把 Cumora 的多主机、团队聊天、云端产品层带进当前范围。
 
 > **范围校准（2026-12-26 用户纠偏）**：初版把 Cumora 的「Computer 一等宿主 + 配对/心跳/短时凭据 + 多 Agent 房间」当成了 P1/P3 路线，这超出了「本地 Agent Harness」的范畴。maharness 现在要做的，是**单机、本地、自包含的 Agent Harness**：管理本地会话/运行/工具/MCP/外部引擎/隔离 worktree/审批/预算/恢复/SDK/界面。本文已据此收窄：**Computer 多主机抽象、远程配对、daemon 心跳、runtime JWT、Team Room、协调硬门禁、多 Agent 房间全部移出当前路线**，降级为「了解 Cumora 时的参考事实」；当前只保留与本地 harness 直接相关的 EngineAdapter、CodingSession、Question/Approval/Secret 卡、本地并发治理四项。
+>
+> **落地状态（2026-12-26 收尾）**：P1（本地 EngineAdapter v1 + 本地并发治理 + 设置页本地引擎）与 P2（通用 Card 协议 + 本机加密 Secret Vault + CodingSession v1 + UI 面板 + E2E）均已落地并完成全量验证；未引入多主机、配对/心跳、runtime JWT、Team Room 或团队协调层。P2 详见 §2.5、§2.6 与 §7。
 
 ## 0. 结论先行
 
@@ -57,8 +59,8 @@ BYOA 是更值得 maharness 借鉴的路径：`npx cumora agent computer` 配对
 | 2 | EngineAdapter 可插拔引擎 | **纳入 P1** | 保留旧 `ExternalAgentAdapter`，向上扩可选持久会话能力；provider key 只留本机 | P1 |
 | 3 | 本地并发/限流/唤醒合并 | **纳入 P1（仅本地资源治理）** | 只做本机同时运行外部引擎的并发信号量、spawn 间隔、限流冷却、超时/取消；不做 daemon/心跳/wake stream | P1 小件 |
 | 4 | 协调硬门禁（seen-cursor / 去重 HOLD / hold token / stall） | **不纳入** | 只在多 Agent 房间里有意义；本地 harness 没有房间消息面 | 仅事实记录 |
-| 5 | Question / Approval / Secret 卡 | **纳入 P2** | 扩成本地 Card 协议：问答首答胜出；审批绑定 digest；秘密不进 DB/聊天/模型 | P2 |
-| 6 | Coding Machines：worktree + commit + 外发审批 | **纳入 P2** | 本地 `CodingSession`：持久 worktree、每轮 commit、push/PR 审批钉 headSha、本地 GitHub 凭据 | P2 |
+| 5 | Question / Approval / Secret 卡 | **纳入 P2（已落地）** | 扩成本地 Card 协议：问答首答胜出；审批绑定 headSha/digest；秘密只存本机加密 Vault | 已完成 |
+| 6 | Coding Machines：worktree + commit + 外发审批 | **纳入 P2（已落地）** | 本地 `CodingSession`：持久 linked worktree、每轮 commit、push/PR/删除分支审批钉 headSha+digest、本机 GitHub 凭据 | 已完成 |
 
 ### 2.1 Computer（宿主）抽象：了解即可，不纳入本地 harness
 
@@ -148,14 +150,13 @@ BYOA 是更值得 maharness 借鉴的路径：`npx cumora agent computer` 配对
 - `cumora agent create/update` 变更审批卡：仅 owner/admin；masked diff；首决定胜出；审批时若值已变化则应用失败并明确指出；审批/拒绝写回房间并唤醒 agent。
 - `cumora secret request/take` 秘密收集卡：仅对 BYOA + 安全模式 + 新版 daemon；值不进聊天/DB；daemon 模式 600 文件保存；take 有窗口/过期 410；发送后的系统消息不显示、不计数、不推送。
 
-**maharness 现状与建议：**
+**maharness 落地（P2，2026-12-26）：**
 
-- 已有 approval 卡 + SSE `approval_required` + `approvalToken`、D 的 `HeadlessOptions.onApproval` / `answerUserInput`、C2 的 `pending` 变更与 `changeId/digest`、B 的自动化外部触发风险提示。缺口是：问答卡、秘密收集卡、以及与具体变更 digest/headSha 的强绑定通用化。
-- P2 在现有 approval/evidence 层扩三类卡，不另起炉灶：
-  - 问答卡：首答生效（服务端条件更新 + 幂等键），未答/过期进工作台提醒，答复后触发原 Run 继续或新建补充消息。
-  - 审批卡：C2 pending apply 与写工具审批统一携带 `changeId + digest`；应用时重新校验，不一致直接失败并提示「变更已过期，请重新审阅」，绝不自动应用。
-  - 秘密卡：只经已认证 UI 提交，服务端放 OS 凭据库/加密本地文件（Windows 用 DPAPI 或 ACL 限制的本地文件），不写 SQLite、不写聊天/轨迹、不传给子 Agent 或外部引擎 prompt；模型只拿引用/占位符。
-- 权限沿用 maharness 既有租户/管理员/工作区授权；普通任务只读不能审批自身提权。
+- **数据与协议**：schema v28（`014_v28_cards_coding.sql` + manifest）新增 cards 表；`core/chat/{card-types,cards,card-service,card-tools}.ts` 定义 question / secret / approval 三类与 `ask_user` / `request_secret` 工具，`server/cards/{cards-types,cards-service,approval-cards,card-tokens,secret-vault}.ts` 与 `server/store/cards-repo.ts` 落库。Question 首答胜出；`idempotencyKey` 重复提交返回 200 `{duplicate:true}`；列表默认只返回 pending 且附 `cardToken`（requireWrite + 凭据校验，`x-maharness-card-token` 头或 body），状态支持 `all`/逗号列表；错误语义：404 `CARD_NOT_FOUND`/`TENANT_MISMATCH`、400 `INVALID_ANSWER`/`KIND_MISMATCH`、409 `ALREADY_ANSWERED`/`CANCELLED`/`BUSY`、410 `EXPIRED`、503 `SECRET_VAULT_UNAVAILABLE`。
+- **本机加密 Vault**：`SecretVault`（`server/cards/secret-vault.ts`）把密钥值用 `SecretBox` 按 `tenantId + secretRef` 加密封装写 `data/secrets-vault.json`（`atomicWriteFileSync`、掩码仅末 4 位、≤8192 字符、租户隔离）；主密钥未就绪时 fail-closed 抛 `VaultUnavailableError`，绝不退回明文。秘密值不写 SQLite、不进聊天/轨迹/模型 prompt，API 只回显 `secretRef` 与掩码；push/PR 执行时由宿主 `askpass` 临时注入，不落参数/日志。
+- **路由 / 事件 / 端口**：`server/routes/cards.ts` 提供 `GET /api/cards`、`POST /api/cards/secret-request`、`POST /api/cards/:id/respond`；`server/routes/events.ts` 仅向默认租户转发 `card.requested/resolved/updated`、审批与 token 事件（`forwardCardRequested` / `forwardApprovalRequested` / `forwardTokenEvent`）；`server/http/chat-service.ts` 新增独立窄端口 `CardRuntimePort`（6 个可选方法）与 `getCardRuntime`，不扩大 `ChatRuntimePort` 的 6 成员对话端口。审批卡在现有 `approval_required` / `approvalToken` 兼容面上升级为通用卡片。
+- **工作台提醒**：`GET /api/workbench/summary` 增加 `cards: {pending, expired, unanswered, items}`；`ui/src/components/workbench/CardReminder.tsx` 展示待处理/已过期卡片，点击可跳转对应聊天、编码会话或工作台。
+- **UI**：`ui/src/cards-api.ts`、`ui/src/hooks/useCards.ts`（按当前 `activeId` 过滤 `kind !== 'approval'` 的 `sessionId` 卡；订阅 SSE `card.*` 250ms 防抖刷新；`respond` 自动补幂等键并带 `CARD_TOKEN_HEADER`）、`ui/src/components/chat/SessionCards.tsx`（question 选项/自由文本/校验/取消；secret password 输入、提交后清空、`SECRET_VAULT_UNAVAILABLE` / `CARD_EXPIRED` 等错误映射，明文不落页面文本）、`ChatWaitingArea.tsx` 在输入区上方阻断展示、`ChatBanners.tsx` 抽出原顶部提示以守住 ChatView 复杂度。
 
 ### 2.6 Coding Machines（隔离 worktree + 外发审批）
 
@@ -167,15 +168,15 @@ BYOA 是更值得 maharness 借鉴的路径：`npx cumora agent computer` 配对
 - GitHub OAuth Device Flow/PAT 只存本地 `~/.cumora/coding-github.json`（0600），不进 Postgres、不暴露给沙箱 turn。
 - 进度/失败遥测上报脱敏后的命令、最近输出、stderr tail（≤4000 字）；支持 graceful stop/force kill、超时、结构化 `endReason`；每 session 独立进程组。
 
-**maharness 现状与建议：**
+**maharness 落地（P2，2026-12-26）：**
 
-- C2 已有 `core/subagent/external/{worktree.ts,worktree-fs.ts,git.ts,pending.ts,evidence.ts}`：隔离 worktree 执行、变更枚举、`changeId`/`digest`、`apply_external_changes` 待确认应用、`external_agent` 证据与风险。缺的是 **长生命周期 CodingSession**（分支/工作树归属、每轮 commit、push/PR/删分支审批、GitHub 凭据管理）。
-- P2 建议新增宿主服务（例如 `server/coding/`），复用 C2 Git 封装与 D 审批流：
-  - 每 `(workspace, session)` 一个持久 worktree，路径固定在 maharness 数据目录内；Windows 下用 `realpath`/reparse point 校验替代 `O_NOFOLLOW` 的等价保护，禁止 `.git` 写入；
-  - 每轮结束由宿主 commit 并记录 `baseSha/headSha/changeId/digest`；审批卡钉住 `headSha + digest`，变更即失效；
-  - `push/pr/delete_branch` 只能由审批动作发起，`delete_branch` 永远逐次确认；若做「记住信任」，作用域不能超过 C2 的 workspace/session/agent + 当前本地 Git 凭据指纹；
-  - GitHub token 本机安全存储，不进 SQLite、不写日志/轨迹、不暴露给模型 turn；
-  - 先不做 Cumora 的 T3 Code MCP、DNS-pinned SSRF 网关和 12 个引擎的遥测适配；这些都是后续按需项。
+- **服务与持久化**：新增 `server/coding/{coding-service,coding-actions,coding-action-executor,git-workspace,diff,github,askpass,errors}.ts` 与 `server/store/coding-repo.ts`（schema v28 增 coding 表）。session id `cs_<16hex>`，分支 `maharness/coding-<id>`，linked worktree 固定 `data/coding/<id>/worktree`，hooks 隔离目录 `data/coding/.nohooks`；创建前校验 workspace 为 Git 仓库根目录（`safeReal`/`assertRepoRoot`），拒绝路径/`.git` 逃逸，不触碰主工作区分支。`CodingError` 统一映射 4xx/5xx。
+- **轮次与审阅**：支持手动 host 轮次与本机可写本地引擎轮次（`agent` 为 `host` 或 engineId）；`POST /rounds` 开始、`POST /rounds/:roundId/finish` 由宿主提交本轮并更新 headSha、`POST /rounds/:roundId/cancel` 放弃；状态 `running | completed | failed | no_changes`。`GET /api/coding/sessions/:id/diff` 返回 `{headSha, baseSha, branch, digest, changeId, files, filesChanged, dirtyFiles, text, truncated, session}`；旧 C2 一次性 worktree/pending apply 保留。
+- **外发审批与复验**：`POST /api/coding/sessions/:id/actions/:action`（`push` / `pr` / `delete_branch`）不直接执行，而是生成绑定 `{action, headSha, digest, branch, remote/baseBranch/title/body...}` 的 approval 卡；批准后 `executeApprovedAction` 在执行前重新计算当前 `headSha + digest`，与审批时不一致直接失败（不自动执行）；`delete_branch` 永远逐次审批；push / delete_branch 使用远端与审批，PR 走 `github.ts` 调 GitHub API 并校验 remote。结果写入审批卡 `result`：push `{remote,remoteUrl,branch,headSha,output}`、pr `{prNumber,prUrl,head,base,headSha}`、delete_branch `{deleted,branch,remoteDeleted,headSha}`。
+- **GitHub Token 本机存储**：`CodingActionsSection` 通过 `POST /api/cards/secret-request`（`secretRef='github.token'`）登记，经 `SecretVault` 加密保存到本机文件；执行时 `askpass.ts` 生成临时凭据环境，token 不进 SQLite/聊天/模型 prompt/命令参数。
+- **路由与契约**：`server/routes/coding.ts` 提供 sessions / rounds / diff / actions 路由组（写操作要求非 readonly 角色；服务未就绪 503 `CODING_UNAVAILABLE`）；wire 类型（`CodingSessionWire` / `CodingRoundWire` / `CodingDiffWire` / `CodingActionResponse` 等）进入 `contracts/api.ts` 并生成 UI 契约。
+- **UI**：新增第 5 个侧栏入口「编码会话」（`sidebar-tabs.tsx`）与 `CodingSessionsPanel.tsx`；`components/coding/` 包含 `SessionCreateForm`、`CodingRoundsSection`、`CodingDiffSection`、`CodingActionsSection`、`CodingApprovalCards`、`use-coding-data.ts`（SSE `coding.updated`/`card.*` 350ms 刷新）与 `coding-format.ts`；`CodingApprovalCards` 处理 pending 审批（批准/拒绝）与 executed/failed/expired 历史，非 approval 卡片复用 `SessionCards`；`CodingRoundsSection` 支持手动/本地引擎轮次开始、结束提交、放弃与历史；`CodingDiffSection` 展示变更文件、dirty 警告与统一 diff；`CodingActionsSection` 提供 push / PR / 删除分支表单与登记 Token。
+- **测试与验收**：见 §7（server cards/coding 单测、UI 单测与 E2E `cards-coding.spec.ts`）；全部为单机本地实现，未引入 Computer 表、配对/心跳、runtime JWT、Team Room 或团队协调门禁。
 
 ## 3. 与 maharness 现有能力的对照（避免重复造轮子）
 
@@ -210,9 +211,11 @@ BYOA 是更值得 maharness 借鉴的路径：`npx cumora agent computer` 配对
   - 不破坏 `npm run check:quality`、`npm test`、`npm run test:security`；
   - 所有新 API 走 `contracts/api.ts` 单一来源并重新生成 UI 契约（如涉及 UI/API）。
 
-### P2：CodingSession v1 + Question/Secret 卡（把本地写任务做扎实）
+### P2：CodingSession v1 + Question/Secret 卡（把本地写任务做扎实）——已落地（2026-12-26）
 
 **目标**：把 C2 的「一次性 worktree 写 + apply」升级成可持续的本地编码工作单元，同时把审批/问答/秘密入口统一成安全协议。
+
+> **落地状态**：已完成。核心实现见 §2.5 / §2.6；验收结果见 §7。CI 门禁（复杂度/框架/边界/契约/覆盖率）、后端全量、安全回归、UI 类型检查/单测/构建、定向与全量 E2E 均通过；未新增多主机/Team Room 相关表或流程。
 
 - CodingSession：
   - 每 session 持久 linked worktree（路径固定在 maharness 数据目录）；每轮宿主 commit；
@@ -222,7 +225,7 @@ BYOA 是更值得 maharness 借鉴的路径：`npx cumora agent computer` 配对
 - Cards：
   - 扩展 approval 事件/接口为通用 `Card`：`question`（≥2 选项、首答胜出、过期/提醒）、`approval`（绑定 changeId/digest）、`secret`（仅认证 UI 提交、宿主安全存储、模型只见引用）；
   - SDK/Headless 暴露统一 callback 与幂等键；保留原有 approval API 兼容。
-- 验收：定向单测 + 安全回归 + UI 构建；若改 UI，按现有风格做真实浏览器验收；不抬高复杂度基线（必要时按 ADR 拆文件/登记）。
+- 验收（已完成）：schema v28 迁移与 `db.spec.ts` 39/39；后端全量 **2167 例（2165 passed / 2 skipped / 0 failed）**、`npm run test:security` **422/422**、`npm run check:quality` EXIT=0（lint / typecheck / boundaries / complexity / framework / contracts / coverage）；UI 单测 **45 文件 / 197 例**、`ui:typecheck` / `ui:build` 通过；新增 `ui/e2e/cards-coding.spec.ts` **3 passed**、`sidebar-redesign.spec.ts` 7 passed（含新的五入口断言）、全量 Playwright E2E **284 passed（8.3m）**；真实浏览器验证题卡选择/自由文本、secret 掩码输入不回显、diff 展开、审批卡批准、PR 审批卡生成、新建编码会话与工作台卡片提醒跳转。回归中顺手修复聊天附件栏 900px 换行挤压阅读区与 `skills-redesign` 在线市场区块选择器冲突。
 
 ### 当前不做的候选（已移出本地 harness 路线）
 
@@ -285,7 +288,8 @@ BYOA 是更值得 maharness 借鉴的路径：`npx cumora agent computer` 配对
   - 配置与接口：`externalAgents` 经 `normalizeExternalAgentConfigs` 校验/夹紧（最多 32 个，坏项与重复 id 跳过并返回错误列表，默认关闭）；新增 `service:local-engines` 宿主服务与 `GET/PUT /api/local-engines`、`POST /api/local-engines/probe`（revision 乐观并发，409/400/503 语义明确）；`contracts/api.ts` 增加本地引擎 wire 类型并重新生成 UI 契约；`externalAgents` 热更新时重建 runtime 并撤销/重挂 `run_external_agent` 与 `apply_external_changes`。
   - 界面：设置 → 模型页签新增「本地引擎」管理区（`LocalEnginesSection` + 卡片/表单/编辑器 hooks），支持新增/编辑/删除、测试命令、启停、写模式与连续会话开关，并展示运行中、排队、冷却、最近失败与最近耗时；同时修复技能市场在异常响应下 `items` 缺失导致页面崩溃的防御问题。
   - 验收：本地引擎核心 9 例 + 既有外部代理 11 例（定向 **20 passed**）、服务端 local-engines **5 passed**、UI local-engines **3 passed**；后端全量 **2146 例（2144 passed / 2 skipped / 0 failed）**、`npm run test:security` **422/422**、UI 单测 **43 文件 / 186 例**、`ui:typecheck` / `ui:build` 通过、`settings-redesign.spec.ts` **10 passed**、`npm run check:quality` EXIT=0（边界 7/7）。
-- 下一步进入 **P2：`CodingSession v1` + Question/Approval/Secret 卡**（尚未开始）；**不做 Computer 多主机/Team Room/P3**。
+- **P2 已落地（2026-12-26）**：schema v28 通用卡片协议 + 本机加密 Secret Vault + CodingSession v1 + 编码会话/卡片 UI + 工作台提醒，实现与验收见 §2.5、§2.6、§7；未引入多主机/配对/心跳/Team Room。
+- 后续仅保留可选延后项：Cumora 的 T3 Code MCP 注册中心、DNS-pinned SSRF 网关、T3/12 引擎遥测适配等按真实需求单独立项；当前本地 harness 路线无未完成的 P1/P2 项。
 - 未完成的手动验收（与本调研无关）：真实供应商显式缓存资源 / GPT-5.6+ explicit 渠道 live 验收需持有 Key 后按缓存方案手动执行。
 
 ## 8. 来源
