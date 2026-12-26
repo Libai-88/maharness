@@ -316,6 +316,15 @@ maharness 不需要新 Runtime；以现有 `RunService` + `contracts/api.ts` + H
 - 验证：`sdk/tests/sdk.spec.ts` + `server/tests/capabilities.spec.ts` 7/7；连带外部代理回归 11/11；`npm run check:quality` 全绿（日志 `D:\Temp\maharness-quality-d3.txt`）。
 - 诚实边界：SDK 尚未提供审批/用户输入的 typed callback 与 `answerUserInput` 高层方法；CLI 尚无 `--max-turns` / `--budget` / `--workspace` 别名与交互式终端审批；UI 与 SDK 共用同一协议 fixture 的对照测试未做；Python binding、公网认证网关、跨进程 Shared App Server 按非目标未做。
 
+### 6.5 收尾实施记录（2026-12-26）
+
+- SDK typed 审批与用户输入：`sdk/headless.ts` 新增 `ApprovalRequest` / `ApprovalDecision` / `ApprovalCallback` 类型与 `onApproval` 选项（`HeadlessClient.respondApproval` 可选），仅当回调返回 `approve`/`deny` 才回传服务端并继续消费同一 SSE 流，返回 `wait`、未提供回调、回调抛错或回传失败时保持 `waiting_approval` 非交互语义不自动批准；`HeadlessOptions` 支持 `maxTurns` / `budgetUsd` / `budgetTokens` / `budgetPolicy` 并透传 `startRun`。`sdk/client.ts` 新增 `answerUserInput(runId, message, requestKey?)` 映射 `POST /api/v2/runs/:id/messages`（自动携带 `Idempotency-Key`，返回 `{ messageId }`）。
+- 服务端 `maxTurns` 入参：`CreateRunInput` 增加 `maxTurns?: number`，`server/run/create.ts` 以 `input.maxTurns ?? mode.budget.maxTurns` 落库（执行端 `executor-start` 本就优先 `record.maxTurns`）；`server/routes/run-input.ts` 新增 `positiveInteger` 校验（1–500 整数），`routes/runs.ts` 在 `runModeInput` 透传，不突破复杂度基线。
+- Headless CLI：`scripts/headless-cli.ts` 新增 `--prompt/-p`（=message）、`--workspace`（=workspace-id 别名）、`--max-turns`（1–500 整数）、`--budget`（正数美元 → `budgetUsd` + `budgetPolicy: 'enforce'`）、`--interactive/-i`（TTY 内用 readline 逐次询问 y/N，默认拒绝；非 TTY 报错；与 `--json` 互斥）；非交互模式继续永不自动批准，退出码 completed=0 / waiting_approval=2 / 其他=1。
+- 共享协议 fixture：新增 `contracts/fixtures/agent-protocol-v1.json`（12 帧 SSE：running → start → 工具读写 → active 审批（含 token/元信息）→ running → delta → task_verified → completed → done，附 terminalRun）。SDK 测试 `sdk/tests/protocol-fixture.spec.ts` 验证审批回调、`POST /api/approvals/:id` 请求体 `{approved, approvalToken}`、参数透传、事件顺序与游标、非交互 waiting；UI 测试 `ui/src/tests/protocol-fixture.spec.ts` 以同一份 fixture 经 `subscribeRun` 校验审批回调 token/元信息、`task_verified`、`done` 与终态一致；`sdk/tests/headless-cli.spec.ts` 覆盖 CLI 别名与非法参数；`server/tests/run-harness-profile.spec.ts` 增加 `maxTurns` 落库与 400 校验用例。
+- 验证：SDK 定向 13/13、UI fixture 1/1、`run-harness-profile.spec.ts` 9/9；`npm run check:quality` 全绿（日志 `D:\Temp\maharness-d-quality.log`，期间将 `server/run/create.ts` 压回 400 行并将 CLI `main` 的打印/退出码拆成 `reportResult`/`exitCodeOf` 以满足复杂度门禁）。
+- 剩余边界：缓存方案真实供应商 live 验收仍需手动持 Key；C3 loopback MCP 回桥仍未做；Python binding、公网认证网关、跨进程 Shared App Server 仍按非目标未做。
+
 ---
 
 ## 7. 工程原则 E：单写者 Turn 投影与位置游标（随 D/多端前置）

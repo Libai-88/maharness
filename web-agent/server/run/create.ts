@@ -20,6 +20,7 @@ export type CreateRunInput = {
   budgetUsd?: number;
   budgetTokens?: number;
   budgetPolicy?: 'advisory' | 'enforce';
+  maxTurns?: number;
   deadlineAt?: number;
   acceptance?: RunRecord['acceptance'];
   principalRole?: RunRecord['principalRole'];
@@ -213,7 +214,6 @@ function fullAccessAudit(input: CreateRunInput, workspace: string, actor?: strin
     planOverridden: input.overrideReadOnly === true,
   };
 }
-
 /** 可选字段：返工沿袭、来源、委派指令、工具白名单、资料清单。 */
 function optionalRecordFields(args: RecordArgs): Partial<RunRecord> {
   const { input, rework, materials, mode, host } = args;
@@ -231,7 +231,7 @@ function optionalRecordFields(args: RecordArgs): Partial<RunRecord> {
     harnessProfile: mode.id === 'minimal' ? 'freehand' : 'guided',
     agentMode: mode.id,
     modeSnapshot: mode,
-    maxTurns: mode.budget.maxTurns,
+    maxTurns: input.maxTurns ?? mode.budget.maxTurns,
     ...preferenceFields(input),
     ...(mode.id === 'full' ? { fullAccessAudit: fullAccessAudit(input, args.workspace, input.principalRole) } : {}),
     ...(toolNames?.length ? { toolNames } : {}),

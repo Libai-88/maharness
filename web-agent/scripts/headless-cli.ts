@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { MaharnessClient, runHeadless } from '../sdk';
+import { MaharnessClient, runHeadless, type ApprovalDecision, type ApprovalRequest } from '../sdk';
 
 interface CliArgs {
   command: 'exec' | 'run';
@@ -11,18 +12,37 @@ interface CliArgs {
   sessionId?: string;
   workspaceId?: string;
   agentMode?: 'minimal' | 'standard' | 'full';
+  maxTurns?: number;
+  budgetUsd?: number;
+  interactive: boolean;
   url: string;
   json: boolean;
   spawn: boolean;
 }
 
-const USAGE = `用法: maharness exec --message "..." --model <model> --provider <provider> [选项]
-选项: --session <id> --workspace-id <id> --agent-mode minimal|standard|full --url <url> --json --no-spawn`;
+const USAGE = `用法: maharness exec --prompt "..." --model <model> --provider <provider> [选项]
+选项: --session <id> --workspace <id> --agent-mode minimal|standard|full --max-turns <n> --budget <usd>
+      --interactive/-i（终端内审批） --url <url> --json --no-spawn
+别名: --message/-m/--prompt/-p 等价；--workspace-id 与 --workspace 等价。`;
+
+function parseIntegerFlag(flag: string, value: string): number {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 500) throw new Error(`${flag} 必须是 1-500 的整数`);
+  return parsed;
+}
+
+function parseBudgetFlag(value: string): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) throw new Error('--budget 必须是正数（美元）');
+  return parsed;
+}
 
 function applyOption(args: CliArgs, flag: string, value: string): boolean {
   switch (flag) {
     case '--message':
     case '-m':
+    case '--prompt':
+    case '-p':
       args.message = value;
       return true;
     case '--model':
@@ -35,7 +55,14 @@ function applyOption(args: CliArgs, flag: string, value: string): boolean {
       args.sessionId = value;
       return true;
     case '--workspace-id':
+    case '--workspace':
       args.workspaceId = value;
+      return true;
+    case '--max-turns':
+      args.maxTurns = parseIntegerFlag(flag, value);
+      return true;
+    case '--budget':
+      args.budgetUsd = parseBudgetFlag(value);
       return true;
     case '--url':
       args.url = value;
@@ -48,6 +75,14 @@ function applyOption(args: CliArgs, flag: string, value: string): boolean {
   }
 }
 
+const BOOLEAN_FLAGS = new Set(['--json', '--no-spawn', '--interactive', '-i']);
+
+function applyBooleanFlag(args: CliArgs, flag: string): void {
+  if (flag === '--json') args.json = true;
+  else if (flag === '--no-spawn') args.spawn = false;
+  else args.interactive = true;
+}
+
 export function parseCliArgs(argv: string[]): CliArgs {
   const command = argv[0];
   if (command !== 'exec' && command !== 'run') throw new Error(USAGE);
@@ -56,15 +91,15 @@ export function parseCliArgs(argv: string[]): CliArgs {
     message: '',
     model: '',
     provider: '',
+    interactive: false,
     url: process.env.MAHARNESS_URL ?? 'http://localhost:3000',
     json: false,
     spawn: true,
   };
   for (let i = 1; i < argv.length; i++) {
     const flag = argv[i];
-    if (flag === '--json' || flag === '--no-spawn') {
-      if (flag === '--json') args.json = true;
-      else args.spawn = false;
+    if (BOOLEAN_FLAGS.has(flag)) {
+      applyBooleanFlag(args, flag);
       continue;
     }
     const value = argv[i + 1];
@@ -76,6 +111,7 @@ export function parseCliArgs(argv: string[]): CliArgs {
   if (args.agentMode && !['minimal', 'standard', 'full'].includes(args.agentMode)) {
     throw new Error('--agent-mode 仅支持 minimal / standard / full');
   }
+  if (args.interactive && args.json) throw new Error('--interactive 与 --json 不能同时使用');
   return args;
 }
 
@@ -130,8 +166,41 @@ function emitEvent(event: { seq: number; type: string; data: Record<string, unkn
   }
 }
 
+/** 终端交互审批：只对当前审批请求读一行 y/N，默认拒绝（Enter 即拒绝）。 */
+async function promptApproval(request: ApprovalRequest): Promise<ApprovalDecision> {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const label = request.summary || request.name || '需要确认的操作';
+    const answer = (await rl.question(`审批请求：${label}；允许执行？[y/N] `)).trim().toLowerCase();
+    return answer === 'y' || answer === 'yes' ? 'approve' : 'deny';
+  } finally {
+    rl.close();
+  }
+}
+
+function reportResult(result: Awaited<ReturnType<typeof runHeadless>>, args: CliArgs): void {
+  if (args.json) {
+    console.log(JSON.stringify({ type: 'result', result }));
+    return;
+  }
+  console.log(`运行 ${result.runId} 状态：${result.status}`);
+  if (result.answer) console.log(result.answer);
+  if (result.error) console.error(result.error);
+  if (!result.pendingApprovals.length) return;
+  const hint = args.interactive ? '交互审批未完成' : '非交互模式不会自动批准（可加 --interactive 在终端审批）';
+  console.log(`等待审批（${hint}）：${result.pendingApprovals.map((item) => item.id).join(', ')}`);
+}
+
+function exitCodeOf(status: string): number {
+  if (status === 'completed') return 0;
+  return status === 'waiting_approval' ? 2 : 1;
+}
+
 async function main(argv: string[]): Promise<number> {
   const args = parseCliArgs(argv);
+  if (args.interactive && !(process.stdin.isTTY && process.stdout.isTTY)) {
+    throw new Error('--interactive 需要交互式终端');
+  }
   const url = await ensureServer(args.url, args.spawn);
   const client = new MaharnessClient({ baseUrl: url });
   const result = await runHeadless(client, {
@@ -141,18 +210,13 @@ async function main(argv: string[]): Promise<number> {
     ...(args.sessionId ? { sessionId: args.sessionId } : {}),
     ...(args.workspaceId ? { workspaceId: args.workspaceId } : {}),
     ...(args.agentMode ? { agentMode: args.agentMode } : {}),
+    ...(args.maxTurns !== undefined ? { maxTurns: args.maxTurns } : {}),
+    ...(args.budgetUsd !== undefined ? { budgetUsd: args.budgetUsd, budgetPolicy: 'enforce' as const } : {}),
+    ...(args.interactive ? { onApproval: promptApproval } : {}),
     onEvent: (event) => emitEvent(event, args.json),
   });
-  if (args.json) console.log(JSON.stringify({ type: 'result', result }));
-  else {
-    console.log(`运行 ${result.runId} 状态：${result.status}`);
-    if (result.answer) console.log(result.answer);
-    if (result.error) console.error(result.error);
-    if (result.pendingApprovals.length) {
-      console.log(`等待审批（非交互模式不会自动批准）：${result.pendingApprovals.map((item) => item.id).join(', ')}`);
-    }
-  }
-  return result.status === 'completed' ? 0 : result.status === 'waiting_approval' ? 2 : 1;
+  reportResult(result, args);
+  return exitCodeOf(result.status);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

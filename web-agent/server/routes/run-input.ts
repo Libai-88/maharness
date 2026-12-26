@@ -11,6 +11,14 @@ export function explicitNumber(value: unknown, label: string): number | undefine
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new RunError(400, 'INVALID_INPUT', `${label}必须是非负数`);
   return value;
 }
+/** 正整数参数（如 CLI --max-turns）：拒绝小数、0 与超出上限的值。 */
+export function positiveInteger(value: unknown, label: string, max = 500): number | undefined {
+  if (value === undefined) return;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > max) {
+    throw new RunError(400, 'INVALID_INPUT', `${label}必须是 1-${max} 的整数`);
+  }
+  return value;
+}
 export function harnessProfile(value: unknown): 'guided' | 'freehand' | undefined {
   if (value === undefined) return undefined;
   if (value !== 'guided' && value !== 'freehand') throw new RunError(400, 'INVALID_INPUT', '模型面档位只能是 guided 或 freehand');

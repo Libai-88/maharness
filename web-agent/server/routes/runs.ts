@@ -12,7 +12,7 @@ import { RUN_TERMINAL } from '../../kernel/run';
 import { runTreeArtifacts } from '../run/tree';
 import { tenantIdOf } from './shared';
 import { parseRunPreferences, type RunPreferenceInput } from './run-preferences';
-import { agentMode, explicitNumber, flag, harnessProfile, messageText, resolveAcceptance, text } from './run-input';
+import { agentMode, explicitNumber, flag, harnessProfile, messageText, positiveInteger, resolveAcceptance, text } from './run-input';
 
 function runModeInput(
   body: {
@@ -21,11 +21,13 @@ function runModeInput(
     confirmFullAccess?: unknown;
     acceptFullAccessRisk?: unknown;
     overrideReadOnly?: unknown;
+    maxTurns?: unknown;
   },
   preferences: RunPreferenceInput,
 ) {
   return {
     ...preferences,
+    maxTurns: positiveInteger(body.maxTurns, '最大轮数'),
     harnessProfile: harnessProfile(body.harnessProfile),
     agentMode: agentMode(body.agentMode),
     confirmFullAccess: flag(body.confirmFullAccess, '完全访问确认'),

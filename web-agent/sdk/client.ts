@@ -36,7 +36,13 @@ export interface StartRunOptions {
   frameworkChangeId?: string;
   budgetUsd?: number;
   budgetTokens?: number;
+  budgetPolicy?: 'advisory' | 'enforce';
+  maxTurns?: number;
   reworkOfRunId?: string;
+}
+
+export interface AnswerUserInputResult {
+  messageId: string;
 }
 
 export class MaharnessApiError extends Error {
@@ -133,6 +139,15 @@ export class MaharnessClient {
     return this.request(`/api/approvals/${encodeURIComponent(approvalId)}`, {
       method: 'POST',
       body: JSON.stringify({ approved, ...(approvalToken ? { approvalToken } : {}) }),
+    });
+  }
+
+  /** 向运行中的任务补充用户输入（对应服务端 POST /api/v2/runs/:id/messages）。 */
+  answerUserInput(runId: string, message: string, requestKey?: string): Promise<AnswerUserInputResult> {
+    return this.request<AnswerUserInputResult>(`/api/v2/runs/${encodeURIComponent(runId)}/messages`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': requestKey ?? crypto.randomUUID() },
+      body: JSON.stringify({ message }),
     });
   }
 

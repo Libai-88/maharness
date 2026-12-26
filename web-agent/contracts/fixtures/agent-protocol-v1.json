@@ -1,0 +1,54 @@
+{
+  "version": "agent-protocol-v1",
+  "runId": "run-fixture-1",
+  "sessionId": "sess-fixture-1",
+  "frames": [
+    { "id": 1, "event": "state", "data": { "status": "running" } },
+    { "id": 2, "event": "start", "data": { "traceId": "run-fixture-1" } },
+    { "id": 3, "event": "tool_start", "data": { "id": "call-1", "name": "read_file", "args": { "path": "README.md" } } },
+    {
+      "id": 4,
+      "event": "tool_result",
+      "data": { "id": "call-1", "name": "read_file", "summary": "读取 README.md", "ok": true, "stored": false }
+    },
+    {
+      "id": 5,
+      "event": "approval_required",
+      "data": {
+        "approvalId": "ap-fixture-1",
+        "name": "write_file",
+        "summary": "写入 README.md",
+        "active": true,
+        "runId": "run-fixture-1",
+        "createdAt": 1766721600000,
+        "expiresAt": 1766725200000,
+        "approvalToken": "tok-fixture-1"
+      }
+    },
+    { "id": 6, "event": "state", "data": { "status": "running" } },
+    { "id": 7, "event": "tool_start", "data": { "id": "call-2", "name": "write_file", "args": { "path": "README.md" } } },
+    {
+      "id": 8,
+      "event": "tool_result",
+      "data": { "id": "call-2", "name": "write_file", "summary": "已写入 README.md", "ok": true, "stored": false }
+    },
+    { "id": 9, "event": "delta", "data": { "text": "已完成修改" } },
+    { "id": 10, "event": "task_verified", "data": { "objective": "更新 README", "checks": [{ "ok": true }] } },
+    { "id": 11, "event": "state", "data": { "status": "completed" } },
+    { "id": 12, "event": "done", "data": { "content": "已完成修改", "usage": { "input": 120, "output": 30 }, "cost": 0.012 } }
+  ],
+  "terminalRun": {
+    "id": "run-fixture-1",
+    "sessionId": "sess-fixture-1",
+    "objective": "更新 README",
+    "providerId": "fixture-provider",
+    "model": "fixture-model",
+    "status": "completed",
+    "cost": 0.012,
+    "tokensIn": 120,
+    "tokensOut": 30,
+    "createdAt": 1766721600000,
+    "updatedAt": 1766721660000,
+    "answer": "已完成修改"
+  }
+}

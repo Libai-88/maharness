@@ -115,6 +115,27 @@ test('非法档位在路由层拒绝', async () => {
   assert.equal(response.status, 400);
 });
 
+test('显式 maxTurns 覆盖档位预算并落库，非法值在路由层拒绝', async () => {
+  const response = await fetch(`${base}/api/v2/sessions/${sessionId}/runs`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ message: '限制轮数', harnessProfile: 'freehand', maxTurns: 5 }),
+  });
+  const raw = await response.text();
+  assert.equal(response.status, 202, raw);
+  const body = JSON.parse(raw) as { runId: string };
+  assert.equal(started!.store.runs.get(body.runId, 'default')?.maxTurns, 5);
+
+  for (const bad of [0, 1.5, 501, '5']) {
+    const rejected = await fetch(`${base}/api/v2/sessions/${sessionId}/runs`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ message: '非法轮数', maxTurns: bad }),
+    });
+    assert.equal(rejected.status, 400, `maxTurns=${String(bad)}`);
+  }
+});
+
 test('完全访问缺风险确认时拒绝创建', async () => {
   const response = await fetch(`${base}/api/v2/sessions/${sessionId}/runs`, {
     method: 'POST',
