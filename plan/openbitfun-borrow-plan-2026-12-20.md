@@ -176,6 +176,14 @@ OpenBitFun 的 EvidencePack / 风险分类器有两个值得借的核心思想�
 - UI：`RunEvidenceSummary` 在运行检查器展示证据状态、版本、风险等级/标签、已验证与未验证项、未关闭风险与跳过检查；证据读取失败只降级提示，不阻塞任务结果。
 - 测试与门禁：新增 `server/tests/evidence.spec.ts` 6/6（fresh/partial/blocked、风险接受不越权与版本取代、同源复用、框架修改 stale/fresh、风险未知不降级/高危升级）；`db.spec.ts` 39/39；`npm run check:quality` 全绿（含迁移校验、复杂度、框架边界、契约）。
 
+#### 补强记录（2026-12-26）
+
+**状态：体验复盘深引用证据包、自动化创建确认中的风险提示已补齐。**
+
+- 体验复盘证据深引用：新 `server/services/experience/evidence-pack.ts`（`evidencePackView` 只保留摘要与引用，剥离 `sourceVersion`/`sourceEvents` 与原始 prompt/大日志；`collectEvidencePacks`/`withEvidencePacks` 在每个 goal 引用后插入 `run:<runId>:evidence`）；`server/experience.ts` 的候选选择与 `loadEvidence` 支持 `kind='evidence'` 深引用；`server/services/experience/messages.ts` 承接复盘消息构建（抵减 `experience.ts` 行数基线）。
+- 自动化风险提示：`contracts/api.ts` 的 `EvidenceRiskTag` 新增 `automation_external_trigger`（生成物已同步）；`server/evidence/risk.ts` 新增 `classifyAutomationRisk`（url/file 触发 → 外部触发高风险；网页/抓取关键词 → 提示注入敏感；写入/发送等 → 外部副作用；密钥类 → 安全敏感）；`server/routes/automation-routes-shared.ts` 以 `riskHint` 装饰自动化读写响应（只提示，不改状态、不阻断操作）；`ui/src/components/automations/AutomationRiskHint.tsx` 在 `AutomationRow` 展示风险等级、标签、原因、建议验证与启用前确认。
+- 测试：`experience.spec.ts` 新增深引用用例；新 `server/tests/automation-risk.spec.ts`（3 例分类与端口装饰）、`ui/src/tests/automation-risk-hint.spec.tsx`（2 例）；定向 27/27 + 3/3，`npm run check:quality` 全绿。
+
 ---
 
 ## 5. 主线 C：外部 Agent 互操作（P1，长线差异化）

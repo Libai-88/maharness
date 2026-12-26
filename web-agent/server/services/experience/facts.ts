@@ -544,7 +544,7 @@ export function compactEvidenceIndex(index: ReviewEvidenceRef[], facts: FactLedg
   const rank = (item: ReviewEvidenceRef) => {
     if (anomalyRefs.has(item.id)) return 0;
     if (item.reason === 'long_result') return 1;
-    if (item.kind === 'verification') return 1;
+    if (item.kind === 'verification' || item.kind === 'evidence') return 1;
     if (item.kind === 'artifact') return 2;
     if (item.kind === 'capability' || item.kind === 'rule') return 3;
     if (item.kind === 'goal' || item.kind === 'answer') return 4;

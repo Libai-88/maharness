@@ -28,8 +28,14 @@ const HIGH_TAGS = new Set<EvidenceRiskTag>([
   'framework_kernel',
   'security_sensitive',
   'external_side_effect',
+  'automation_external_trigger',
   'prompt_injection_sensitive',
 ]);
+
+const AUTOMATION_WRITE_RE =
+  /(写入|生成|导出|保存|修改|删除|覆盖|发送|上传|发布|推送|部署|安装|执行命令|运行脚本|\b(?:write|edit|delete|remove|send|upload|publish|deploy|install|push|exec)\b)/i;
+const AUTOMATION_EXTERNAL_RE = /(网页|网址|链接|抓取|爬取|监控|https?:\/\/|\b(?:url|fetch|scrape|rss|crawl)\b)/i;
+const AUTOMATION_SECRET_RE = /(密钥|密码|凭据|令牌|账号|登录|\b(?:token|secret|password|credential)\b)/i;
 
 function fileTags(files: { path: string; hash?: string | null }[]): EvidenceRiskTag[] {
   if (!files.length) return [];
@@ -63,6 +69,7 @@ const CHECKS: Record<EvidenceRiskTag, { recommended: string[]; required: string[
   security_sensitive: { recommended: ['permission review'], required: ['security check'] },
   external_side_effect: { recommended: ['side-effect check'], required: [] },
   material_mutation: { recommended: ['material version check'], required: [] },
+  automation_external_trigger: { recommended: ['trigger source review', 'side-effect check'], required: [] },
   prompt_injection_sensitive: { recommended: ['external input review'], required: [] },
   generated_large_diff: { recommended: ['diff summary review'], required: [] },
   docs_only: { recommended: [], required: [] },
@@ -75,6 +82,7 @@ const TAG_REASONS: Record<EvidenceRiskTag, string> = {
   security_sensitive: '出现权限、安全、密钥或沙箱相关信号',
   external_side_effect: '存在外部副作用或网络/命令类工具',
   material_mutation: '存在文件或材料写入信号',
+  automation_external_trigger: '由网址或工作区文件变化自动触发，可能在你不操作时执行',
   prompt_injection_sensitive: '工具会读取外部网页、搜索或 MCP 内容',
   generated_large_diff: 'diff 行数或变更文件数较大',
   docs_only: '变更仅涉及文档',
@@ -120,5 +128,36 @@ export function classifyRisk(input: RiskInput): RiskPolicyHint {
     requiredChecks: required,
     reviewProfile: level === 'high' ? 'full' : level === 'medium' ? 'targeted' : 'none',
     evidenceDisplayHint: input.kind === 'change' ? 'full_pack' : level === 'low' ? 'summary' : 'evidence_refs',
+  };
+}
+
+export interface AutomationRiskInput {
+  prompt: string;
+  trigger: { type: string };
+}
+
+/** 自动化创建/确认前的确定性风险提示：只给建议，不改变确认状态与审批边界。 */
+export function classifyAutomationRisk(input: AutomationRiskInput): RiskPolicyHint {
+  const tags: EvidenceRiskTag[] = [];
+  const triggerType = typeof input.trigger?.type === 'string' ? input.trigger.type : 'manual';
+  const prompt = typeof input.prompt === 'string' ? input.prompt : '';
+  if (triggerType === 'url' || triggerType === 'file') tags.push('automation_external_trigger');
+  if (triggerType === 'url' || AUTOMATION_EXTERNAL_RE.test(prompt)) tags.push('prompt_injection_sensitive');
+  if (AUTOMATION_WRITE_RE.test(prompt)) tags.push('external_side_effect');
+  if (AUTOMATION_SECRET_RE.test(prompt)) tags.push('security_sensitive');
+  const uniqueTags = unique(tags);
+  const level = levelOf(uniqueTags);
+  const { recommended, required } = collectChecks(uniqueTags);
+  return {
+    version: 'risk-rules-v1',
+    level,
+    tags: uniqueTags,
+    reasons: uniqueTags.map((tag) => TAG_REASONS[tag]),
+    evidenceRefs: [`trigger:${triggerType}`],
+    confidence: 0.9,
+    recommendedChecks: recommended,
+    requiredChecks: required,
+    reviewProfile: level === 'high' ? 'full' : level === 'medium' ? 'targeted' : 'none',
+    evidenceDisplayHint: 'summary',
   };
 }

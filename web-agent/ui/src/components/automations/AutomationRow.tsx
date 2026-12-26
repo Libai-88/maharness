@@ -3,6 +3,7 @@ import { deliveryPolicyLabel } from '../../automation-delivery-view';
 import { lastRunView, nextRunHint, triggerSummary } from '../../automation-view';
 import AutomationActions from './AutomationActions';
 import AutomationHistory from './AutomationHistory';
+import AutomationRiskHint from './AutomationRiskHint';
 import AutomationStatePill, { TriggerGlyph } from './AutomationStatePill';
 import AutomationTimeBlock from './AutomationTimeBlock';
 
@@ -68,6 +69,9 @@ function RowBody({ item, editing, history }: Pick<Props, 'item' | 'editing' | 'h
         >
           {last.error}
         </p>
+      )}
+      {item.riskHint && (item.approval === 'pending' || item.riskHint.level === 'high' || item.riskHint.level === 'unknown') && (
+        <AutomationRiskHint hint={item.riskHint} pending={item.approval === 'pending'} />
       )}
     </div>
   );

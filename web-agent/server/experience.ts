@@ -4,6 +4,9 @@ import type { LLMMessage, ProviderDef } from '../kernel/types';
 import { RUN_TERMINAL, type RunRecord } from '../kernel/run';
 import { countMessageTokens, estimateTokens } from '../kernel/tokens';
 import type { Store } from './db';
+import { EvidenceService } from './evidence/service';
+import { collectEvidencePacks, evidencePackView, withEvidencePacks } from './services/experience/evidence-pack';
+import { buildReviewMessages, SUGGESTION_CATEGORIES } from './services/experience/messages';
 import { ExperienceError } from './experience-error';
 import { assertRegressionPass, evolutionVerification, type EvolutionVerificationSnapshot } from './society/verification';
 import { defaultReviewEvaluation, type ReviewEvaluationVersion } from './services/experience/evaluation';
@@ -62,19 +65,6 @@ const FOCUSED_INPUT_LIMIT = 8_000;
 const FOCUSED_OUTPUT_LIMIT = 1_200;
 const FOCUSED_TOTAL_LIMIT = 9_200;
 const EVIDENCE_SLICE_TOKEN_LIMIT = 600;
-
-const SUGGESTION_CATEGORIES = new Set<ReviewSuggestion['category']>([
-  'capability',
-  'tool-contract',
-  'result-feedback',
-  'state',
-  'recovery',
-  'context',
-  'authorization',
-  'performance',
-  'artifact',
-  'organization',
-]);
 
 const FINDING_TRANSITIONS: Record<FindingStatus, readonly FindingStatus[]> = {
   new: ['triaged', 'wont_fix'],
@@ -188,8 +178,9 @@ export class ExperienceService {
       }
     }
     const facts = selection.facts;
-    const evidenceIndex = compactEvidenceIndex(buildEvidenceIndex(selection.runs, this.deps.store), facts);
     const now = this.now();
+    const packs = collectEvidencePacks(this.deps.store, selection.runs, now);
+    const evidenceIndex = compactEvidenceIndex(withEvidencePacks(buildEvidenceIndex(selection.runs, this.deps.store), packs), facts);
     const review: AIUserReview = {
       id: randomUUID(),
       tenantId,
@@ -784,7 +775,7 @@ export class ExperienceService {
     evidence: EvidenceSlice[],
     signal: AbortSignal,
   ): Promise<StructuredReview> {
-    const messages = this.reviewMessages(review, evidence, undefined, false);
+    const messages = buildReviewMessages(review, evidence, undefined, false);
     const available = this.remainingInput(review);
     if (countMessageTokens(messages, provider.tokenizer) > available) throw this.insufficient('快速复盘输入超过预算');
     const result = await this.invokeReview(review, provider, model, messages, signal);
@@ -830,10 +821,10 @@ export class ExperienceService {
     signal: AbortSignal,
     _deepen: boolean,
   ): Promise<StructuredReview> {
-    const messages = this.reviewMessages(review, evidence, plan.hypotheses, true);
+    const messages = buildReviewMessages(review, evidence, plan.hypotheses, true);
     const available = this.remainingInput(review);
     if (countMessageTokens(messages, provider.tokenizer) > available) {
-      const baseTokens = countMessageTokens(this.reviewMessages(review, [], plan.hypotheses, true), provider.tokenizer);
+      const baseTokens = countMessageTokens(buildReviewMessages(review, [], plan.hypotheses, true), provider.tokenizer);
       const remainingEvidence = Math.max(0, available - baseTokens);
       const shrunk = evidence.map((item) => {
         const text = trimToTokens(
@@ -843,7 +834,7 @@ export class ExperienceService {
         );
         return { ...item, text, tokens: provider.tokenizer?.countText ? provider.tokenizer.countText(text) : estimateTokens(text) };
       });
-      const retry = this.reviewMessages(review, shrunk, plan.hypotheses, true);
+      const retry = buildReviewMessages(review, shrunk, plan.hypotheses, true);
       if (countMessageTokens(retry, provider.tokenizer) > available) throw this.insufficient('证据片段超过聚焦复盘预算');
       return this.runFocusedFinal(review, provider, model, retry, signal);
     }
@@ -860,47 +851,6 @@ export class ExperienceService {
     const result = await this.invokeReview(review, provider, model, messages, signal);
     this.account(review, result);
     return this.parseStructured(result.text, review, false);
-  }
-
-  private reviewMessages(
-    review: AIUserReview,
-    evidence: EvidenceSlice[],
-    hypotheses: string[] | undefined,
-    focused: boolean,
-  ): LLMMessage[] {
-    const rubric = rubricFromPolicy(review.evaluationPolicy);
-    return [
-      { role: 'system', content: rubric.systemPrompt },
-      {
-        role: 'user',
-        content: JSON.stringify({
-          kind: 'review_input',
-          facts: review.facts,
-          evidence,
-          ...(hypotheses?.length ? { hypotheses } : {}),
-          rubric: rubric.dimensions,
-          ...(focused ? { priorStep: '已根据异常和冲突主动取证；现在完成评分。' } : { priorStep: '事实清楚时直接复盘。' }),
-          outputLimits: `scores 恰好 ${rubric.dimensions.length} 项；observations 最多 4 项；suggestions 最多 3 项；不输出额外键或解释。`,
-          output: {
-            scores: rubric.dimensions.map((id) => ({ id, score: '1..5 或 null', reason: 'string', evidenceRefs: ['valid evidence id'] })),
-            observations: [{ kind: 'positive|friction', summary: 'string', cost: 'optional', evidenceRefs: ['valid evidence id'] }],
-            suggestions: [
-              {
-                title: 'string',
-                detail: 'string',
-                category: [...SUGGESTION_CATEGORIES],
-                impact: 'high|medium|low',
-                confidence: '0..1',
-                evidenceRefs: ['valid evidence id'],
-              },
-            ],
-            reuseIntent: '1..5 或 null',
-            confidence: '0..1',
-            evidenceGaps: ['string'],
-          },
-        }),
-      },
-    ];
   }
 
   private parseStructured(text: string, review: AIUserReview, fast: boolean): StructuredReview {
@@ -1074,6 +1024,7 @@ export class ExperienceService {
       ...new Set([
         ...requested,
         ...review.facts.anomalies.flatMap((item) => item.evidenceRefs),
+        ...review.evidenceIndex.filter((item) => item.kind === 'evidence').map((item) => item.id),
         ...review.evidenceIndex.filter((item) => item.kind === 'verification' || item.kind === 'artifact').map((item) => item.id),
         ...review.evidenceIndex.filter((item) => item.kind === 'answer' || item.kind === 'goal').map((item) => item.id),
       ]),
@@ -1109,7 +1060,13 @@ export class ExperienceService {
     else if (tail === 'verification') value = run.verification;
     else if (tail === 'capability') value = run.capabilityResolution;
     else if (tail === 'rule') value = run.ruleResolution;
-    else if (tail.startsWith('event:')) value = this.deps.store.runs.events(run.id).find((event) => event.seq === Number(tail.slice(6)));
+    else if (tail === 'evidence') {
+      try {
+        value = evidencePackView(new EvidenceService(this.deps.store.evidence, this.deps.store.runs).forRun(run.tenantId, run, this.now()));
+      } catch {
+        value = undefined;
+      }
+    } else if (tail.startsWith('event:')) value = this.deps.store.runs.events(run.id).find((event) => event.seq === Number(tail.slice(6)));
     else if (tail.startsWith('tool:')) {
       const id = tail.slice(5);
       const call = this.deps.store.runs.toolCalls(run.id).find((item) => item.id === id);

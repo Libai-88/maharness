@@ -71,6 +71,7 @@ export type EvidenceRiskTag =
   | 'security_sensitive'
   | 'external_side_effect'
   | 'material_mutation'
+  | 'automation_external_trigger'
   | 'prompt_injection_sensitive'
   | 'generated_large_diff'
   | 'docs_only'

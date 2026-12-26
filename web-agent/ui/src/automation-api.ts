@@ -1,5 +1,5 @@
 import { api } from './api';
-import type { AutomationDeliveryReceiptWire, AutomationDeliveryViewWire } from './generated/contracts';
+import type { AutomationDeliveryReceiptWire, AutomationDeliveryViewWire, RiskPolicyHint } from './generated/contracts';
 import type { WorkbenchAutomation } from './workbench-api';
 
 export type AutomationTrigger =
@@ -38,6 +38,8 @@ export interface Automation extends WorkbenchAutomation {
   materials: { id: string; version: string }[];
   trigger: AutomationTrigger;
   deliveryPolicy?: string;
+  /** 服务端生成的确定性风险提示（只提示与建议验证，不阻断创建/确认）。 */
+  riskHint?: RiskPolicyHint;
   createdAt: number;
   updatedAt: number;
 }

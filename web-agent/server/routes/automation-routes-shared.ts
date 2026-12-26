@@ -1,4 +1,6 @@
-import { AutomationError } from '../automations';
+import type { RiskPolicyHint } from '../../contracts/api';
+import { AutomationError, type AutomationDefinition } from '../automations';
+import { classifyAutomationRisk } from '../evidence/risk';
 import type { AutomationDeliveryPort, AutomationPort, AutomationReadPort, AutomationRunPort, AutomationWritePort } from '../host/ports';
 
 export type AutomationPorts = {
@@ -22,12 +24,29 @@ export function automationRevision(body: unknown): number {
   return value;
 }
 
+export type AutomationWithRisk = AutomationDefinition & { riskHint: RiskPolicyHint };
+
+/** 自动化路由响应附带确定性风险提示：只提示与建议验证，不改写确认状态、不阻断创建。 */
+function withRisk(item: AutomationDefinition): AutomationWithRisk {
+  return { ...item, riskHint: classifyAutomationRisk(item) };
+}
+
 export function automationPorts(service: AutomationPort | undefined): AutomationPorts | undefined {
   if (!service) return undefined;
-  return {
-    read: service as AutomationReadPort,
-    write: service as AutomationWritePort,
-    run: service as AutomationRunPort,
-    delivery: service as AutomationDeliveryPort,
+  const read: AutomationReadPort = {
+    list: (tenantId) => service.list(tenantId).map(withRisk),
+    get: (tenantId, id) => withRisk(service.get(tenantId, id)),
+    occurrences: (tenantId, automationId) => service.occurrences(tenantId, automationId),
   };
+  const write: AutomationWritePort = {
+    create: (tenantId, input, actor, sourceSessionId) => withRisk(service.create(tenantId, input, actor, sourceSessionId)),
+    update: (tenantId, id, expectedRevision, patch, actor) => withRisk(service.update(tenantId, id, expectedRevision, patch, actor)),
+    confirm: (tenantId, id, expectedRevision) => withRisk(service.confirm(tenantId, id, expectedRevision)),
+    pause: (tenantId, id, expectedRevision) => withRisk(service.pause(tenantId, id, expectedRevision)),
+    resume: (tenantId, id, expectedRevision) => withRisk(service.resume(tenantId, id, expectedRevision)),
+    cancel: (tenantId, id, expectedRevision) => withRisk(service.cancel(tenantId, id, expectedRevision)),
+  };
+  const run: AutomationRunPort = service;
+  const delivery: AutomationDeliveryPort = service;
+  return { read, write, run, delivery };
 }

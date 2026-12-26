@@ -130,7 +130,7 @@ export interface FactLedger {
 
 export interface ReviewEvidenceRef {
   id: string;
-  kind: 'goal' | 'answer' | 'verification' | 'capability' | 'rule' | 'event' | 'tool' | 'artifact' | 'model';
+  kind: 'goal' | 'answer' | 'verification' | 'capability' | 'rule' | 'event' | 'tool' | 'artifact' | 'model' | 'evidence';
   runId: string;
   label: string;
   reason?: string;

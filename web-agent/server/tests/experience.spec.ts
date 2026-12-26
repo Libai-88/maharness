@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../db';
+import { EvidenceService } from '../evidence/service';
 import { buildCachedFactLedger, buildEvidenceIndex, buildFactLedger, ExperienceError, ExperienceService } from '../experience';
 import type { ModelCallRecord } from '../../kernel/model-call';
 import { RunService } from '../run-service';
@@ -450,6 +451,46 @@ describe('AI 用户复盘', () => {
         'completed',
         JSON.stringify({ error: finished.error, evidenceGaps: finished.evidenceGaps, evidence: finished.evidence.length }),
       );
+    } finally {
+      store.close();
+    }
+  });
+
+  test('复盘证据索引深引用交付证据包且只发送摘要与引用', async () => {
+    const store = new Store(':memory:');
+    const seen: string[][] = [];
+    const provider = reviewProvider({ seen });
+    const { experience } = services(store, provider);
+    try {
+      const run = addRun(store, {
+        verification: { status: 'passed', objective: '完成', checks: [{ ok: true, reason: '证据存在' }], evidence: [] },
+      });
+      const pack = new EvidenceService(store.evidence, store.runs).forRun('default', run);
+      assert.equal(pack.status, 'fresh');
+      const refId = `run:${run.id}:evidence`;
+      const review = experience.create({ runIds: [run.id], requestKey: 'evidence-deep-ref' }, 'default');
+      assert.ok(
+        review.evidenceIndex.some(
+          (item) => item.id === refId && item.kind === 'evidence' && item.label.includes(`交付证据包 v${pack.version}`),
+        ),
+      );
+      await experience.settled(review.id)!;
+      const finished = experience.review(review.id, 'default');
+      assert.equal(
+        finished.status,
+        'completed',
+        JSON.stringify({ error: finished.error, evidenceGaps: finished.evidenceGaps, evidence: finished.evidence.length }),
+      );
+      const slice = finished.evidence.find((item) => item.ref === refId);
+      assert.ok(slice, '快速复盘应选中交付证据包切片');
+      assert.match(slice.text, /"status":\s*"fresh"/);
+      assert.match(slice.text, /"summary":/);
+      assert.doesNotMatch(slice.text, /sourceVersion|sourceEvents/);
+      assert.equal(
+        finished.dimensions.every((item) => item.evidenceRefs.includes(refId)),
+        true,
+      );
+      assert.doesNotMatch(JSON.stringify(seen), /sourceVersion|sourceEvents/);
     } finally {
       store.close();
     }
