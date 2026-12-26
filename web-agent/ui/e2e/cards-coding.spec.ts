@@ -1,0 +1,482 @@
+import { expect, test, type Page } from '@playwright/test';
+
+interface RecordedRequest {
+  path: string;
+  method: string;
+  body: Record<string, unknown>;
+  headers: Record<string, string>;
+}
+
+interface MockState {
+  chatCards: Record<string, unknown>[];
+  codingCards: Record<string, unknown>[];
+  sessions: Record<string, unknown>[];
+  requests: RecordedRequest[];
+  cardsById: Map<string, Record<string, unknown>>;
+}
+
+const now = Date.now();
+const baseSha = 'a'.repeat(40);
+const headSha = 'b'.repeat(40);
+
+function baseCodingSession(title = '修复登录') {
+  return {
+    id: 'cs_1',
+    tenantId: 'default',
+    workspaceId: 'ws1',
+    workspacePath: 'D:/repo',
+    title,
+    branch: 'maharness/coding-cs_1',
+    worktreePath: 'D:/data/coding/cs_1/worktree',
+    baseBranch: 'main',
+    baseSha,
+    headSha,
+    status: 'active',
+    chatSessionId: 'e2e-chat',
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function baseCodingDiff(session: Record<string, unknown>) {
+  return {
+    baseSha: String(session.baseSha),
+    headSha: String(session.headSha),
+    branch: String(session.branch),
+    digest: 'd'.repeat(64),
+    changeId: 'chg_1234567890abcdef',
+    text: 'diff --git a/src/login.ts b/src/login.ts\n+redirect to /home',
+    files: [{ path: 'src/login.ts', additions: 3, deletions: 1, binary: false }],
+    filesChanged: 1,
+    dirtyFiles: 0,
+    truncated: false,
+  };
+}
+
+function makeState(): MockState {
+  const questionCard = {
+    id: 'card_q1',
+    kind: 'question',
+    status: 'pending',
+    title: '选择登录重定向方案',
+    body: '请选择一种登录后的跳转策略。',
+    payload: {
+      options: [
+        { id: 'a', label: '方案 A', description: '渐进式迁移' },
+        { id: 'b', label: '方案 B' },
+      ],
+      allowFreeText: true,
+    },
+    sessionId: 'e2e-chat',
+    createdAt: now,
+    expiresAt: now + 300_000,
+    cardToken: 'tok_q1',
+  };
+  const secretCard = {
+    id: 'card_s1',
+    kind: 'secret',
+    status: 'pending',
+    title: '请填写 GitHub Token',
+    body: '只保存到本机加密保管库。',
+    payload: { secretRef: 'github.token' },
+    sessionId: 'e2e-chat',
+    createdAt: now,
+    expiresAt: now + 300_000,
+    cardToken: 'tok_s1',
+  };
+  const approvalCard = {
+    id: 'card_a1',
+    kind: 'approval',
+    status: 'pending',
+    title: '推送分支：maharness/coding-cs_1',
+    body: '批准后将把当前提交推送到 origin。',
+    payload: { action: 'push', headSha, digest: 'd'.repeat(64), branch: 'maharness/coding-cs_1' },
+    codingSessionId: 'cs_1',
+    createdAt: now,
+    expiresAt: now + 300_000,
+    cardToken: 'tok_a1',
+  };
+  const state: MockState = {
+    chatCards: [questionCard, secretCard],
+    codingCards: [approvalCard],
+    sessions: [baseCodingSession()],
+    requests: [],
+    cardsById: new Map([
+      ['card_q1', questionCard],
+      ['card_s1', secretCard],
+      ['card_a1', approvalCard],
+    ]),
+  };
+  return state;
+}
+
+function handleCodingApi(
+  path: string,
+  method: string,
+  body: Record<string, unknown>,
+  state: MockState,
+): { handled: boolean; data?: unknown } {
+  if (path === '/api/workspaces' && method === 'GET')
+    return { handled: true, data: [{ id: 'ws1', path: 'D:/repo', name: '示例仓库', current: true }] };
+  if (path === '/api/local-engines' && method === 'GET') {
+    return {
+      handled: true,
+      data: {
+        revision: 'e1',
+        engines: [
+          {
+            id: 'claude-code',
+            displayName: 'Claude Code',
+            enabled: true,
+            allowWrite: true,
+            command: 'claude',
+            args: [],
+            timeoutMs: 120000,
+            maxConcurrency: 1,
+            minIntervalMs: 0,
+            rateLimitCooldownMs: 0,
+            maxQueue: 4,
+            sessionResume: false,
+          },
+        ],
+        errors: [],
+        enabled: 1,
+        writable: 1,
+      },
+    };
+  }
+  if (path === '/api/coding/sessions' && method === 'GET') return { handled: true, data: { sessions: state.sessions } };
+  if (path === '/api/coding/sessions' && method === 'POST') {
+    const created = { ...baseCodingSession(String(body.title || 'E2E 新任务')), id: 'cs_2', branch: 'maharness/coding-cs_2' };
+    state.sessions = [created, ...state.sessions];
+    return { handled: true, data: { session: created } };
+  }
+  const detail = /^\/api\/coding\/sessions\/([^/]+)$/.exec(path);
+  if (detail && method === 'GET') {
+    const session = state.sessions.find((item) => item.id === detail[1]) ?? state.sessions[0];
+    return { handled: true, data: { session, rounds: [] } };
+  }
+  const diffMatch = /^\/api\/coding\/sessions\/([^/]+)\/diff$/.exec(path);
+  if (diffMatch && method === 'GET') {
+    const session = state.sessions.find((item) => item.id === diffMatch[1]) ?? state.sessions[0];
+    return { handled: true, data: { session, diff: baseCodingDiff(session) } };
+  }
+  const actionMatch = /^\/api\/coding\/sessions\/([^/]+)\/actions\/([^/]+)$/.exec(path);
+  if (actionMatch && method === 'POST') {
+    const card = {
+      ...(state.codingCards[0] ?? {}),
+      id: `card_${actionMatch[2]}_e2e`,
+      title: `创建 Pull Request：${String(actionMatch[2])}`,
+      status: 'pending',
+      payload: { action: actionMatch[2], headSha, digest: 'd'.repeat(64), branch: 'maharness/coding-cs_1' },
+      cardToken: `tok_${actionMatch[2]}`,
+    };
+    state.codingCards = [card, ...state.codingCards];
+    return { handled: true, data: { cardId: card.id, card } };
+  }
+  return { handled: false };
+}
+
+function handleCardsApi(
+  fullUrl: string,
+  method: string,
+  body: Record<string, unknown>,
+  state: MockState,
+): { handled: boolean; data?: unknown } {
+  const url = new URL(fullUrl);
+  const path = url.pathname;
+  if (path === '/api/cards' && method === 'GET') {
+    const codingSessionId = url.searchParams.get('codingSessionId');
+    return { handled: true, data: { cards: codingSessionId ? state.codingCards : state.chatCards } };
+  }
+  if (path === '/api/cards/secret-request' && method === 'POST') {
+    const card = {
+      id: 'card_secret_req',
+      kind: 'secret',
+      status: 'pending',
+      title: String(body.title || '密钥'),
+      payload: { secretRef: String(body.secretRef || '') },
+      codingSessionId: body.codingSessionId,
+      createdAt: now,
+      expiresAt: now + 300_000,
+    };
+    state.codingCards = [card, ...state.codingCards];
+    return { handled: true, data: { ok: true, card } };
+  }
+  const respondMatch = /^\/api\/cards\/([^/]+)\/respond$/.exec(path);
+  if (respondMatch && method === 'POST') {
+    const id = respondMatch[1];
+    state.chatCards = state.chatCards.filter((card) => card.id !== id);
+    state.codingCards = state.codingCards.filter((card) => card.id !== id);
+    return { handled: true, data: { ok: true } };
+  }
+  return { handled: false };
+}
+
+function handleAppApi(path: string, method: string, state: MockState): { handled: boolean; data?: unknown } {
+  if (path === '/api/commands/list')
+    return { handled: true, data: { commands: [{ name: 'help', usage: '', description: '列出帮助', source: 'builtin' }] } };
+  if (path === '/api/sessions' && method === 'GET') {
+    return {
+      handled: true,
+      data: [
+        {
+          id: 'e2e-chat',
+          title: '卡片验证会话',
+          mode: 'normal',
+          provider: 'design',
+          model: 'design-model',
+          pinned: 0,
+          archived: 0,
+          updatedAt: now,
+          createdAt: now,
+        },
+      ],
+    };
+  }
+  if (/\/messages$/.test(path)) return { handled: true, data: [] };
+  if (/\/checkpoint$/.test(path)) return { handled: true, data: { exists: false } };
+  if (path === '/api/models')
+    return {
+      handled: true,
+      data: [
+        { id: 'design@design-model', provider: 'design', model: 'design-model', label: '设计模型', reasoning: true, contextWindow: 128000 },
+      ],
+    };
+  if (path === '/api/providers') {
+    return {
+      handled: true,
+      data: [
+        {
+          id: 'design',
+          label: '设计模型',
+          baseUrl: 'https://example.test/v1',
+          model: 'design-model',
+          protocol: 'openai',
+          priceIn: 0,
+          priceOut: 0,
+          enabled: true,
+          hasKey: true,
+          apiKeyMasked: 'sk-***',
+          toolCheck: { status: 'unknown' },
+          createdAt: 1,
+          updatedAt: 8,
+        },
+      ],
+    };
+  }
+  if (path === '/api/providers/models')
+    return {
+      handled: true,
+      data: {
+        models: [{ id: 'design-model', vision: true, tools: true, reasoning: false, contextWindow: 128000, priceIn: 0, priceOut: 0 }],
+      },
+    };
+  if (path === '/api/items') return { handled: true, data: { items: [], projects: [] } };
+  if (path === '/api/automations') return { handled: true, data: { automations: [], occurrences: [] } };
+  if (path === '/api/v2/runs') return { handled: true, data: [] };
+  if (path === '/api/plugins') return { handled: true, data: [] };
+  if (path === '/api/plugins/diagnostics') return { handled: true, data: [] };
+  if (path === '/api/nav') return { handled: true, data: { items: [] } };
+  if (path === '/api/trace/stats') return { handled: true, data: { trace: {}, cache: {}, l1Enabled: true } };
+  if (path === '/api/personas') return { handled: true, data: [] };
+  if (path === '/api/skills') return { handled: true, data: { installed: [], market: [] } };
+  if (path === '/api/skills/lock') return { handled: true, data: { skills: [] } };
+  if (path === '/api/rules')
+    return {
+      handled: true,
+      data: { globalFiles: [], projectFiles: [], policy: [], errors: [], promptChars: 0, policyRevisions: {}, ruleFileRevisions: {} },
+    };
+  if (path === '/api/git/status') return { handled: true, data: { repo: true, branch: 'main', ahead: 0, staged: [], changes: [] } };
+  if (path === '/api/security')
+    return {
+      handled: true,
+      data: {
+        bind: '127.0.0.1:3000',
+        mutationAuthRequired: true,
+        mutationTokenHeader: 'x-maharness-token',
+        approvalTokenRequired: true,
+        masterKey: { state: 'ready', available: true },
+        credentials: { broken: [] },
+        policy: {},
+      },
+    };
+  if (path === '/api/workbench/summary') {
+    return {
+      handled: true,
+      data: {
+        schemaVersion: 1,
+        today: new Date().toISOString().slice(0, 10),
+        todayItems: [],
+        overdue: [],
+        upcoming: [],
+        unscheduled: [],
+        pendingAutomations: [],
+        automations: [],
+        recentRuns: [],
+        artifacts: [],
+        projects: [],
+        notes: [],
+        cards: {
+          pending: 1,
+          expired: 1,
+          unanswered: 2,
+          items: [
+            {
+              id: 'card_q1',
+              kind: 'question',
+              status: 'pending',
+              title: '选择登录重定向方案',
+              sessionId: 'e2e-chat',
+              createdAt: now,
+              expiresAt: now + 300_000,
+            },
+            {
+              id: 'card_e1',
+              kind: 'approval',
+              status: 'expired',
+              title: '创建 Pull Request：pr',
+              codingSessionId: 'cs_1',
+              createdAt: now,
+              expiresAt: now - 1000,
+            },
+          ],
+        },
+        metrics: {
+          schemaVersion: 1,
+          firstTaskSuccessRate: null,
+          takeoverRate: null,
+          recoveredAfterFailureRate: null,
+          automaticRecoveryRate: null,
+          invalidToolCalls: 0,
+          duplicateToolCalls: 0,
+          capabilitySelectionFailures: 0,
+          durationMs: 0,
+          modelCalls: 0,
+          costUsd: 0,
+          experienceReviewCostUsd: 0,
+          experienceReviewCount: 0,
+        },
+        experience: {
+          schemaVersion: 1,
+          reviewCount: 0,
+          negativeReviews: 0,
+          averageScore: null,
+          undecidedFindings: 0,
+          openFindings: 0,
+          findings: [],
+          recentReviews: [],
+        },
+      },
+    };
+  }
+  if (path === '/api/config')
+    return {
+      handled: true,
+      data: {
+        revision: 'config-1',
+        context: { maxTokens: 60000 },
+        cache: { l1Threshold: 0.58, l2TtlMin: 30 },
+        agent: { fallbackProviders: [], maxTurns: 30 },
+        provider: {},
+        taskTypes: ['默认'],
+        routingTargets: [],
+      },
+    };
+  if (path === '/api/stats') return { handled: true, data: state };
+  return { handled: false };
+}
+
+async function setup(page: Page) {
+  const state = makeState();
+  await page.route('**/api/**', async (route) => {
+    const request = route.request();
+    const url = request.url();
+    const path = new URL(url).pathname;
+    const method = request.method();
+    const body = method === 'GET' ? {} : ((request.postDataJSON() ?? {}) as Record<string, unknown>);
+    if (path === '/api/events') return route.fulfill({ contentType: 'text/event-stream', body: '' });
+    if (method !== 'GET') state.requests.push({ path, method, body, headers: request.headers() });
+    const coding = handleCodingApi(path, method, body, state);
+    if (coding.handled) return route.fulfill({ json: coding.data ?? {} });
+    const cards = handleCardsApi(url, method, body, state);
+    if (cards.handled) return route.fulfill({ json: cards.data ?? {} });
+    const app = handleAppApi(path, method, state);
+    return route.fulfill({ json: app.data ?? {} });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('textbox', { name: '消息', exact: true })).toBeVisible();
+  return state;
+}
+
+test('聊天交互卡片：question 选项+自由文本、secret 密码输入不落页面', async ({ page }) => {
+  const state = await setup(page);
+  await expect(page.getByTestId('session-cards')).toBeVisible();
+  await expect(page.getByText('选择登录重定向方案')).toBeVisible();
+  await page.getByRole('button', { name: /方案 A/ }).click();
+  await page.getByLabel('自由回答').fill('保留旧链接兼容');
+  await page.getByRole('button', { name: '提交回答' }).click();
+  await expect
+    .poll(() => state.requests.find((item) => item.path === '/api/cards/card_q1/respond'))
+    .toMatchObject({ method: 'POST', headers: { 'x-maharness-card-token': 'tok_q1' } });
+  const answerRequest = state.requests.find((item) => item.path === '/api/cards/card_q1/respond');
+  expect(answerRequest?.body).toMatchObject({ answer: { optionId: 'a', text: '保留旧链接兼容' } });
+  await expect(page.getByText('选择登录重定向方案')).toHaveCount(0);
+
+  const secretInput = page.getByLabel(/密钥值/);
+  await expect(secretInput).toHaveAttribute('type', 'password');
+  await secretInput.fill('ghp_e2e_secret_value');
+  await page.getByRole('button', { name: '安全保存' }).click();
+  await expect
+    .poll(() => state.requests.find((item) => item.path === '/api/cards/card_s1/respond'))
+    .toMatchObject({ body: { value: 'ghp_e2e_secret_value' } });
+  await expect(page.getByText('请填写 GitHub Token')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('ghp_e2e_secret_value');
+});
+
+test('编码会话面板：查看 diff、审批卡批准外发、生成 PR 审批卡与新建会话', async ({ page }) => {
+  const state = await setup(page);
+  await page.locator('.ms-nav-item').filter({ hasText: '编码会话' }).click();
+  await expect(page.getByTestId('coding-sessions-panel')).toBeVisible();
+  await expect(page.getByTestId('coding-session-cs_1')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '修复登录' })).toBeVisible();
+  await expect(page.getByTestId('coding-session-summary')).toContainText('D:/data/coding/cs_1/worktree');
+  await expect(page.locator('span[title="src/login.ts"]')).toBeVisible();
+  await page.getByText(/查看统一 diff/).click();
+  await expect(page.getByTestId('coding-diff-text')).toContainText('redirect to /home');
+
+  await page.getByRole('button', { name: '批准执行' }).click();
+  await expect
+    .poll(() => state.requests.find((item) => item.path === '/api/cards/card_a1/respond'))
+    .toMatchObject({
+      body: { approved: true },
+      headers: { 'x-maharness-card-token': 'tok_a1' },
+    });
+
+  await page.getByRole('button', { name: '创建 PR' }).click();
+  await page.getByRole('button', { name: '生成审批卡' }).click();
+  await expect
+    .poll(() => state.requests.find((item) => item.path === '/api/coding/sessions/cs_1/actions/pr'))
+    .toMatchObject({
+      body: { baseBranch: 'main', title: 'maharness: 修复登录' },
+    });
+  await expect(page.getByText(/创建 Pull Request：pr/)).toBeVisible();
+
+  await page.getByLabel('会话标题').fill('E2E 新任务');
+  await page.getByRole('button', { name: '新建编码会话' }).click();
+  await expect
+    .poll(() => state.requests.find((item) => item.path === '/api/coding/sessions' && item.method === 'POST'))
+    .toMatchObject({
+      body: { workspaceId: 'ws1', title: 'E2E 新任务', sessionId: 'e2e-chat' },
+    });
+});
+
+test('工作台卡片提醒展示并跳转编码会话', async ({ page }) => {
+  await setup(page);
+  await page.locator('.ms-nav-item').filter({ hasText: '工作台' }).click();
+  await expect(page.getByTestId('workbench-card-reminder')).toBeVisible();
+  await expect(page.getByText('待处理卡片')).toBeVisible();
+  await expect(page.getByTestId('workbench-card-reminder')).toContainText('选择登录重定向方案');
+  await page.getByTestId('workbench-card-card_e1').click();
+  await expect(page.getByTestId('coding-sessions-panel')).toBeVisible();
+});

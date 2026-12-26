@@ -7,16 +7,14 @@ import type { ApprovalItem, ChatMessage, PlanState, TodoCard } from '../types';
 import { buildChatTimeline } from '../chat/model';
 import { buildSessionOutline } from '../chat/outline';
 import SessionOutline from './chat/SessionOutline';
-import ApprovalList from './chat/ApprovalList';
+import ChatBanners from './chat/ChatBanners';
+import ChatWaitingArea from './chat/ChatWaitingArea';
 import GoalPlanTrace from './chat/GoalPlanTrace';
+import { useCards } from '../hooks/useCards';
 import { useChatComposer } from '../hooks/useChatComposer';
-import { AGENT_NAME, money } from '../voice';
 import ChatThread from './chat/ChatThread';
 import LegacyCheckpoint from './LegacyCheckpoint';
 import ChatComposer from './chat/ChatComposer';
-import { Coins as IconCoin, LockKeyhole as IconLock, ArrowLeftRight as IconSwitch } from 'lucide-react';
-import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 
 interface Props {
   initialMaterial?: { material: Material; quote?: string };
@@ -109,6 +107,7 @@ export default function ChatView({
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [patId, setPatId] = useState<string | null>(null);
   const patTimerRef = useRef(0);
+  const { cards, respond: onCardRespond } = useCards(sessionKey);
 
   const composer = useChatComposer({
     onSend,
@@ -127,11 +126,11 @@ export default function ChatView({
   }, [initialMaterial, composer.addMaterial, onMaterialAttached]);
 
   useEffect(() => {
-    if (!approvals.length) return;
+    if (!approvals.length && !cards.length) return;
     setNowTick(Date.now());
     const timer = setInterval(() => setNowTick(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [approvals.length]);
+  }, [approvals.length, cards.length]);
 
   useEffect(() => () => window.clearTimeout(patTimerRef.current), []);
   const resend = useCallback(
@@ -158,8 +157,8 @@ export default function ChatView({
 
   const timeline = useMemo(() => buildChatTimeline(messages, streamStatus), [messages, streamStatus]);
   const outline = useMemo(
-    () => buildSessionOutline(timeline, { activeRunId: activeRun?.id, waitingApproval: approvals.length > 0 }),
-    [timeline, activeRun?.id, approvals.length],
+    () => buildSessionOutline(timeline, { activeRunId: activeRun?.id, waitingApproval: approvals.length > 0 || cards.length > 0 }),
+    [timeline, activeRun?.id, approvals.length, cards.length],
   );
   const [outlineActiveId, setOutlineActiveId] = useState<string | null>(null);
   const [jumpRequest, setJumpRequest] = useState<{ anchorId: string; nonce: number } | null>(null);
@@ -210,50 +209,13 @@ export default function ChatView({
     <section aria-label="聊天" className="chat-clear relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {outlineSlot &&
         createPortal(<SessionOutline entries={outline} activeAnchorId={outlineActiveId} onJump={jumpFromOutline} />, outlineSlot)}
-      {(providerAuthFailed || role || budgetHit) && (
-        <div className="mx-auto flex w-full max-w-3xl min-w-0 max-h-[min(18dvh,10rem)] shrink-0 flex-col gap-2 overflow-y-auto px-5 pt-3 sm:px-8">
-          {providerAuthFailed && (
-            <Alert title={providerAuthFailed.lastError}>
-              <IconLock />
-              <AlertTitle>线路凭据失效</AlertTitle>
-              <AlertDescription>
-                {AGENT_NAME}的一条线路钥匙过期了（{providerAuthFailed.label}），请在模型设置中检查。
-              </AlertDescription>
-              <AlertAction>
-                <Button variant="outline" size="xs" onClick={onOpenSettings}>
-                  去换钥匙
-                </Button>
-              </AlertAction>
-            </Alert>
-          )}
-          {role && (
-            <Alert data-testid="role-banner">
-              <IconSwitch />
-              <AlertTitle>角色接管</AlertTitle>
-              <AlertDescription>这件事现在由「{role}」接手。</AlertDescription>
-              <AlertAction>
-                <Button variant="outline" size="xs" onClick={onRoleReset}>
-                  换回{AGENT_NAME}
-                </Button>
-              </AlertAction>
-            </Alert>
-          )}
-          {budgetHit && (
-            <Alert data-testid="budget-banner">
-              <IconCoin />
-              <AlertTitle>预算用完了</AlertTitle>
-              <AlertDescription>
-                已用 {money(budgetHit.cost)} / 预算 {money(budgetHit.budget)}，做完的事都留在上面了。
-              </AlertDescription>
-              <AlertAction>
-                <Button variant="outline" size="xs" onClick={onOpenSettings}>
-                  去调预算
-                </Button>
-              </AlertAction>
-            </Alert>
-          )}
-        </div>
-      )}
+      <ChatBanners
+        providerAuthFailed={providerAuthFailed}
+        role={role}
+        budgetHit={budgetHit}
+        onOpenSettings={onOpenSettings}
+        onRoleReset={onRoleReset}
+      />
 
       <ChatThread
         key={sessionKey}
@@ -304,7 +266,11 @@ export default function ChatView({
             {runControls}
           </>
         }
-        blocking={approvals.length > 0 ? <ApprovalList approvals={approvals} nowTick={nowTick} onApproval={onApproval} /> : undefined}
+        blocking={
+          approvals.length > 0 || cards.length > 0 ? (
+            <ChatWaitingArea approvals={approvals} cards={cards} nowTick={nowTick} onApproval={onApproval} onCardRespond={onCardRespond} />
+          ) : undefined
+        }
         details={
           runDetails || plan || todos.length > 0 ? (
             <>

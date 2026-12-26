@@ -39,7 +39,7 @@ export default function SkillsMarketList({ market, keyword, busy, onInstall }: P
   if (!market.length) return null;
   const filtered = market.filter((skill) => matchesSkill(skill, keyword));
   return (
-    <section className="skills-market" aria-labelledby="skills-market-title">
+    <section className="skills-market" data-market="local" aria-labelledby="skills-market-title">
       <div className="skills-section-head">
         <h2 id="skills-market-title" className="skills-section-title">
           技能市场

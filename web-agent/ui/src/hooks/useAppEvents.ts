@@ -26,6 +26,7 @@ type AppEventOptions = {
   setPlan: Dispatch<SetStateAction<PlanState | null>>;
   setTodos: Dispatch<SetStateAction<TodoCard[]>>;
   setSquad: Dispatch<SetStateAction<SquadState>>;
+  onCardEvent?: (event: BusEvent) => void;
 };
 
 function applyTraceStep(event: BusEvent, options: AppEventOptions) {
@@ -87,16 +88,21 @@ function applyProviderError(event: BusEvent, options: AppEventOptions, providerT
   }
 }
 
+function isCardEventType(type: string): boolean {
+  return type === 'card.requested' || type === 'card.resolved' || type === 'card.updated' || type === 'coding.updated';
+}
+
 function applyEvent(event: BusEvent, options: AppEventOptions, providerToastAt: Map<string, number>) {
   if (event.type === 'trace.step') applyTraceStep(event, options);
   else if (event.type === 'plan.updated') applyPlanUpdated(event, options);
-  else if (event.type === 'todo.updated') options.setTodos((event.data as { cards: TodoCard[] } | null)?.cards ?? []);
+  else if (event.type === 'todo.updated') options.setTodos((event.data as { cards?: TodoCard[] } | null)?.cards ?? []);
   else if (event.type === 'parallel.progress') applyParallelProgress(event, options);
   else if (event.type === 'approval.requested') {
     // 子代理/并行任务的审批经全局事件广播；合并逻辑（去重 + 补凭据）在 useApprovals 内。
     options.onApprovalFromBus(event.data as ApprovalEvent);
   } else if (event.type === 'provider.error') applyProviderError(event, options, providerToastAt);
   else if (event.type === 'provider.ok') options.refreshProviders();
+  else if (isCardEventType(event.type)) options.onCardEvent?.(event);
 }
 
 /** 全局事件流：轨迹、计划、待办、并行小队、审批与 Provider 健康。 */

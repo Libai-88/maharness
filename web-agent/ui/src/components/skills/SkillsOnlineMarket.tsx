@@ -86,7 +86,7 @@ export default function SkillsOnlineMarket({ busy, onInstall }: Props) {
   const [query, setQuery] = useState('');
   const { items, total, page, loading, error, load } = useOnlineMarket();
   return (
-    <section className="skills-market" aria-labelledby="skills-online-title">
+    <section className="skills-market" data-market="online" aria-labelledby="skills-online-title">
       <div className="skills-section-head">
         <h2 id="skills-online-title" className="skills-section-title">
           在线技能市场

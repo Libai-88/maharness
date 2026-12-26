@@ -413,6 +413,7 @@ test('技能书阁桌面：索引条、来源书架、校样笺、装订清单�
     'skills-shelf',
     'skills-shelf',
     'skills-market',
+    'skills-market',
   ]);
 
   const proof = page.locator('.skills-proof-section');
@@ -475,7 +476,7 @@ test('技能书阁桌面：索引条、来源书架、校样笺、装订清单�
   await expect(cardByName(page, 'lab-chart')).toHaveAttribute('data-source', 'pack');
   await expect(cardByName(page, 'slide-craft').getByRole('button', { name: '卸载', exact: true })).toBeVisible();
 
-  const market = page.locator('.skills-market');
+  const market = page.locator('.skills-market[data-market="local"]');
   await expect(market.getByRole('heading', { level: 2, name: '技能市场' })).toBeVisible();
   await expect(market.locator('.skills-market-count')).toHaveText('2 项可安装');
   await expect(market.locator('.skills-market-row')).toHaveCount(2);
@@ -625,6 +626,7 @@ test('搜索快捷键、过滤计数、空态、安装与卸载确认', async ({
   const { mutations } = await setupSkillsPage(page);
   await openSkills(page);
   const search = page.getByRole('textbox', { name: '搜索技能' });
+  await expect(search).toBeVisible();
 
   await page.keyboard.press('/');
   await expect(search).toBeFocused();
@@ -644,8 +646,8 @@ test('搜索快捷键、过滤计数、空态、安装与卸载确认', async ({
   await expect(page.getByTestId('skills-empty')).toBeVisible();
   await expect(page.getByText('没有匹配的技能', { exact: true })).toBeVisible();
   await expect(page.getByText('没有找到「zzz」，换个关键词试试。', { exact: true })).toBeVisible();
-  await expect(page.locator('.skills-market-none')).toHaveText('市场里没有匹配的技能。');
-  await expect(page.locator('.skills-market')).toBeVisible();
+  await expect(page.locator('.skills-market[data-market="local"] .skills-market-none')).toHaveText('市场里没有匹配的技能。');
+  await expect(page.locator('.skills-market[data-market="local"]')).toBeVisible();
   await checkAccessibility(page);
   await page.screenshot({ path: testInfo.outputPath('skills-search-empty-1440.png') });
   await page.getByRole('button', { name: '清空搜索', exact: true }).click();
@@ -722,7 +724,7 @@ test('空态保留原文案并可通过文件夹选择导入技能', async ({ pa
   await expect(page.getByText('从技能市场安装，或同步技能锁文件。', { exact: true })).toBeVisible();
   await expect(page.locator('.skills-index-total')).toHaveText('馆藏 0 项');
   await expect(page.locator('.skills-shelf')).toHaveCount(0);
-  await expect(page.locator('.skills-market')).toHaveCount(0);
+  await expect(page.locator('.skills-market[data-market="local"]')).toHaveCount(0);
   await checkAccessibility(page);
   await page.screenshot({ path: testInfo.outputPath('skills-empty-1440.png') });
 

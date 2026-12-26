@@ -170,8 +170,8 @@ test('目录脊：脊线针脚、切签与入口牌在 1440 浅色下成立', as
   expect(parseFloat(styles.labelSize)).toBeLessThan(11);
 
   const nav = page.locator('.ms-nav-item');
-  await expect(nav).toHaveCount(4);
-  for (const name of ['会话', '文件', '工作台', '自动化']) {
+  await expect(nav).toHaveCount(5);
+  for (const name of ['会话', '文件', '工作台', '编码会话', '自动化']) {
     await expect(page.getByRole('button', { name, exact: true })).toHaveCount(1);
   }
   const active = page.locator('.ms-nav-item[data-active="true"]');
@@ -362,10 +362,11 @@ test('整理态：整栏切石板蓝，全选与「完成」闭环', async ({ pa
   await expect(page.getByRole('button', { name: '批量管理会话' })).toBeVisible();
 });
 
-test('768：桌面脊仍守住页码列与四个入口', async ({ page }) => {
+test('768：桌面脊仍守住页码列与五个入口', async ({ page }) => {
   await setup(page, { width: 768, height: 900 });
 
-  await expect(page.locator('.ms-nav-item')).toHaveCount(4);
+  await expect(page.locator('.ms-nav-item')).toHaveCount(5);
+  await expect(page.locator('.ms-nav-item').filter({ hasText: '编码会话' })).toHaveCount(1);
   const width = await rail(page).evaluate((node) => node.getBoundingClientRect().width);
   expect(width).toBeGreaterThan(200);
   const cells = await page

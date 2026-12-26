@@ -13,6 +13,7 @@ import { ScrollArea } from './ui/scroll-area';
 import { Skeleton } from './ui/skeleton';
 import AutomationDeliveries from './workbench/AutomationDeliveries';
 import AutomationQueue from './workbench/AutomationQueue';
+import CardReminder from './workbench/CardReminder';
 import DeskCollections from './workbench/DeskCollections';
 import FocusStrip from './workbench/FocusStrip';
 import RunLedger from './workbench/RunLedger';
@@ -25,6 +26,7 @@ interface Props {
   onAutomations: () => void;
   onOpenWorkbench?: () => void;
   onChat?: () => void;
+  onCoding?: () => void;
 }
 
 function WorkbenchLoading() {
@@ -53,7 +55,7 @@ function WorkbenchError({ message, onRetry }: { message: string; onRetry: () => 
   );
 }
 
-export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbench, onChat }: Props) {
+export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbench, onChat, onCoding }: Props) {
   const [summary, setSummary] = useState<WorkbenchSummary | null>(null);
   const [error, setError] = useState('');
   const [quick, setQuick] = useState('');
@@ -152,6 +154,7 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
             onChanged={load}
           />
           <div className="flex min-w-0 flex-col gap-5">
+            <CardReminder cards={summary.cards} onChat={() => onChat?.()} onCoding={() => onCoding?.()} onSession={onSession} />
             <AutomationQueue
               items={summary.pendingAutomations}
               busy={busy}

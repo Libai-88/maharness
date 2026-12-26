@@ -466,9 +466,11 @@
 }
 .chat-clear .chat-attach-row {
   min-height: 28px;
+  flex-wrap: nowrap;
   gap: 4px;
 }
 .chat-clear .chat-attach-row [data-slot="button"] {
+  flex-shrink: 0;
   height: 28px;
   padding: 0 8px;
   border-radius: 8px;
@@ -480,6 +482,11 @@
   color: var(--foreground);
 }
 .chat-clear .chat-attach-hint {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 10.5px;
 }
 .chat-clear .chat-queue-hint {

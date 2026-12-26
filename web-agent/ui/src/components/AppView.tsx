@@ -1,11 +1,10 @@
-import { materialApi } from '../material-api';
-import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import RunControls from './RunControls';
 import RunDetails from './RunDetails';
 import { APP_VERSION, sys } from '../voice';
 import { useMaterialAttach } from '../hooks/use-material-attach';
+import { useMaterialHash } from '../hooks/use-material-hash';
 import { Toaster } from '@/components/ui/sonner';
 import { MessageCircle, PanelRight, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -25,6 +24,7 @@ import { ViewBoundary } from './ViewBoundary';
 const TAB_TITLES: Record<string, string> = {
   runs: '运行记录',
   files: '文件工作区',
+  coding: '编码会话',
   workbench: '工作台',
   automations: '自动化',
   plugins: '插件管理',
@@ -34,6 +34,7 @@ const TAB_TITLES: Record<string, string> = {
 const MaterialViewer = lazy(() => import('./MaterialViewer'));
 const RunsView = lazy(() => import('./RunsView'));
 const FilesView = lazy(() => import('./FilesView'));
+const CodingSessionsPanel = lazy(() => import('./CodingSessionsPanel'));
 const WorkbenchView = lazy(() => import('./WorkbenchView'));
 const AutomationsView = lazy(() => import('./AutomationsView'));
 const PluginsView = lazy(() => import('./PluginsView'));
@@ -41,6 +42,11 @@ const StatsView = lazy(() => import('./StatsView'));
 const SettingsView = lazy(() => import('./SettingsView'));
 
 import type { AppViewProps as Props } from './app-view-props';
+
+function tabTitleOf(settingsOpen: boolean, activePluginNav: Props['activePluginNav'], activeTab: string): string {
+  if (settingsOpen) return '设置';
+  return activePluginNav?.pluginName ?? TAB_TITLES[activeTab] ?? '缓存与成本';
+}
 
 export default function AppView(props: Props) {
   const {
@@ -87,23 +93,7 @@ export default function AppView(props: Props) {
     sessionWorkspace: currentSession?.workspace,
     onOpenChat: () => props.onActiveTabChange('chat'),
   });
-  useEffect(() => {
-    const openSource = () => {
-      const query = new URLSearchParams(location.hash.slice(1));
-      const id = query.get('material');
-      if (!id) return;
-      void materialApi
-        .get(id)
-        .then((material) => {
-          if (query.get('version') !== material.version) throw new Error('来源版本不匹配，请重新选择文件');
-          setViewing({ material, block: query.get('block') ?? undefined, page: Number(query.get('page')) || undefined });
-        })
-        .catch((error) => toast.error(String(error)));
-    };
-    window.addEventListener('hashchange', openSource);
-    openSource();
-    return () => window.removeEventListener('hashchange', openSource);
-  }, []);
+  useMaterialHash(setViewing);
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 1100px)').matches);
   const [outlineSlot, setOutlineSlot] = useState<HTMLDivElement | null>(null);
   const traceToggleRef = useRef<HTMLButtonElement>(null);
@@ -122,7 +112,7 @@ export default function AppView(props: Props) {
       <span>加载中…</span>
     </div>
   );
-  const tabTitle = settingsOpen ? '设置' : (activePluginNav?.pluginName ?? TAB_TITLES[activeTab] ?? '缓存与成本');
+  const tabTitle = tabTitleOf(settingsOpen, activePluginNav, activeTab);
   return (
     <TooltipProvider>
       <SidebarProvider
@@ -371,12 +361,15 @@ export default function AppView(props: Props) {
                   onFrameworkTask={props.onFrameworkTask}
                   onUseMaterial={handleUseMaterial}
                 />
+              ) : activeTab === 'coding' ? (
+                <CodingSessionsPanel currentChatSessionId={activeId} onOpenSession={props.onSelectSession} />
               ) : activeTab === 'workbench' ? (
                 <WorkbenchView
                   onSession={props.onSelectSession}
                   onAutomations={() => props.onTab('automations')}
                   onOpenWorkbench={workbenchTabKey ? () => props.onTab(workbenchTabKey) : undefined}
                   onChat={() => props.onTab('chat')}
+                  onCoding={() => props.onTab('coding')}
                 />
               ) : activeTab === 'automations' ? (
                 <AutomationsView onSession={props.onSelectSession} />
