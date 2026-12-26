@@ -23,6 +23,17 @@ const denied = (code: string, error: string): ToolResult => ({
   error,
   failure: { code, retryable: false, outcome: 'not_started' },
 });
+
+function nestedContext(input: BrokerOptions, signal?: AbortSignal): ToolContext {
+  const base = input.context;
+  return {
+    ...base,
+    signal: signal && base.signal ? AbortSignal.any([signal, base.signal]) : (signal ?? base.signal),
+    approved: false,
+    approvalId: undefined,
+    policyApproved: false,
+  };
+}
 const pendingApproval = (
   name: string,
   summary: string,
@@ -85,13 +96,7 @@ export function createToolBroker(input: BrokerOptions, depth = 0): NonNullable<T
     try {
       const hook = await input.before(tool, args);
       const actual = hook.tool?.args ?? args;
-      const context: ToolContext = {
-        ...input.context,
-        signal: signal && input.context.signal ? AbortSignal.any([signal, input.context.signal]) : (signal ?? input.context.signal),
-        approved: false,
-        approvalId: undefined,
-        policyApproved: false,
-      };
+      const context = nestedContext(input, signal);
       context.invoke = createToolBroker({ ...input, caller: tool, context, key }, depth + 1);
       const gate = input.assess(tool, actual, context);
       applyApprovalGuards(gate, hook, tool, actual, context);
@@ -108,6 +113,7 @@ export function createToolBroker(input: BrokerOptions, depth = 0): NonNullable<T
         effectKey,
         timeoutMs: input.timeoutMs,
         policyApproved: hook.policyApproved === true,
+        emit: input.emit,
       });
       if (hook.blocked) result = denied('TOOL_PERMISSION', hook.blockReason ?? '调用已被策略阻止');
       else if (gate.needsApproval && !hook.policyApproved) result = { ok: false, needsApproval: true, approvalSummary: gate.reason };

@@ -6,6 +6,8 @@ export type AuthorizationDenialReason =
   | 'api-token-invalid'
   | 'approval-token-required'
   | 'approval-token-invalid'
+  | 'card-token-required'
+  | 'card-token-invalid'
   | 'source-host-denied'
   | 'source-origin-denied'
   | 'tenant-scope-denied';
@@ -18,7 +20,7 @@ export interface AuthorizationDenial {
 }
 
 export interface AuthorizationGrant {
-  subject: 'api-token' | 'api-token:viewer' | 'approval-token' | 'local-client';
+  subject: 'api-token' | 'api-token:viewer' | 'approval-token' | 'card-token' | 'local-client';
   capability: string;
   object: string;
 }

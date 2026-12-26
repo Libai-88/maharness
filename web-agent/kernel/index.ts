@@ -33,6 +33,8 @@ export type { ReadResult } from './sandbox';
 
 export class Kernel {
   readonly bus = new EventBus();
+  /** 宿主与插件共用的主密钥盒；未 configure 前 available()=false。 */
+  readonly secrets: SecretBox;
   readonly config: Config;
   readonly plugins: PluginLoader;
   readonly paths: Paths;
@@ -65,6 +67,7 @@ export class Kernel {
     opts: { dataDir?: string; userPluginsDir?: string; corePluginsDir?: string; secrets?: SecretBox } = {},
   ) {
     this.rootDir = rootDir;
+    this.secrets = opts.secrets ?? createSecretBox();
     const base = paths(rootDir);
     this.paths = opts.dataDir
       ? {
@@ -112,7 +115,7 @@ export class Kernel {
         trace: this.builtinTrace,
         cache: this.builtinCache,
         budget: this.builtinBudget,
-        secrets: opts.secrets ?? createSecretBox(),
+        secrets: this.secrets,
       },
       opts.corePluginsDir ?? join(rootDir, 'core'),
       opts.userPluginsDir ?? join(rootDir, 'plugins'),

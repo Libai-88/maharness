@@ -27,6 +27,10 @@ import { registerMaterialRoutes } from './materials';
 import { registerGitRoutes } from './git';
 import { registerConfigRoutes } from './config';
 import { registerLocalEngineRoutes } from './local-engines';
+import { registerCardRoutes } from './cards';
+import { registerCodingRoutes } from './coding';
+import { CardsService } from '../cards/cards-service';
+import { CodingService } from '../coding/coding-service';
 import { registerPluginRoutes } from './plugins';
 import { registerTraceRoutes } from './trace';
 import { registerStatsRoutes } from './stats';
@@ -301,6 +305,9 @@ export function registerRoutes(
   lifecycle?.defer(() => runs.shutdown());
   runs.attachMaintenance(closeSnapshots);
   const sseLimiter = new SseConnectionLimiter(Math.max(1, kernel.config.get<number>('sse.maxConnections', 8)));
+  const cards = new CardsService(kernel, store);
+  const coding = new CodingService(kernel, store, cards);
+  lifecycle?.defer(() => cards.dispose());
   const deps = {
     kernel,
     store,
@@ -312,6 +319,8 @@ export function registerRoutes(
     sseLimiter,
     modelScope,
     activeRunCount: () => runs.active.size,
+    cards,
+    coding,
   };
   registerRunRoutes(app, deps, runs);
   registerItemRoutes(app, deps, runs);
@@ -356,6 +365,8 @@ function registerResourceRoutes(app: Express, deps: RouteDeps, runs: RunService)
   registerTraceRoutes(app, deps); // Trace 观测
   registerStatsRoutes(app, deps); // 统计
   registerApprovalRoutes(app, deps); // 审批
+  registerCardRoutes(app, deps); // 通用卡片（question/secret/approval）
+  registerCodingRoutes(app, deps); // 本地 CodingSession
   registerEventRoutes(app, deps); // 全局事件流（SSE）
   registerCommandRoutes(app, deps); // 斜杠命令
 }

@@ -27,9 +27,26 @@ const SSE_EVENT_TYPES = new Set([
   'parallel.progress',
   'experience.review.updated',
   'experience.finding.updated',
+  'card.requested',
+  'card.resolved',
+  'card.updated',
+  'coding.updated',
 ]);
 /** SSE 单连接待发缓冲上限：write 返回 false（内核缓冲满）且超过该值 → 销毁连接（慢客户端背压保护） */
 const SSE_BACKPRESSURE_BYTES = 1_048_576;
+const DEFAULT_TENANT_ONLY_TYPES = new Set([
+  'trace.step',
+  'plan.updated',
+  'todo.updated',
+  'workbench.updated',
+  'items.updated',
+  'approval.requested',
+  'coding.updated',
+]);
+
+function isDefaultTenantEvent(type: string): boolean {
+  return DEFAULT_TENANT_ONLY_TYPES.has(type) || type.startsWith('card.');
+}
 
 /** 向一条 SSE 连接写一帧事件；序列化失败或连接已关闭时静默跳过。 */
 function writeSseEvent(res: Response, type: string, data: unknown, traceId?: string): void {
@@ -59,17 +76,77 @@ export function sseEventVisible(
   if (eventTenant) return eventTenant === tenantId;
   const sessionId = typeof d.sessionId === 'string' ? d.sessionId : undefined;
   if (sessionId) return sessionTenant(sessionId) === tenantId;
-  if (
-    type === 'trace.step' ||
-    type === 'plan.updated' ||
-    type === 'todo.updated' ||
-    type === 'workbench.updated' ||
-    type === 'items.updated' ||
-    type === 'approval.requested'
-  ) {
+  if (isDefaultTenantEvent(type)) {
     return tenantId === 'default';
   }
   return true;
+}
+
+interface ForwardableEvent {
+  type: string;
+  data?: unknown;
+  traceId?: string;
+}
+
+function forwardCardRequested(res: Response, deps: RouteDeps, e: ForwardableEvent): boolean {
+  const d = (e.data ?? {}) as { cardId?: string };
+  const token = d.cardId && deps.cards ? deps.cards.issueToken(d.cardId) : undefined;
+  writeSseEvent(res, e.type, { ...(e.data as object), ...(token ? { cardToken: token } : {}) }, e.traceId);
+  return true;
+}
+
+function forwardApprovalRequested(res: Response, kernel: RouteDeps['kernel'], e: ForwardableEvent): boolean {
+  const d = (e.data ?? {}) as { approvalId?: string; sessionId?: string; runId?: string; parentRunId?: string; createdAt?: number };
+  if (!d.approvalId) return false;
+  const live = getChatRuntime(kernel)
+    ?.listApprovals()
+    .find((a) => a.id === d.approvalId);
+  const sessionId = d.sessionId ?? live?.sessionId;
+  const expiresAt = live?.expiresAt ?? Date.now() + APPROVAL_TIMEOUT;
+  writeSseEvent(
+    res,
+    e.type,
+    {
+      ...d,
+      sessionId,
+      runId: d.runId ?? live?.runId,
+      parentRunId: d.parentRunId ?? live?.parentRunId,
+      approvalSource: live?.approvalSource,
+      createdAt: d.createdAt ?? live?.createdAt,
+      expiresAt,
+      approvalToken: approvalTokens.issue(d.approvalId, sessionId, expiresAt),
+    },
+    e.traceId,
+  );
+  return true;
+}
+
+/** 转发需要临时凭据的总线事件：approval.requested 铸审批凭据、card.requested 铸卡片凭据。 */
+function forwardTokenEvent(res: Response, kernel: RouteDeps['kernel'], deps: RouteDeps, e: ForwardableEvent): boolean {
+  if (e.type === 'card.requested') return forwardCardRequested(res, deps, e);
+  if (e.type === 'approval.requested') return forwardApprovalRequested(res, kernel, e);
+  return false;
+}
+
+/** 新连接回放待答卡片（含 cardToken）；独立成函数以控制路由注册函数的规模。 */
+function replayPendingCards(res: Response, deps: RouteDeps, tenantId: string): void {
+  for (const card of deps.cards?.list(tenantId, { statuses: ['pending'], limit: 100 }) ?? []) {
+    writeSseEvent(res, 'card.requested', {
+      cardId: card.id,
+      id: card.id,
+      kind: card.kind,
+      status: card.status,
+      title: card.title,
+      ...(card.body ? { body: card.body } : {}),
+      payload: card.payload,
+      tenantId,
+      ...(card.sessionId ? { sessionId: card.sessionId } : {}),
+      ...(card.codingSessionId ? { codingSessionId: card.codingSessionId } : {}),
+      createdAt: card.createdAt,
+      expiresAt: card.expiresAt,
+      ...(card.cardToken ? { cardToken: card.cardToken } : {}),
+    });
+  }
 }
 
 export function registerEventRoutes(app: Express, deps: RouteDeps): void {
@@ -118,6 +195,7 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
           approvalToken: approvalTokens.issue(a.id, a.sessionId, a.expiresAt),
         });
       }
+      replayPendingCards(res, deps, tenantId);
     } catch {
       /* 服务未就绪时静默：事件流本身仍可用 */
     }
@@ -133,36 +211,8 @@ export function registerEventRoutes(app: Express, deps: RouteDeps): void {
       // M2 事件类型白名单：只转发前端实际消费的事件（见 SSE_EVENT_TYPES 注释）
       if (!SSE_EVENT_TYPES.has(e.type)) return;
       if (!sseEventVisible(e.type, e.data, tenantId, sessionTenant)) return;
-      // A6-c：子代理/并行审批经全局总线到达（父执行器阻塞在 handler 内，无法从会话 SSE 流出），
-      // 转发时铸发一次性凭据，与连接回放、chat.ts 三处口径一致；凭据寿命取真实 expiresAt。
-      if (e.type === 'approval.requested') {
-        const d = (e.data ?? {}) as { approvalId?: string; sessionId?: string; runId?: string; parentRunId?: string };
-        if (d.approvalId) {
-          const live = getChatRuntime(kernel)
-            ?.listApprovals()
-            .find((a) => a.id === d.approvalId);
-          writeSseEvent(
-            res,
-            e.type,
-            {
-              ...d,
-              sessionId: d.sessionId ?? live?.sessionId,
-              runId: d.runId ?? live?.runId,
-              parentRunId: d.parentRunId ?? live?.parentRunId,
-              approvalSource: live?.approvalSource,
-              createdAt: (d as { createdAt?: number }).createdAt ?? live?.createdAt,
-              expiresAt: live?.expiresAt ?? Date.now() + APPROVAL_TIMEOUT,
-              approvalToken: approvalTokens.issue(
-                d.approvalId,
-                d.sessionId ?? live?.sessionId,
-                live?.expiresAt ?? Date.now() + APPROVAL_TIMEOUT,
-              ),
-            },
-            e.traceId,
-          );
-          return;
-        }
-      }
+      // 审批/卡片事件：转发时补一次性临时凭据（与连接回放、chat.ts 口径一致）。
+      if (forwardTokenEvent(res, kernel, deps, e)) return;
       writeSseEvent(res, e.type, e.data, e.traceId);
     });
     let cleaned = false;

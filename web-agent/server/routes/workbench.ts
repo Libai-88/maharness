@@ -39,8 +39,10 @@ export function registerWorkbenchRoutes(app: Express, deps: RouteDeps): void {
     const workspace = items.workspace(tenantId).data;
     const metrics = workbenchMetrics(deps, tenantId);
     const experience = experienceSummary(deps, tenantId);
+    const cards = deps.cards?.cardSummary(tenantId) ?? { pending: 0, expired: 0, unanswered: 0, items: [] };
     res.json({
       schemaVersion: 1,
+      cards,
       today,
       todayItems: active.filter((item) => item.due === today),
       overdue: active.filter((item) => !!item.due && item.due < today),

@@ -13,7 +13,7 @@
   },
   "permissions": {
     "capabilities": {
-      "tool": ["handoff_to", "recall_tool_result", "present_view"],
+      "tool": ["handoff_to", "recall_tool_result", "present_view", "ask_user", "request_secret"],
       "role": ["main"],
       "service": ["chat", "provider-gateway", "embedding"]
     }

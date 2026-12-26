@@ -20,10 +20,28 @@ import { personaContextParts, type PersonaContextPartition } from './persona-con
 import type { PersonaActivationContext } from './persona-activation';
 // 审批共享板：挂起清单要能经服务接口暴露（刷新页面后审批卡原位复原，不再"卡没了但服务端还在等"）
 import { globalApprovalBoard, type PendingApproval } from './approvals';
+import { globalCardBoard } from './cards';
+import { type CardRuntimeService, cardServiceMethods } from './card-service';
+import { createCardTools } from './card-tools';
 import { clearDisabledHints, configureHintStore, listDisabledHints, type DisabledHintRoute } from './cache/request-hints';
 import { previewWithConfig, type CacheProfilePreview, type CacheProfilePreviewInput } from './cache/diagnostics';
 
 export { makeBasePrompt } from './prompt';
+const CARD_TOOLS = createCardTools(globalCardBoard);
+type ChatCtx = Parameters<NonNullable<Plugin['onLoad']>>[0];
+
+function wireCardBoard(bus: ChatCtx['bus']): void {
+  globalCardBoard.onRegister = (card) => bus.emit({ type: 'chat.card.register', data: card, ts: Date.now() });
+  globalCardBoard.onResolve = (event) => bus.emit({ type: 'chat.card.resolve', data: event, ts: Date.now() });
+}
+
+function registerCoreTools(ctx: ChatCtx): void {
+  const envResident = process.env.PRESENT_VIEW_RESIDENT !== '0';
+  const presentResident = ctx.kernel.config.get<boolean>('present_view.resident', envResident) === true;
+  for (const tool of [createResultTool(), createPresentViewTool(presentResident), ...CARD_TOOLS]) {
+    ctx.register({ kind: 'tool', tool });
+  }
+}
 
 export default {
   id: 'chat',
@@ -39,6 +57,7 @@ export default {
     globalApprovalBoard.onResolve = (id, approved, reason) =>
       ctx.bus.emit({ type: 'chat.approval.resolve', data: { id, approved, reason }, ts: Date.now() });
     globalApprovalBoard.onWithdraw = (id) => ctx.bus.emit({ type: 'chat.approval.withdraw', data: { id }, ts: Date.now() });
+    wireCardBoard(ctx.bus);
     if (embeddingService) {
       ctx.register({ kind: 'service', service: { id: 'embedding', instance: embeddingService } });
     }
@@ -71,7 +90,7 @@ export default {
       listHints: () => DisabledHintRoute[];
       clearHints: (providerId?: string, model?: string) => DisabledHintRoute[];
       previewProfile: (input: Omit<CacheProfilePreviewInput, 'policy'>) => CacheProfilePreview;
-    } = {
+    } & CardRuntimeService = {
       providers,
       runner,
       userPersonas: [],
@@ -101,6 +120,7 @@ export default {
       /** 挂起审批清单（可按会话过滤）：前端首屏/刷新后据此恢复审批卡 */
       listApprovals: (sessionId?: string): PendingApproval[] =>
         globalApprovalBoard.listPending(sessionId).map((a) => ({ ...a, args: redactTraceValue(a.args) })),
+      ...cardServiceMethods(),
       // 供 server 层使用的服务方法（避免直接 import core/chat 子模块）
       compactHistory,
       annotateToolDef,
@@ -204,9 +224,7 @@ export default {
     ctx.register({ kind: 'service', service: { id: 'provider-gateway', instance: providerGateway } });
     // standard/full 默认常驻 present_view（schema ≤250 token，省掉每会话 manage_tools 往返）；
     // minimal 由模式授权过滤掉该工具；config 或 PRESENT_VIEW_RESIDENT=0 可回退到发现式。
-    const envResident = process.env.PRESENT_VIEW_RESIDENT !== '0';
-    const presentResident = ctx.kernel.config.get<boolean>('present_view.resident', envResident) === true;
-    for (const tool of [createResultTool(), createPresentViewTool(presentResident)]) ctx.register({ kind: 'tool', tool });
+    registerCoreTools(ctx);
     ctx.logger.info(
       providers.length
         ? `已加载 Provider: ${providers.map((p) => `${p.label}(${p.defaultModel})`).join(', ')}`

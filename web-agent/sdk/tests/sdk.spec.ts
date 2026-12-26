@@ -140,6 +140,10 @@ function fakeHeadlessClient(options: {
       calls.push('respondApproval');
       throw new Error('headless 不应自动审批');
     },
+    respondCard: async (cardId: string, decision: unknown, options?: { cardToken?: string; idempotencyKey?: string }) => {
+      calls.push(`respondCard:${cardId}:${JSON.stringify(decision)}:${options?.cardToken ?? ''}:${options?.idempotencyKey ?? ''}`);
+      return { ok: true };
+    },
   };
   return { client, calls };
 }
@@ -202,4 +206,158 @@ test('runHeadless 遵守 maxEvents 上限并保留审批摘要缺省', async () 
   assert.equal(result.eventCount, 2);
   assert.equal(result.status, 'completed');
   assert.deepEqual(result.pendingApprovals, []);
+  assert.deepEqual(result.pendingCards, []);
+});
+
+test('MaharnessClient：卡片列表查询、respondCard 统一映射与请求头、secret 请求', async () => {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const fetchImpl = (async (input: unknown, init: RequestInit = {}) => {
+    calls.push({ url: String(input), init });
+    return new Response(JSON.stringify({ ok: true, card: { id: 'c1', status: 'pending' } }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+  const client = new MaharnessClient({ baseUrl: 'http://127.0.0.1:9', headers: { Authorization: 'Bearer t' }, fetchImpl });
+  await client.listCards({ sessionId: 's 1', kind: 'question', status: 'all' });
+  assert.equal(calls[0].url, 'http://127.0.0.1:9/api/cards?sessionId=s+1&kind=question&status=all');
+  assert.equal(calls[0].init.method ?? 'GET', 'GET');
+
+  await client.respondCard('card_1', { action: 'answer', optionId: 'opt_1', text: '补充' }, { cardToken: 'tok', idempotencyKey: 'k1' });
+  assert.equal(calls[1].url, 'http://127.0.0.1:9/api/cards/card_1/respond');
+  assert.equal(calls[1].init.method, 'POST');
+  assert.equal((calls[1].init.headers as Record<string, string>)['x-maharness-card-token'], 'tok');
+  assert.deepEqual(JSON.parse(String(calls[1].init.body)), {
+    idempotencyKey: 'k1',
+    answer: { optionId: 'opt_1', text: '补充' },
+  });
+
+  await client.respondCard('card_2', { action: 'submit', value: 'ghp_secret_value' }, { cardToken: 'tok2' });
+  const submitBody = JSON.parse(String(calls[2].init.body)) as { idempotencyKey: string; value: string };
+  assert.equal(submitBody.value, 'ghp_secret_value');
+  assert.ok(submitBody.idempotencyKey.length >= 8, '未显式提供幂等键时自动生成');
+  assert.equal((calls[2].init.headers as Record<string, string>)['x-maharness-card-token'], 'tok2');
+
+  await client.respondCard('card_3', { action: 'approve', reason: '看起来没问题' }, { idempotencyKey: 'k3' });
+  assert.deepEqual(JSON.parse(String(calls[3].init.body)), {
+    idempotencyKey: 'k3',
+    approved: true,
+    reason: '看起来没问题',
+  });
+  assert.equal((calls[3].init.headers as Record<string, string>)['x-maharness-card-token'], undefined);
+
+  await client.respondCard('card_4', { action: 'reject', reason: '先不改' }, { idempotencyKey: 'k4' });
+  assert.deepEqual(JSON.parse(String(calls[4].init.body)), { idempotencyKey: 'k4', approved: false, reason: '先不改' });
+
+  await client.respondCard('card_5', { action: 'cancel' }, { idempotencyKey: 'k5' });
+  assert.deepEqual(JSON.parse(String(calls[5].init.body)), { idempotencyKey: 'k5', action: 'cancel' });
+
+  await client.requestSecret({ title: 'GitHub 令牌', secretRef: 'github.token', sessionId: 's1' });
+  assert.equal(calls[6].url, 'http://127.0.0.1:9/api/cards/secret-request');
+  assert.deepEqual(JSON.parse(String(calls[6].init.body)), {
+    title: 'GitHub 令牌',
+    secretRef: 'github.token',
+    sessionId: 's1',
+  });
+});
+
+test('runHeadless 遇到 card_required：onCard 回传后继续消费并完成', async () => {
+  const { client, calls } = fakeHeadlessClient({
+    events: [
+      {
+        seq: 1,
+        type: 'card_required',
+        data: {
+          active: true,
+          cardId: 'card_a',
+          kind: 'question',
+          title: '选一个',
+          payload: { options: [{ id: 'opt_1', label: 'A' }] },
+          cardToken: 'tok-a',
+        },
+      },
+      { seq: 2, type: 'answer', data: { text: '完成了' } },
+    ],
+    run: { id: 'r1', status: 'completed', answer: '完成了' },
+  });
+  const seen: string[] = [];
+  const result = await runHeadless(client as unknown as HeadlessClient, {
+    prompt: 'do',
+    model: 'm',
+    provider: 'p',
+    onCard: (card) => {
+      seen.push(`${card.id}:${card.kind}:${card.cardToken ?? ''}`);
+      return { action: 'answer', optionId: 'opt_1' };
+    },
+  });
+  assert.equal(result.status, 'completed');
+  assert.equal(result.answer, '完成了');
+  assert.equal(result.eventCount, 2);
+  assert.deepEqual(result.pendingCards, []);
+  assert.deepEqual(seen, ['card_a:question:tok-a']);
+  assert.ok(
+    calls.includes('respondCard:card_a:{"action":"answer","optionId":"opt_1"}:tok-a:headless:r1:card_a'),
+    `应使用 run+卡片稳定的幂等键回传，实际调用：${calls.join(' | ')}`,
+  );
+});
+
+test('runHeadless 遇到 card_required 且无 onCard/回调返回 wait：停在 waiting_card 并保留待处理卡片', async () => {
+  const noCallback = fakeHeadlessClient({
+    events: [
+      {
+        seq: 1,
+        type: 'card_required',
+        data: { active: true, cardId: 'card_b', kind: 'secret', title: '令牌', payload: { secretRef: 'github.token' }, cardToken: 'tok-b' },
+      },
+      { seq: 2, type: 'answer', data: { text: '不应消费' } },
+    ],
+    run: { id: 'r1', status: 'waiting_card' },
+  });
+  const result = await runHeadless(noCallback.client as unknown as HeadlessClient, { prompt: 'do', model: 'm', provider: 'p' });
+  assert.equal(result.status, 'waiting_card');
+  assert.equal(result.eventCount, 1);
+  assert.deepEqual(result.pendingCards, [
+    {
+      id: 'card_b',
+      kind: 'secret',
+      status: 'pending',
+      title: '令牌',
+      payload: { secretRef: 'github.token' },
+      sessionId: 's1',
+      runId: 'r1',
+      cardToken: 'tok-b',
+    },
+  ]);
+  assert.equal(
+    noCallback.calls.some((call) => call.startsWith('respondCard')),
+    false,
+  );
+
+  const waiting = fakeHeadlessClient({
+    events: [{ seq: 1, type: 'card_required', data: { active: true, cardId: 'card_c', kind: 'question', title: '问题', payload: {} } }],
+    run: { id: 'r1', status: 'waiting_card' },
+  });
+  const waited = await runHeadless(waiting.client as unknown as HeadlessClient, {
+    prompt: 'do',
+    model: 'm',
+    provider: 'p',
+    onCard: () => 'wait',
+  });
+  assert.equal(waited.status, 'waiting_card');
+  assert.equal(waited.pendingCards.length, 1);
+  assert.equal(
+    waiting.calls.some((call) => call.startsWith('respondCard')),
+    false,
+  );
+
+  const inactive = fakeHeadlessClient({
+    events: [
+      { seq: 1, type: 'card_required', data: { active: false, cardId: 'card_old', kind: 'question', title: '已失效', payload: {} } },
+      { seq: 2, type: 'answer', data: { text: '继续' } },
+    ],
+    run: { id: 'r1', status: 'completed', answer: '继续' },
+  });
+  const skipped = await runHeadless(inactive.client as unknown as HeadlessClient, { prompt: 'do', model: 'm', provider: 'p' });
+  assert.equal(skipped.status, 'completed');
+  assert.deepEqual(skipped.pendingCards, []);
 });

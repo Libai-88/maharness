@@ -75,6 +75,16 @@ export type AgentEvent =
       view?: unknown;
     }
   | { type: 'approval_required'; approvalId: string; name: string; summary: string; args: unknown }
+  /** 交互卡片（question / secret）：等待用户经已认证 UI 响应；payload 绝不含密钥值。 */
+  | {
+      type: 'card_required';
+      cardId: string;
+      kind: 'question' | 'secret';
+      title: string;
+      body?: string;
+      payload: unknown;
+      expiresAt: number;
+    }
   | {
       type: 'assistant_done';
       content: string;

@@ -23,7 +23,7 @@ export type ProviderChatSource = Pick<Store, 'listProviders' | 'listModels' | 'g
 /** 只透传 run 目标与首轮工具名，不让 server 依赖 core/chat 的内部类型。 */
 type PersonaActivationContext = { objective?: string; activeTools?: readonly string[] };
 
-export interface PendingApproval {
+interface PendingApproval {
   id: string;
   name: string;
   summary: string;
@@ -34,6 +34,30 @@ export interface PendingApproval {
   approvalSource?: 'subagent' | 'parallel';
   createdAt: number;
   expiresAt: number;
+}
+
+export interface RuntimePendingCard {
+  id: string;
+  kind: 'question' | 'secret';
+  status: 'pending';
+  title: string;
+  body?: string;
+  payload: Record<string, unknown>;
+  sessionId?: string;
+  runId?: string;
+  codingSessionId?: string;
+  tenantId: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+interface RuntimeCardResponse {
+  ok: boolean;
+  duplicate?: boolean;
+  status?: string;
+  result?: Record<string, unknown>;
+  code?: string;
+  error?: string;
 }
 
 /**
@@ -49,6 +73,29 @@ export interface ChatRuntimePort {
   listApprovals: (sessionId?: string) => PendingApproval[];
   compactHistory: (history: LLMMessage[], maxTokens: number, opts?: CompactOptions) => Promise<CompactResult>;
   annotateToolDef: (t: ToolDef) => ToolDef;
+}
+
+/** 通用交互卡片端口：独立于 ChatRuntimePort，避免继续膨胀对话主端口。 */
+export interface CardRuntimePort {
+  listCards?: (filter?: { tenantId?: string; sessionId?: string; codingSessionId?: string }) => RuntimePendingCard[];
+  getPendingCard?: (id: string) => RuntimePendingCard | undefined;
+  createSecretCard?: (input: {
+    title: string;
+    description?: string;
+    secretRef: string;
+    owner: { tenantId: string; sessionId?: string; runId?: string; codingSessionId?: string };
+  }) => RuntimePendingCard | { error: string };
+  respondQuestionCard?: (
+    id: string,
+    answer: { optionId?: string; text?: string },
+    opts?: { idempotencyKey?: string; tenantId?: string },
+  ) => RuntimeCardResponse;
+  submitSecretCard?: (
+    id: string,
+    result: { secretRef: string; masked: string },
+    opts?: { idempotencyKey?: string; tenantId?: string },
+  ) => RuntimeCardResponse;
+  cancelCard?: (id: string, opts?: { tenantId?: string; reason?: string; idempotencyKey?: string }) => RuntimeCardResponse;
 }
 
 /** 对话管理端口：只用于启动/热刷新，不进入请求路径。 */
@@ -82,7 +129,7 @@ interface CacheAdminPort {
   previewProfile: (input: CachePreviewInput) => CacheProfilePreviewInfo;
 }
 
-interface ChatBackend extends ChatAdminPort, CacheAdminPort {
+interface ChatBackend extends ChatAdminPort, CacheAdminPort, CardRuntimePort {
   providers: ProviderDef[];
   getRuntimePrompt: () => string;
   getUserContext?: (activation?: PersonaActivationContext, partition?: 'all' | 'stable' | 'activated') => LLMMessage[];
@@ -108,6 +155,23 @@ export function getChatRuntime(kernel: Kernel): ChatRuntimePort | undefined {
     listApprovals: (sessionId) => chat.listApprovals(sessionId),
     compactHistory: (history, maxTokens, opts) => chat.compactHistory(history, maxTokens, opts),
     annotateToolDef: (tool) => chat.annotateToolDef(tool),
+  };
+}
+
+export function getCardRuntime(kernel: Kernel): CardRuntimePort | undefined {
+  const chat = resolveChatBackend(kernel);
+  if (!chat) return undefined;
+  return {
+    ...(chat.listCards ? { listCards: (filter) => chat.listCards?.(filter) ?? [] } : {}),
+    ...(chat.getPendingCard ? { getPendingCard: (id) => chat.getPendingCard?.(id) } : {}),
+    ...(chat.createSecretCard ? { createSecretCard: (input) => chat.createSecretCard?.(input) ?? { error: '卡片服务未就绪' } } : {}),
+    ...(chat.respondQuestionCard
+      ? { respondQuestionCard: (id, answer, opts) => chat.respondQuestionCard?.(id, answer, opts) ?? { ok: false } }
+      : {}),
+    ...(chat.submitSecretCard
+      ? { submitSecretCard: (id, result, opts) => chat.submitSecretCard?.(id, result, opts) ?? { ok: false } }
+      : {}),
+    ...(chat.cancelCard ? { cancelCard: (id, opts) => chat.cancelCard?.(id, opts) ?? { ok: false } } : {}),
   };
 }
 

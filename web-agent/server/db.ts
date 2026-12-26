@@ -23,6 +23,8 @@ import { AutomationRepository } from './automations';
 import { ScheduleRepository } from './schedule-store';
 import { ExperienceRepository } from './experience-store';
 import { EvidenceRepository } from './evidence/repository';
+import { CardsRepository } from './store/cards-repo';
+import { CodingRepository } from './store/coding-repo';
 import { SqliteModelRepo } from './store/sqlite/models';
 import { SqliteProviderRepo } from './store/sqlite/providers';
 import { SqliteSessionRepo, type SessionCursorPage, type SessionMessagePage } from './store/sqlite/sessions';
@@ -47,6 +49,8 @@ export class Store {
   readonly schedules: ScheduleRepository;
   readonly experience: ExperienceRepository;
   readonly evidence: EvidenceRepository; // 证据包与风险接受
+  readonly cards: CardsRepository;
+  readonly coding: CodingRepository; // 通用卡片与本地编码会话
   /** 聚合根仓库：SQL 已搬到 server/store/sqlite/*，Store 只做装配与门面（ADR 0007） */
   private readonly providerRepo: SqliteProviderRepo;
   private readonly modelRepo: SqliteModelRepo;
@@ -109,6 +113,8 @@ export class Store {
     this.automations = new AutomationRepository(this.db);
     this.schedules = new ScheduleRepository(this.db);
     this.experience = new ExperienceRepository(this.db);
+    this.cards = new CardsRepository(this.db);
+    this.coding = new CodingRepository(this.db);
     this.providerRepo = new SqliteProviderRepo(this.db, {
       decrypt: (blob, id) => this.decryptKey(blob, id),
       encrypt: (plain, id) => this.encryptKey(plain, id),
@@ -272,19 +278,15 @@ export class Store {
   listProviders(): ProviderRow[] {
     return this.providerRepo.listProviders();
   }
-
   getProvider(id: string): ProviderRow | undefined {
     return this.providerRepo.getProvider(id);
   }
-
   upsertProvider(p: Parameters<SqliteProviderRepo['upsertProvider']>[0]): void {
     this.providerRepo.upsertProvider(p);
   }
-
   deleteProvider(id: string, expectedUpdatedAt?: number): void {
     this.providerRepo.deleteProvider(id, expectedUpdatedAt);
   }
-
   setProviderEnabled(id: string, enabled: number): void {
     this.providerRepo.setProviderEnabled(id, enabled);
   }
@@ -294,7 +296,6 @@ export class Store {
   listModels(providerId?: string): ModelRow[] {
     return this.modelRepo.listModels(providerId);
   }
-
   upsertModel(m: Parameters<SqliteModelRepo['upsertModel']>[0]): void {
     this.modelRepo.upsertModel(m);
   }
@@ -379,7 +380,6 @@ export class Store {
   hasTenant(id: string): boolean {
     return !!this.db.prepare('SELECT 1 AS x FROM tenants WHERE id = ?').get(id);
   }
-
   getTenant(id: string): ReturnType<SqliteTenantRepo['getTenant']> {
     return this.tenantRepo.getTenant(id);
   }

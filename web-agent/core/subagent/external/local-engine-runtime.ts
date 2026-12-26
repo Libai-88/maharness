@@ -2,7 +2,7 @@
 // 配置变化时只为变化的引擎重建适配器，未变化的实例保留调度状态与最近会话。
 import type { JsonlExternalAgentAdapter } from './process-adapter';
 import { createExternalAgentAdapter, normalizeExternalAgentConfigs, type NormalizedExternalAgentConfig } from './registry';
-import type { EngineProbeResult, EngineRuntimeStatus } from './types';
+import type { EngineProbeResult, EngineRuntimeStatus, ExternalAgentResult, ExternalAgentRunRequest } from './types';
 
 export interface LocalEngineDescription extends NormalizedExternalAgentConfig {
   status?: EngineRuntimeStatus;
@@ -47,6 +47,33 @@ export class LocalEngineRuntime {
       if (instance) result.push(instance.adapter);
     }
     return result;
+  }
+
+  /** 宿主侧调用（如 CodingSession 轮次）：只允许已启用的本地引擎；写模式需 allowWrite。 */
+  async run(id: string, req: ExternalAgentRunRequest): Promise<ExternalAgentResult> {
+    const config = this.configs.find((item) => item.id === id && item.enabled);
+    const adapter = this.instances.get(id)?.adapter;
+    if (!config || !adapter) {
+      return {
+        ok: false,
+        failure: 'spawn_error',
+        error: '本地引擎未启用或不存在',
+        costStatus: 'unknown',
+        durationMs: 0,
+        cancelled: false,
+      };
+    }
+    if (req.mode === 'write' && !adapter.allowWrite) {
+      return {
+        ok: false,
+        failure: 'spawn_error',
+        error: '该本地引擎未启用写权限（allowWrite）',
+        costStatus: 'unknown',
+        durationMs: 0,
+        cancelled: false,
+      };
+    }
+    return adapter.run(req);
   }
 
   snapshot(): LocalEngineRuntimeSnapshot {

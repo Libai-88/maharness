@@ -502,3 +502,164 @@ export interface LocalEngineProbeResponse {
   durationMs: number;
   checkedAt: number;
 }
+
+// ---------- 通用交互卡片（question / secret / approval）----------
+
+export type CardKindWire = 'question' | 'secret' | 'approval';
+export type CardStatusWire =
+  | 'pending'
+  | 'answered'
+  | 'submitted'
+  | 'approved'
+  | 'rejected'
+  | 'executed'
+  | 'expired'
+  | 'cancelled'
+  | 'failed';
+
+export interface CardOptionWire {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export interface CardViewWire {
+  id: string;
+  kind: CardKindWire;
+  status: CardStatusWire;
+  title: string;
+  body?: string;
+  payload: Record<string, unknown>;
+  result?: Record<string, unknown>;
+  error?: string;
+  sessionId?: string;
+  runId?: string;
+  codingSessionId?: string;
+  createdAt: number;
+  expiresAt: number;
+  resolvedAt?: number;
+  cardToken?: string;
+}
+
+export interface CardListResponse {
+  cards: CardViewWire[];
+}
+
+export interface CardRespondResponse {
+  ok?: boolean;
+  duplicate?: boolean;
+  error?: string;
+  code?: string;
+  card?: CardViewWire;
+}
+
+export interface CardSecretRequest {
+  title: string;
+  description?: string;
+  secretRef: string;
+  sessionId?: string;
+  codingSessionId?: string;
+}
+
+export interface WorkbenchCardItemWire {
+  id: string;
+  kind: string;
+  status: string;
+  title: string;
+  sessionId?: string;
+  codingSessionId?: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface WorkbenchCardsWire {
+  pending: number;
+  expired: number;
+  unanswered: number;
+  items: WorkbenchCardItemWire[];
+}
+
+// ---------- 本地 CodingSession（持久 worktree + 轮次提交 + 审批外发）----------
+
+export type CodingSessionStatusWire = 'active' | 'deleted' | 'failed';
+export type CodingRoundStatusWire = 'running' | 'completed' | 'failed' | 'no_changes';
+export type CodingActionWire = 'push' | 'pr' | 'delete_branch';
+
+export interface CodingSessionWire {
+  id: string;
+  tenantId: string;
+  workspaceId?: string;
+  workspacePath: string;
+  title: string;
+  branch: string;
+  worktreePath: string;
+  baseBranch?: string;
+  baseSha: string;
+  headSha: string;
+  status: CodingSessionStatusWire;
+  chatSessionId?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CodingRoundWire {
+  id: string;
+  codingSessionId: string;
+  tenantId: string;
+  agent: string;
+  objective: string;
+  status: CodingRoundStatusWire;
+  baseSha: string;
+  headSha?: string;
+  commitSha?: string;
+  changeId?: string;
+  digest?: string;
+  summary?: string;
+  filesChanged: number;
+  error?: string;
+  createdAt: number;
+  finishedAt?: number;
+}
+
+export interface CodingChangeFileWire {
+  path: string;
+  additions: number | null;
+  deletions: number | null;
+  binary: boolean;
+}
+
+export interface CodingDiffWire {
+  baseSha: string;
+  headSha: string;
+  branch: string;
+  digest: string;
+  changeId: string;
+  text: string;
+  files: CodingChangeFileWire[];
+  filesChanged: number;
+  dirtyFiles: number;
+  truncated: boolean;
+}
+
+export interface CodingSessionsResponse {
+  sessions: CodingSessionWire[];
+}
+
+export interface CodingSessionDetailResponse {
+  session: CodingSessionWire;
+  rounds: CodingRoundWire[];
+}
+
+export interface CodingRoundResponse {
+  round: CodingRoundWire;
+}
+
+export interface CodingDiffResponse {
+  session: CodingSessionWire;
+  diff: CodingDiffWire;
+}
+
+export interface CodingActionResponse {
+  cardId: string;
+  card: CardViewWire;
+}

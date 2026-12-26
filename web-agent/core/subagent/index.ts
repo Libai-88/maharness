@@ -30,6 +30,7 @@ export default {
     ctx.provide('service:local-engines', {
       snapshot: () => localEngines.snapshot(),
       probe: (id: string) => localEngines.probe(id),
+      run: (id: string, req: import('./external/types').ExternalAgentRunRequest) => localEngines.run(id, req),
     });
     let disposeTools = registerExternalAgentTool(ctx, () => localEngines.adapters());
     ctx.watchConfig('externalAgents', (value) => {

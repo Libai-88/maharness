@@ -1,4 +1,4 @@
-import type { RunOptions, ToolContext, ToolDef, ToolResult } from '../../kernel/plugin-api';
+import type { AgentEvent, RunOptions, ToolContext, ToolDef, ToolResult } from '../../kernel/plugin-api';
 import { acquireWriteLock, classifyError, shouldRetry } from '../../kernel/core-sdk/runtime';
 import { TaskStoppedError } from './provider-health';
 import { validateToolArguments, validateAgainstSchema } from '../../kernel/core-sdk/content';
@@ -18,6 +18,7 @@ interface ToolExecutionOptions {
   effectStarted?: boolean;
   timeoutMs: number;
   policyApproved: boolean;
+  emit?: (event: AgentEvent) => void;
 }
 
 function quotaDenied(tctx: ToolContext): ToolResult | undefined {
@@ -36,8 +37,15 @@ function quotaDenied(tctx: ToolContext): ToolResult | undefined {
 /** Owns physical tool capacity, cancellation and safe retry boundaries. */
 export class ToolExecutor {
   effectStarted: boolean;
+  private emit?: (event: AgentEvent) => void;
   constructor(private readonly options: ToolExecutionOptions) {
     this.effectStarted = options.effectStarted ?? false;
+    this.emit = options.emit;
+  }
+
+  /** 宿主在调用前注入当前 Run 的事件发射器（顶层执行器与嵌套 broker 共用）。 */
+  setEmit(emit?: (event: AgentEvent) => void): void {
+    this.emit = emit;
   }
 
   /** 写工具执行前触发旁路快照；快照失败不能阻断真实写入。 */
@@ -133,6 +141,7 @@ export class ToolExecutor {
             approvalId,
             policyApproved: options.policyApproved === true,
             signal: ac.signal,
+            emitEvent: this.emit,
             invoke: invoke ? (name, args) => invoke(name, args, ac.signal) : undefined,
             delegate: delegate ? (request, signal) => delegate(request, abort(signal)) : undefined,
           }),

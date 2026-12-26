@@ -49,7 +49,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
     assert.equal(minSupportedVersion, 15);
     assert.deepEqual(
       migrations.map((entry) => entry.version),
-      [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27],
+      [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28],
     );
     for (const entry of migrations) {
       assert.equal(fileChecksum(entry), entry.sha256, `migration ${entry.file} checksum drifted; published migrations are immutable`);
@@ -84,7 +84,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
       raw.close();
       const upgraded = new Store(path);
       try {
-        assert.equal(upgraded.schemaVersion, 27);
+        assert.equal(upgraded.schemaVersion, 28);
         assert.equal(upgraded.listSessions()[0]?.id, session.id);
       } finally {
         upgraded.close();
@@ -97,7 +97,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
         }[];
         assert.deepEqual(
           rows.map((row) => row.version),
-          [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27],
+          [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28],
         );
         assert.equal(rows[1]!.name, '002_v16.sql');
         assert.equal(rows[2]!.name, '003_v17_view.sql');
@@ -140,7 +140,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
       }
       const reopened = new Store(path);
       try {
-        assert.equal(reopened.schemaVersion, 27);
+        assert.equal(reopened.schemaVersion, 28);
       } finally {
         reopened.close();
       }
@@ -184,7 +184,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
 
       const upgraded = new Store(path);
       try {
-        assert.equal(upgraded.schemaVersion, 27);
+        assert.equal(upgraded.schemaVersion, 28);
         assert.equal(upgraded.listSessions()[0]?.workspace, root);
         assert.equal(upgraded.listMessages(session.id)[0]?.content, '历史答复');
         upgraded.addMessage({
@@ -276,7 +276,7 @@ describe('Store 版本化迁移与数据库自动维护（API-04）', () => {
 
       const upgraded = new Store(path);
       try {
-        assert.equal(upgraded.schemaVersion, 27);
+        assert.equal(upgraded.schemaVersion, 28);
         assert.equal(upgraded.listWorkspaces().length, 1, '等价路径只保留最早一行');
         assert.equal(upgraded.getSession(session.id)?.workspaceId, project.id, '会话引用应迁到保留项');
         const raw = new Database(path);

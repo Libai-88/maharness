@@ -17,8 +17,19 @@ function parseCursor(req: Request): number {
 
 type ApprovalSnapshot = () => ReturnType<NonNullable<ReturnType<typeof getChatRuntime>>['listApprovals']>;
 
-/** 审批事件补上 active / expiresAt / approvalToken；其余事件原样返回。 */
-function eventPayload(event: RunEvent, run: RunRecord, approvals: ApprovalSnapshot) {
+/** 审批事件补上 active / expiresAt / approvalToken；卡片事件补 active / cardToken；其余原样返回。 */
+function eventPayload(event: RunEvent, run: RunRecord, approvals: ApprovalSnapshot, issueCardToken: (id: string) => string | undefined) {
+  if (event.type === 'card_required') {
+    const data = event.data as { cardId?: string };
+    const token = typeof data.cardId === 'string' ? issueCardToken(data.cardId) : undefined;
+    return {
+      ...data,
+      runId: run.id,
+      ...(run.parentId ? { parentRunId: run.parentId } : {}),
+      active: Boolean(token),
+      ...(token ? { cardToken: token } : {}),
+    };
+  }
   if (event.type !== 'approval_required') return event.data;
   const approval = approvals().find((item) => item.id === event.data.approvalId && item.sessionId === run.sessionId);
   if (!approval) return { ...event.data, active: false };
@@ -47,10 +58,11 @@ function drainEvents(run: RunRecord, deps: RouteDeps, res: Response, after: numb
     if (!cachedApprovals) cachedApprovals = getChatRuntime(deps.kernel)?.listApprovals() ?? [];
     return cachedApprovals;
   };
+  const issueCardToken = (id: string) => deps.cards?.issueToken(id);
   for (;;) {
     const batch = deps.store.runs.events(run.id, cursor, BATCH);
     for (const event of batch) {
-      const data = eventPayload(event, run, approvals);
+      const data = eventPayload(event, run, approvals, issueCardToken);
       const writable = res.write(`id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify(data)}\n\n`);
       cursor = event.seq;
       if (!writable) return { cursor, blocked: true };

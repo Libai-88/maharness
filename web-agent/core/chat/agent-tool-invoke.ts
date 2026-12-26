@@ -94,6 +94,7 @@ function makeInvoker(input: ToolCallSlot, ready: Ready, tctx: ToolContext, execu
           return hook.result ?? nestedResult;
         },
       });
+      executor.setEmit(emit);
       return executor.invoke(approved, approvalId);
     });
 }

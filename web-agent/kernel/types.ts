@@ -1,7 +1,4 @@
-/**
- * kernel/types.ts —— 内核全局契约
- * 事件、插件、工具、Trace、LLM 的类型定义。所有模块共享，禁止循环依赖。
- */
+// kernel/types.ts —— 内核全局契约：事件、插件、工具、Trace、LLM 类型；所有模块共享，禁止循环依赖。
 import type { TokenizerAdapter } from './tokens';
 import type { SecretBox } from './secret-box';
 import type {
@@ -678,6 +675,8 @@ export interface ToolWarning {
 export interface ToolContext {
   /** Invoke an authorized tool through the host executor, never its raw handler. */
   invoke?: (name: string, args: unknown, signal?: AbortSignal) => Promise<ToolResult>;
+  /** 将交互事件（如 card_required）写入当前 Run 事件流；无宿主桥接时缺省不发射。 */
+  emitEvent?: (event: import('./loop').AgentEvent) => void;
   runSignal?: AbortSignal;
   delegate?: (request: import('./run').ChildRunRequest, signal?: AbortSignal) => Promise<import('./run').ChildRunResult>;
   results?: Pick<import('./tool-journal').ToolExecutionJournal, 'read' | 'latest' | 'recent'>;

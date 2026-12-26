@@ -45,6 +45,46 @@ export interface AnswerUserInputResult {
   messageId: string;
 }
 
+export type CardKind = 'question' | 'secret' | 'approval';
+
+export interface CardOption {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export interface CardSnapshot {
+  id: string;
+  kind: CardKind | string;
+  status: string;
+  title: string;
+  body?: string;
+  payload: {
+    options?: CardOption[];
+    allowFreeText?: boolean;
+    secretRef?: string;
+    [key: string]: unknown;
+  };
+  sessionId?: string;
+  runId?: string;
+  codingSessionId?: string;
+  createdAt?: number;
+  expiresAt?: number;
+  cardToken?: string;
+  [key: string]: unknown;
+}
+
+export type CardDecision =
+  | { action: 'answer'; optionId?: string; text?: string }
+  | { action: 'submit'; value: string }
+  | { action: 'approve' | 'reject'; reason?: string }
+  | { action: 'cancel' };
+
+export interface RespondCardOptions {
+  cardToken?: string;
+  idempotencyKey?: string;
+}
+
 export class MaharnessApiError extends Error {
   constructor(
     readonly status: number,
@@ -140,6 +180,57 @@ export class MaharnessClient {
       method: 'POST',
       body: JSON.stringify({ approved, ...(approvalToken ? { approvalToken } : {}) }),
     });
+  }
+
+  /** 通用交互卡片列表（pending 卡片附带一次性会话凭据 cardToken）。 */
+  listCards(
+    query: { sessionId?: string; codingSessionId?: string; status?: string; kind?: string } = {},
+  ): Promise<{ cards: CardSnapshot[] }> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (typeof value === 'string' && value) params.set(key, value);
+    }
+    const qs = params.toString();
+    return this.request(`/api/cards${qs ? `?${qs}` : ''}`);
+  }
+
+  /** 统一卡片响应：question/secret/approval 共用一个入口；默认附带随机幂等键。 */
+  respondCard(
+    cardId: string,
+    decision: CardDecision,
+    options: RespondCardOptions = {},
+  ): Promise<{ ok: boolean; card?: CardSnapshot; duplicate?: boolean }> {
+    const idempotencyKey = options.idempotencyKey ?? crypto.randomUUID();
+    const body: Record<string, unknown> = { idempotencyKey };
+    if (decision.action === 'answer') {
+      body.answer = {
+        ...(decision.optionId ? { optionId: decision.optionId } : {}),
+        ...(decision.text !== undefined ? { text: decision.text } : {}),
+      };
+    } else if (decision.action === 'submit') {
+      body.value = decision.value;
+    } else if (decision.action === 'approve' || decision.action === 'reject') {
+      body.approved = decision.action === 'approve';
+      if (decision.reason) body.reason = decision.reason;
+    } else {
+      body.action = 'cancel';
+    }
+    return this.request(`/api/cards/${encodeURIComponent(cardId)}/respond`, {
+      method: 'POST',
+      headers: options.cardToken ? { 'x-maharness-card-token': options.cardToken } : undefined,
+      body: JSON.stringify(body),
+    });
+  }
+
+  /** 主动请求用户提交密钥（值只进本机加密保管库，模型只见引用）。 */
+  requestSecret(input: {
+    title: string;
+    secretRef: string;
+    description?: string;
+    sessionId?: string;
+    codingSessionId?: string;
+  }): Promise<{ ok: boolean; card?: CardSnapshot }> {
+    return this.request('/api/cards/secret-request', { method: 'POST', body: JSON.stringify(input) });
   }
 
   /** 向运行中的任务补充用户输入（对应服务端 POST /api/v2/runs/:id/messages）。 */

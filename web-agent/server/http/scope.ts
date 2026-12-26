@@ -11,6 +11,8 @@ import type { HostPorts } from '../host/ports';
 import type { SseConnectionLimiter } from './sse';
 import type { WorkspaceSnapshots } from '../store/workspace-snapshots';
 import type { ModelCallScope } from '../../kernel/model-call';
+import type { CardsService } from '../cards/cards-service';
+import type { CodingService } from '../coding/coding-service';
 
 /** 各资源路由文件的公共依赖（index.ts 装配时统一传入） */
 export interface RouteDeps extends HostPorts {
@@ -24,6 +26,10 @@ export interface RouteDeps extends HostPorts {
   /** 按轮工作区快照；仅在 server 装配层存在，路由用于预览/回滚。 */
   workspaceSnapshots?: WorkspaceSnapshots;
   modelScope?: () => ModelCallScope;
+  /** 通用交互卡片服务（P2）；路由装配时注入，旧测试可缺省。 */
+  cards?: CardsService;
+  /** 本地持久 CodingSession 服务（P2）。 */
+  coding?: CodingService;
 }
 
 export const DEFAULT_TENANT = 'default';

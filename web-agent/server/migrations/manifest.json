@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 27,
+  "schemaVersion": 28,
   "minSupportedVersion": 15,
   "migrations": [
     {
@@ -79,6 +79,12 @@
       "file": "013_v27_message_images.sql",
       "description": "user message image attachments stored as validated data URLs",
       "sha256": "ea3c23d1ff351bcc564a518d050f5339187abb8e0c2a149a349f6371e98f9755"
+    },
+    {
+      "version": 28,
+      "file": "014_v28_cards_coding.sql",
+      "description": "interaction cards and persistent local coding sessions",
+      "sha256": "8f3b8f8d38cf102493dd4392ae4cef3335064689fc33befe39dfdb84a71f7e72"
     }
   ]
 }
