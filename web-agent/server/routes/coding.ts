@@ -82,6 +82,17 @@ function registerSessionRoutes(app: Express, ctx: CodingRouteContext): void {
       return ctx.fail(res, error);
     }
   });
+
+  app.delete('/api/coding/sessions/:id', (req, res) => {
+    if (!ctx.requireService(res) || !ctx.service || !ctx.requireWrite(req, res)) return;
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const session = ctx.service.cleanupSession(tenantIdOf(req), req.params.id, body.confirmBranch);
+      return res.json({ ok: true, session });
+    } catch (error) {
+      return ctx.fail(res, error);
+    }
+  });
 }
 
 function registerRoundRoutes(app: Express, ctx: CodingRouteContext): void {

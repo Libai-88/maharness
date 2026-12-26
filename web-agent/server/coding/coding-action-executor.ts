@@ -7,16 +7,19 @@ import { CodingError } from './errors';
 import { computeChangeState, matchesApprovedState, type ChangeState } from './diff';
 import type { GitWorkspace } from './git-workspace';
 import { createAskPassEnv } from './askpass';
+import { executeMerge } from './coding-merge';
 import { createPullRequest, parseGitHubRemote, remoteNeedsHttpToken, sanitizeRemoteUrl } from './github';
 
 export interface ActionPayload {
-  action: 'push' | 'pr' | 'delete_branch';
+  action: 'push' | 'pr' | 'delete_branch' | 'merge';
   tenantId: string;
   codingSessionId: string;
   branch: string;
   headSha: string;
   digest: string;
   baseBranch?: string;
+  /** merge 审批绑定的目标基准分支提交，主工作区基准移动时拒绝执行 */
+  targetBaseSha?: string;
   remote: string;
   tokenRef: string;
   deleteRemote?: boolean;
@@ -158,7 +161,7 @@ export async function executeApprovedAction(payload: ActionPayload, deps: Action
   if (!session || session.tenantId !== payload.tenantId) return { status: 'failed', error: '编码会话不存在' };
   if (session.status !== 'active') return { status: 'failed', error: '编码会话已关闭，不能执行该动作' };
   let state: ChangeState;
-  let remoteUrl: string;
+  let remoteUrl = '';
   try {
     state = computeChangeState(deps.git, session);
     if (!matchesApprovedState(state, payload)) {
@@ -167,6 +170,7 @@ export async function executeApprovedAction(payload: ActionPayload, deps: Action
         error: `变更已过期，请重新审阅（审批绑定 ${payload.headSha.slice(0, 8)}/${payload.digest.slice(0, 8)}，当前 ${state.headSha.slice(0, 8)}/${state.digest.slice(0, 8)}，未提交变更 ${state.dirtyFiles} 个）`,
       };
     }
+    if (payload.action === 'merge') return executeMerge(deps, session, payload, state);
     remoteUrl = remoteUrlOf(deps.git, session, payload.remote);
   } catch (error) {
     return { status: 'failed', error: error instanceof Error ? error.message : String(error) };

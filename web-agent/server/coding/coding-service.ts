@@ -18,13 +18,13 @@ import {
   type CodingAction,
   type LocalEnginePort,
   assertRepoRoot,
-  buildActionPayload,
-  buildApprovalCopy,
   isCodingAction,
   safeReal,
   textField,
   validateBaseBranch,
 } from './coding-actions';
+import { cleanupCodingSession } from './coding-cleanup';
+import { prepareCodingActionRequest } from './coding-request';
 
 export interface StartCodingSessionInput {
   workspaceId?: string;
@@ -137,9 +137,10 @@ export class CodingService {
     return { id: match.id, path: real, name: match.name || real };
   }
 
-  /** 当前相对 base 的审阅状态（含统一 diff、numstat 与 digest）。 */
+  /** 当前相对 base 的审阅状态（含统一 diff、numstat 与 digest）；已合并会话仍可查看审阅记录。 */
   getDiff(tenantId: string, id: string): ChangeState & { session: CodingSessionRow } {
-    const session = this.requireActive(tenantId, id);
+    const session = this.getSession(tenantId, id);
+    if (session.status === 'deleted') throw new CodingError(410, 'CODING_SESSION_CLOSED', '编码会话已删除');
     const state = computeChangeState(this.git, session);
     if (state.headSha !== session.headSha) {
       this.store.coding.updateSession(id, { headSha: state.headSha, updatedAt: Date.now() });
@@ -312,7 +313,7 @@ export class CodingService {
     return finished ?? { ...round, status: 'failed', error: '本轮已放弃' };
   }
 
-  /** 发起审批卡：push / pr / delete_branch 均绑定当前 headSha + 全量 diff digest + branch。 */
+  /** 发起审批卡：push / pr / delete_branch / merge 均绑定当前 headSha + 全量 diff digest + branch。 */
   requestAction(tenantId: string, id: string, action: CodingAction, input: ActionInput = {}): { cardId: string; card: CardView } {
     const session = this.requireActive(tenantId, id);
     if (!isCodingAction(action)) throw new CodingError(400, 'INVALID_ACTION', '未知的编码动作');
@@ -320,11 +321,7 @@ export class CodingService {
     const state = computeChangeState(this.git, session);
     if (state.dirtyFiles > 0) throw new CodingError(409, 'WORKTREE_DIRTY', '工作树有未提交变更，请先提交或放弃本轮');
     if (state.headSha !== session.headSha) this.store.coding.updateSession(id, { headSha: state.headSha, updatedAt: Date.now() });
-    if ((action === 'push' || action === 'pr') && state.headSha === state.baseSha) {
-      throw new CodingError(400, 'NO_CHANGES', '当前会话还没有可推送的提交');
-    }
-    const payload = buildActionPayload(tenantId, session, state, action, input);
-    const cardCopy = buildApprovalCopy(action, session, state, payload, input);
+    const { payload, cardCopy } = prepareCodingActionRequest(this.git, tenantId, session, state, action, input);
     const { cardId, decision } = this.cards.createApprovalCard({
       tenantId,
       title: cardCopy.title,
@@ -337,6 +334,16 @@ export class CodingService {
     const card = this.cards.get(tenantId, cardId);
     if (!card) throw new CodingError(500, 'CARD_NOT_PERSISTED', '审批卡片创建失败');
     return { cardId, card };
+  }
+
+  /** 清理会话：复述分支名确认后移除 worktree/分支并标记 deleted（运行中轮次拒绝）。 */
+  cleanupSession(tenantId: string, id: string, confirmBranch: unknown): CodingSessionRow {
+    const session = this.getSession(tenantId, id);
+    return cleanupCodingSession(
+      { git: this.git, store: this.store, emit: (updated) => this.emitUpdated(updated.tenantId, updated.id) },
+      session,
+      confirmBranch,
+    );
   }
 
   /** 审批决策落地后执行动作并回写卡片终态；失败只标记 failed，不抛出未处理拒绝。 */

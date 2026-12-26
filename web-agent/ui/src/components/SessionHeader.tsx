@@ -1,15 +1,16 @@
 /**
- * ui/src/components/SessionHeader.tsx —— 会话标题 / 当前项目 / 连接状态
+ * ui/src/components/SessionHeader.tsx —— 会话标题 / 当前项目 / 连接状态 / 会话分支与导出入口
  *
  * 从 AppView 的 header 拆出：项目名、流式状态和连接状态都是纯展示，
  * 不该占用 AppView 主函数的行数与圈复杂度。
  */
+import SessionBranchMenu from './SessionBranchMenu';
+import type { Session } from '../types';
 import { AGENT_NAME, sys } from '../voice';
 import { cn } from '@/lib/utils';
 
 export default function SessionHeader({
-  title,
-  workspace,
+  session,
   projectName,
   liveState,
   streaming,
@@ -18,8 +19,7 @@ export default function SessionHeader({
   groupMemberCount,
   outlineSlotRef,
 }: {
-  title?: string;
-  workspace?: string;
+  session?: Session | null;
   projectName?: string;
   liveState: 'open' | 'down';
   streaming: boolean;
@@ -28,10 +28,13 @@ export default function SessionHeader({
   groupMemberCount: number;
   outlineSlotRef?: (node: HTMLDivElement | null) => void;
 }) {
+  const title = session?.title;
+  const workspace = session?.workspace;
   return (
     <div className="chat-session-header min-w-0 flex-1">
       <div className="flex min-w-0 items-center gap-1.5">
         <div className="chat-session-title truncate text-[14.5px] leading-tight font-semibold tracking-[-0.015em]">{title ?? '新会话'}</div>
+        {session && <SessionBranchMenu session={session} />}
         <div ref={outlineSlotRef} className="flex shrink-0 items-center" />
       </div>
       <div className="chat-session-meta mt-1 flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-muted-foreground">

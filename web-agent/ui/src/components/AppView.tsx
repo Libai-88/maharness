@@ -152,8 +152,7 @@ export default function AppView(props: Props) {
               <SidebarTrigger className="size-8 shrink-0" />
               {activeTab === 'chat' && !settingsOpen ? (
                 <SessionHeader
-                  title={currentSession?.title}
-                  workspace={currentSession?.workspace}
+                  session={currentSession}
                   projectName={props.projectName}
                   liveState={liveState}
                   streaming={streaming}

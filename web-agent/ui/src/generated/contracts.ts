@@ -49,6 +49,26 @@ export interface SessionPage {
   hasMore: boolean;
 }
 
+/** 会话分叉：不传 messageId 复制整段对话；传 messageId 复制到该条可见消息（含）。 */
+export interface SessionForkRequest {
+  messageId?: string;
+  title?: string;
+}
+
+export interface SessionForkResponse {
+  session: Session;
+  messageCount: number;
+}
+
+export type SessionExportFormat = 'markdown' | 'json';
+
+export interface SessionExportPayload {
+  format: 'maharness.session.v1';
+  exportedAt: string;
+  session: Session;
+  messages: Message[];
+}
+
 export interface ToolCallWire {
   id: string;
   type?: string;
@@ -581,9 +601,9 @@ export interface WorkbenchCardsWire {
 
 // ---------- 本地 CodingSession（持久 worktree + 轮次提交 + 审批外发）----------
 
-export type CodingSessionStatusWire = 'active' | 'deleted' | 'failed';
+export type CodingSessionStatusWire = 'active' | 'deleted' | 'failed' | 'merged';
 export type CodingRoundStatusWire = 'running' | 'completed' | 'failed' | 'no_changes';
-export type CodingActionWire = 'push' | 'pr' | 'delete_branch';
+export type CodingActionWire = 'push' | 'pr' | 'delete_branch' | 'merge';
 
 export interface CodingSessionWire {
   id: string;
@@ -662,4 +682,9 @@ export interface CodingDiffResponse {
 export interface CodingActionResponse {
   cardId: string;
   card: CardViewWire;
+}
+
+export interface CodingCleanupResponse {
+  ok: boolean;
+  session: CodingSessionWire;
 }

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 interface RecordedRequest {
@@ -145,28 +146,36 @@ function handleCodingApi(
       },
     };
   }
-  if (path === '/api/coding/sessions' && method === 'GET') return { handled: true, data: { sessions: state.sessions } };
+  if (path === '/api/coding/sessions' && method === 'GET') {
+    return { handled: true, data: { sessions: state.sessions.filter((session) => session.status !== 'deleted') } };
+  }
   if (path === '/api/coding/sessions' && method === 'POST') {
     const created = { ...baseCodingSession(String(body.title || 'E2E 新任务')), id: 'cs_2', branch: 'maharness/coding-cs_2' };
     state.sessions = [created, ...state.sessions];
     return { handled: true, data: { session: created } };
   }
   const detail = /^\/api\/coding\/sessions\/([^/]+)$/.exec(path);
+  if (detail && method === 'DELETE') {
+    const session = state.sessions.find((item) => item.id === detail[1]) ?? baseCodingSession();
+    session.status = 'deleted';
+    return { handled: true, data: { ok: true, session } };
+  }
   if (detail && method === 'GET') {
-    const session = state.sessions.find((item) => item.id === detail[1]) ?? state.sessions[0];
+    const session = state.sessions.find((item) => item.id === detail[1]) ?? baseCodingSession();
     return { handled: true, data: { session, rounds: [] } };
   }
   const diffMatch = /^\/api\/coding\/sessions\/([^/]+)\/diff$/.exec(path);
   if (diffMatch && method === 'GET') {
-    const session = state.sessions.find((item) => item.id === diffMatch[1]) ?? state.sessions[0];
+    const session = state.sessions.find((item) => item.id === diffMatch[1]) ?? baseCodingSession();
     return { handled: true, data: { session, diff: baseCodingDiff(session) } };
   }
   const actionMatch = /^\/api\/coding\/sessions\/([^/]+)\/actions\/([^/]+)$/.exec(path);
   if (actionMatch && method === 'POST') {
+    const label = actionMatch[2] === 'merge' ? '合并回基准分支' : '创建 Pull Request';
     const card = {
       ...(state.codingCards[0] ?? {}),
       id: `card_${actionMatch[2]}_e2e`,
-      title: `创建 Pull Request：${String(actionMatch[2])}`,
+      title: `${label}：${String(actionMatch[2])}`,
       status: 'pending',
       payload: { action: actionMatch[2], headSha, digest: 'd'.repeat(64), branch: 'maharness/coding-cs_1' },
       cardToken: `tok_${actionMatch[2]}`,
@@ -232,6 +241,26 @@ function handleAppApi(path: string, method: string, state: MockState): { handled
           createdAt: now,
         },
       ],
+    };
+  }
+  const forkMatch = /^\/api\/sessions\/([^/]+)\/fork$/.exec(path);
+  if (forkMatch && method === 'POST') {
+    return {
+      handled: true,
+      data: {
+        session: {
+          id: 'e2e-fork',
+          title: '卡片验证会话 · 分支',
+          mode: 'normal',
+          provider: 'design',
+          model: 'design-model',
+          pinned: 0,
+          archived: 0,
+          updatedAt: now,
+          createdAt: now,
+        },
+        messageCount: 2,
+      },
     };
   }
   if (/\/messages$/.test(path)) return { handled: true, data: [] };
@@ -396,6 +425,25 @@ async function setup(page: Page) {
     const method = request.method();
     const body = method === 'GET' ? {} : ((request.postDataJSON() ?? {}) as Record<string, unknown>);
     if (path === '/api/events') return route.fulfill({ contentType: 'text/event-stream', body: '' });
+    const exportMatch = /^\/api\/sessions\/([^/]+)\/export$/.exec(path);
+    if (exportMatch && method === 'GET') {
+      const format = new URL(url).searchParams.get('format') ?? 'markdown';
+      const json = format === 'json';
+      const exportBody = json
+        ? JSON.stringify({
+            format: 'maharness.session.v1',
+            exportedAt: new Date().toISOString(),
+            session: { id: exportMatch[1], title: '卡片验证会话', mode: 'normal', provider: 'design', model: 'design-model' },
+            messages: [],
+          })
+        : '# 卡片验证会话\n\n## 用户\n\n你好\n';
+      return route.fulfill({
+        status: 200,
+        contentType: json ? 'application/json; charset=utf-8' : 'text/markdown; charset=utf-8',
+        headers: { 'content-disposition': `attachment; filename="session-${exportMatch[1]}.${json ? 'json' : 'md'}"` },
+        body: exportBody,
+      });
+    }
     if (method !== 'GET') state.requests.push({ path, method, body, headers: request.headers() });
     const coding = handleCodingApi(path, method, body, state);
     if (coding.handled) return route.fulfill({ json: coding.data ?? {} });
@@ -479,4 +527,53 @@ test('工作台卡片提醒展示并跳转编码会话', async ({ page }) => {
   await expect(page.getByTestId('workbench-card-reminder')).toContainText('选择登录重定向方案');
   await page.getByTestId('workbench-card-card_e1').click();
   await expect(page.getByTestId('coding-sessions-panel')).toBeVisible();
+});
+
+test('会话分支与导出：创建分支后切到新会话，导出 Markdown/JSON 文件', async ({ page }) => {
+  const state = await setup(page);
+  await page.getByTestId('session-actions-menu').click();
+  await page.getByRole('menuitem', { name: '创建分支会话' }).click();
+  await expect
+    .poll(() => state.requests.find((item) => item.path === '/api/sessions/e2e-chat/fork'))
+    .toMatchObject({
+      method: 'POST',
+    });
+  await expect(page.locator('.chat-session-title')).toContainText('卡片验证会话 · 分支');
+
+  await page.getByTestId('session-actions-menu').click();
+  const [mdDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: '导出 Markdown' }).click()]);
+  expect(mdDownload.suggestedFilename()).toBe('session-e2e-fork.md');
+  expect(readFileSync(await mdDownload.path(), 'utf8')).toContain('## 用户');
+
+  await page.getByTestId('session-actions-menu').click();
+  const [jsonDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: '导出 JSON' }).click()]);
+  expect(jsonDownload.suggestedFilename()).toBe('session-e2e-fork.json');
+  expect(JSON.parse(readFileSync(await jsonDownload.path(), 'utf8'))).toMatchObject({ format: 'maharness.session.v1' });
+});
+
+test('编码会话 v2：合并回基准分支生成审批卡，清理 worktree 需复述分支名', async ({ page }) => {
+  const state = await setup(page);
+  await page.locator('.ms-nav-item').filter({ hasText: '编码会话' }).click();
+  await expect(page.getByTestId('coding-session-cs_1')).toBeVisible();
+  await page.getByRole('button', { name: '合并回基准分支' }).click();
+  await expect(page.getByLabel('合并基准分支')).toHaveValue('main');
+  await expect(page.getByLabel('远端名')).toHaveCount(0);
+  await page.getByRole('button', { name: '生成审批卡' }).click();
+  await expect
+    .poll(() => state.requests.find((item) => item.path === '/api/coding/sessions/cs_1/actions/merge'))
+    .toMatchObject({
+      method: 'POST',
+      body: { baseBranch: 'main' },
+    });
+  await expect(page.getByText('合并回基准分支：merge')).toBeVisible();
+
+  await page.getByRole('button', { name: '清理 worktree 与分支' }).click();
+  const confirmButton = page.getByRole('button', { name: '确认清理' });
+  await expect(confirmButton).toBeDisabled();
+  await page.getByLabel('输入分支名确认清理').fill('maharness/coding-cs_1');
+  await expect(confirmButton).toBeEnabled();
+  await confirmButton.click();
+  await expect
+    .poll(() => state.requests.find((item) => item.path === '/api/coding/sessions/cs_1' && item.method === 'DELETE'))
+    .toMatchObject({ body: { confirmBranch: 'maharness/coding-cs_1' } });
 });

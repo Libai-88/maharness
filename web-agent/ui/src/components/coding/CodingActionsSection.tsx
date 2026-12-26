@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { GitPullRequest, KeyRound, Trash2, Upload } from 'lucide-react';
+import { GitMerge, GitPullRequest, KeyRound, Trash2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { cardsApi } from '../../cards-api';
@@ -25,6 +25,7 @@ const ACTION_TITLES: Record<CodingActionWire, string> = {
   push: '推送分支',
   pr: '创建 Pull Request',
   delete_branch: '删除编码分支',
+  merge: '合并回基准分支',
 };
 
 const FIELD_CLASS =
@@ -52,6 +53,27 @@ function RemoteFields({
         <input aria-label="密钥引用" value={tokenRef} onChange={(event) => onTokenRef(event.target.value)} className={FIELD_CLASS} />
       </label>
     </div>
+  );
+}
+
+function MergeFields({ baseBranch, onBaseBranch }: { baseBranch: string; onBaseBranch: (value: string) => void }) {
+  return (
+    <>
+      <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,0.7fr)]">
+        <label className="flex flex-col gap-1 text-[10.5px] text-muted-foreground">
+          目标基准分支
+          <input
+            aria-label="合并基准分支"
+            value={baseBranch}
+            onChange={(event) => onBaseBranch(event.target.value)}
+            className={FIELD_CLASS}
+          />
+        </label>
+      </div>
+      <p className="mt-1.5 text-[10.5px] normal-case text-muted-foreground">
+        主工作区必须已切换到该分支且没有未提交变更；合并冲突会自动中止并回滚，不触碰会话 worktree。
+      </p>
+    </>
   );
 }
 
@@ -129,9 +151,10 @@ function ActionRequestForm({ action, session, onRequested, onClose }: FormProps)
     setBusy(true);
     setError('');
     const input: CodingActionInput = {
-      ...(remote.trim() ? { remote: remote.trim() } : {}),
-      ...(tokenRef.trim() ? { tokenRef: tokenRef.trim() } : {}),
-      ...(action === 'pr' ? { baseBranch: baseBranch.trim(), title: title.trim(), body: body.trim() } : {}),
+      ...(action !== 'merge' && remote.trim() ? { remote: remote.trim() } : {}),
+      ...(action !== 'merge' && tokenRef.trim() ? { tokenRef: tokenRef.trim() } : {}),
+      ...(action === 'pr' ? { title: title.trim(), body: body.trim() } : {}),
+      ...(action === 'merge' || action === 'pr' ? { baseBranch: baseBranch.trim() } : {}),
       ...(action === 'delete_branch' ? { deleteRemote } : {}),
     };
     try {
@@ -146,7 +169,8 @@ function ActionRequestForm({ action, session, onRequested, onClose }: FormProps)
   return (
     <div className="mt-3 rounded-xl border border-border/75 bg-background/45 p-3" data-testid={`coding-action-form-${action}`}>
       <p className="text-[11px] font-medium">发起动作：{ACTION_TITLES[action]}（先审批，再执行）</p>
-      <RemoteFields remote={remote} tokenRef={tokenRef} onRemote={setRemote} onTokenRef={setTokenRef} />
+      {action !== 'merge' && <RemoteFields remote={remote} tokenRef={tokenRef} onRemote={setRemote} onTokenRef={setTokenRef} />}
+      {action === 'merge' && <MergeFields baseBranch={baseBranch} onBaseBranch={setBaseBranch} />}
       {action === 'pr' && (
         <PrFields title={title} baseBranch={baseBranch} body={body} onTitle={setTitle} onBaseBranch={setBaseBranch} onBody={setBody} />
       )}
@@ -181,6 +205,10 @@ function ActionToolbar({
         <GitPullRequest data-icon="inline-start" />
         创建 PR
       </Button>
+      <Button type="button" variant="outline" size="sm" disabled={disabledChange} onClick={() => onPick('merge')}>
+        <GitMerge data-icon="inline-start" />
+        合并回基准分支
+      </Button>
       <Button type="button" variant="outline" size="sm" disabled={disabledDelete} onClick={() => onPick('delete_branch')}>
         <Trash2 data-icon="inline-start" />
         删除分支
@@ -193,7 +221,7 @@ function ActionsHeader({ active, onToken }: { active: boolean; onToken: () => vo
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs font-semibold">外发动作审批</p>
+        <p className="text-xs font-semibold">外发 / 合并动作审批</p>
         <Button type="button" variant="outline" size="sm" disabled={!active} onClick={onToken}>
           <KeyRound data-icon="inline-start" />
           登记 GitHub Token
@@ -237,9 +265,9 @@ export default function CodingActionsSection({ session, diff, hasRunningRound, o
       <ActionsHeader active={active} onToken={() => void requestToken()} />
       <ActionToolbar disabledChange={blockChangeActions} disabledDelete={!active || dirty || hasRunningRound} onPick={setAction} />
       {!hasChanges && active && (
-        <p className="mt-2 text-[10.5px] text-muted-foreground">当前还没有轮次提交；push / PR 需要至少一次已完成轮次。</p>
+        <p className="mt-2 text-[10.5px] text-muted-foreground">当前还没有轮次提交；push / PR / merge 需要至少一次已完成轮次。</p>
       )}
-      {hasRunningRound && <p className="mt-2 text-[10.5px] text-muted-foreground">有进行中的轮次，先提交或放弃后再发起外发动作。</p>}
+      {hasRunningRound && <p className="mt-2 text-[10.5px] text-muted-foreground">有进行中的轮次，先提交或放弃后再发起动作。</p>}
       {action && (
         <ActionRequestForm
           key={action}

@@ -98,6 +98,7 @@ function setupMocks(cards: CardViewWire[] = [approvalCard]) {
   vi.spyOn(codingApi, 'finishRound').mockResolvedValue({ round: { ...round, status: 'completed', commitSha: headSha } });
   vi.spyOn(codingApi, 'cancelRound').mockResolvedValue({ round: { ...round, status: 'failed' } });
   vi.spyOn(codingApi, 'requestAction').mockResolvedValue({ cardId: approvalCard.id, card: approvalCard });
+  vi.spyOn(codingApi, 'cleanupSession').mockResolvedValue({ ok: true, session: { ...session, status: 'deleted' } });
   vi.spyOn(cardsApi, 'list').mockResolvedValue({ cards });
   vi.spyOn(cardsApi, 'respond').mockResolvedValue({ ok: true });
   vi.spyOn(cardsApi, 'requestSecret').mockResolvedValue({ ok: true, card: { ...approvalCard, id: 'card_s1', kind: 'secret' } });
@@ -177,5 +178,22 @@ describe('CodingSessionsPanel 编码会话管理', () => {
       ),
     );
     expect(await screen.findByText('新任务')).toBeTruthy();
+  });
+
+  it('合并回基准分支只提交 baseBranch 并生成审批卡；清理需复述分支名', async () => {
+    await renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: '合并回基准分支' }));
+    expect(await screen.findByTestId('coding-action-form-merge')).toBeTruthy();
+    expect(screen.queryByLabelText('远端名')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '生成审批卡' }));
+    await waitFor(() => expect(codingApi.requestAction).toHaveBeenCalledWith('cs_1', 'merge', { baseBranch: 'main' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '清理 worktree 与分支' }));
+    const confirmButton = screen.getByRole('button', { name: '确认清理' }) as HTMLButtonElement;
+    expect(confirmButton.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('输入分支名确认清理'), { target: { value: session.branch } });
+    await waitFor(() => expect(confirmButton.disabled).toBe(false));
+    fireEvent.click(confirmButton);
+    await waitFor(() => expect(codingApi.cleanupSession).toHaveBeenCalledWith('cs_1', session.branch));
   });
 });

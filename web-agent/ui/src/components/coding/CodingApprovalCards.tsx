@@ -22,18 +22,30 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: '已取消',
 };
 
+function prSummary(result: Record<string, unknown>): string {
+  const number = typeof result.prNumber === 'number' ? `#${result.prNumber}` : '';
+  return `PR ${number}：${String(result.head ?? '')} → ${String(result.base ?? '')}`.trim();
+}
+
+function pushSummary(result: Record<string, unknown>): string {
+  return `已推送 ${String(result.remote ?? '')}/${String(result.branch ?? '')} @ ${shortSha(String(result.headSha ?? ''))}`;
+}
+
+function deleteSummary(result: Record<string, unknown>): string {
+  return `已删除分支 ${String(result.branch ?? '')}${result.remoteDeleted ? '（含远端）' : ''}`;
+}
+
+function mergeSummary(result: Record<string, unknown>): string {
+  return `已合并 ${String(result.branch ?? '')} → ${String(result.baseBranch ?? '')} @ ${shortSha(String(result.mergedSha ?? ''))}`;
+}
+
 function resultSummary(result?: Record<string, unknown>): string {
   if (!result) return '';
   const action = typeof result.action === 'string' ? result.action : '';
-  if (action === 'pr') {
-    return `PR ${typeof result.prNumber === 'number' ? `#${result.prNumber}` : ''}：${String(result.head ?? '')} → ${String(result.base ?? '')}`.trim();
-  }
-  if (action === 'push') {
-    return `已推送 ${String(result.remote ?? '')}/${String(result.branch ?? '')} @ ${shortSha(String(result.headSha ?? ''))}`;
-  }
-  if (action === 'delete_branch') {
-    return `已删除分支 ${String(result.branch ?? '')}${result.remoteDeleted ? '（含远端）' : ''}`;
-  }
+  if (action === 'pr') return prSummary(result);
+  if (action === 'push') return pushSummary(result);
+  if (action === 'delete_branch') return deleteSummary(result);
+  if (action === 'merge') return mergeSummary(result);
   return '';
 }
 
@@ -41,6 +53,7 @@ function ApprovalMeta({ card }: { card: CardViewWire }) {
   return (
     <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-[10px] text-muted-foreground">
       {typeof card.payload.headSha === 'string' && <span>head {shortSha(card.payload.headSha)}</span>}
+      {typeof card.payload.targetBaseSha === 'string' && <span>base {shortSha(card.payload.targetBaseSha)}</span>}
       {typeof card.payload.digest === 'string' && <span>digest {card.payload.digest.slice(0, 12)}…</span>}
       <span>{formatWhen(card.createdAt)}</span>
     </p>
@@ -149,7 +162,7 @@ export default function CodingApprovalCards({ cards, onRespond }: Props) {
       )}
       {empty && (
         <p className="mt-2 text-[11px] text-muted-foreground">
-          暂无审批或密钥卡片；push / PR / 删除分支和「登记 GitHub Token」会在这里出现。
+          暂无审批或密钥卡片；push / PR / merge / 删除分支和「登记 GitHub Token」会在这里出现。
         </p>
       )}
       <ApprovalGroup title="待你审批" cards={pendingApprovals} onRespond={onRespond} />

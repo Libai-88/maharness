@@ -16,7 +16,8 @@ export function formatWhen(ts?: number): string {
 
 export function sessionStatusLabel(status: CodingSessionWire['status']): string {
   if (status === 'active') return '进行中';
-  if (status === 'deleted') return '已删除分支';
+  if (status === 'merged') return '已合并';
+  if (status === 'deleted') return '已清理';
   return '失败';
 }
 

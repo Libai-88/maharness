@@ -3,6 +3,7 @@ import { api } from './api';
 import type {
   CodingActionResponse,
   CodingActionWire,
+  CodingCleanupResponse,
   CodingDiffResponse,
   CodingRoundResponse,
   CodingSessionDetailResponse,
@@ -60,5 +61,10 @@ export const codingApi = {
     api<CodingActionResponse>(`/api/coding/sessions/${encodeURIComponent(id)}/actions/${action}`, {
       method: 'POST',
       body: JSON.stringify(input),
+    }),
+  cleanupSession: (id: string, confirmBranch: string) =>
+    api<CodingCleanupResponse>(`/api/coding/sessions/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ confirmBranch }),
     }),
 };

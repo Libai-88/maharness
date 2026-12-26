@@ -12,7 +12,7 @@ export interface CodingSessionRow {
   baseBranch?: string;
   baseSha: string;
   headSha: string;
-  status: 'active' | 'deleted' | 'failed';
+  status: 'active' | 'deleted' | 'failed' | 'merged';
   chatSessionId?: string;
   createdAt: number;
   updatedAt: number;

@@ -6,6 +6,7 @@ import { isHiddenMessage } from '../db';
 import { decodeMessageCursor } from '../message-cursor';
 import { decodeSessionCursor, encodeSessionCursor } from '../session-cursor';
 import { sessionPageParams } from './session-list';
+import { registerSessionBranchRoutes } from './session-branch';
 import { resolveSessionWorkspace, sessionQuotaError } from './session-workspace';
 import { tenantIdOf, type RouteDeps } from './shared';
 
@@ -214,6 +215,7 @@ export function registerSessionRoutes(app: Express, deps: RouteDeps): void {
   const { store } = deps;
   registerSessionReadRoutes(app, deps);
   registerSessionMessageRoutes(app, deps);
+  registerSessionBranchRoutes(app, deps);
 
   app.post('/api/sessions', (req, res) => createSessionRoute(req, res, deps));
 

@@ -50,7 +50,8 @@ npm run start:all  # 生产模式：构建前端后单端口启动 → http://lo
 - **自动化**：用自然语言创建手动、单次、每日、工作日、每周、每月、文件变化或公开 URL 变化任务。一次性预约可立即生效；周期、文件和 URL 触发必须由用户确认。执行历史、下次运行和审批等待均在工作台与自动化页展示。
 - **AI 用户复盘**：在运行诊断或工作台主动选择已结束运行，由完成任务的同一模型读取精简事实和按需证据，评价能力发现、工具契约、状态反馈、错误恢复、效率与结果可用性。事实、AI 评分和人工校准分开保存；建议经人工采纳后进入体验问题池。
 - **已下线**：AI 劳动组织层与 AI 社会运行层（部门、制度版本、角色调度、组织账本）已于 2026-12 移除——它们偏离了「Agent 的工作环境」这个定位。历史验收记录留在 [AI 社会验收证据](docs/AI-SOCIETY-ACCEPTANCE.md)，仅供追溯；数据库中的 17 张 `organization_*` 表仅作为已发布迁移的兼容层保留，领域代码已无读写者，经审计决定不执行 drop（见 [框架审计](../plan/framework-audit-2026-12.md)）。
-- **对话**：输入消息，Enter 发送。Agent 会自动调用工具（读文件/写文件/列目录）并展示执行过程。
+- **对话**：输入消息，Enter 发送。Agent 会自动调用工具（读文件/写文件/列目录）并展示执行过程。会话标题旁「会话操作」菜单可创建分支会话（复制整段对话；后端同时支持按 `messageId` 截断到某条可见消息），或导出 Markdown / JSON 文件。
+- **编码会话**：侧栏独立入口管理本地 linked worktree 编码会话——轮次开始/提交/放弃、diff 审阅、push/PR/合并回基准分支审批卡；合并前绑定并复验 `headSha + digest + targetBaseSha`，冲突自动中止回滚；清理 worktree 与本地分支必须复述分支名，运行中轮次拒绝清理。
 - **模型切换**：输入区模型卡切换已配置的 Provider 模型，同时选择思考强度与上下文档位；默认全部自动，只选「模型 + 思考强度 + 上下文」即可开聊。
 - **会话模式**：普通模式自主执行；计划模式允许观察，变更操作等待批准；目标模式展示目标与进度，执行循环与普通模式相同。计划工具按需使用。
 - **计划状态机**：步骤只允许 pending → in_progress/done/blocked、blocked → in_progress、done → 重新打开等合法迁移；`complete_goal` 在仍有未完成步骤时拒绝收尾；重新打开步骤会清除计划完成位。
@@ -69,7 +70,7 @@ maharness 已融合 [Academic Research Skills (ARS)](https://github.com/Imbad020
 - **academic-pipeline**：10 阶段全流程编排——研究→写作→完整性核查→评审→修改→定稿（强制人机确认检查点）
 
 模型可按任务需要，通过 `get_skill` / `get_skill_file` 读取学术技能与角色材料，通过 `run_subagent` / `run_parallel` 委派研究工作，产物写入当前工作区。技能安装本身不强制切换执行流程。技能包说明见 [docs/ARS-学术智能体融合.md](docs/ARS-学术智能体融合.md)。
-- **主导航**：固定为「会话、文件、工作台、自动化」，设置固定在侧边栏底部。功能页提供关闭按钮，并支持 Esc 返回与浏览器后退。
+- **主导航**：固定为「会话、编码会话、文件、工作台、自动化」，设置固定在侧边栏底部。功能页提供关闭按钮，并支持 Esc 返回与浏览器后退。
 - **高级入口**：插件管理、运行记录、缓存与成本、生态健康位于「设置 → 高级」。插件可继续贡献页面，但不能任意增加主侧栏一级入口。
 - **运行轨迹**：聊天右上角「运行轨迹」实时显示每次 LLM 调用与工具执行的耗时、token、成本、能力选择、规则裁决与缓存命中。
 
@@ -227,6 +228,7 @@ export default {
 
 ## 2026 迭代能力
 
+- **本地编码会话与通用卡片**（2026-12-26~27）：schema v28 持久通用交互卡片（question / secret / approval，本机加密 `SecretVault`）与 CodingSession；CodingSession v2 补齐合并回基准分支审批（`headSha + diff digest + targetBaseSha` 二次校验、冲突自动 abort）和需复述分支名的 worktree/分支清理；会话分叉与 Markdown/JSON 导出已接入标题栏菜单。功能成熟度清单与各模块对标开源专精项目的路线图见 [功能成熟度路线图](../plan/feature-maturity-roadmap-2026-12-27.md)，保持单机本地 Agent Harness 边界，不引入多主机/配对/心跳/Team Room。
 - **Agent 回归评测**（`npm run eval`）：确定性回放 golden 场景（`evals/cases/`），断言工具序列/最终答案/L1 缓存命中——agent 循环（决策-行动-观测/钩子/缓存）的回归保护，零 API 成本。可用 `npm run eval -- --record <name> <task>` 在真实 provider 下录制新场景。
 - **统一验收回放**（`npm run eval:acceptance`）：读取 `evals/targets.json` 的 Provider/模型目标矩阵，所有目标跑同一任务包与同一套机器断言；报告 schema 3 带任务包指纹和 `comparable` 状态，目标级验收覆盖字段会被拒绝，矩阵不完整即非零退出。目标格式见 `evals/targets.example.json`。
 - **真实模型 live 评测**（`npm run eval:live`）：从 `EVAL_*` 或 `NEWAPI_*` 读取模型配置，按 `evals/live-cases.json` 采样回答，再用 LLM-as-judge 按 rubric 打分；无 key 时明确跳过。它测模型行为，补偿确定回放测不到的泛化与指令遵循。

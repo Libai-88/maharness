@@ -289,6 +289,7 @@ BYOA 是更值得 maharness 借鉴的路径：`npx cumora agent computer` 配对
   - 界面：设置 → 模型页签新增「本地引擎」管理区（`LocalEnginesSection` + 卡片/表单/编辑器 hooks），支持新增/编辑/删除、测试命令、启停、写模式与连续会话开关，并展示运行中、排队、冷却、最近失败与最近耗时；同时修复技能市场在异常响应下 `items` 缺失导致页面崩溃的防御问题。
   - 验收：本地引擎核心 9 例 + 既有外部代理 11 例（定向 **20 passed**）、服务端 local-engines **5 passed**、UI local-engines **3 passed**；后端全量 **2146 例（2144 passed / 2 skipped / 0 failed）**、`npm run test:security` **422/422**、UI 单测 **43 文件 / 186 例**、`ui:typecheck` / `ui:build` 通过、`settings-redesign.spec.ts` **10 passed**、`npm run check:quality` EXIT=0（边界 7/7）。
 - **P2 已落地（2026-12-26）**：schema v28 通用卡片协议 + 本机加密 Secret Vault + CodingSession v1 + 编码会话/卡片 UI + 工作台提醒，实现与验收见 §2.5、§2.6、§7；未引入多主机/配对/心跳/Team Room。
+- **后续成熟度路线（2026-12-27）**：按用户「每个功能对齐成熟产品级、单独拎出来可对标专精开源项目」的要求，输出全功能成熟度矩阵与 Wave 1~4 路线图：[feature-maturity-roadmap-2026-12-27.md](feature-maturity-roadmap-2026-12-27.md)。Wave 1 已完成会话分叉/导出（`POST /api/sessions/:id/fork`、`GET /api/sessions/:id/export`）与 CodingSession v2（`merge` 审批绑定 `headSha + digest + targetBaseSha`、冲突自动 abort、需复述分支名的 worktree/分支清理），契约与 E2E 已同步；下一批 P0 聚焦记忆管理面与自动化重试/misfire 策略，范围仍严格限定单机本地 harness。
 - 后续仅保留可选延后项：Cumora 的 T3 Code MCP 注册中心、DNS-pinned SSRF 网关、T3/12 引擎遥测适配等按真实需求单独立项；当前本地 harness 路线无未完成的 P1/P2 项。
 - 未完成的手动验收（与本调研无关）：真实供应商显式缓存资源 / GPT-5.6+ explicit 渠道 live 验收需持有 Key 后按缓存方案手动执行。
 

@@ -4,7 +4,7 @@
  * 从 App.tsx 抽出，避免主协调器继续膨胀；刷新回调进依赖数组，修掉空依赖导致的旧闭包。
  */
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { toast } from 'sonner';
 import { sessionApi } from '../api';
 import { writeViewLocation } from '../app-shell';
@@ -19,7 +19,7 @@ interface Options {
   sessionsRef: MutableRefObject<Session[]>;
   setSessions: Dispatch<SetStateAction<Session[]>>;
   refreshSessionPage: (preserveActive?: boolean) => Promise<unknown>;
-  selectSession: (id: string) => Promise<void>;
+  selectSession: (id: string, options?: { seed?: Session; focusMessageId?: string | null }) => Promise<void>;
   resetSessionView: () => void;
   setFocusMessageId: (id: string | null) => void;
   setActiveId: (id: string | null) => void;
@@ -181,7 +181,24 @@ function useSessionMode({ activeId, setSessions }: Options) {
   );
 }
 
+/** 会话分叉后由 SessionBranchMenu 广播事件：先并入侧栏列表，再切换到新会话。 */
+function useSessionForkListener({ setSessions, selectSession, setFocusMessageId }: Options) {
+  useEffect(() => {
+    const onForked = (event: Event) => {
+      const session = (event as CustomEvent<{ session?: Session }>).detail?.session;
+      if (!session?.id) return;
+      setSessions((prev) => [session, ...prev.filter((item) => item.id !== session.id)]);
+      setFocusMessageId(null);
+      writeViewLocation('chat', session.id);
+      void selectSession(session.id, { seed: session });
+    };
+    window.addEventListener('maharness:session-forked', onForked);
+    return () => window.removeEventListener('maharness:session-forked', onForked);
+  }, [setSessions, selectSession, setFocusMessageId]);
+}
+
 export function useSessionActions(options: Options) {
+  useSessionForkListener(options);
   const createSession = useSessionCreate(options);
   const deleteSession = useSessionDelete(options);
   const { archiveSession, pinSession, batchArchive, renameSession } = useSessionOrderActions(options);

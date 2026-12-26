@@ -8,6 +8,7 @@ import CodingRoundsSection from './coding/CodingRoundsSection';
 import CodingDiffSection from './coding/CodingDiffSection';
 import CodingActionsSection from './coding/CodingActionsSection';
 import CodingApprovalCards from './coding/CodingApprovalCards';
+import CodingCleanupControl from './coding/CodingCleanupControl';
 import { formatWhen, runningRoundOf, sessionStatusLabel, shortSha } from './coding/coding-format';
 import {
   useCodingCards,
@@ -33,7 +34,7 @@ function PanelHeader({ loading, onRefresh }: { loading: boolean; onRefresh: () =
           编码会话
         </h1>
         <p className="mt-1 text-xs text-muted-foreground">
-          持久 linked worktree、按轮次提交与变更审阅；push / PR / 删除分支必须经过绑定 headSha + digest 的审批卡。
+          持久 linked worktree、按轮次提交与变更审阅；push / PR / 合并回基准分支 / 删除分支必须经过绑定 headSha + digest 的审批卡。
         </p>
       </div>
       <Button type="button" variant="outline" size="sm" disabled={loading} onClick={onRefresh}>
@@ -155,6 +156,11 @@ export default function CodingSessionsPanel({ currentChatSessionId, onOpenSessio
     bump();
   };
 
+  const handleCleaned = () => {
+    setSelectedId('');
+    bump();
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto" data-testid="coding-sessions-panel">
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-5 md:px-6 md:py-7">
@@ -171,6 +177,7 @@ export default function CodingSessionsPanel({ currentChatSessionId, onOpenSessio
                 <CodingRoundsSection session={detail.session} rounds={detail.rounds} engines={engines} onChanged={bump} />
                 <CodingDiffSection diff={diff} loading={loading} onRefresh={bump} />
                 <CodingActionsSection session={detail.session} diff={diff} hasRunningRound={!!running} onChanged={bump} />
+                <CodingCleanupControl session={detail.session} hasRunningRound={!!running} onCleaned={handleCleaned} />
               </>
             ) : (
               <DetailPlaceholder loading={loading} />

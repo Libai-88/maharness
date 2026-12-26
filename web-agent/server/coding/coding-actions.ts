@@ -7,7 +7,7 @@ import type { ChangeState } from './diff';
 import type { GitWorkspace } from './git-workspace';
 import { CodingError } from './errors';
 
-export type CodingAction = 'push' | 'pr' | 'delete_branch';
+export type CodingAction = 'push' | 'pr' | 'delete_branch' | 'merge';
 
 export interface ActionInput {
   remote?: string;
@@ -72,7 +72,7 @@ export function validateBaseBranch(value: string): string {
 }
 
 export function isCodingAction(value: string): value is CodingAction {
-  return value === 'push' || value === 'pr' || value === 'delete_branch';
+  return value === 'push' || value === 'pr' || value === 'delete_branch' || value === 'merge';
 }
 
 /** 构造审批绑定载荷：headSha + 全量 diff digest + branch；执行前会按同一载荷复验。 */
@@ -82,11 +82,15 @@ export function buildActionPayload(
   state: ChangeState,
   action: CodingAction,
   input: ActionInput,
+  mergeTargetSha?: string,
 ): ActionPayload {
   const remote = validateRef(textField(input.remote) || 'origin', 'remote');
   const tokenRef = textField(input.tokenRef) || 'github.token';
   if (!SECRET_REF_RE.test(tokenRef)) throw new CodingError(400, 'INVALID_TOKEN_REF', 'tokenRef 格式不合法');
   const baseBranch = validateBaseBranch(textField(input.baseBranch) || session.baseBranch || 'main');
+  if (action === 'merge' && !mergeTargetSha) {
+    throw new CodingError(409, 'MERGE_TARGET_MISSING', '无法确定基准分支当前提交，请刷新后重试');
+  }
   return {
     action,
     tenantId,
@@ -97,6 +101,7 @@ export function buildActionPayload(
     baseBranch,
     remote,
     tokenRef,
+    ...(action === 'merge' ? { targetBaseSha: mergeTargetSha } : {}),
     ...(action === 'delete_branch' ? { deleteRemote: input.deleteRemote === true } : {}),
     ...(action === 'pr'
       ? {
@@ -127,6 +132,12 @@ export function buildApprovalCopy(
     return {
       title: `创建 PR：${payload.prTitle}`,
       body: `在 GitHub 创建 PR：${session.branch} → ${payload.baseBranch}（${files}，${short}）。审批绑定 headSha 与完整 diff 摘要 ${digest}；创建前会重新校验。`,
+    };
+  }
+  if (action === 'merge') {
+    return {
+      title: `合并回 ${payload.baseBranch}：${session.title}`,
+      body: `在主工作区把 ${session.branch} 合并回 ${payload.baseBranch}（${files}，${short}）。审批绑定 headSha、diff 摘要 ${digest} 与基准提交 ${payload.targetBaseSha?.slice(0, 8) ?? '未知'}；执行前会重新校验主工作区分支、干净状态与基准提交，冲突时自动中止合并并回滚主工作区。`,
     };
   }
   const remoteNote = input.deleteRemote ? '并删除远端同名分支' : '仅删除本地 worktree 与分支';
