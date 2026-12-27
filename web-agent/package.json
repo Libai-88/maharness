@@ -102,7 +102,7 @@
     "@biomejs/biome": "^2.6.8",
     "@types/better-sqlite3": "^7.6.12",
     "@types/express": "^5.0.0",
-    "@types/node": "^22.10.0"
+    "@types/node": "^26.6.12"
   },
   "overrides": {
     "exceljs": {
