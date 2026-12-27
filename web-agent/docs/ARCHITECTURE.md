@@ -36,7 +36,7 @@ React 界面 / HTTP API
 
 默认循环执行“组装输入 → 调用模型 → 执行原生工具调用 → 回填观察 → 继续或结束”。规划、研究、审查、记忆与委派由模型按需选用。普通和目标模式共享执行语义；计划模式的变更由执行器要求审批。
 
-连续的只读工具调用在满足安全判定时可并行执行（每批最多 4 个，`agent-tool-preflight.ts` 要求静态 `sideEffect === 'read'`、无审批/风险评估/高风险/嵌套/委派且预检后仍为纯读；`manage_tools`、`ask_user`、`request_secret` 等不参与）。预检仍按调用顺序执行，结果与事件按原调用顺序回填；写操作、外部副作用与审批工具保持串行。提前预检产生的 boundary 错误延迟到对应调用位置追加，避免 tool 消息乱序。实测边界：`core/chat/tests/parallel-tool-calls.spec.ts` 覆盖并行耗时、顺序回填与写工具等待只读批次；混合审批/取消/账本的对抗矩阵仍见全项目审计 P0 清单。
+连续的只读工具调用在满足安全判定时可并行执行（每批最多 4 个，`agent-tool-preflight.ts` 要求静态 `sideEffect === 'read'`、无审批/风险评估/高风险/嵌套/委派且预检后仍为纯读；`manage_tools`、`ask_user`、`request_secret` 等不参与）。预检仍按调用顺序执行，结果与事件按原调用顺序回填；写操作、外部副作用与审批工具保持串行。提前预检产生的 boundary 错误延迟到对应调用位置追加，避免 tool 消息乱序。Wave 4.1 对抗测试 `core/chat/tests/parallel-adversarial.spec.ts` 覆盖混合只读+写+审批串行、boundary hook 先于批内 handler 且拦截项按原序回填、批内 abort 不执行后续写操作并抛 `TaskStoppedError`、读超时与快读混合不拖慢总批次、账本/finish/工具结果按调用序、`maxTurns` 耗尽禁工具与并发峰值 ≤4。
 
 每次请求前刷新任务能力目录；已发出的调用批次持有原工具版本。启用插件后的能力在下一次模型请求中可发现。释放工具只减少后续输入中的 schema，不取消在途调用或卸载插件。Provider 注册不会自动替换当前任务模型。
 
@@ -51,6 +51,12 @@ React 界面 / HTTP API
 工具目录过大时，模型先看到压缩后的能力索引与冻结的 tools payload，通过 `manage_tools` 的 `search` 按任务意图查找，`enable` 标记可调用（不改变 payload），再用 `call` 网关调用已启用工具，`release` 取消可用标记。重复能力按稳定优先级去重，冲突与选择依据写入 Run 元数据和 Trace。小目录（无 on-demand 工具）保持全量直接可用。
 
 规则以 `RuleDescriptor` 分层传递，并按固定优先级裁决：运行时不变量与安全边界 > 当前明确用户指令 > 已确认的项目或持久用户规则 > 技能和插件建议 > 示例与样式。`RuleResolution` 记录来源、作用域、内容哈希、冲突、未生效项和最终裁决。文件和工具输出按资料处理，不能提升为指令。`GET /api/rules/effective` 与运行诊断展示同一份裁决事实；该端点传入 `objective` / `tools` 时按真实 run 的 persona 激活条件过滤，不传时保留全量视图。
+
+## 内置工具边界
+
+浏览器自动化（可选 Playwright 插件）保持本机、单会话隔离：支持快照、点击/输入、网络与控制台观测、下载、多标签（`browser_tabs`，最多 20 个且至少保留 1 个）、上传（`browser_upload`，审批 + external，仅允许沙箱内非敏感文件，单文件 ≤25MB / 总 ≤100MB / 最多 10 个）、受控脚本执行（`browser_evaluate`，审批 + external + untrusted，仅 `http`/`https`/`about:blank`，拒绝本地/内部协议，脚本 ≤20000 字符、结果 ≤8000 字符）与对话框策略（`browser_dialog`，记录上限 50、默认 dismiss，`set_policy` 需审批）。`browser_close` 同时关闭 context 与 browser 进程避免泄漏；新标签页共享会话缓冲并复用共享页面观测。浏览器路径自动探测显式配置/环境变量/Playwright 缓存/友邻 `pw-browsers`/系统浏览器/PATH，找不到时返回可操作的中文配置提示。
+
+MCP 工具注册经过统一策略与诊断层：`core/mcp/tool-policy.ts` 解析每工具 `enabled` / `approval`（精确工具名 > 通配 `*` > server 级默认，字段级继承，默认启用并跟随 server 审批）；`planMcpTools` 处理 allowlist、工具级禁用与 `mcp_<server>_<tool>` 重名冲突，输出每个工具的计划状态；`core/mcp/diagnostics.ts` 记录 attempts/failures/reconnects 与最近连接/失败/重连/耗时，OAuth 失败清理连接；`mcp_status` 支持 `{server}` 过滤并展示策略、健康与诊断字段，连接失败与重连不在后台静默。
 
 ## 插件作用域
 
@@ -122,7 +128,7 @@ AI 劳动组织层与 AI 社会运行层（部门、制度版本、角色调度�
 
 ## 数据与验证
 
-SQLite schema 16 保存会话、Run、文件、事项、插件授权、审批、自动化、Run 来源、体验复盘与 `schema_migrations` 迁移审计。`organization_*` 历史表仍在 schema 中，仅用于兼容已发布迁移；领域代码已无读写者，经审计决定保留为惰性遗留，不执行 drop。迁移前保留数据库、配置和插件清单备份；版本化迁移在事务内执行，失败不启动新执行。迁移由 `server/migrations/` 下的不可变 SQL 文件与 `manifest.json` 校验和驱动，`schema_migrations` 记录已应用版本；已发布迁移文件不可修改，修改旧迁移或 schema 必须追加新版本并说明原因。最低支持 v15，v14 及更低版本拒绝打开。
+SQLite schema（当前 v30）保存会话、Run、文件、事项、插件授权、审批、自动化、Run 来源、体验复盘与 `schema_migrations` 迁移审计。`organization_*` 历史表仍在 schema 中，仅用于兼容已发布迁移；领域代码已无读写者，经审计决定保留为惰性遗留，不执行 drop。迁移前保留数据库、配置和插件清单备份；版本化迁移在事务内执行，失败不启动新执行。迁移由 `server/migrations/` 下的不可变 SQL 文件与 `manifest.json` 校验和驱动，`schema_migrations` 记录已应用版本；已发布迁移文件不可修改，修改旧迁移或 schema 必须追加新版本并说明原因。最低支持 v15，v14 及更低版本拒绝打开。
 
 接口见 [运行时与插件契约 v3](RUNTIME-V2.md)。确定性回归由 npm test、npm run test:security、npm run selftest、npm run eval:ci 与浏览器 E2E 执行。真实模型验收使用当前已配置的单一模型和既有预算，样本、调用回执、源码指纹与门禁结果分开保存。
 

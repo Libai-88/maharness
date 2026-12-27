@@ -17,7 +17,7 @@
 
 日期留空表示未排期；具体时间使用 IANA 时区。日期时间记录个人安排，不触发提醒或自动执行。现有续跑计划独立管理。
 
-事项支持标题、说明、优先级、项目、日期、时间、重复规则、前置任务依赖（`blockedBy`，最多 8 个）和最多 10 个文件。前置依赖会清除悬空引用、自引用与环；存在未完成前置任务时任务不可标记完成（`workbench_update_task` / 事项更新返回 `409 ITEM_BLOCKED`，直接保存工作区也不能绕过；删除被依赖任务会清理引用；重复任务生成的下一实例不继承旧前置依赖）。单文件上限 20 MB，文件访问沿用工作区和租户边界。模型仅在用户明确要求时记录或更新事项；推断出的后续安排先在聊天中作为建议，用户确认后才持久化。
+事项支持标题、说明、优先级、项目、日期、时间、重复规则、前置任务依赖（`blockedBy`，最多 8 个）和最多 10 个文件。前置依赖会清除悬空引用、自引用、环以及对归档/取消任务的依赖；存在未完成前置任务时任务不可标记完成（`workbench_update_task` / 事项更新返回 `409 ITEM_BLOCKED`，直接保存工作区也不能绕过）；删除、归档或取消被依赖任务时清理引用并推进依赖方 revision，删除项目保留任务依赖但清空项目归属（恢复项目可继续展示），重复任务生成的下一实例不继承旧前置依赖；JSON 导出保留 `blockedBy`，导入合并后再次收敛且重复导入幂等。单文件上限 20 MB，文件访问沿用工作区和租户边界。模型仅在用户明确要求时记录或更新事项；推断出的后续安排先在聊天中作为建议，用户确认后才持久化。
 
 ## 执行与确认
 
@@ -49,6 +49,6 @@
 
 HTTP 接口：`GET/POST /api/items`、`GET/PATCH /api/items/:id`、`POST /api/items/:id/execute`、`POST /api/items/import-legacy/:id`。执行需 `Idempotency-Key`，写操作沿用现有凭据门。`items.updated` 事件按租户过滤。
 
-工作台聚合接口为 `GET /api/workbench/summary`。兼容工作台接口 `GET/PUT /api/plugins/workbench/wb/data` 继续可用，写入携带 `{revision,data}`；`POST /api/plugins/workbench/wb/import` 按版本合并。文件夹和浏览器存储仅用于历史导入，日常数据以应用存储为准。
+工作台聚合接口为 `GET /api/workbench/summary`。兼容工作台接口 `GET/PUT /api/plugins/workbench/wb/data` 继续可用，写入携带 `{revision,data}`；`POST /api/plugins/workbench/wb/import` 按版本合并（保留并收敛 `blockedBy`，悬空/自引用/环清理；较新 `updatedAt` 胜出，相同版本按确定性规则合并）。文件夹和浏览器存储仅用于历史导入，日常数据以应用存储为准。
 
 验证入口与相关回归命令见 [开发环境与测试说明](DEVELOPMENT.md)。

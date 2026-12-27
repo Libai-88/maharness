@@ -1,4 +1,4 @@
-# maharness 全项目细粒度对标审计（Wave 4.0）
+# maharness 全项目细粒度对标审计（Wave 4.0 → Wave 4.1 P0 收口）
 
 - 审计日期：2026-12-27
 - 仓库：`D:\DEEPSEEK\maharness`（分支 `maharness`）
@@ -17,7 +17,7 @@
 | **L2 骨架完整** | 协议、接口、基础验收入口存在，但端到端产品闭环或专精能力明显不足。 |
 | **L1 原型** | 仅有概念/局部实现，不能作为稳定能力对外承诺。 |
 
-> 结论先说：**Wave 4.0 完成后，没有任何一个域被本审计记为无条件 L3**。多个域为 L3-（主干已可比），其余为 L2+/L2。下一节列出本轮真实交付，第 3 节给逐项证据与缺口，第 4 节给下一波排序。
+> 结论先说：**Wave 4.1 P0 完成后，浏览器扩展、MCP 工具策略与诊断、并行对抗矩阵、工作台依赖导入导出四块 P0 已落地并验证；其余模块仍按第 3 节逐项保留 P1/P2 缺口，不提前评为无条件 L3**。多个域为 L3/L3-（主干已可比），其余为 L2+/L2。下一节列出 Wave 4.0/4.1 真实交付，第 3 节给逐项证据与缺口，第 4 节给后续排序。
 
 ## 2. Wave 4.0 本轮真实交付（代码与验证）
 
@@ -45,6 +45,29 @@
    - 新增本审计文档；校正路线图评级与缺口；同步 HANDOFF、README、ARCHITECTURE、PERSONAL-ITEMS/WORKBENCH 相关说明（以实际改动为准）。
    - 全量门禁结果记录见第 5 节。
 
+## 2.1 Wave 4.1 P0 本轮真实交付（2026-12-27 续批）
+
+1. **框架并行对抗矩阵**
+   - `core/chat/tests/parallel-adversarial.spec.ts` 新增 7 例通过：混合只读+写+审批串行边界、boundary hook 预检先于批内 handler 且拦截项按原序回填（含 `onCheckpoint` 历史顺序）、批内 abort 不执行后续写工具并抛 `TaskStoppedError`、读超时快慢混合不拖慢批次、账本/finish 顺序/工具结果统计按调用序收敛、`maxTurns=2` 最后一轮禁工具不执行新调用、6 个只读分两批且并发峰值不超过 `MAX_PARALLEL_READ_TOOLS=4`。
+   - 复杂度收口：并行模块无新增基线超标，`check:complexity` 139 文件基线未上调。
+
+2. **浏览器扩展工具与路径发现**
+   - `core/browser/page.ts`：自动探测 Chromium（显式配置/环境变量 → Playwright 缓存 → 友邻 `pw-browsers` → 系统 Chrome/Edge → PATH，不绑定固定版本），未找到时给出中文配置指引；新增 dialog/pageerror/console/response 观测（dialog 记录上限 50、默认自动 dismiss），新标签页共享会话缓冲并复用 `attachPageObservers`。
+   - 新文件 `core/browser/extended.ts` 注册 4 工具：`browser_tabs`（list 免审批，switch/open/close 审批，最多 20 个、保留最后一个标签页）、`browser_upload`（审批+external，仅沙箱非敏感文件，单文件 ≤25MB/总 ≤100MB/≤10 个）、`browser_evaluate`（审批+external+untrusted，仅 http/https/about:blank，拒绝本地/内部协议，脚本 ≤20000、结果 ≤8000 字符）、`browser_dialog`（list/clear 免审批，set_policy 审批，支持 accept + promptText）。
+   - `browser_close` 同时关闭 context 与 browser 进程；`core/browser/plugin.json` 工具能力清单补齐 20 个工具。
+   - 实机验证：`browser-extended.spec.ts` 2 passed（真实 headless shell 跑 tabs/upload/evaluate/dialog + 路径发现）；`browser.spec.ts` 4 passed / 1 skipped（下载需完整 Chromium 与 `MAHARNESS_TEST_DOWNLOAD=1`）。
+
+3. **MCP 工具级策略与连接诊断**
+   - `core/mcp/tool-policy.ts`：`McpToolPolicy` / `McpToolState` 与 `resolveMcpToolPolicy` 实现精确工具名 > 通配 `*` > server 级默认的字段级继承，默认 enabled=true、approval 跟随 server；`approvalGateReason` 统一审批原因。
+   - `core/mcp/tool-adapter.ts`：`planMcpTools` 统一处理 allowlist、工具级禁用、`mcp_<server>_<tool>` 重名冲突，生成完整 `toolStates` 与 disabled/skipped 统计；`wrapMcpTool` 按工具策略审批。
+   - `core/mcp/diagnostics.ts` + `runtime.ts`：记录 attempts/failures/reconnects/最近尝试/连接/错误/重连/耗时，refresh 写入 connecting/reconnecting/connected/error/auth-required 状态；OAuth complete 失败清理连接；`mcp_status` 支持 `{server}` 过滤并输出策略与诊断字段。
+   - 测试：`core/mcp/tests/mcp-policy.spec.ts` 3 passed（策略优先级、注册计划、真实 stdio fixture 运行/禁用/审批/诊断/重连计数）；既有 MCP 安全与生命周期回归通过。
+
+4. **工作台依赖导入导出与边界补全**
+   - `plugins/workbench/dependencies.ts` 清理悬空/自引用/隐藏归档前置引用；`core/todo/dependency-maintenance.ts` 在导入/合并/删除/归档/取消后清理依赖并推进依赖方 `updatedAt/revision`；`items.update` 的 `status='cancel'` 同步归档语义；恢复任务不隐式恢复旧依赖。
+   - 新增 `plugins/workbench/tests/dependency-roundtrip.spec.ts` 6 passed：JSON 导出保留 `blockedBy`、导入合并较新版本胜出与悬空/自引用/环收敛、删除归档清理、`items.update` 归档/取消清理与恢复不复活、重复任务不继承、项目删除只清空 pid 并保留/恢复任务依赖、循环合并幂等。
+   - UI E2E：`e2e/workbench.spec.ts` 扩展至 8 passed，新增键盘完成阻塞任务/Enter 编辑/Escape 关闭、JSON 导出（Blob 内容断言 `blockedBy`）与合并导入后阻塞徽标仍生效，axe 无障碍通过。
+
 ## 3. 逐域细粒度对标（真实证据 + 缺口 + 评级）
 
 > 证据均指向仓库内真实文件或实机测试；没有实机/自动化证据的能力不写成成熟。
@@ -53,7 +76,7 @@
 | 子能力 | 开源专精对标 | 现状与证据 | 缺口（P 级） | 评级 |
 | --- | --- | --- | --- | --- |
 | 分层与依赖边界 | VS Code 内核分层、OpenHands runtime 边界 | `kernel/` 66+ 文件、`core/` 不直接依赖 server/UI；`check:boundaries`、`check:framework`、复杂度基线守护 | 部分内核大文件（plugin-loader/process-host）仍偏大，拆分需防回归（P2） | L3- |
-| 效果作用域与取消 | EffectScope、结构化并发 | kernel scope/effect、ExecutionPool、abort 传播、子代理级联取消 | 并行工具批与 boundary 钩子的精确取消/统计时序缺对抗测试（P1） | L3- |
+| 效果作用域与取消 | EffectScope、结构化并发 | kernel scope/effect、ExecutionPool、abort 传播、子代理级联取消；Wave 4.1 并行批对抗测试覆盖 abort 后不执行后续写工具、超时与钩子提前拦截 | 跨进程资源取消观测仍有限（P2） | L3 |
 | 工具账本/重放/审批 | OpenHands event stream、Claude Code permission model | `tool-journal.ts`、`tool-replay.ts`、`budget.ts`、`capture/approval` 与安全测试 | 统一“权限中心”前端汇总与导出未做；账本查询 UI 粗（P1） | L3- |
 | 插件隔离与清单 | VS Code Extension Host、OpenHands runtime plugins | manifest/lock/snapshot/review/trial、进程插件宿主、capability 授权、签名校验 | 进程插件 OS 级沙箱/资源配额可视化不足；无内置插件崩溃自动重启策略面板（P1） | L3- |
 | 文件/写入原子性 | SQLite WAL、原子写工具实践 | `atomic-file.ts`、write-lock、沙箱路径解析、read-boundary 安全测试 | Windows 文件锁/长路径边界仍以现有测试为准，缺跨卷恢复测试（P2） | L3- |
@@ -61,7 +84,7 @@
 ### 3.2 Agent 循环、规划与上下文
 | 子能力 | 开源专精对标 | 现状与证据 | 缺口（P 级） | 评级 |
 | --- | --- | --- | --- | --- |
-| 主循环与工具批处理 | OpenHands CodeActAgent、OpenCode、Claude Code | `core/chat` 58 文件；Wave 4.0 只读工具安全并行（上限 4）+ 写串行 + 顺序回填；并行单测通过 | 并行批与审批/步数预算/中断恢复/钩子的组合矩阵未补（P1）；只读判定保守（MCP 只读工具默认不并行） | L3- |
+| 主循环与工具批处理 | OpenHands CodeActAgent、OpenCode、Claude Code | `core/chat` 58 文件；只读工具安全并行（上限 4）+ 写串行 + 顺序回填；Wave 4.1 新增 7 例对抗测试（审批/钩子/取消/超时/账本/步数预算/并发上限） | 只读判定保守，MCP 只读工具默认不并行（P1） | L3 |
 | 计划与目标模式 | Claude Code plan/todo、aider architect | `goal-plan`、todo 工具、run sheet / plan 展示与恢复 | 计划可视化与人工编辑回写仍偏薄；复杂多步计划的重排/取消测试不足（P1） | L2+ |
 | 上下文压缩与预算 | Claude Code compaction、Cursor rules | prefix 缓存、compaction、token/budget 统计、diagnostics、规则映射 | 压缩前后关键事实不丢失的回归样本有限；长上下文 stress 仍靠 live eval（P1） | L3- |
 | 模型探测与兼容 | LiteLLM tool-support 探测、OpenRouter 兼容层 | provider 配置、模型目录、tool-support 探测、usage 归一化 | 多供应商工具调用/流式/错误码实机矩阵覆盖不均；provider 限流退避观测不足（P1） | L3- |
@@ -73,7 +96,7 @@
 | 工具协议与发现 | MCP、OpenAI tool schema、Claude Code tools | 统一 ToolDef/sideEffect/contentTrust/timeout/outputSchema；插件工具契约测试；动态发现管理 | 工具延迟/失败率/成本画像与按需禁用策略 UI 缺（P1） | L3- |
 | 文件与终端工具 | Claude Code Read/Edit/Bash、OpenHands bash | `tools-fs` 14 文件、`powershell` 4 文件；路径沙箱、审批绕过安全测试 | PowerShell 以 Windows 为主；跨平台 shell 适配与长命令预算策略不足（P2，用户本地 Windows 可接受） | L3- |
 | 搜索/抓取 | Tavily/Firecrawl、SearXNG | `core/search`、SSRF 安全测试、web_fetch、引用链路 | 结果质量排序/去重/站点限速/缓存策略简单；研究级多源核验工作流缺（P1） | L2+ |
-| 浏览器自动化 | Playwright MCP（tabs/upload/evaluate/dialog/network）、browser-use | 现有 open/snapshot/network/download/click/type/press/screenshot/close + Wave 4.0 back/forward/reload/hover/select/wait_for/console；实机 4 passed/1 skipped | 缺 `browser_tabs`、`browser_upload`、`browser_evaluate`、dialog 处理、网络拦截 mock、trace/video 证据（P0/P1）；测试默认浏览器路径 1248 不存在需环境变量（P1） | L2+ |
+| 浏览器自动化 | Playwright MCP（tabs/upload/evaluate/dialog/network）、browser-use | 20 个浏览器工具：open/snapshot/network/console/download/click/type/press/back/forward/reload/hover/select/wait_for/tabs/upload/evaluate/dialog/screenshot/close；自动探测本机 Chromium；实机 `browser-extended.spec.ts` 2 passed、`browser.spec.ts` 4 passed/1 skipped | 网络拦截 mock、trace/video 证据与完整 Chromium 下载实机回归未做（P1，下载需 `MAHARNESS_TEST_DOWNLOAD=1`） | L3- |
 | 代码智能 | LSP 官方语义（VS Code）、Aider repo map、tree-sitter | tree-sitter repo_map/find_symbol、project_diagnostics；Wave 4.0 definition/references/documentSymbols/hover/diagnostics 共 5 个 LSP 工具；handler 测试通过，符号输出 1-based | 缺 workspaceSymbol/codeAction/rename/callHierarchy；LSP server 配置 UI 与多语言实机矩阵缺；handler 仅 mock LSP 测试（P1） | L3- |
 | 文档/资料/OCR | MarkItDown、LibreOffice、Stirling-PDF、Tesseract | `core/document` 11 文件、`core/present` 10 文件、materials 版本化、PDF/Office 读取与定点修改、OCR 配置 | 批量模板/格式校验报告/复杂 Word 结构明确不支持；OCR 依赖外部引擎且无质量评分（P2，文档已如实声明边界） | L3- |
 | 学术/技能工作流 | ARS、Semantic Scholar/Crossref 生态 | `core/academic`、内置学术技能、DOI 核验/BibTeX、学术回执 | 学术检索深度依赖联网与来源覆盖，离线评测样本有限（P2） | L2+ |
@@ -85,7 +108,7 @@
 | 插件热加载与回滚 | VS Code Extension Host、Obsidian plugins | plugin-loader 快照/回滚/失败隔离、lock/sign/validate、scaffold 模板 | 缺插件资源占用/错误率面板、崩溃重启策略与自动禁用规则展示（P1） | L3- |
 | 插件开发 SDK | VS Code API、Figma plugin API | `kernel/plugin-api.ts`/`plugin-sdk.ts`、`plugin:scaffold`、`plugin:validate`、`plugin:lock`、`self-extend` | 自定义卡片/页面 API 文档与示例仍少；端到端发布/升级演练缺（P1） | L3- |
 | 技能安装/版本/市场 | Anthropic Agent Skills、skills.market | skills sync/lock/sign/snapshot/rollback、skill-eval、skill-train、market 路由与 UI | 安装前静态风险扫描、来源信誉/签名强制策略、依赖冲突诊断不完整（P1） | L3- |
-| MCP 客户端与服务端 | MCP 官方 SDK、OpenHands MCP、Playwright MCP | stdio/http、OAuth、resources、sampling、loopback 回桥、安全测试、MCP 管理 UI | 工具级启用/审批策略矩阵、连接健康诊断/自动重连可视化、prompt 模板管理缺（P0/P1） | L3- |
+| MCP 客户端与服务端 | MCP 官方 SDK、OpenHands MCP、Playwright MCP | stdio/http、OAuth、resources、sampling、loopback 回桥、安全测试、MCP 管理 UI；Wave 4.1 工具级启用/审批策略（精确 > `*` > server）、`mcp_status` 策略与连接诊断（attempt/failures/reconnect/耗时）、重连与注册计划测试 | 工具级策略管理面板、prompt 模板管理与自动重连策略配置 UI 缺（P1） | L3 |
 | 黑盒自扩展/任务插件 | OpenHands microagents、OpenAI custom GPTs | `core/self-extend`、task-plugins 安全测试、插件任务工作区/运行隔离 | 扩展失败后的回滚证据链和用户可读诊断还不够产品化（P2） | L3- |
 
 ### 3.5 记忆、规则与知识
@@ -112,8 +135,8 @@
 ### 3.8 工作台 / 个人事项 / UI 体验
 | 子能力 | 开源专精对标 | 现状与证据 | 缺口（P 级） | 评级 |
 | --- | --- | --- | --- | --- |
-| 任务视图与日历 | Obsidian Tasks、Vikunja、AppFlowy、Todoist | React 工作台 38 文件：列表/看板/四象限/时间轴/月历、搜索、番茄钟、项目、笔记、复盘、导入导出、回收站；Wave 4.0 依赖 `blockedBy` + 阻塞徽标 + 完成保护 + 批量阻塞保护；E2E 5 用例与 axe 通过 | 提醒/到点升级、项目归档联动、模板与批量依赖编辑、跨设备同步（非本地范围）未做（P1） | L3- |
-| 事项服务/API/旧数据迁移 | Todoist API、Things URL scheme | `items` 版本/revision/幂等/重复/附件/执行结果确认/旧 workbench 迁移/HTTP API/插件服务 | 依赖对重复任务与恢复/导入的语义测试还可扩展；归档项目下的依赖展示需打磨（P2） | L3- |
+| 任务视图与日历 | Obsidian Tasks、Vikunja、AppFlowy、Todoist | React 工作台：列表/看板/四象限/时间轴/月历、搜索、番茄钟、项目、笔记、复盘、导入导出、回收站；依赖 `blockedBy` + 阻塞徽标 + 完成保护 + 归档清理 + JSON 导出/合并导入；Wave 4.1 E2E 8 passed（含键盘阻塞完成/编辑交互与 axe） | 提醒/到点升级、项目归档联动、模板与批量依赖编辑、跨设备同步（非本地范围）未做（P1） | L3- |
+| 事项服务/API/旧数据迁移 | Todoist API、Things URL scheme | `items` 版本/revision/幂等/重复/附件/执行结果确认/旧 workbench 迁移/HTTP API/插件服务；Wave 4.1 `dependency-roundtrip.spec.ts` 6 passed 覆盖导入合并/归档清理/项目删除/重复任务/循环收敛 | 归档项目下的依赖展示与提醒联动仍可打磨（P2） | L3- |
 | 全局 UI/UX/无障碍 | Claude/ChatGPT 桌面端、Linear、Raycast | `ui/src` 584 文件，45 单测、43 E2E 规格；响应式 390/768、键盘/快捷键、motion、axe 检查、工作台视觉体系 | 长会话虚拟滚动、复杂卡片键盘全链路、视觉回归基线不齐；本次修复了工作台一处对比度（P1/P2） | L3- |
 | 前端架构与数据层 | Linear 前端分层、TanStack 模式 | plugin-host 隔离、React 插件、typed contracts、query/cache 约定、边界检查 | 大组件拆分与 bundle 分析报告未纳入门禁（P2） | L3- |
 
@@ -148,16 +171,16 @@
 
 明确不做（保持单机本地边界）：多主机协调、设备配对、心跳/远程 JWT、Team Room/多人协作房间、云端多租户同步。
 
-## 5. 下一波（Wave 4.1+）优先级与验收
+## 5. 后续（Wave 4.2+）优先级与验收
 
-### P0（先补“会把成熟度打回 L2”的硬缺口）
-1. **浏览器工具补齐**：`browser_tabs` / `browser_upload` / `browser_evaluate` / dialog 处理；补实机 E2E 场景与安全说明（evaluate 仅限沙箱页、禁止读取本地文件）；修复测试默认浏览器路径发现（自动探测现有安装或给出清晰启动错误）。
-2. **框架并发批的对抗测试**：混合只读+写+审批工具、boundary hook 提前触发、取消/超时、runStats/账本顺序、步数预算耗尽；补充 `agent-tool-turn` 并发取消回归。
-3. **MCP 工具级策略与连接诊断**：每个 MCP 工具独立启用/禁用/审批策略，连接失败/超时/重连状态可读；避免“插件加载失败静默”类问题（本轮已修复 code-intel 工具授权漏配）。
-4. **工作台依赖验收补全**：导入/导出保留 `blockedBy`；重复任务与前置依赖语义；项目归档/删除时的依赖清理；UI 键盘操作与 axe 回归纳入 E2E。
-5. **质量门禁全量通过**：`npm test`、`npm run test:security`、`npm run check:quality`、UI 单测/build、工作台 E2E；结果写入 HANDOFF。
+### P0（Wave 4.1 已完成收口，保留验收记录）
+1. **浏览器工具补齐**（已完成 Wave 4.1）：`browser_tabs` / `browser_upload` / `browser_evaluate` / dialog 处理、自动探测浏览器与实机扩展测试（`browser-extended.spec.ts` 2 passed、`browser.spec.ts` 4 passed/1 skipped）。
+2. **框架并发批对抗测试**（已完成 Wave 4.1）：`parallel-adversarial.spec.ts` 7 passed，覆盖混合只读/写/审批、boundary hook 提前拦截、abort 取消、超时、账本顺序、步数预算与并发上限。
+3. **MCP 工具级策略与连接诊断**（已完成 Wave 4.1）：`resolveMcpToolPolicy` 三级继承、`planMcpTools` 禁用/冲突/审批计划、连接与重连诊断、`mcp_status` 过滤；`mcp-policy.spec.ts` 3 passed。
+4. **工作台依赖验收补全**（已完成 Wave 4.1）：导入/导出保留与收敛 `blockedBy`、归档/取消/删除清理、项目删除保留/恢复、重复任务不继承、循环合并幂等；`dependency-roundtrip.spec.ts` 6 passed、`workbench.spec.ts` 8 passed。
+5. **质量门禁全量通过**（已完成 Wave 4.1）：见第 6 节实测数字。
 
-### P1（把 L3- 推到可称 L3 的关键产品化）
+### P1（把 L3-/L2+ 推到可称 L3 的关键产品化）
 - 消息级会话分支选择器 / 编辑重发 / 导出图片；CodingSession 人工解决冲突与批量管理。
 - 统一权限中心：工具、插件、密钥、MCP、网络/审批策略一屏与审计导出；密钥列表/轮换/吊销 UI。
 - 记忆自动抽取/晋升/遗忘队列与语义冲突检测；本地 embedding 配置与成本预算。
@@ -172,26 +195,27 @@
 - 学术/搜索/文档工具的边界测试与离线质量样本；规则命中审计与精简建议。
 - Windows PowerShell 之外 shell 适配（用户当前 Windows 优先，不阻塞）。
 
-## 6. 验证命令快照（本轮）
+## 6. 验证命令快照（Wave 4.1 收口实测）
 
 ```powershell
 cd D:\DEEPSEEK\maharness\web-agent
-.\node_modules\.bin\tsc.cmd --noEmit
-node --import tsx --test core/chat/tests/parallel-tool-calls.spec.ts
-node --import tsx --test plugins/workbench/tests/merge.spec.ts core/todo/tests/items.spec.ts
-node --import tsx --test core/code-intel/tests/code-intel.spec.ts core/code-intel/tests/lsp.spec.ts kernel/tests/plugin-tool-contract.spec.ts
+npm test
+npm run test:security
+npm run check:quality
+node --import tsx --test core/chat/tests/parallel-adversarial.spec.ts core/mcp/tests/mcp-policy.spec.ts plugins/workbench/tests/dependency-roundtrip.spec.ts
 $env:MAHARNESS_TEST_BROWSER='D:\DEEPSEEK\pw-browsers\chromium_headless_shell-1243\chrome-headless-shell-win64\chrome-headless-shell.exe'
-node --import tsx --test core/browser/tests/browser.spec.ts
+node --import tsx --test core/browser/tests/browser.spec.ts core/browser/tests/browser-extended.spec.ts
 cd ui
 npm test
 npm run build
+$env:PW_CHROMIUM_EXECUTABLE_PATH='D:\DEEPSEEK\pw-browsers\chromium_headless_shell-1243\chrome-headless-shell-win64\chrome-headless-shell.exe'
 npm run e2e -- e2e/workbench.spec.ts
 ```
 
-- 已通过：后端 full `npm test` 2210 例（2208 passed / 2 skipped / 0 failed）；`npm run test:security` 422/422；`npm run check:quality` EXIT=0（lint / typecheck / boundaries / complexity 基线 139 未上调 / framework / contracts / coverage）；并行/LSP/handler/工作台依赖/items 定向测试；浏览器实机 4 passed/1 skipped；UI 单测 45 文件 / 204 例；UI typecheck/build；工作台 E2E 6 passed（含 axe）。
+- 已通过（Wave 4.1）：后端全量 `npm test` **2228 例（2227 passed / 1 skipped / 0 failed）**；`npm run test:security` **422/422**；`npm run check:quality` EXIT=0（lint / typecheck / boundaries 7/7 / complexity 基线 139 未上调 / framework kernel 14314 < 14340 / contracts 一致 / coverage 21 项达标）；定向回归 8 个 spec 共 **72 tests 全过**（含 MCP 策略/安全/生命周期、todo items、workbench merge/依赖往返、并行批与对抗）；浏览器实机 `browser-extended.spec.ts` **2 passed**、`browser.spec.ts` **4 passed / 1 skipped**；UI 单测 **45 文件 / 204 例**；`ui:typecheck` / `ui:build` 成功；`e2e/workbench.spec.ts` **8 passed（22.0s）**（含依赖阻塞、键盘交互、JSON 导出合并与 axe）。
 
 ## 7. 结论
 
-- 本轮不是只做了记忆/自动化：已把**框架并行执行、内置工具（LSP + 浏览器）、工作台任务依赖与阻塞保护**做成可测试、可实机验证的增量；同时把“整个项目所有细节对齐”拆成了可核查的逐域清单，并诚实下调了提前 L3。
-- 距离“每个功能单拎出来都比别人强”仍有明显 P0/P1 缺口，尤其是浏览器 tabs/upload/evaluate/dialog、MCP 工具策略、消息级会话分支、统一权限/审计中心、记忆自动抽取、OTel/成本告警、备份恢复 UI。
-- 下一轮按第 5 节 P0→P1 顺序推进，每项完成后必须补：专精开源对照、对抗/边界测试、UI/恢复路径、实机验证、文档同步与提交推送。
+- Wave 4.0/4.1 已把**框架并行与对抗、内置工具（LSP + 20 个浏览器工具）、MCP 工具级策略与诊断、工作台依赖导入导出与边界清理**做成可测试、可实机验证的增量；同时把“整个项目所有细节对齐”拆成了可核查的逐域清单，并诚实下调了提前 L3。
+- 距离“每个功能单拎出来都比别人强”仍保留 P1/P2 缺口，优先是消息级会话分支、统一权限/审计中心、记忆自动抽取、OTel/成本告警、备份恢复 UI、技能安装风险扫描、长会话虚拟滚动与视觉回归。
+- 后续按第 5 节 P1→P2 顺序推进，每项完成后必须补：专精开源对照、对抗/边界测试、UI/恢复路径、实机验证、文档同步与提交推送。

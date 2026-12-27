@@ -4,7 +4,7 @@
 > 边界不变：单机、本地、自包含的 Agent Harness；不引入多主机、配对、心跳、runtime JWT、Team Room。
 > 评级是内部排期尺子（L1 原型 / L2 可用 / L3 成熟 / L4 专精级），不是对外宣传结论。
 
-> **评级校正（2026-12-27，Wave 4.0）**：第 2 节矩阵是 Wave 1–3 的历史排期快照，不再作为当前成熟度结论。用户明确要求“整个项目所有细节逐项对齐专精开源”，本轮已另行完成 [全项目细粒度对标审计](whole-project-alignment-audit-2026-12-27.md)，逐域列出子能力、专精开源基准、代码/测试证据、P0/P1/P2 缺口与保守评级。旧矩阵中提前标为 L3 的域已在校验后下调为 L3-/L2+（本轮审计没有任何域被无条件评为 L3）；后续以审计文档第 3、4 节为权威清单，按第 5 节 P0→P1 推进。
+> **评级校正（2026-12-27，Wave 4.0/4.1）**：第 2 节矩阵是 Wave 1–3 的历史排期快照，不再作为当前成熟度结论。用户明确要求“整个项目所有细节逐项对齐专精开源”，已另行完成 [全项目细粒度对标审计](whole-project-alignment-audit-2026-12-27.md)，逐域列出子能力、专精开源基准、代码/测试证据、P0/P1/P2 缺口与保守评级。Wave 4.1 已关闭审计中全部 P0（浏览器扩展、MCP 工具策略/诊断、并行对抗、工作台依赖导入导出与门禁）；后续以审计文档第 3、5 节为权威清单，按 P1→P2 推进，不提前标 L3。
 
 ## 1. 评级口径
 
@@ -29,10 +29,10 @@
 | 通用交互卡片与密钥库 | OpenHands confirmation mode、Open WebUI tools approval、Vaultwarden 类本机密钥生命周期 | L3- | `core/chat/card-*`、`server/cards/*`、`SecretVault` 本机加密、question/secret/approval 卡片、卡片 token/幂等/过期、聊天与工作台提醒；E2E `cards-coding.spec.ts` | 卡片历史中心/按会话筛选、密钥列表与轮换/撤销 UI、卡片过期清理策略、审批审计导出 | Wave 3 |
 | 记忆 Memory | Mem0、Letta（MemGPT）、Zep、portable-memory | L3 | `core/memory/*` 支持 facts/blocks/向量/打分/隐私与 Agent 工具 `remember_fact` / `recall_facts` / `forget_fact`；**Wave 2** `MemoryAdminService` + `server/routes/memory.ts`（列表搜索/筛选/新建/编辑/置顶/撤回/恢复/删除/批量清理/核心块 CRUD + 容量与权限校验）与设置页 `MemorySection`；**Wave 3 续批** 增加带 SHA-256 完整性校验的 JSON/Markdown 导出与三策略导入（merge/overwrite/skip）、逐项预览与配额提示、Mem0 外部数组兼容、冲突检测/合并/保留/忽略面板；`memory-admin.spec.ts` 6 例、`memory-portability.spec.ts` + `memory-conflicts.spec.ts` 8 例、`memory-settings.spec.ts` 5 例 | 长期记忆自动提炼策略（从对话中自动抽取/晋升/遗忘的定时治理与可解释候选队列） | Wave 4 |
 | 自动化 Automations | n8n、Huginn、Temporal（本地轻量替代 Dagu） | L3 | `server/automations.ts`、`automation-delivery/*`、`automation-schedule.ts`、`scheduler.ts` 基础触发/投递/风险提示；**Wave 2** schema v29 可配置 `retryPolicy`/`misfireGraceMs`、`retrying` 状态与 `attempts/nextRetryAt`、`tickRetries` 自动重试/投递终态回调、工具 schema 3.1.0、起草台「失败与补跑」区与履历重试展示；**Wave 3 续批** schema v30 增加失败告警聚合/确认/解决/严重阈值、并发策略 `skip`/`queue`（排队上限 1）与 `queued` 状态、`Idempotency-Key` 幂等重放/冲突检测、带 SHA-256 的导入导出（skip/overwrite/copy + 逐项决策，导入强制待确认草稿）、告警中心/迁移备份栏/导入对话框；`automation-governance.spec.ts` 7 例、`automation-resilience.spec.ts` 5 例、`automations-view.spec.ts` 8 例 | 外部通知通道（Webhook/邮件需先评估 SSRF、凭据与单机边界）；其余核心治理闭环已补齐 | Wave 4 视边界评估 |
-| MCP 生态 | modelcontextprotocol/servers、FastMCP、mcp-use | L3 | `core/mcp/*`：stdio/http 连接、OAuth、协议、resources、sampling、server 端、registry 与安全测试；设置页与审批链路 | 工具级授权策略 UI、prompt 模板面板、连接健康度诊断与自动重连策略 | Wave 3（P1/P2） |
+| MCP 生态 | modelcontextprotocol/servers、FastMCP、mcp-use | L3 | `core/mcp/*`：stdio/http 连接、OAuth、协议、resources、sampling、server 端、registry 与安全测试；设置页与审批链路；**Wave 4.1** 工具级启用/审批策略（精确 > `*` > server）、`mcp_status` 策略与连接/重试/耗时诊断 | 工具级策略管理面板、prompt 模板面板、自动重连策略配置 UI | Wave 4.2+（P1） |
 | 技能 Skills | Anthropic Agent Skills、开源 skills 市场生态 | L3- | 技能注册/锁定/版本/依赖/回滚、5 份快照、评测与在线市场；`SkillsOnlineMarket` 与本地市场；UI 重设计测试 | 技能级权限与沙箱差异说明、安装前静态风险扫描、市场来源签名/校验 | Wave 3（P2） |
 | 插件 Plugin | OpenHands runtime、VS Code Extension Host 思路 | L3- | `plugins/*` 清单、进程隔离、原子重载与回滚、授权 grants、诊断与测试；`plugin-grants.spec.ts` | 插件资源配额面板、崩溃自动重启策略可视化、插件状态导出 | Wave 3（P2） |
-| 工具与安全执行 | OpenHands runtime、Aider、Claude Code tools、Playwright MCP | L3 | `core/tools-fs`、`core/powershell`、`core/search`、`core/browser`、`core/vision`、`core/code-intel`；沙箱、审批、SSRF、路径边界与安全测试 | 浏览器自动化录制/回放、工具调用成本/延迟画像、失败自动降级策略 | Wave 4（P2） |
+| 工具与安全执行 | OpenHands runtime、Aider、Claude Code tools、Playwright MCP | L3 | `core/tools-fs`、`core/powershell`、`core/search`、`core/browser`、`core/vision`、`core/code-intel`；沙箱、审批、SSRF、路径边界与安全测试；Wave 4.1 浏览器 20 工具（含 tabs/upload/evaluate/dialog 与自动探测 Chromium） | 浏览器网络拦截 mock、trace/video 证据；工具延迟/失败率/成本画像 | Wave 4.2+（P1） |
 | 文档与材料 | LibreOffice、Stirling-PDF、MarkItDown、Tesseract | L3 | Office/PDF 读取编辑、PDF 预览与 OCR、materials 注册/导入、生成式 UI 视图；多组单测与 UI 预览 | 批量文档模板与格式校验报告、导出链路一致性抽查 | Wave 4（P2 回归/打磨） |
 | 搜索与抓取 | SearXNG、Firecrawl、Playwright | L3 | 内置搜索/抓取工具、SSRF 防护、超时与限额；`ssrf.spec.ts`、搜索测试 | 站点级缓存策略配置、搜索结果去重/引用质量评分 | Wave 4（P2） |
 | 子代理、并行与本地引擎 | OpenHands delegation、opencode、ACP（Agent Client Protocol） | L3- | `core/subagent`、`core/parallel`、本地引擎适配与调度器、隔离 worktree 写任务与 diff/证据回流、设置界面与 API 契约 | ACP 实时会话接入完善、按引擎能力矩阵选择读写/续聊、失败重试与成本上限 UI | Wave 3（P1） |
@@ -117,10 +117,18 @@
 - **复杂度收口**：为满足“基线只降不升”拆分新模块（`core/chat/agent-parallel.ts`、`core/code-intel/lsp-{symbols,tools}.ts`、`core/browser/{actions,console-tool}.ts`、`core/todo/{dependency,errors,fingerprint}.ts`、`plugins/workbench/{dependencies,merge-list}.ts`、`ui/src/plugins/workbench/TaskCheck.tsx`），复杂度基线保持 139 个文件不上调，框架/边界/契约/覆盖检查全部通过。
 - **全量门禁**：后端全量 `npm test` **2210 例（2208 passed / 2 skipped / 0 failed）**；`npm run test:security` **422/422**；`npm run check:quality` EXIT=0（lint / typecheck / boundaries / complexity / framework 14314 < 14340 / contracts / coverage 21 项）；UI 单测 **45 文件 / 204 例**、`ui:typecheck` / `ui:build` 通过、`e2e/workbench.spec.ts` **6 passed**（含依赖阻塞、键盘与 axe 明暗回归）；浏览器实机 `browser.spec.ts` **4 passed / 1 skipped**（下载用例需完整 Chromium 与 `MAHARNESS_TEST_DOWNLOAD=1`）。
 
-### 4.6 下一批（Wave 4.1 候选）
+### 4.6 Wave 4.1（P0 已完成收口，2026-12-27）
 
-- P0：浏览器 tabs/upload/evaluate/dialog 与默认浏览器发现；MCP 工具级启用/审批策略与连接诊断；并行批与审批/取消/账本对抗测试；工作台依赖导入导出/归档清理/键盘与 E2E 回归；全量门禁收口。
-- P1：消息级会话分支 UI/编辑重发/导出图片、CodingSession 人工冲突解决、卡片与密钥中心、统一权限与审计中心、记忆自动提炼/遗忘与语义冲突、自动化外部通知、可观测预算告警/OTel、备份恢复 UI、技能安装前风险扫描、长会话虚拟滚动。
+- **框架并行对抗**：`parallel-adversarial.spec.ts` 7 例通过——混合只读+写+审批串行、boundary hook 先于批内 handler 且拦截项按原序回填、批内 abort 不执行后续写工具、超时快慢混合不拖慢批次、账本/finish/工具结果按调用序、`maxTurns` 预算耗尽禁工具、并发峰值实测 ≤4。
+- **浏览器扩展**：`browser_tabs` / `browser_upload` / `browser_evaluate` / `browser_dialog` 落地并注册；dialog/console/pageerror 观测、自动探测本机 Chromium（`MAHARNESS_BROWSER_PATH` / `PLAYWRIGHT_*` / 缓存 / 系统浏览器 / PATH）、`browser_close` 回收 browser 进程，插件工具授权补齐 20 工具；实机 `browser-extended.spec.ts` 2 passed、`browser.spec.ts` 4 passed / 1 skipped。
+- **MCP 工具策略与诊断**：`core/mcp/tool-policy.ts` 三级继承解析；`planMcpTools` 处理 allowlist/禁用/重名冲突与工具状态；`diagnostics.ts` 记录 attempt/failure/reconnect 与耗时；`mcp_status` 支持 server 过滤并输出策略/健康；`mcp-policy.spec.ts` 3 passed（含真实 stdio fixture 与坏 server 重连诊断）。
+- **工作台依赖闭环**：导入/导出保留并收敛 `blockedBy`；删除/归档/取消/项目删除清理依赖并推进版本；恢复与重复任务语义固化；`dependency-roundtrip.spec.ts` 6 passed；`e2e/workbench.spec.ts` 扩展至 **8 passed**（键盘阻塞完成/Enter/Escape 编辑、JSON 导出 Blob 断言与合并导入、axe）。
+- **全量门禁**：后端全量 `npm test` **2228 例（2227 passed / 1 skipped / 0 failed）**；`test:security` **422/422**；`check:quality` EXIT=0（lint / typecheck / boundaries 7/7 / complexity 基线 139 未上调 / framework kernel 14314 < 14340 / contracts / coverage 21 项）；定向回归 8 spec 72 tests 通过；UI 单测 45 文件 / 204 例、`ui:build` 通过、工作台 E2E 8 passed；浏览器实机扩展 2 passed + 既有 4 passed / 1 skipped。
+
+### 4.7 下一批（Wave 4.2+ 候选）
+
+- P1：消息级会话分支 UI/编辑重发/导出图片、CodingSession 人工冲突解决、卡片与密钥中心、统一权限与审计中心、记忆自动提炼/遗忘与语义冲突、自动化外部通知、可观测预算告警/OTel、备份恢复 UI、技能安装前风险扫描、MCP 策略管理面板、长会话虚拟滚动、浏览器 trace/video 与网络 mock。
+- P2：kernel 大文件拆分继续只降不升、Windows 长路径/跨卷恢复、视觉回归基线、复杂卡片键盘全链路。
 - 不再使用“已达 L3 不盲目加范围”的旧表述：是否继续加固一律以审计文档逐项缺口和实测证据为准，未过 P0/P1 对照的域不标 L3。
 
 ## 5. Wave 3 续批 / Wave 4（P1/P2 储备）
