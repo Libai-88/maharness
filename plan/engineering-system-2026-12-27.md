@@ -23,7 +23,7 @@
 - `release.config.mjs`：分支 `maharness`，tag `v${version}`，版本规则 `feat -> minor`，`fix/perf/revert/security -> patch`，CHANGELOG 分组与中文标题兼容现有 `CHANGELOG.md`，自动提交 `chore(release): x.y.z [skip ci]`。
 - `.release/`：独立 Node >=22.22.2 工具链（`package.json` + lockfile 锁定），含 `sync-version.mjs`、`build-release-assets.mjs`、`verify-release.mjs`、`rollback.mjs`、`lib/release-utils.mjs` 与 6 组 `node:test` 回归（本地全过，含真实 bare remote 回滚推送集成测试）。
 - `.github/workflows/`：新增 `release.yml`、`rollback.yml`、`codeql.yml`、`nightly.yml`；更新 `ci.yml`（`workflow_dispatch`、权限最小化、发布工具自检、上传 CI UI 产物、超时保护）。
-- `.github/dependabot.yml`：三处 npm + actions 分组周更配置保留；因 `exceljs -> unzipper` 传递依赖暂无修复路径导致 Dependabot 更新作业反复失败/取消并向维护者邮箱发送错误通知，已把各生态 `open-pull-requests-limit` 设为 `0` 暂停版本升级 PR（修复后可改回 1 并按月重开）。
+- `.github/dependabot.yml`：三处 npm + actions 分组配置保留；早先因 `exceljs -> unzipper` 传递依赖无修复路径导致 Dependabot 更新作业反复失败/取消并触发错误邮件，曾将各生态 `open-pull-requests-limit` 设为 `0`。2026-12-27 通过 overrides 修复三处清单全部已知漏洞并清零 `npm audit` 后，已改为每月分组、每生态 `open-pull-requests-limit: 1` 重开版本升级 PR。
 - `docs/ENGINEERING.md`：分支/提交规范、发版/回滚/监控 SOP、验证命令与权限说明。
 - 仓库设置：默认分支切到 `maharness`（定时工作流按默认分支识别）；Dependabot alerts 已开启，automated security updates 实测为关闭（`enabled=false`），文档已按实际状态同步；漏洞由 Dependabot alerts 与 Nightly 生产依赖 `npm audit` 兜底。
 
@@ -34,7 +34,7 @@
 - SBOM 本地实测：`npm sbom --omit=dev --sbom-format=cyclonedx --package-lock-only` 在无 `node_modules` 的 lockfile 副本上输出合法 CycloneDX JSON（server 328 components），并在 server/UI 实装依赖树验证通过；`build-release-assets.mjs` 可递归定位 artifact 下载后的嵌套 UI 目录 `index.html`。
 - 实机结果（2026-12-27）：`076c683` 的 CI `52088076015`、CodeQL `52088076003`、E2E `52088075995` 全部 success；Release `52090375281` success，已自动生成 tag `v0.3.0` 与 GitHub Release（资产：源码包 `maharness-0.3.0.tar.gz`、UI 包 `maharness-0.3.0-ui.tar.gz`、两份 CycloneDX SBOM、`RELEASE.json`、`SHA256SUMS`；Dependabot 更新作业失败日志确认为 `exceljs@4.4.0 requires unzipper@^0.10.11` 无升级路径）。
 - 独立 Release 校验（2026-12-27 实测）：`node .release/verify-release.mjs --repo Libai-88/maharness --tag latest --verify-attestations` → 通过；`v0.3.0` commit `e5e8f39`（testedCommit `076c683`），5 个校验资产 SHA256SUMS 全量一致，5 个资产 SLSA 来源证明全部通过。
-- 待复核：Nightly 尚未手动触发（可 `gh workflow run nightly.yml --ref maharness` 后用 `gh run list` 观察）；unzipper 高危传递依赖修复前保持版本升级 PR 暂停。
+- 待复核：Nightly 尚未手动触发（可 `gh workflow run nightly.yml --ref maharness` 后用 `gh run list` 观察）；依赖漏洞修复提交与 Wave 4.4 推送后需复核 CI/Release 与 GitHub Dependabot alerts 清零。
 
 ## 已知边界与后续
 

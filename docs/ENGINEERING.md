@@ -129,6 +129,8 @@ Nightly 失败排查入口：Actions -> Nightly -> 对应 run 的 Summary/Artifa
 node .release/verify-release.mjs --repo Libai-88/maharness --tag latest --verify-attestations
 ```
 
+最近一次本地收口复核（2026-12-27 Wave 4.4 P1）：`npm run check:quality` EXIT=0（lint / typecheck / boundaries 7/7 / complexity 基线 139 不上调 / framework kernel 14314 < 14340 / contracts 1090 行一致 / coverage 21 项达标）；后端 `npm test` **2247 例（2246 passed / 1 skipped / 0 failed）**、`npm run test:security` **422/422**；UI 单测 **49 文件 / 221 例**、`ui:typecheck` / `ui:build` 通过；`e2e/memory-settings.spec.ts` **7 passed（23.1s）**；`.release` 工具链自检 6/6 通过。推送后由 CI / Release 自动再次验证并生成下一次发布。
+
 ## 7. 仓库设置与权限
 
 - 仓库默认分支指向 `maharness`（定时工作流按默认分支识别，确保 CodeQL/Nightly 定时触发）。

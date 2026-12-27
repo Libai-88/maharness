@@ -139,9 +139,18 @@
 - **界面**：设置页新增「权限与审计」一级分类（位于「高级」前），汇聚安全姿态、权限总览 6 指标 + 网络边界、工作区权限、规则/审批策略、工具/插件/MCP 权限卡、密钥轮换/吊销与审计筛选分页/CSV+JSON 导出；原「高级」页移除安全与工作区权限并同步序号文案；独立 `security-types.ts` / `security-api.ts` 不增长 `api.ts` 基线，复杂度门禁全过。
 - **测试与全量门禁**：后端 `security-center.spec.ts` **9 passed**；UI `security-center-cards.spec.tsx` **3 passed**；后端全量 `npm test` **2237 例（2236 passed / 1 skipped / 0 failed）**；`test:security` **422/422**；`check:quality` EXIT=0（complexity 139 / framework 14314 < 14340 / boundaries 7/7 / contracts / coverage 21）；UI 单测 **48 文件 / 217 例**、`ui:typecheck` / `ui:build` 通过；`settings-redesign.spec.ts` + `settings-layout.spec.ts` **41 passed（2.1m）**，含明暗/768/390 可访问性与 axe。
 
+### 4.6.3 Wave 4.4 P1（记忆自动抽取/晋升/遗忘队列与语义冲突 + 本地 embedding，2026-12-27 续批）
+
+- **对标与边界**：对照 Mem0 自动抽取/语义查重与预算控制、Letta/MemGPT 记忆块与睡眠整理、Zep 双时间线/冲突消解、OpenAI Embeddings 兼容接口与 Ollama 本地部署；保持单机本地自包含边界，不引入多主机/团队共享/云端依赖，未配置 embedding 时零模型成本运行。
+- **后端核心（`core/memory` 扩展至 36 文件）**：新增 `extract-rules.ts`（命令前缀/偏好/约束/身份/决策/经验规则、问句与敏感内容跳过、4–240 字边界、sha256 指纹幂等）、`governance-extract.ts`（候选创建/同源重复见次增强、拒绝后不再重复创建、零模型词法冲突预检、`after_llm` 钩子自动抽取与 autoPromote 策略）、`semantic-conflicts.ts`（bigram/cosine 相似 + 否定、反义词、回复语言/代码语言/居住地取值矛盾检测）、`governance-promote.ts`（查重合并 reinforceCount/lastConfirmedAt、配额回滚候选仍 pending、冲突互链、auto 模式有冲突保持待审）、`forget-queue.ts`（过期/低置信/陈旧扫描、保留 snooze、遗忘撤回并清向量、可恢复、孤儿清理与容量上限）、`governance.ts` 与 `governance-store.ts`（策略持久化、租户隔离、候选 TTL/上限 300、遗忘队列上限 200）、`embedding-*` 与 `runtime-embedding.ts`（OpenAI 兼容 `/embeddings`、`apiKeyEnv` 仅存变量名、4 秒–120 秒超时、维度校验、批大小 1–16、月度 token/成本预算 + 价格估算、超限拒绝不发请求、失败/维度不符/空向量自动回退本地 bigram、6 位成本精度容差）。
+- **HTTP 契约与路由（14 端点）**：`GET /api/memory/governance`、`GET/POST /api/memory/candidates*`（列表筛选分页、分析、晋升、拒绝）、`POST /api/memory/extract`、`GET /api/memory/forget-queue`、`POST /api/memory/forget-queue/{scan,:id/keep,:id/forget}`、`GET/PATCH /api/memory/embedding`、`POST /api/memory/embedding/test`、`PATCH /api/memory/governance/policy`；写接口走 `requireWrite`，租户隔离、参数/配额/错误码与事务回滚测试覆盖；`contracts/api.ts` 新增治理 wire 类型并重生成 `ui/src/generated/contracts.ts`（1090 行）。
+- **设置页 UI**：`MemoryGovernanceGroup` 串联四张卡片——治理策略（自动抽取/自动晋升开关、4 个阈值、陈旧天数、候选保留天数与总览指标）、候选队列（状态筛选/搜索、从文本抽取、分析冲突、晋升、带可选原因拒绝、冲突事实互链）、遗忘队列（陈旧天数/包含过期开关、扫描、保留 30 天、遗忘并撤回、状态筛选）、本地 Embedding（启用开关、Base URL/模型/环境变量名/超时/维度/批大小/预算/单价、连接测试、预算进度条与月度用量、失败与超预算状态）；独立 `memory-governance-api.ts` 不增长 `api.ts` 基线；草稿同步按配置切片 key 处理，避免其他操作刷新用量时覆盖未保存编辑。
+- **测试与全量门禁**：后端新增 `memory-governance.spec.ts` 7 例 + `memory-embedding.spec.ts` 3 例（记忆 5 文件共 24 passed）；UI 新增 `memory-governance-draft.spec.ts` 4 例；`memory-settings.spec.ts` E2E 扩至 **7 passed（23.1s）**（覆盖策略保存、抽取/分析/晋升互链/拒绝、遗忘扫描/保留/遗忘、Embedding 前端校验/连接测试/保存与预算状态）；后端全量 `npm test` **2247 例（2246 passed / 1 skipped / 0 failed）**、`test:security` **422/422**、`check:quality` EXIT=0（complexity 139 / framework 14314 < 14340 / boundaries 7/7 / contracts 1090 行 / coverage 21）；UI 单测 **49 文件 / 221 例**、`ui:typecheck` / `ui:build` 通过。
+- **剩余缺口（P2）**：模型驱动的 LLM 抽取/精炼与记忆质量评测基准、多跳矛盾推理、embedding 密钥接入 SecretVault（当前仅环境变量名）；不改变单机本地边界。
+
 ### 4.7 下一批（Wave 4.2+ 候选）
 
-- P1：导出图片与分支谱系/消息版本切换、CodingSession 人工冲突解决、卡片历史中心与密钥使用追溯、记忆自动提炼/遗忘与语义冲突、自动化外部通知、可观测预算告警/OTel、备份恢复 UI、技能安装前风险扫描、MCP 策略管理面板（详情页）、长会话虚拟滚动、浏览器 trace/video 与网络 mock。
+- P1：导出图片与分支谱系/消息版本切换、CodingSession 人工冲突解决、卡片历史中心与密钥使用追溯、自动化外部通知、可观测预算告警/OTel、备份恢复 UI、技能安装前风险扫描、MCP 策略管理面板（详情页）、长会话虚拟滚动、浏览器 trace/video 与网络 mock（记忆自动提炼/遗忘与语义冲突已完成 Wave 4.4）。
 - P2：kernel 大文件拆分继续只降不升、Windows 长路径/跨卷恢复、视觉回归基线、复杂卡片键盘全链路。
 - 不再使用“已达 L3 不盲目加范围”的旧表述：是否继续加固一律以审计文档逐项缺口和实测证据为准，未过 P0/P1 对照的域不标 L3。
 
@@ -151,6 +160,7 @@
 - **卡片与密钥中心**：密钥列表/轮换/吊销与审计导出已完成（Wave 4.3）；剩余审批/密钥历史检索、按卡片/编码会话追溯密钥引用。
 - **引擎与 ACP**：ACP 端到端联调脚本、按引擎能力配置、失败重试/成本上限。
 - **工作台**：导入导出、月视图、提醒升级、项目归档。
+- **记忆治理**：Wave 4.4 已完成自动抽取/晋升/遗忘队列、语义冲突检测、本地 OpenAI 兼容 embedding 与月度预算/回退；剩余 LLM 抽取与记忆质量评测（P2）。
 - **可观测/备份**：预算告警、成本归因导出、SQLite 一键备份与恢复校验。
 - **持续回归**：以 `whole-project-alignment-audit-2026-12-27.md` 的逐域缺口为准，先关闭 P0/P1 再讨论 L3；每批同样通过全量门禁与 E2E。
 
