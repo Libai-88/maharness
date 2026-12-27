@@ -179,9 +179,34 @@ function MisfireField({ form, onChange }: { form: AutomationDraft; onChange: (ne
   );
 }
 
+function ConcurrencyField({ form, onChange }: { form: AutomationDraft; onChange: (next: AutomationDraft) => void }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor="automation-overlap-policy">并发运行策略</Label>
+      <Select
+        value={form.overlapPolicy === 'queue' ? 'queue' : 'skip'}
+        onValueChange={(value) => onChange({ ...form, overlapPolicy: value as AutomationDraft['overlapPolicy'] })}
+      >
+        <SelectTrigger id="automation-overlap-policy" aria-label="并发运行策略">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="skip">跳过本次（默认）</SelectItem>
+          <SelectItem value="queue">排队一次，当前运行结束后自动开始</SelectItem>
+        </SelectContent>
+      </Select>
+      <p className="text-[11px] leading-relaxed text-muted-foreground">
+        上一次运行尚未结束时：跳过会记录一次已跳过并保留原因；排队最多保留 1
+        条，队列中已有待运行项时本次跳过。暂停或取消自动化会清空排队项。
+      </p>
+    </div>
+  );
+}
+
 function ResilienceFields({ form, onChange }: { form: AutomationDraft; onChange: (next: AutomationDraft) => void }) {
   return (
     <div className="flex flex-col gap-3">
+      <ConcurrencyField form={form} onChange={onChange} />
       <div className="grid gap-3 sm:grid-cols-3">
         <RetryFields form={form} onChange={onChange} />
       </div>

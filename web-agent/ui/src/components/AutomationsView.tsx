@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { automationApi, type Automation, type AutomationOccurrence } from '../automation-api';
@@ -11,39 +11,37 @@ import {
   type AutomationDraft,
   type AutomationTemplate,
 } from '../automation-form';
+import AutomationAlertsPanel from './automations/AutomationAlertsPanel';
 import AutomationDraftPanel from './automations/AutomationDraftPanel';
+import AutomationPortabilityBar from './automations/AutomationPortabilityBar';
 import AutomationSchedule from './automations/AutomationSchedule';
 import AutomationsHeader from './automations/AutomationsHeader';
 import AutomationsLoading from './automations/AutomationsLoading';
+import { useAutomationsAdmin } from './automations/useAutomationsAdmin';
 import { Button } from './ui/button';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from './ui/empty';
 import { ScrollArea } from './ui/scroll-area';
 
 export default function AutomationsView({ onSession }: { onSession: (id: string) => void }) {
-  const [automations, setAutomations] = useState<Automation[]>([]);
-  const [occurrences, setOccurrences] = useState<AutomationOccurrence[]>([]);
-  const [error, setError] = useState('');
+  const {
+    automations,
+    occurrences,
+    alerts,
+    alertCounts,
+    alertPolicy,
+    alertsError,
+    error,
+    busy,
+    loaded,
+    load,
+    action,
+    setBusy,
+    ackAlert,
+    resolveAlert,
+    saveAlertPolicy,
+  } = useAutomationsAdmin();
   const [form, setForm] = useState<AutomationDraft>(emptyDraft);
   const [editing, setEditing] = useState<Automation | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      const value = await automationApi.list();
-      setAutomations(value.automations);
-      setOccurrences(value.occurrences);
-      setError('');
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      setLoaded(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   const ordered = useMemo(() => orderAutomations(automations), [automations]);
   const recent = useMemo(() => groupOccurrences(occurrences), [occurrences]);
@@ -65,19 +63,6 @@ export default function AutomationsView({ onSession }: { onSession: (id: string)
       setEditing(null);
       await load();
       toast.success(editing ? '自动化已更新，请检查确认状态' : '自动化已保存');
-    } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const action = async (id: string, run: () => Promise<unknown>, message: string) => {
-    setBusy(id);
-    try {
-      await run();
-      await load();
-      toast.success(message);
     } catch (reason) {
       toast.error(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -140,6 +125,17 @@ export default function AutomationsView({ onSession }: { onSession: (id: string)
     <ScrollArea className="min-h-0 flex-1">
       <main data-testid="automations-view" className="mx-auto flex w-full max-w-6xl flex-col gap-5 p-5 md:p-8">
         <AutomationsHeader automations={automations} onRefresh={() => void load()} onNewDraft={focusDraft} />
+        <AutomationPortabilityBar onImported={load} />
+        <AutomationAlertsPanel
+          alerts={alerts}
+          counts={alertCounts}
+          policy={alertPolicy}
+          busy={busy}
+          error={alertsError}
+          onAck={ackAlert}
+          onResolve={resolveAlert}
+          onSavePolicy={saveAlertPolicy}
+        />
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)] xl:items-start">
           <AutomationSchedule
             automations={ordered}

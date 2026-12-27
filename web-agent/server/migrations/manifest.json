@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 29,
+  "schemaVersion": 30,
   "minSupportedVersion": 15,
   "migrations": [
     {
@@ -91,6 +91,12 @@
       "file": "015_v29_automation_resilience.sql",
       "description": "automation failure retries with exponential backoff and configurable misfire grace",
       "sha256": "ff38ab23de881fd3277ea14cf2a4d32e765dfb223442f5307a52c3b204a21c01"
+    },
+    {
+      "version": 30,
+      "file": "016_v30_automation_governance.sql",
+      "description": "automation overlap queue, failure alert aggregation and idempotency keys",
+      "sha256": "6c3e1b01cd5e8ce9ceca686f460a32917f36c9c69365b644b803ebf5f60db7ed"
     }
   ]
 }

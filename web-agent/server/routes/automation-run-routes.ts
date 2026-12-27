@@ -19,6 +19,7 @@ export function registerAutomationRunRoutes(app: Express, ports: AutomationPorts
         tenantIdOf(req),
         String(req.params.id),
         req.body?.revision === undefined ? undefined : automationRevision(req.body),
+        req.get('idempotency-key'),
       );
       res.status(202).json({ occurrence });
     } catch (error) {

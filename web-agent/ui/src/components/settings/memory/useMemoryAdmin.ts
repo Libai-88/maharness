@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { MemoryBlockWire, MemoryFactFilterWire, MemoryListResponse } from '@/generated/contracts';
+import type { MemoryBlockWire, MemoryConflictItemWire, MemoryFactFilterWire, MemoryListResponse } from '@/generated/contracts';
 import { memoryApi } from '@/memory-api';
 
 export function memoryErrorMessage(error: unknown): string {
@@ -9,6 +9,7 @@ export function memoryErrorMessage(error: unknown): string {
 function useMemoryLoader() {
   const [data, setData] = useState<MemoryListResponse | null>(null);
   const [blocks, setBlocks] = useState<MemoryBlockWire[]>([]);
+  const [conflicts, setConflicts] = useState<MemoryConflictItemWire[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
@@ -17,13 +18,18 @@ function useMemoryLoader() {
     const current = ++seq.current;
     if (!silent) setLoading(true);
     try {
-      const [list, blockList] = await Promise.all([memoryApi.list({ q, filter: f }), memoryApi.listBlocks()]);
+      const [list, blockList, conflictList] = await Promise.all([
+        memoryApi.list({ q, filter: f }),
+        memoryApi.listBlocks(),
+        memoryApi.listConflicts(),
+      ]);
       if (current !== seq.current) return;
       if (!list || !Array.isArray(list.facts) || !list.stats || !Array.isArray(blockList?.blocks)) {
         throw new Error('记忆数据返回格式异常');
       }
       setData(list);
       setBlocks(blockList.blocks);
+      setConflicts(Array.isArray(conflictList?.conflicts) ? conflictList.conflicts : []);
       setError(null);
     } catch (err) {
       if (current === seq.current) setError(memoryErrorMessage(err));
@@ -32,7 +38,7 @@ function useMemoryLoader() {
     }
   }, []);
 
-  return { data, blocks, loading, error, setError, load };
+  return { data, blocks, conflicts, loading, error, setError, load };
 }
 
 function useMemoryFilters(load: (q: string, f: MemoryFactFilterWire, silent?: boolean) => Promise<void>) {
@@ -87,6 +93,7 @@ export function useMemoryAdmin() {
   return {
     data: loader.data,
     blocks: loader.blocks,
+    conflicts: loader.conflicts,
     loading: loader.loading,
     error: loader.error,
     setError: loader.setError,
@@ -96,6 +103,7 @@ export function useMemoryAdmin() {
     setFilter: filters.setFilter,
     busy: runner.busy,
     run: runner.run,
+    reload: filters.reload,
   };
 }
 

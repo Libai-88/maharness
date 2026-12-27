@@ -18,6 +18,7 @@ export interface AutomationDraft {
   retryBackoffSec: string;
   retryBackoffMultiplier: string;
   misfireGraceMs: string;
+  overlapPolicy: 'skip' | 'queue';
 }
 
 export interface AutomationTemplate {
@@ -93,6 +94,7 @@ export function emptyDraft(): AutomationDraft {
     retryBackoffSec: '60',
     retryBackoffMultiplier: '2',
     misfireGraceMs: '86400000',
+    overlapPolicy: 'skip',
   };
 }
 
@@ -178,6 +180,7 @@ export function draftToCreateInput(form: AutomationDraft): AutomationCreateInput
       backoffMultiplier: Number(form.retryBackoffMultiplier),
     },
     misfireGraceMs: Math.round(Number(form.misfireGraceMs)),
+    overlapPolicy: form.overlapPolicy,
   };
   if (!input.name || !input.prompt) throw new Error('请填写名称和要执行的任务');
   return input;
@@ -196,6 +199,7 @@ export function toForm(item: Automation): AutomationDraft {
   form.prompt = item.prompt;
   form.kind = item.trigger.type;
   form.deliveryPolicy = item.deliveryPolicy ?? 'inherit';
+  form.overlapPolicy = item.overlapPolicy ?? 'skip';
   if (item.retryPolicy) {
     form.retryMaxAttempts = String(item.retryPolicy.maxAttempts);
     form.retryBackoffSec = String(Math.max(0, Math.round(item.retryPolicy.backoffMs / 1000)));

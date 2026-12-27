@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import type { MemoryFactWire } from '@/generated/contracts';
+import { toast } from 'sonner';
+import type { MemoryConflictActionWire, MemoryFactWire } from '@/generated/contracts';
 import { memoryApi } from '@/memory-api';
 import type { MemoryFactCreateInput, MemoryFactPatchInput } from '@/memory-api';
 import type { MemoryAdminState } from './useMemoryAdmin';
@@ -66,7 +67,20 @@ export function useMemoryActions(admin: MemoryAdminState) {
   const cleanup = useCleanup(admin);
   const saveBlock = (name: string, content: string) => admin.run(() => memoryApi.saveBlock(name, content));
   const deleteBlock = (name: string) => admin.run(() => memoryApi.deleteBlock(name));
-  return { ...facts, ...cleanup, saveBlock, deleteBlock };
+  const resolveConflict = async (aId: string, bId: string, action: MemoryConflictActionWire, text?: string) => {
+    const ok = await admin.run(() => memoryApi.resolveConflict({ aId, bId, action, ...(text ? { text } : {}) }));
+    if (ok) {
+      const message =
+        action === 'keep_a' || action === 'keep_b'
+          ? '已保留所选记忆并撤回另一条'
+          : action === 'merge'
+            ? '已合并为新的长期记忆'
+            : '已忽略该冲突标记';
+      toast.success(message);
+    }
+    return ok;
+  };
+  return { ...facts, ...cleanup, saveBlock, deleteBlock, resolveConflict };
 }
 
 export type MemorySectionUi = ReturnType<typeof useMemoryActions>;

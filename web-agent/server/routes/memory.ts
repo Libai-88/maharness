@@ -1,4 +1,5 @@
 import type { Express, Request, Response } from 'express';
+import { registerMemoryPortabilityRoutes } from './memory-portability-routes';
 import { tenantIdOf, type RouteDeps } from './shared';
 import {
   MemoryRuntimeError,
@@ -164,4 +165,5 @@ export function registerMemoryRoutes(app: Express, deps: RouteDeps): void {
   registerFactReadRoutes(app, ctx);
   registerFactStateRoutes(app, ctx);
   registerBlockRoutes(app, ctx);
+  registerMemoryPortabilityRoutes(app, ctx);
 }

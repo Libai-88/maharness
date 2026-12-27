@@ -65,6 +65,7 @@ function RowBody({ item, editing, history }: Pick<Props, 'item' | 'editing' | 'h
         <span className="shrink-0" title={retryPolicySummary(item)}>
           {retryPolicySummary(item)}
         </span>
+        <span className="shrink-0">{item.overlapPolicy === 'queue' ? '并发：排队一次' : '并发：跳过'}</span>
       </div>
       {last.error && (
         <p

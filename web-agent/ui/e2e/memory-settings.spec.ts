@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 const LIMITS = { factsPerTenant: 500, blocksPerTenant: 32, factTextMax: 1000, blockNameMax: 64, blockContentMax: 2000 };
@@ -25,9 +26,10 @@ function view(fact: FactFixture, now = Date.now()) {
   return { ...fact, status: factStatus(fact, now) };
 }
 
-async function setupMemoryPage(page: Page) {
+async function setupMemoryPage(page: Page, options: { conflicts?: boolean } = {}) {
   const now = Date.now();
   let seq = 0;
+  let conflicts: { id: string; aId: string; bId: string }[] = [];
   let facts: FactFixture[] = [
     {
       id: 'f1',
@@ -72,7 +74,66 @@ async function setupMemoryPage(page: Page) {
       tenantId: 'local',
     },
   ];
+  if (options.conflicts) {
+    facts = [
+      ...facts,
+      {
+        id: 'c-a',
+        text: '实验报告封面使用蓝色模板',
+        ts: now - 10_000,
+        source: 'user',
+        confidence: 0.9,
+        conflictsWith: ['c-b'],
+        pinned: false,
+        tenantId: 'local',
+      },
+      {
+        id: 'c-b',
+        text: '实验报告封面使用绿色模板',
+        ts: now - 20_000,
+        source: 'agent',
+        confidence: 0.75,
+        conflictsWith: ['c-a'],
+        pinned: false,
+        tenantId: 'local',
+      },
+      {
+        id: 'd-a',
+        text: '周报在周五下午发送',
+        ts: now - 30_000,
+        source: 'user',
+        confidence: 0.85,
+        conflictsWith: ['d-b'],
+        pinned: false,
+        tenantId: 'local',
+      },
+      {
+        id: 'd-b',
+        text: '周报在周一上午发送',
+        ts: now - 40_000,
+        source: 'import',
+        confidence: 0.8,
+        conflictsWith: ['d-a'],
+        pinned: false,
+        tenantId: 'local',
+      },
+    ];
+    conflicts = [
+      { id: 'conf-1', aId: 'c-a', bId: 'c-b' },
+      { id: 'conf-2', aId: 'd-a', bId: 'd-b' },
+    ];
+  }
   let blocks = [{ name: 'user-preferences', content: '回复中文，结论先行', ts: now - 300_000 }];
+  const conflictPayload = () => {
+    const items = conflicts
+      .map((conflict) => {
+        const a = facts.find((fact) => fact.id === conflict.aId);
+        const b = facts.find((fact) => fact.id === conflict.bId);
+        return a && b ? { id: conflict.id, a: view(a), b: view(b) } : null;
+      })
+      .filter((item): item is { id: string; a: ReturnType<typeof view>; b: ReturnType<typeof view> } => Boolean(item));
+    return { conflicts: items, count: items.length };
+  };
   const mutations: { path: string; method: string; body: Record<string, unknown> }[] = [];
   const stats = () => {
     const current = facts.map((fact) => view(fact));
@@ -119,6 +180,173 @@ async function setupMemoryPage(page: Page) {
     if (path === '/api/events') return route.fulfill({ contentType: 'text/event-stream', body: '' });
     if (path === '/api/memory' && method === 'GET') return route.fulfill({ json: listResponse(url) });
     if (path === '/api/memory/blocks' && method === 'GET') return route.fulfill({ json: { blocks, stats: stats() } });
+    if (path === '/api/memory/conflicts' && method === 'GET') return route.fulfill({ json: conflictPayload() });
+    if (path === '/api/memory/export' && method === 'GET') {
+      const format = url.searchParams.get('format') === 'markdown' ? 'markdown' : 'json';
+      const exported = {
+        format: 'maharness.memory.bundle',
+        version: 1,
+        exportedAt: now,
+        facts: facts.map((fact) => ({ ...fact, status: factStatus(fact) })),
+        blocks,
+        integrity: { algorithm: 'sha256', digest: 'e2e-checksum' },
+      };
+      if (format === 'markdown') {
+        return route.fulfill({
+          contentType: 'text/markdown; charset=utf-8',
+          headers: {
+            'Content-Disposition': 'attachment; filename="maharness-memory-2026-12-27.md"',
+            'X-Memory-Export-Format': 'markdown',
+          },
+          body: `# 长期记忆导出\n\n${facts.map((fact) => `- ${fact.text}`).join('\n')}\n`,
+        });
+      }
+      return route.fulfill({
+        contentType: 'application/json; charset=utf-8',
+        headers: {
+          'Content-Disposition': 'attachment; filename="maharness-memory-2026-12-27.json"',
+          'X-Memory-Export-Format': 'json',
+        },
+        body: JSON.stringify(exported),
+      });
+    }
+    if (path === '/api/memory/import/preview' && method === 'POST') {
+      const incoming = JSON.parse(String(body.bundle ?? '{}')) as {
+        facts?: { id: string; text: string }[];
+        blocks?: { name: string; content: string }[];
+      };
+      const strategy = typeof body.strategy === 'string' ? body.strategy : 'merge';
+      const items = [
+        ...(incoming.facts ?? []).map((fact) => {
+          const existing = facts.find((item) => item.id === fact.id);
+          return {
+            type: 'fact',
+            key: fact.id,
+            kind: existing ? 'id_conflict' : 'new',
+            incoming: { ...fact, source: 'import', confidence: 0.8, conflictsWith: [], pinned: false, tenantId: 'local', status: 'active' },
+            ...(existing ? { existing: view(existing) } : {}),
+            action: existing ? (strategy === 'overwrite' ? 'replace' : 'skip') : 'add',
+            allowedActions: existing ? ['skip', 'replace', 'merge_into_existing', 'add_as_copy'] : ['add', 'skip'],
+            reason: existing ? '已有相同 id' : undefined,
+          };
+        }),
+        ...(incoming.blocks ?? []).map((block) => {
+          const existing = blocks.find((item) => item.name === block.name);
+          return {
+            type: 'block',
+            key: block.name,
+            kind: existing ? 'block_conflict' : 'block_new',
+            incoming: { ...block, ts: now },
+            ...(existing ? { existing: { ...existing } } : {}),
+            action: existing ? (strategy === 'overwrite' ? 'replace' : 'skip') : 'add',
+            allowedActions: existing ? ['skip', 'replace'] : ['add', 'skip'],
+          };
+        }),
+      ];
+      const count = (action: string) => items.filter((item) => item.action === action).length;
+      return route.fulfill({
+        json: {
+          format: 'maharness.memory.bundle',
+          version: 1,
+          exportedAt: now,
+          warnings: [],
+          strategy,
+          items,
+          counts: {
+            factsTotal: incoming.facts?.length ?? 0,
+            blocksTotal: incoming.blocks?.length ?? 0,
+            add: count('add'),
+            replace: count('replace'),
+            merge: count('merge_into_existing'),
+            copy: count('add_as_copy'),
+            skip: count('skip'),
+            conflicts: items.filter((item) => item.kind === 'id_conflict' || item.kind === 'block_conflict').length,
+          },
+          quota: {
+            factsBefore: facts.length,
+            factsAfter: facts.length + count('add'),
+            factLimit: LIMITS.factsPerTenant,
+            blocksBefore: blocks.length,
+            blocksAfter: blocks.length + count('add'),
+            blockLimit: LIMITS.blocksPerTenant,
+            exceeded: facts.length + count('add') > LIMITS.factsPerTenant,
+          },
+        },
+      });
+    }
+    if (path === '/api/memory/import' && method === 'POST') {
+      const incoming = JSON.parse(String(body.bundle ?? '{}')) as {
+        facts?: { id: string; text: string }[];
+        blocks?: { name: string; content: string }[];
+      };
+      let added = 0;
+      let skipped = 0;
+      let blocksAdded = 0;
+      for (const fact of incoming.facts ?? []) {
+        if (facts.some((item) => item.id === fact.id || item.text === fact.text)) {
+          skipped += 1;
+          continue;
+        }
+        facts = [
+          {
+            id: fact.id,
+            text: fact.text,
+            ts: Date.now(),
+            source: 'import',
+            confidence: 0.8,
+            conflictsWith: [],
+            pinned: false,
+            tenantId: 'local',
+          },
+          ...facts,
+        ];
+        added += 1;
+      }
+      for (const block of incoming.blocks ?? []) {
+        if (blocks.some((item) => item.name === block.name)) continue;
+        blocks = [...blocks, { name: block.name, content: block.content, ts: Date.now() }];
+        blocksAdded += 1;
+      }
+      return route.fulfill({
+        json: {
+          summary: { format: 'maharness.memory.bundle', added, replaced: 0, merged: 0, skipped, blocksAdded, blocksReplaced: 0 },
+          warnings: [],
+          stats: stats(),
+        },
+      });
+    }
+    if (path === '/api/memory/conflicts/resolve' && method === 'POST') {
+      const aId = String(body.aId ?? '');
+      const bId = String(body.bId ?? '');
+      const action = String(body.action ?? '');
+      const conflict = conflicts.find((item) => (item.aId === aId && item.bId === bId) || (item.aId === bId && item.bId === aId));
+      if (!conflict) return route.fulfill({ status: 409, json: { error: '这两条记忆之间没有待解决的冲突引用' } });
+      const a = facts.find((fact) => fact.id === aId);
+      const b = facts.find((fact) => fact.id === bId);
+      if (!a || !b) return route.fulfill({ status: 404, json: { error: '冲突记忆不存在' } });
+      const clearLink = (target: FactFixture) => {
+        target.conflictsWith = [];
+        conflicts = conflicts.filter((item) => item.id !== conflict.id);
+        for (const fact of facts) fact.conflictsWith = fact.conflictsWith.filter((id) => id !== target.id);
+      };
+      if (action === 'keep_a') {
+        b.revokedAt = Date.now();
+        clearLink(b);
+      } else if (action === 'keep_b') {
+        a.revokedAt = Date.now();
+        clearLink(a);
+      } else if (action === 'merge') {
+        a.text = String(body.text ?? `${a.text}；${b.text}`);
+        a.ts = Date.now();
+        b.revokedAt = Date.now();
+        clearLink(b);
+      } else if (action === 'dismiss') {
+        a.conflictsWith = a.conflictsWith.filter((id) => id !== b.id);
+        b.conflictsWith = b.conflictsWith.filter((id) => id !== a.id);
+        conflicts = conflicts.filter((item) => item.id !== conflict.id);
+      }
+      return route.fulfill({ json: { action, a: view(a), b: view(b), stats: stats() } });
+    }
     if (path === '/api/memory/facts' && method === 'POST') {
       const text = String(body.text ?? '');
       if (text.includes('sk-')) {
@@ -424,6 +652,99 @@ test('核心记忆块：新增、编辑、删除与容量统计', async ({ page 
   await dialog.getByRole('button', { name: '删除核心块' }).click();
   await expect(blocksCard).not.toContainText('reply-style');
   await expect(page.getByTestId('memory-stats-strip')).toContainText('1 / 32');
+});
+
+test('记忆冲突面板：合并为新文本、保留一方，解决后即时刷新', async ({ page }) => {
+  const { mutations } = await setupMemoryPage(page, { conflicts: true });
+  await openMemory(page);
+
+  const card = page.getByTestId('memory-conflicts-card');
+  await expect(card).toContainText('待解决的记忆冲突 · 2 组');
+  const first = page.getByTestId('memory-conflict-c-a-c-b');
+  await expect(first).toContainText('实验报告封面使用蓝色模板');
+  await expect(first).toContainText('实验报告封面使用绿色模板');
+  await first.getByRole('button', { name: '合并', exact: true }).click();
+  const textarea = first.getByLabel('合并后的记忆内容');
+  await expect(textarea).toHaveValue('实验报告封面使用蓝色模板；实验报告封面使用绿色模板');
+  await textarea.fill('实验报告封面统一使用蓝色模板');
+  await first.getByRole('button', { name: '确认合并', exact: true }).click();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: '已合并为新的长期记忆' })).toBeVisible();
+  await expect(page.getByTestId('memory-conflict-c-a-c-b')).toHaveCount(0);
+  await expect(page.getByTestId('memory-conflict-d-a-d-b')).toBeVisible();
+  await expect(page.getByTestId('memory-conflict-c-a-c-b')).toHaveCount(0);
+
+  const second = page.getByTestId('memory-conflict-d-a-d-b');
+  await second.getByRole('button', { name: '保留 A', exact: true }).click();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: '已保留所选记忆并撤回另一条' })).toBeVisible();
+  await expect(card).toHaveCount(0);
+  expect(mutations.find((item) => item.path === '/api/memory/conflicts/resolve' && item.body.action === 'merge')?.body).toMatchObject({
+    aId: 'c-a',
+    bId: 'c-b',
+    action: 'merge',
+    text: '实验报告封面统一使用蓝色模板',
+  });
+  expect(mutations.some((item) => item.path === '/api/memory/conflicts/resolve' && item.body.action === 'keep_a')).toBe(true);
+});
+
+test('记忆导入导出：下载 JSON/Markdown、预览导入计划并确认写入', async ({ page }) => {
+  const { mutations } = await setupMemoryPage(page);
+  await openMemory(page);
+  const card = page.getByTestId('memory-portability-card');
+  await expect(card).toContainText('备份、导出与导入');
+
+  const jsonDownload = page.waitForEvent('download');
+  await card.getByRole('button', { name: '导出 JSON', exact: true }).click();
+  const jsonFile = await jsonDownload;
+  expect(jsonFile.suggestedFilename()).toBe('maharness-memory-2026-12-27.json');
+  const jsonPath = await jsonFile.path();
+  const jsonText = readFileSync(jsonPath, 'utf8');
+  expect(jsonText).toContain('"format":"maharness.memory.bundle"');
+  expect(jsonText).toContain('实验记录默认结论先行');
+
+  const mdDownload = page.waitForEvent('download');
+  await card.getByRole('button', { name: '导出 Markdown', exact: true }).click();
+  const mdFile = await mdDownload;
+  expect(mdFile.suggestedFilename()).toBe('maharness-memory-2026-12-27.md');
+  expect(readFileSync(await mdFile.path(), 'utf8')).toContain('回复使用中文');
+
+  await card.getByRole('button', { name: '导入记忆…', exact: true }).click();
+  const dialog = page.getByTestId('memory-import-dialog');
+  await expect(dialog).toBeVisible();
+  const bundle = {
+    format: 'maharness.memory.bundle',
+    version: 1,
+    exportedAt: Date.now(),
+    facts: [
+      {
+        id: 'imp-1',
+        text: '导入的新长期偏好',
+        ts: Date.now(),
+        source: 'import',
+        confidence: 0.8,
+        conflictsWith: [],
+        pinned: false,
+        tenantId: 'local',
+        status: 'active',
+      },
+    ],
+    blocks: [{ name: 'imported-block', content: '导入的核心块', ts: Date.now() }],
+    integrity: { algorithm: 'sha256', digest: 'e2e' },
+  };
+  await dialog.getByLabel('导入内容').fill(JSON.stringify(bundle));
+  await dialog.getByRole('combobox', { name: '导入策略' }).click();
+  await page.getByRole('option', { name: /合并（默认）/ }).click();
+  await dialog.getByRole('button', { name: '预览导入', exact: true }).click();
+  const plan = dialog.getByTestId('memory-import-plan');
+  await expect(plan).toContainText('导入的新长期偏好');
+  await expect(plan).toContainText('imported-block');
+  await expect(dialog).toContainText('共 1 条记忆 · 1 个核心块');
+  await dialog.getByRole('button', { name: '确认导入', exact: true }).click();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: '导入完成' })).toBeVisible();
+  await expect(page.getByTestId('memory-import-dialog')).toHaveCount(0);
+  await expect(page.getByTestId('memory-facts-card')).toContainText('导入的新长期偏好');
+  await expect(page.getByTestId('memory-blocks-card')).toContainText('imported-block');
+  expect(mutations.find((item) => item.path === '/api/memory/import/preview')?.body).toMatchObject({ strategy: 'merge' });
+  expect(mutations.find((item) => item.path === '/api/memory/import' && item.body.strategy === 'merge')).toBeTruthy();
 });
 
 test('保存失败时保留表单并展示后端错误', async ({ page }) => {

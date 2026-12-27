@@ -1,7 +1,6 @@
 import type Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, statSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
 import type { MaterialRef } from '../kernel/material';
 import { RUN_TERMINAL, type RunRecord } from '../kernel/run';
 import { resolveInSandbox } from '../kernel/sandbox';
@@ -26,8 +25,24 @@ import {
   type AutomationRetryPolicy,
 } from './automation-resilience';
 import { createAutomationTools } from './automation-tools';
+import {
+  AutomationAlertRepository,
+  type AutomationAlertView,
+  type AutomationAlertPolicy,
+  type AutomationAlertCounts,
+} from './automation-alerts';
+import { AutomationIdempotencyRepository, normalizeIdempotencyKey, requestFingerprint } from './automation-idempotency';
+import { assertValidTrigger, triggerNeedsConfirmation, triggerOccurrenceKey, hashBoundedResponseBody } from './automation-trigger';
+import { exportAutomationBundle } from './automation-bundle';
+import {
+  previewAutomationImport,
+  applyAutomationImport,
+  type AutomationImportPlan,
+  type AutomationImportResult,
+} from './automation-portability';
 export { nextScheduleOccurrence, nextTriggerTime };
 export { AutomationError } from './automation-errors';
+export { URL_TRIGGER_MAX_BYTES, hashBoundedResponseBody } from './automation-trigger';
 export type { AutomationRetryPolicy } from './automation-resilience';
 
 export type AutomationTrigger =
@@ -47,7 +62,7 @@ export type AutomationTrigger =
 
 export type AutomationState = 'draft' | 'active' | 'paused' | 'completed' | 'cancelled' | 'failed';
 export type AutomationApproval = 'pending' | 'confirmed' | 'rejected';
-export type AutomationOccurrenceState = 'running' | 'retrying' | 'completed' | 'failed' | 'cancelled' | 'skipped';
+export type AutomationOccurrenceState = 'running' | 'retrying' | 'queued' | 'completed' | 'failed' | 'cancelled' | 'skipped';
 
 const LEGACY_INTERRUPTED_REASON = '服务重启，任务由用户恢复';
 
@@ -69,6 +84,7 @@ export interface AutomationDefinition {
   deliveryPolicy?: string;
   retryPolicy: AutomationRetryPolicy;
   misfireGraceMs: number;
+  overlapPolicy: 'skip' | 'queue';
   materials: MaterialRef[];
   itemId?: string;
   sourceSessionId?: string;
@@ -202,6 +218,7 @@ function parseAutomation(row: Record<string, unknown>): AutomationDefinition {
         row.retry_backoff_multiplier == null ? DEFAULT_RETRY_POLICY.backoffMultiplier : Number(row.retry_backoff_multiplier),
     },
     misfireGraceMs: row.misfire_grace_ms == null ? DEFAULT_MISFIRE_GRACE_MS : Number(row.misfire_grace_ms),
+    overlapPolicy: row.overlap_policy === 'queue' ? 'queue' : 'skip',
     materials: row.materials_json ? (JSON.parse(String(row.materials_json)) as MaterialRef[]) : [],
     itemId: row.item_id ? String(row.item_id) : undefined,
     sourceSessionId: row.source_session_id ? String(row.source_session_id) : undefined,
@@ -237,9 +254,17 @@ function parseOccurrence(row: Record<string, unknown>): AutomationOccurrence {
 
 export class AutomationRepository {
   readonly delivery: AutomationDeliveryRepository;
+  readonly alerts: AutomationAlertRepository;
+  readonly idempotency: AutomationIdempotencyRepository;
 
   constructor(private readonly db: Database.Database) {
     this.delivery = new AutomationDeliveryRepository(db);
+    this.alerts = new AutomationAlertRepository(db);
+    this.idempotency = new AutomationIdempotencyRepository(db);
+  }
+
+  transaction<T>(fn: () => T): T {
+    return this.db.transaction(fn)();
   }
 
   list(tenantId: string): AutomationDefinition[] {
@@ -258,14 +283,19 @@ export class AutomationRepository {
     return row ? parseAutomation(row) : undefined;
   }
 
+  getAny(id: string): AutomationDefinition | undefined {
+    const row = this.db.prepare(`${AUTOMATION_POLICY_SELECT} WHERE a.id=?`).get(id) as Record<string, unknown> | undefined;
+    return row ? parseAutomation(row) : undefined;
+  }
+
   create(item: AutomationDefinition): AutomationDefinition {
     this.db
       .prepare(`INSERT INTO automations_v3
       (id,tenant_id,workspace,name,prompt,trigger_json,state,approval,created_by,execution_session_id,provider_id,model,
        budget_usd,budget_policy,materials_json,item_id,source_session_id,next_due_at,last_triggered_at,trigger_value,
        trigger_etag,trigger_last_modified,trigger_checked_at,trigger_error,
-       retry_max_attempts,retry_backoff_ms,retry_backoff_multiplier,misfire_grace_ms,revision,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+       retry_max_attempts,retry_backoff_ms,retry_backoff_multiplier,misfire_grace_ms,overlap_policy,revision,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(
         item.id,
         item.tenantId,
@@ -295,6 +325,7 @@ export class AutomationRepository {
         item.retryPolicy.backoffMs,
         item.retryPolicy.backoffMultiplier,
         item.misfireGraceMs,
+        item.overlapPolicy ?? 'skip',
         item.revision,
         item.createdAt,
         item.updatedAt,
@@ -309,7 +340,7 @@ export class AutomationRepository {
       .prepare(`UPDATE automations_v3 SET workspace=?,name=?,prompt=?,trigger_json=?,state=?,approval=?,
       execution_session_id=?,provider_id=?,model=?,budget_usd=?,budget_policy=?,materials_json=?,item_id=?,source_session_id=?,
       next_due_at=?,last_triggered_at=?,trigger_value=?,trigger_etag=?,trigger_last_modified=?,trigger_checked_at=?,trigger_error=?,
-      retry_max_attempts=?,retry_backoff_ms=?,retry_backoff_multiplier=?,misfire_grace_ms=?,
+      retry_max_attempts=?,retry_backoff_ms=?,retry_backoff_multiplier=?,misfire_grace_ms=?,overlap_policy=?,
       revision=?,updated_at=? WHERE tenant_id=? AND id=? AND revision=?`)
       .run(
         item.workspace,
@@ -337,6 +368,7 @@ export class AutomationRepository {
         item.retryPolicy.backoffMs,
         item.retryPolicy.backoffMultiplier,
         item.misfireGraceMs,
+        item.overlapPolicy ?? 'skip',
         item.revision,
         item.updatedAt,
         item.tenantId,
@@ -547,6 +579,48 @@ export class AutomationRepository {
       .run(nextRetryAt, reason, now, id);
   }
 
+  queued(tenantId?: string, automationId?: string): AutomationOccurrence[] {
+    const clauses = ["state='queued'"];
+    const params: unknown[] = [];
+    if (tenantId) {
+      clauses.push('tenant_id=?');
+      params.push(tenantId);
+    }
+    if (automationId) {
+      clauses.push('automation_id=?');
+      params.push(automationId);
+    }
+    const rows = this.db
+      .prepare(`SELECT * FROM automation_occurrences_v3 WHERE ${clauses.join(' AND ')} ORDER BY created_at ASC, id ASC`)
+      .all(...params) as Record<string, unknown>[];
+    return rows.map(parseOccurrence);
+  }
+
+  /** 并发策略为 queue 时，把正在运行的记录原子排队；每个自动化最多保留 1 条 queued。 */
+  enqueueOccurrence(id: string, now: number): AutomationOccurrence | undefined {
+    const result = this.db
+      .prepare(
+        `UPDATE automation_occurrences_v3 SET state='queued', updated_at=?
+         WHERE id=? AND state='running' AND NOT EXISTS (
+           SELECT 1 FROM automation_occurrences_v3 q WHERE q.automation_id=automation_occurrences_v3.automation_id
+             AND q.tenant_id=automation_occurrences_v3.tenant_id AND q.state='queued'
+         )`,
+      )
+      .run(now, id);
+    if (result.changes !== 1) return undefined;
+    const row = this.db.prepare('SELECT * FROM automation_occurrences_v3 WHERE id=?').get(id) as Record<string, unknown> | undefined;
+    return row ? parseOccurrence(row) : undefined;
+  }
+
+  claimQueued(id: string, now: number): AutomationOccurrence | undefined {
+    const result = this.db
+      .prepare("UPDATE automation_occurrences_v3 SET state='running', updated_at=? WHERE id=? AND state='queued'")
+      .run(now, id);
+    if (result.changes !== 1) return undefined;
+    const row = this.db.prepare('SELECT * FROM automation_occurrences_v3 WHERE id=?').get(id) as Record<string, unknown> | undefined;
+    return row ? parseOccurrence(row) : undefined;
+  }
+
   occurrences(tenantId: string, automationId?: string, limit = 100): AutomationOccurrence[] {
     const sql = `SELECT * FROM automation_occurrences_v3 WHERE tenant_id=? ${automationId ? 'AND automation_id=?' : ''} ORDER BY created_at DESC LIMIT ?`;
     const rows = automationId ? this.db.prepare(sql).all(tenantId, automationId, limit) : this.db.prepare(sql).all(tenantId, limit);
@@ -615,237 +689,6 @@ export class AutomationRepository {
   }
 }
 
-const RECURRENCE_ALIASES: Record<string, Extract<AutomationTrigger, { type: 'schedule' }>['recurrence']> = {
-  daily: 'daily',
-  day: 'daily',
-  everyday: 'daily',
-  每日: 'daily',
-  每天: 'daily',
-  weekdays: 'weekdays',
-  weekday: 'weekdays',
-  工作日: 'weekdays',
-  每个工作日: 'weekdays',
-  weekly: 'weekly',
-  week: 'weekly',
-  每周: 'weekly',
-  monthly: 'monthly',
-  month: 'monthly',
-  每月: 'monthly',
-};
-export const URL_TRIGGER_MAX_BYTES = 2 * 1024 * 1024;
-
-export async function hashBoundedResponseBody(response: Response): Promise<string> {
-  const declared = Number(response.headers.get('content-length'));
-  if (Number.isFinite(declared) && declared > URL_TRIGGER_MAX_BYTES) {
-    await response.body?.cancel().catch(() => undefined);
-    throw new AutomationError(413, 'URL_TRIGGER_TOO_LARGE', 'URL 响应超过 2 MB');
-  }
-  if (!response.body) return createHash('sha256').update('').digest('hex');
-  const reader = response.body.getReader();
-  const hash = createHash('sha256');
-  let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > URL_TRIGGER_MAX_BYTES) {
-        await reader.cancel().catch(() => undefined);
-        throw new AutomationError(413, 'URL_TRIGGER_TOO_LARGE', 'URL 响应超过 2 MB');
-      }
-      hash.update(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return hash.digest('hex');
-}
-const WEEKDAY_ALIASES: Record<string, number> = {
-  sun: 0,
-  sunday: 0,
-  周日: 0,
-  星期日: 0,
-  星期天: 0,
-  mon: 1,
-  monday: 1,
-  周一: 1,
-  星期一: 1,
-  tue: 2,
-  tuesday: 2,
-  周二: 2,
-  星期二: 2,
-  wed: 3,
-  wednesday: 3,
-  周三: 3,
-  星期三: 3,
-  thu: 4,
-  thursday: 4,
-  周四: 4,
-  星期四: 4,
-  fri: 5,
-  friday: 5,
-  周五: 5,
-  星期五: 5,
-  sat: 6,
-  saturday: 6,
-  周六: 6,
-  星期六: 6,
-};
-
-function timestampValue(value: unknown): number {
-  if (typeof value === 'string') return Date.parse(value);
-  if (typeof value === 'number' && Number.isFinite(value)) return value > 0 && value < 1e12 ? value * 1000 : value;
-  return Number.NaN;
-}
-
-function weekdayValue(value: unknown): number | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value === 'number' && Number.isInteger(value)) return value;
-  const text = String(value).trim().toLowerCase();
-  if (/^\d$/.test(text)) return Number(text);
-  return WEEKDAY_ALIASES[text];
-}
-
-function presetCron(cron: unknown): Partial<Record<string, unknown>> {
-  const text = String(cron ?? '').trim();
-  const match = /^(\d{1,2})\s+(\d{1,2})\s+(\*|\d{1,2})\s+\*\s+(\*|\d|1-5|[A-Za-z]{3,9})$/i.exec(text);
-  if (!match) return {};
-  const minute = Number(match[1]);
-  const hour = Number(match[2]);
-  if (minute > 59 || hour > 23) return {};
-  const result: Record<string, unknown> = {
-    recurrence: 'daily',
-    time: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
-  };
-  const dayOfMonth = match[3];
-  const dayOfWeek = match[4];
-  if (dayOfMonth !== '*') {
-    result.recurrence = 'monthly';
-    result.dayOfMonth = Number(dayOfMonth);
-  } else if (dayOfWeek === '1-5') {
-    result.recurrence = 'weekdays';
-  } else if (dayOfWeek !== '*') {
-    const weekday = weekdayValue(dayOfWeek);
-    if (weekday === undefined || weekday < 0 || weekday > 6) return {};
-    result.recurrence = 'weekly';
-    result.dayOfWeek = weekday;
-  }
-  return result;
-}
-
-/** Translate common model-supplied shapes into the public preset trigger contract. */
-function normalizeTriggerInput(value: unknown): unknown {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
-  const raw = value as Record<string, unknown>;
-  const requestedType = String(raw.type ?? raw.kind ?? '')
-    .trim()
-    .toLowerCase();
-  const type = requestedType === 'recurring' || requestedType === 'cron' ? 'schedule' : requestedType;
-  const trigger: Record<string, unknown> = { ...raw, type };
-  if (type === 'once') {
-    trigger.at = raw.at ?? raw.runAt ?? raw.scheduledAt ?? raw.datetime ?? raw.when;
-  } else if (type === 'schedule') {
-    trigger.timeZone = raw.timeZone ?? raw.timezone;
-    const recurrence = String(raw.recurrence ?? raw.repeat ?? raw.frequency ?? '')
-      .trim()
-      .toLowerCase();
-    trigger.recurrence = RECURRENCE_ALIASES[recurrence] ?? raw.recurrence;
-    trigger.dayOfWeek = weekdayValue(raw.dayOfWeek ?? raw.weekday);
-    const dayOfMonth = raw.dayOfMonth ?? raw.monthDay;
-    trigger.dayOfMonth = dayOfMonth === undefined ? undefined : Number(dayOfMonth);
-    trigger.startAt = raw.startAt === undefined ? undefined : timestampValue(raw.startAt);
-    if (raw.cron !== undefined) Object.assign(trigger, presetCron(raw.cron), {});
-  } else if (type === 'file') {
-    trigger.path = raw.path ?? raw.file ?? raw.filePath ?? raw.watchPath;
-  } else if (type === 'url') {
-    trigger.url = raw.url ?? raw.href ?? raw.address;
-  }
-  for (const key of [
-    'kind',
-    'timezone',
-    'repeat',
-    'frequency',
-    'weekday',
-    'monthDay',
-    'runAt',
-    'scheduledAt',
-    'datetime',
-    'when',
-    'file',
-    'filePath',
-    'watchPath',
-    'href',
-    'address',
-  ])
-    delete trigger[key];
-  return trigger;
-}
-
-function assertValidTrigger(value: unknown): AutomationTrigger {
-  const trigger = normalizeTriggerInput(value) as Partial<AutomationTrigger> | null;
-  if (!trigger || typeof trigger !== 'object') throw new AutomationError(400, 'INVALID_TRIGGER', '触发器格式无效');
-  if (trigger.type === 'manual') return { type: 'manual' };
-  if (trigger.type === 'once') {
-    const rawAt = trigger.at ?? (trigger as Record<string, unknown>).runAt;
-    const at = timestampValue(rawAt);
-    if (!Number.isFinite(at) || at <= 0) throw new AutomationError(400, 'INVALID_TRIGGER', '一次性任务需要有效时间');
-    return { type: 'once', at: Math.trunc(at) };
-  }
-  if (trigger.type === 'schedule') {
-    if (!['daily', 'weekdays', 'weekly', 'monthly'].includes(String(trigger.recurrence)))
-      throw new AutomationError(400, 'INVALID_TRIGGER', '周期规则无效');
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(trigger.time))) throw new AutomationError(400, 'INVALID_TRIGGER', '运行时间须为 HH:mm');
-    const timeZone = String(trigger.timeZone ?? (trigger as Record<string, unknown>).timezone ?? '');
-    try {
-      new Intl.DateTimeFormat('en', { timeZone }).format();
-    } catch {
-      throw new AutomationError(400, 'INVALID_TRIGGER', '时区无效');
-    }
-    if (trigger.dayOfWeek !== undefined && (!Number.isInteger(trigger.dayOfWeek) || trigger.dayOfWeek < 0 || trigger.dayOfWeek > 6))
-      throw new AutomationError(400, 'INVALID_TRIGGER', '每周运行日无效');
-    if (trigger.dayOfMonth !== undefined && (!Number.isInteger(trigger.dayOfMonth) || trigger.dayOfMonth < 1 || trigger.dayOfMonth > 31))
-      throw new AutomationError(400, 'INVALID_TRIGGER', '每月运行日无效');
-    return {
-      type: 'schedule',
-      recurrence: trigger.recurrence as 'daily' | 'weekdays' | 'weekly' | 'monthly',
-      time: String(trigger.time),
-      timeZone,
-      ...(trigger.dayOfWeek !== undefined ? { dayOfWeek: trigger.dayOfWeek } : {}),
-      ...(trigger.dayOfMonth !== undefined ? { dayOfMonth: trigger.dayOfMonth } : {}),
-      ...(trigger.startAt !== undefined ? { startAt: trigger.startAt } : {}),
-    };
-  }
-  if (trigger.type === 'file') {
-    const path = String(trigger.path ?? '')
-      .replace(/\\/g, '/')
-      .trim();
-    const segments = path.split('/').filter((segment) => segment && segment !== '.');
-    if (!path || isAbsolute(path) || segments.includes('..'))
-      throw new AutomationError(400, 'INVALID_TRIGGER', '文件触发器只能使用工作区内的相对路径');
-    if (['outputs', '.maharness'].includes(segments[0]?.toLowerCase()))
-      throw new AutomationError(400, 'INVALID_TRIGGER', '文件触发器不能指向生成或运行时目录');
-    return { type: 'file', path };
-  }
-  if (trigger.type === 'url') {
-    let url: URL;
-    try {
-      url = new URL(String(trigger.url));
-    } catch {
-      throw new AutomationError(400, 'INVALID_TRIGGER', 'URL 无效');
-    }
-    if (!['http:', 'https:'].includes(url.protocol)) throw new AutomationError(400, 'INVALID_TRIGGER', 'URL 只支持 http/https');
-    return { type: 'url', url: url.toString() };
-  }
-  throw new AutomationError(400, 'INVALID_TRIGGER', '未知触发器类型');
-}
-
-function triggerNeedsConfirmation(trigger: AutomationTrigger): boolean {
-  return trigger.type === 'schedule' || trigger.type === 'file' || trigger.type === 'url';
-}
-function triggerOccurrenceKey(trigger: AutomationTrigger, dueAt: number, value?: string): string {
-  return `${trigger.type}:${value ?? dueAt}`;
-}
-
 export class AutomationService {
   private runs?: Pick<RunService, 'create' | 'get' | 'cancel' | 'subscribe'>;
   private readonly checking = new Set<string>();
@@ -870,11 +713,35 @@ export class AutomationService {
   }
 
   private handleRunTerminal(item: AutomationDefinition, occurrence: AutomationOccurrence, run: RunRecord, now: number): void {
-    if (run?.status !== 'failed') return;
+    if (run.status === 'completed') {
+      this.store.automations.alerts.resolveForAutomation(item.tenantId, item.id, now, '后续运行成功，自动恢复');
+      this.drainQueuedFor(item.tenantId, item.id, now);
+      return;
+    }
+    if (run.status !== 'failed') {
+      this.drainQueuedFor(item.tenantId, item.id, now);
+      return;
+    }
     const latestItem = this.store.automations.get(item.tenantId, item.id);
     const latest = this.store.automations.getOccurrence(occurrence.tenantId, occurrence.id);
     if (!latestItem || !latest) return;
-    this.scheduleRetry(latestItem, latest, run.error ?? run.problem?.hint ?? '任务运行失败', now);
+    const reason = run.error ?? run.problem?.hint ?? '任务运行失败';
+    const retrying = this.scheduleRetry(latestItem, latest, reason, now);
+    if (!retrying) this.recordAlert(latestItem, latest, latest.reason ?? reason, now);
+    this.drainQueuedFor(item.tenantId, item.id, now);
+  }
+
+  private recordAlert(item: AutomationDefinition, occurrence: AutomationOccurrence, message: string, now: number): void {
+    const threshold = this.store.automations.alerts.getPolicy(item.tenantId).criticalThreshold;
+    this.store.automations.alerts.recordFailure({
+      tenantId: item.tenantId,
+      automationId: item.id,
+      occurrenceId: occurrence.id,
+      runId: occurrence.runId,
+      message,
+      threshold,
+      now,
+    });
   }
 
   attach(runs: Pick<RunService, 'create' | 'get' | 'cancel' | 'subscribe'>): void {
@@ -892,7 +759,15 @@ export class AutomationService {
     return item;
   }
 
-  create(tenantId: string, input: Record<string, unknown>, actor: 'user' | 'agent', sourceSessionId?: string): AutomationDefinition {
+  create(
+    tenantId: string,
+    input: Record<string, unknown>,
+    actor: 'user' | 'agent',
+    sourceSessionId?: string,
+    idempotencyKey?: unknown,
+  ): AutomationDefinition {
+    const idem = this.idempotencyStart(tenantId, idempotencyKey, 'automation.create', input);
+    if (idem && 'replay' in idem) return (idem.replay as { automation: AutomationDefinition }).automation;
     const now = this.now();
     const name = String(input.name ?? '').trim();
     const prompt = String(input.prompt ?? '').trim();
@@ -904,6 +779,7 @@ export class AutomationService {
     const provider = this.resolveProvider(input.providerId, input.model);
     const retryPolicy = this.parseRetryPolicy(input.retryPolicy);
     const misfireGraceMs = this.parseMisfireGrace(input.misfireGraceMs);
+    const overlapPolicy = this.parseOverlapPolicy(input.overlapPolicy);
     const confirmed = !triggerNeedsConfirmation(trigger);
     const item: AutomationDefinition = {
       id: randomUUID(),
@@ -922,6 +798,7 @@ export class AutomationService {
       deliveryPolicy: normalizeDeliveryPolicy(input.deliveryPolicy),
       retryPolicy,
       misfireGraceMs,
+      overlapPolicy,
       materials,
       itemId: typeof input.itemId === 'string' && input.itemId.trim() ? input.itemId.trim() : undefined,
       sourceSessionId,
@@ -930,7 +807,43 @@ export class AutomationService {
       createdAt: now,
       updatedAt: now,
     };
-    return this.store.automations.create(item);
+    const created = this.store.automations.create(item);
+    this.idempotencySave(tenantId, idem, 201, { automation: created });
+    return created;
+  }
+
+  private idempotencyStart(
+    tenantId: string,
+    rawKey: unknown,
+    scope: string,
+    payload: unknown,
+  ): { key: string; fingerprint: string; replay?: unknown } | undefined {
+    const key = normalizeIdempotencyKey(rawKey);
+    if (!key) return undefined;
+    const fingerprint = requestFingerprint(scope, payload);
+    const prior = this.store.automations.idempotency.get(tenantId, key);
+    if (!prior) return { key, fingerprint };
+    if (prior.fingerprint !== fingerprint) {
+      throw new AutomationError(409, 'IDEMPOTENCY_KEY_CONFLICT', '同一 Idempotency-Key 已用于不同的请求');
+    }
+    return { key, fingerprint, replay: JSON.parse(prior.responseJson) as unknown };
+  }
+
+  private idempotencySave(
+    tenantId: string,
+    context: { key: string; fingerprint: string; replay?: unknown } | undefined,
+    statusCode: number,
+    response: unknown,
+  ): void {
+    if (!context || 'replay' in context) return;
+    this.store.automations.idempotency.save({
+      tenantId,
+      key: context.key,
+      fingerprint: context.fingerprint,
+      statusCode,
+      responseJson: JSON.stringify(response),
+      createdAt: this.now(),
+    });
   }
 
   update(
@@ -954,6 +867,7 @@ export class AutomationService {
       'budgetPolicy',
       'retryPolicy',
       'misfireGraceMs',
+      'overlapPolicy',
     ].some((key) => patch[key] !== undefined);
     const item: AutomationDefinition = {
       ...current,
@@ -983,6 +897,7 @@ export class AutomationService {
       ...(patch.misfireGraceMs !== undefined
         ? { misfireGraceMs: this.parseMisfireGrace(patch.misfireGraceMs, current.misfireGraceMs) }
         : {}),
+      ...(patch.overlapPolicy !== undefined ? { overlapPolicy: this.parseOverlapPolicy(patch.overlapPolicy, current.overlapPolicy) } : {}),
       revision: current.revision + 1,
       updatedAt: this.now(),
     };
@@ -1021,10 +936,13 @@ export class AutomationService {
     const current = this.get(tenantId, id);
     if (current.revision !== expectedRevision) throw new AutomationError(409, 'AUTOMATION_VERSION_CONFLICT', '自动化已变化，请刷新后操作');
     if (current.state !== 'active') throw new AutomationError(409, 'AUTOMATION_NOT_ACTIVE', '只有已启用的自动化可以暂停');
-    return this.store.automations.update(
-      { ...current, state: 'paused', revision: current.revision + 1, updatedAt: this.now() },
+    const now = this.now();
+    const item = this.store.automations.update(
+      { ...current, state: 'paused', revision: current.revision + 1, updatedAt: now },
       expectedRevision,
     );
+    this.skipQueued(tenantId, id, '自动化已暂停，排队运行已跳过', now);
+    return item;
   }
 
   resume(tenantId: string, id: string, expectedRevision: number): AutomationDefinition {
@@ -1045,10 +963,19 @@ export class AutomationService {
   cancel(tenantId: string, id: string, expectedRevision: number): AutomationDefinition {
     const current = this.get(tenantId, id);
     if (current.revision !== expectedRevision) throw new AutomationError(409, 'AUTOMATION_VERSION_CONFLICT', '自动化已变化，请刷新后操作');
-    return this.store.automations.update(
-      { ...current, state: 'cancelled', nextDueAt: undefined, revision: current.revision + 1, updatedAt: this.now() },
+    const now = this.now();
+    const item = this.store.automations.update(
+      { ...current, state: 'cancelled', nextDueAt: undefined, revision: current.revision + 1, updatedAt: now },
       expectedRevision,
     );
+    this.skipQueued(tenantId, id, '自动化已取消，排队运行已跳过', now);
+    return item;
+  }
+
+  private skipQueued(tenantId: string, automationId: string, reason: string, now: number): void {
+    for (const occurrence of this.store.automations.queued(tenantId, automationId)) {
+      this.store.automations.finishOccurrence(occurrence.id, 'skipped', undefined, reason, now);
+    }
   }
 
   cancelRun(tenantId: string, id: string, runId: string): { occurrence: AutomationOccurrence; run: RunRecord } {
@@ -1070,7 +997,12 @@ export class AutomationService {
     return { occurrence: synced ?? occurrence, run: cancelled };
   }
 
-  runNow(tenantId: string, id: string, expectedRevision?: number): AutomationOccurrence {
+  runNow(tenantId: string, id: string, expectedRevision?: number, idempotencyKey?: unknown): AutomationOccurrence {
+    const idem = this.idempotencyStart(tenantId, idempotencyKey, 'automation.run', {
+      automationId: id,
+      revision: expectedRevision ?? null,
+    });
+    if (idem && 'replay' in idem) return (idem.replay as { occurrence: AutomationOccurrence }).occurrence;
     const item = this.get(tenantId, id);
     if (expectedRevision !== undefined && item.revision !== expectedRevision)
       throw new AutomationError(409, 'AUTOMATION_VERSION_CONFLICT', '自动化已变化，请刷新后运行');
@@ -1085,7 +1017,9 @@ export class AutomationService {
       now,
     });
     if (!occurrence) throw new AutomationError(409, 'AUTOMATION_DUPLICATE', '重复的手动触发');
-    return this.execute(item, occurrence);
+    const executed = this.execute(item, occurrence);
+    this.idempotencySave(tenantId, idem, 202, { occurrence: executed });
+    return executed;
   }
 
   occurrences(tenantId: string, id?: string): AutomationRunSummary[] {
@@ -1138,7 +1072,39 @@ export class AutomationService {
   async tick(now = this.now()): Promise<void> {
     this.tickDue(now);
     this.tickRetries(now);
+    this.tickQueued(now);
     await this.poll(now);
+  }
+
+  private tickQueued(now = this.now()): void {
+    for (const occurrence of this.store.automations.queued()) {
+      const item = this.store.automations.get(occurrence.tenantId, occurrence.automationId);
+      if (!item || item.state !== 'active' || item.approval !== 'confirmed') {
+        const reason = item ? '自动化已暂停或取消，排队运行已跳过' : '自动化不存在，排队运行已跳过';
+        this.store.automations.finishOccurrence(occurrence.id, 'skipped', undefined, reason, now);
+        continue;
+      }
+      this.startQueuedIfIdle(item, occurrence, now);
+    }
+  }
+
+  private startQueuedIfIdle(item: AutomationDefinition, occurrence: AutomationOccurrence, now: number): void {
+    const session = item.executionSessionId ? this.store.getSession(item.executionSessionId, item.tenantId) : undefined;
+    if (session && this.store.runs.active(item.tenantId, session.id).length) return;
+    const claimed = this.store.automations.claimQueued(occurrence.id, now);
+    if (claimed) this.execute(item, claimed, now);
+  }
+
+  private drainQueuedFor(tenantId: string, automationId: string, now: number): void {
+    const occurrence = this.store.automations.queued(tenantId, automationId)[0];
+    if (!occurrence) return;
+    const item = this.store.automations.get(tenantId, automationId);
+    if (!item || item.state !== 'active' || item.approval !== 'confirmed') {
+      const reason = item ? '自动化已暂停或取消，排队运行已跳过' : '自动化不存在，排队运行已跳过';
+      this.store.automations.finishOccurrence(occurrence.id, 'skipped', undefined, reason, now);
+      return;
+    }
+    this.startQueuedIfIdle(item, occurrence, now);
   }
 
   tickDue(now = this.now()): void {
@@ -1168,13 +1134,10 @@ export class AutomationService {
         continue;
       }
       if (occurrence.attempts >= item.retryPolicy.maxAttempts) {
-        this.store.automations.finishOccurrence(
-          occurrence.id,
-          'failed',
-          occurrence.runId,
-          `已达到最大尝试次数（${item.retryPolicy.maxAttempts} 次）`,
-          now,
-        );
+        const finalReason = `已达到最大尝试次数（${item.retryPolicy.maxAttempts} 次）`;
+        this.store.automations.finishOccurrence(occurrence.id, 'failed', occurrence.runId, finalReason, now);
+        this.recordAlert(item, { ...occurrence, state: 'failed', reason: finalReason, updatedAt: now }, finalReason, now);
+        this.drainQueuedFor(item.tenantId, item.id, now);
         continue;
       }
       const session = item.executionSessionId ? this.store.getSession(item.executionSessionId, item.tenantId) : undefined;
@@ -1242,6 +1205,13 @@ export class AutomationService {
     if (!this.runs) return this.failAttempt(item, occurrence, '任务运行服务不可用', now);
     let session = item.executionSessionId ? this.store.getSession(item.executionSessionId, item.tenantId) : undefined;
     if (session && this.store.runs.active(item.tenantId, session.id).length) {
+      if (item.overlapPolicy === 'queue') {
+        const queued = this.store.automations.enqueueOccurrence(occurrence.id, now);
+        if (queued) return queued;
+        const reason = '已有排队中的运行，本次触发跳过';
+        this.store.automations.finishOccurrence(occurrence.id, 'skipped', undefined, reason, now);
+        return { ...occurrence, state: 'skipped', reason, updatedAt: now };
+      }
       this.store.automations.finishOccurrence(occurrence.id, 'skipped', undefined, '上一次运行仍在进行', now);
       return { ...occurrence, state: 'skipped', reason: '上一次运行仍在进行', updatedAt: now };
     }
@@ -1300,7 +1270,9 @@ export class AutomationService {
     if (retrying) return retrying;
     const finalReason = latest.attempts > 1 ? `${reason}（共尝试 ${latest.attempts} 次）` : reason;
     this.store.automations.finishOccurrence(latest.id, 'failed', undefined, finalReason, now);
-    return { ...latest, state: 'failed', reason: finalReason, updatedAt: now };
+    const failed = { ...latest, state: 'failed' as const, reason: finalReason, updatedAt: now };
+    this.recordAlert(item, failed, finalReason, now);
+    return failed;
   }
 
   private scheduleRetry(
@@ -1335,6 +1307,61 @@ export class AutomationService {
     const parsed = normalizeMisfireGraceMs(value, base);
     if (!parsed.ok) throw new AutomationError(400, 'INVALID_MISFIRE_GRACE', parsed.message);
     return parsed.value;
+  }
+
+  private parseOverlapPolicy(value: unknown, base: 'skip' | 'queue' = 'skip'): 'skip' | 'queue' {
+    if (value === undefined) return base;
+    if (value === 'skip' || value === 'queue') return value;
+    throw new AutomationError(400, 'INVALID_OVERLAP_POLICY', '并发策略仅支持 skip 或 queue');
+  }
+
+  listAlerts(
+    tenantId: string,
+    scope: 'active' | 'resolved' | 'all' = 'all',
+    limit = 100,
+  ): {
+    alerts: AutomationAlertView[];
+    counts: AutomationAlertCounts;
+    policy: AutomationAlertPolicy;
+  } {
+    const names = new Map(this.list(tenantId).map((item) => [item.id, item.name]));
+    const alerts = this.store.automations.alerts
+      .list(tenantId, scope, limit)
+      .map((alert) => ({ ...alert, automationName: names.get(alert.automationId) ?? '已删除的自动化' }));
+    return {
+      alerts,
+      counts: this.store.automations.alerts.counts(tenantId),
+      policy: this.store.automations.alerts.getPolicy(tenantId),
+    };
+  }
+
+  ackAlert(tenantId: string, id: string) {
+    return this.store.automations.alerts.acknowledge(tenantId, id, this.now());
+  }
+
+  resolveAlert(tenantId: string, id: string, note?: unknown) {
+    return this.store.automations.alerts.resolve(tenantId, id, this.now(), note);
+  }
+
+  alertPolicy(tenantId: string) {
+    return this.store.automations.alerts.getPolicy(tenantId);
+  }
+
+  updateAlertPolicy(tenantId: string, input: unknown) {
+    const raw = input && typeof input === 'object' ? (input as { criticalThreshold?: unknown }).criticalThreshold : input;
+    return this.store.automations.alerts.setPolicy(tenantId, raw, this.now());
+  }
+
+  exportAutomations(tenantId: string, ids?: string[]) {
+    return exportAutomationBundle(this.store, tenantId, ids, this.now());
+  }
+
+  previewAutomationImport(tenantId: string, bundleInput: unknown): AutomationImportPlan {
+    return previewAutomationImport(this.store, this.workspace, tenantId, bundleInput, this.now());
+  }
+
+  importAutomations(tenantId: string, bundleInput: unknown): AutomationImportResult {
+    return applyAutomationImport(this.store, this.workspace, tenantId, bundleInput, this.now());
   }
 
   private async checkTrigger(item: AutomationDefinition, now: number, signal?: AbortSignal): Promise<void> {

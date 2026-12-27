@@ -1,6 +1,8 @@
 import type { Express } from 'express';
 import { tenantIdOf, type RouteDeps } from './shared';
+import { registerAutomationAlertRoutes } from './automation-alert-routes';
 import { registerAutomationDeliveryRoutes } from './automation-delivery-routes';
+import { registerAutomationPortabilityRoutes } from './automation-portability-routes';
 import { registerAutomationRunRoutes } from './automation-run-routes';
 import { automationPorts, automationRevision, sendAutomationError } from './automation-routes-shared';
 
@@ -19,12 +21,16 @@ export function registerAutomationRoutes(app: Express, deps: RouteDeps): void {
 
   app.post('/api/automations', (req, res) => {
     try {
-      const item = ports.write.create(tenantIdOf(req), req.body ?? {}, 'user');
+      const item = ports.write.create(tenantIdOf(req), req.body ?? {}, 'user', undefined, req.get('idempotency-key'));
       res.status(201).json({ automation: item });
     } catch (error) {
       sendAutomationError(res, error);
     }
   });
+
+  registerAutomationAlertRoutes(app, ports);
+  registerAutomationPortabilityRoutes(app, ports);
+  registerAutomationDeliveryRoutes(app, ports);
 
   app.get('/api/automations/:id', (req, res) => {
     try {
@@ -81,5 +87,4 @@ export function registerAutomationRoutes(app: Express, deps: RouteDeps): void {
   });
 
   registerAutomationRunRoutes(app, ports);
-  registerAutomationDeliveryRoutes(app, ports);
 }

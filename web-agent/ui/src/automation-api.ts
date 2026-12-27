@@ -1,6 +1,16 @@
 import { api } from './api';
+import { authHeaders } from './http';
 import type { AutomationDeliveryReceiptWire, AutomationDeliveryViewWire, RiskPolicyHint } from './generated/contracts';
 import type { WorkbenchAutomation } from './workbench-api';
+import type { AutomationAlert, AutomationAlertPolicy, AutomationAlertsResponse } from './automation-alerts-types';
+import type {
+  AutomationExportFile,
+  AutomationImportPlan,
+  AutomationImportRequest,
+  AutomationImportResult,
+} from './automation-import-types';
+
+export type AutomationOverlapPolicy = 'skip' | 'queue';
 
 export type AutomationTrigger =
   | { type: 'manual' }
@@ -27,7 +37,7 @@ export interface AutomationOccurrence {
   automationId: string;
   occurrenceKey: string;
   dueAt: number;
-  state: 'running' | 'retrying' | 'completed' | 'failed' | 'cancelled' | 'skipped';
+  state: 'queued' | 'running' | 'retrying' | 'completed' | 'failed' | 'cancelled' | 'skipped';
   reason?: string;
   runId?: string;
   attempts?: number;
@@ -48,6 +58,7 @@ export interface Automation extends WorkbenchAutomation {
   deliveryPolicy?: string;
   retryPolicy?: AutomationRetryPolicy;
   misfireGraceMs?: number;
+  overlapPolicy?: AutomationOverlapPolicy;
   /** 服务端生成的确定性风险提示（只提示与建议验证，不阻断创建/确认）。 */
   riskHint?: RiskPolicyHint;
   createdAt: number;
@@ -61,6 +72,26 @@ export interface AutomationCreateInput {
   deliveryPolicy?: string;
   retryPolicy?: AutomationRetryPolicy;
   misfireGraceMs?: number;
+  overlapPolicy?: AutomationOverlapPolicy;
+}
+
+function exportFilename(disposition: string): string {
+  const match = /filename="([^"]+)"/.exec(disposition);
+  return match?.[1] ?? `maharness-automations-${new Date().toISOString().slice(0, 10)}.json`;
+}
+
+async function exportFile(ids?: string[]): Promise<AutomationExportFile> {
+  const query = ids?.length ? `?ids=${encodeURIComponent(ids.join(','))}` : '';
+  const res = await fetch(`/api/automations/export${query}`, { headers: authHeaders('GET') });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
+    throw Object.assign(new Error(body?.error ?? `HTTP ${res.status}`), { code: body?.code });
+  }
+  return {
+    filename: exportFilename(res.headers.get('content-disposition') ?? ''),
+    content: await res.text(),
+    contentType: res.headers.get('content-type') ?? 'application/json',
+  };
 }
 
 export const automationApi = {
@@ -105,4 +136,22 @@ export const automationApi = {
       `/api/automations/${encodeURIComponent(id)}/deliveries/${encodeURIComponent(receiptId)}/read`,
       { method: 'POST' },
     ),
+  listAlerts: (status: 'all' | 'active' | 'resolved' = 'all', limit = 100) =>
+    api<AutomationAlertsResponse>(`/api/automations/alerts?status=${status}&limit=${limit}`),
+  ackAlert: (id: string) => api<{ alert: AutomationAlert }>(`/api/automations/alerts/${encodeURIComponent(id)}/ack`, { method: 'POST' }),
+  resolveAlert: (id: string, note?: string) =>
+    api<{ alert: AutomationAlert }>(`/api/automations/alerts/${encodeURIComponent(id)}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify(note?.trim() ? { note: note.trim() } : {}),
+    }),
+  updateAlertPolicy: (criticalThreshold: number) =>
+    api<{ policy: AutomationAlertPolicy }>('/api/automations/alerts/policy', {
+      method: 'PUT',
+      body: JSON.stringify({ criticalThreshold }),
+    }),
+  exportAutomations: (ids?: string[]) => exportFile(ids),
+  previewAutomationImport: (input: AutomationImportRequest) =>
+    api<AutomationImportPlan>('/api/automations/import/preview', { method: 'POST', body: JSON.stringify(input) }),
+  importAutomations: (input: AutomationImportRequest) =>
+    api<AutomationImportResult>('/api/automations/import', { method: 'POST', body: JSON.stringify(input) }),
 };

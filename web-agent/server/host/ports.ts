@@ -29,11 +29,27 @@ export type AutomationReadPort = Pick<AutomationService, 'list' | 'occurrences' 
 
 export type AutomationWritePort = Pick<AutomationService, 'create' | 'update' | 'confirm' | 'pause' | 'resume' | 'cancel'>;
 
+export type AutomationGovernancePort = Pick<
+  AutomationService,
+  | 'listAlerts'
+  | 'alertPolicy'
+  | 'ackAlert'
+  | 'resolveAlert'
+  | 'updateAlertPolicy'
+  | 'exportAutomations'
+  | 'previewAutomationImport'
+  | 'importAutomations'
+>;
+
 export type AutomationRunPort = Pick<AutomationService, 'runNow' | 'cancelRun'>;
 
 export type AutomationDeliveryPort = Pick<AutomationService, 'deliveries' | 'markDeliveryRead'>;
 
-export type AutomationPort = AutomationReadPort & AutomationWritePort & AutomationRunPort & AutomationDeliveryPort;
+export type AutomationPort = AutomationReadPort &
+  AutomationWritePort &
+  AutomationGovernancePort &
+  AutomationRunPort &
+  AutomationDeliveryPort;
 
 export interface HostPorts {
   automations?: AutomationPort;

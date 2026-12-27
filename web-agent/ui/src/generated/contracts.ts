@@ -778,3 +778,123 @@ export interface MemoryBlockDeleteResponse {
   blocks: MemoryBlockWire[];
   stats: MemoryStatsWire;
 }
+
+export interface MemoryExportFactWire {
+  id: string;
+  text: string;
+  ts: number;
+  source: MemorySourceWire;
+  confidence: number;
+  expiresAt?: number;
+  revokedAt?: number;
+  conflictsWith: string[];
+  pinned: boolean;
+}
+
+export interface MemoryExportBlockWire {
+  name: string;
+  content: string;
+  ts: number;
+}
+
+export interface MemoryExportBundleWire {
+  format: 'maharness.memory.bundle';
+  version: 1;
+  exportedAt: number;
+  facts: MemoryExportFactWire[];
+  blocks: MemoryExportBlockWire[];
+  integrity: { algorithm: 'sha256'; digest: string };
+}
+
+export type MemoryImportStrategyWire = 'merge' | 'overwrite' | 'skip';
+export type MemoryImportActionWire = 'add' | 'skip' | 'replace' | 'merge_into_existing' | 'add_as_copy';
+export type MemoryImportItemKindWire =
+  | 'new'
+  | 'identical'
+  | 'duplicate_text'
+  | 'id_conflict'
+  | 'new_conflict'
+  | 'block_new'
+  | 'block_identical'
+  | 'block_conflict';
+
+export interface MemoryImportItemWire {
+  type: 'fact' | 'block';
+  key: string;
+  kind: MemoryImportItemKindWire;
+  incoming: MemoryExportFactWire | MemoryExportBlockWire;
+  existing?: MemoryFactWire | MemoryBlockWire;
+  action: MemoryImportActionWire;
+  allowedActions: MemoryImportActionWire[];
+  reason?: string;
+}
+
+export interface MemoryImportCountsWire {
+  factsTotal: number;
+  blocksTotal: number;
+  add: number;
+  replace: number;
+  merge: number;
+  copy: number;
+  skip: number;
+  conflicts: number;
+}
+
+export interface MemoryImportQuotaWire {
+  factsBefore: number;
+  factsAfter: number;
+  factLimit: number;
+  blocksBefore: number;
+  blocksAfter: number;
+  blockLimit: number;
+  exceeded: boolean;
+}
+
+export interface MemoryImportPlanWire {
+  format: string;
+  version: number;
+  exportedAt: number;
+  warnings: string[];
+  strategy: MemoryImportStrategyWire;
+  items: MemoryImportItemWire[];
+  counts: MemoryImportCountsWire;
+  quota: MemoryImportQuotaWire;
+}
+
+export interface MemoryImportSummaryWire {
+  format: string;
+  added: number;
+  replaced: number;
+  merged: number;
+  skipped: number;
+  blocksAdded: number;
+  blocksReplaced: number;
+}
+
+export interface MemoryImportResponseWire {
+  summary: MemoryImportSummaryWire;
+  warnings: string[];
+  stats: MemoryStatsWire;
+}
+
+export interface MemoryConflictItemWire {
+  id: string;
+  a: MemoryFactWire;
+  b: MemoryFactWire;
+}
+
+export interface MemoryConflictListWire {
+  conflicts: MemoryConflictItemWire[];
+  count: number;
+}
+
+export type MemoryConflictActionWire = 'keep_a' | 'keep_b' | 'merge' | 'dismiss';
+
+export interface MemoryConflictResolveResponseWire {
+  action: MemoryConflictActionWire;
+  a: MemoryFactWire;
+  b: MemoryFactWire;
+  survivorId?: string;
+  retiredId?: string;
+  stats: MemoryStatsWire;
+}

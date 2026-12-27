@@ -1,11 +1,23 @@
 import type { RiskPolicyHint } from '../../contracts/api';
 import { AutomationError, type AutomationDefinition } from '../automations';
 import { classifyAutomationRisk } from '../evidence/risk';
-import type { AutomationDeliveryPort, AutomationPort, AutomationReadPort, AutomationRunPort, AutomationWritePort } from '../host/ports';
+import type {
+  AutomationDeliveryPort,
+  AutomationGovernancePort,
+  AutomationPort,
+  AutomationReadPort,
+  AutomationRunPort,
+  AutomationWritePort,
+} from '../host/ports';
+
+type AutomationAlertPort = Pick<AutomationGovernancePort, 'listAlerts' | 'alertPolicy' | 'ackAlert' | 'resolveAlert' | 'updateAlertPolicy'>;
+type AutomationPortabilityPort = Pick<AutomationGovernancePort, 'exportAutomations' | 'previewAutomationImport' | 'importAutomations'>;
 
 export type AutomationPorts = {
   read: AutomationReadPort;
   write: AutomationWritePort;
+  alerts: AutomationAlertPort;
+  portability: AutomationPortabilityPort;
   run: AutomationRunPort;
   delivery: AutomationDeliveryPort;
 };
@@ -39,14 +51,27 @@ export function automationPorts(service: AutomationPort | undefined): Automation
     occurrences: (tenantId, automationId) => service.occurrences(tenantId, automationId),
   };
   const write: AutomationWritePort = {
-    create: (tenantId, input, actor, sourceSessionId) => withRisk(service.create(tenantId, input, actor, sourceSessionId)),
+    create: (tenantId, input, actor, sourceSessionId, idempotencyKey) =>
+      withRisk(service.create(tenantId, input, actor, sourceSessionId, idempotencyKey)),
     update: (tenantId, id, expectedRevision, patch, actor) => withRisk(service.update(tenantId, id, expectedRevision, patch, actor)),
     confirm: (tenantId, id, expectedRevision) => withRisk(service.confirm(tenantId, id, expectedRevision)),
     pause: (tenantId, id, expectedRevision) => withRisk(service.pause(tenantId, id, expectedRevision)),
     resume: (tenantId, id, expectedRevision) => withRisk(service.resume(tenantId, id, expectedRevision)),
     cancel: (tenantId, id, expectedRevision) => withRisk(service.cancel(tenantId, id, expectedRevision)),
   };
+  const alerts: AutomationAlertPort = {
+    listAlerts: (tenantId, scope, limit) => service.listAlerts(tenantId, scope, limit),
+    alertPolicy: (tenantId) => service.alertPolicy(tenantId),
+    ackAlert: (tenantId, id) => service.ackAlert(tenantId, id),
+    resolveAlert: (tenantId, id, note) => service.resolveAlert(tenantId, id, note),
+    updateAlertPolicy: (tenantId, input) => service.updateAlertPolicy(tenantId, input),
+  };
+  const portability: AutomationPortabilityPort = {
+    exportAutomations: (tenantId, ids) => service.exportAutomations(tenantId, ids),
+    previewAutomationImport: (tenantId, bundleInput) => service.previewAutomationImport(tenantId, bundleInput),
+    importAutomations: (tenantId, bundleInput) => service.importAutomations(tenantId, bundleInput),
+  };
   const run: AutomationRunPort = service;
   const delivery: AutomationDeliveryPort = service;
-  return { read, write, run, delivery };
+  return { read, write, alerts, portability, run, delivery };
 }

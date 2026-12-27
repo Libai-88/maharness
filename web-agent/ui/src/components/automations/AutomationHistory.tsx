@@ -63,7 +63,7 @@ function HistoryHeadline({ occurrence, view }: { occurrence: AutomationOccurrenc
         className={`min-w-0 flex-1 truncate ${
           occurrence.state === 'failed'
             ? 'text-state-danger'
-            : occurrence.state === 'retrying'
+            : occurrence.state === 'retrying' || occurrence.state === 'queued'
               ? 'text-state-landed'
               : 'text-muted-foreground'
         }`}

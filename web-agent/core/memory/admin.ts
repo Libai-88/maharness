@@ -29,6 +29,16 @@ const {
   viewFact,
 } = h;
 import { buildFact, type MemoryFact } from './schema';
+import {
+  applyConflictResolution,
+  listMemoryConflicts,
+  parseConflictResolveInput,
+  type ConflictResolveResult,
+  type MemoryConflictList,
+} from './conflicts';
+import { exportMemoryBundle, parseMemoryImport, renderMemoryMarkdown } from './io-format';
+import { applyMemoryImport } from './io-apply';
+import { buildImportPlan, type MemoryImportOptions, type MemoryImportPlan, type MemoryImportSummary } from './io-plan';
 import { MAX_BLOCKS_PER_TENANT, MAX_FACTS_PER_TENANT, type MemoryBlock, type MemoryRuntime } from './runtime';
 
 /** 面向用户管理面的长期记忆服务；Agent 工具继续复用同一 runtime，读写同一份持久状态。 */
@@ -165,6 +175,85 @@ export class MemoryAdminService {
       delete this.runtime.blocks[key];
       return { removed: name, blockCount: this.blockCount(tenantId) };
     });
+  }
+
+  exportMemory(
+    tenantIdInput: string,
+    formatInput: unknown = 'json',
+  ): { format: 'json' | 'markdown'; contentType: string; filename: string; content: string } {
+    const tenantId = emptyTenantGuard(tenantIdInput);
+    const format = formatInput === undefined || formatInput === null || formatInput === '' ? 'json' : formatInput;
+    if (format !== 'json' && format !== 'markdown' && format !== 'md') {
+      throw fail(400, 'MEMORY_INVALID_EXPORT_FORMAT', '导出格式无效：可选 json 或 markdown');
+    }
+    const now = this.now();
+    const bundle = exportMemoryBundle(this.runtime, tenantId, now);
+    const isMarkdown = format === 'markdown' || format === 'md';
+    const stamp = new Date(now).toISOString().slice(0, 10);
+    return {
+      format: isMarkdown ? 'markdown' : 'json',
+      contentType: isMarkdown ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8',
+      filename: `maharness-memory-${stamp}.${isMarkdown ? 'md' : 'json'}`,
+      content: isMarkdown ? renderMemoryMarkdown(bundle) : `${JSON.stringify(bundle, null, 2)}\n`,
+    };
+  }
+
+  previewImport(tenantIdInput: string, bundleInput: unknown, options: MemoryImportOptions = {}): MemoryImportPlan {
+    const tenantId = emptyTenantGuard(tenantIdInput);
+    const now = this.now();
+    const parsed = parseMemoryImport(bundleInput, now);
+    return buildImportPlan(this.runtime, tenantId, parsed, options ?? {}, now);
+  }
+
+  async importMemory(
+    tenantIdInput: string,
+    bundleInput: unknown,
+    options: MemoryImportOptions = {},
+  ): Promise<{ summary: MemoryImportSummary; warnings: string[]; stats: MemoryStats }> {
+    const tenantId = emptyTenantGuard(tenantIdInput);
+    const parsed = parseMemoryImport(bundleInput, this.now());
+    const preliminary = buildImportPlan(this.runtime, tenantId, parsed, options ?? {}, this.now());
+    const vectors = preliminary.quota.exceeded ? new Map<string, number[]>() : await this.embedImportTexts(preliminary);
+    return this.runtime.transaction(() => {
+      const now = this.now();
+      const plan = buildImportPlan(this.runtime, tenantId, parsed, options ?? {}, now);
+      const summary = applyMemoryImport(this.runtime, tenantId, plan, (text) => vectors.get(text), now);
+      return { summary, warnings: [...parsed.warnings], stats: this.stats(tenantId) };
+    });
+  }
+
+  listConflicts(tenantIdInput: string): MemoryConflictList {
+    const tenantId = emptyTenantGuard(tenantIdInput);
+    return listMemoryConflicts(this.runtime, tenantId, this.now());
+  }
+
+  async resolveConflict(tenantIdInput: string, input: unknown): Promise<ConflictResolveResult & { stats: MemoryStats }> {
+    const tenantId = emptyTenantGuard(tenantIdInput);
+    const parsed = parseConflictResolveInput(input);
+    const vector = parsed.action === 'merge' && parsed.text ? await this.tryEmbed(parsed.text) : undefined;
+    const result = this.runtime.transaction(() => applyConflictResolution(this.runtime, tenantId, parsed, vector, this.now()));
+    return { ...result, stats: this.stats(tenantId) };
+  }
+
+  private async embedImportTexts(plan: MemoryImportPlan): Promise<Map<string, number[]>> {
+    const texts: string[] = [];
+    for (const item of plan.items) {
+      if (item.type !== 'fact') continue;
+      const fact = item.incoming as { text: string };
+      const needs = item.action === 'add' || item.action === 'add_as_copy' || item.action === 'replace';
+      if (!needs || texts.includes(fact.text)) continue;
+      texts.push(fact.text);
+    }
+    const vectors = new Map<string, number[]>();
+    for (let offset = 0; offset < texts.length; offset += 4) {
+      const chunk = texts.slice(offset, offset + 4);
+      const results = await Promise.all(chunk.map((text) => this.tryEmbed(text)));
+      chunk.forEach((text, index) => {
+        const value = results[index];
+        if (value) vectors.set(text, value);
+      });
+    }
+    return vectors;
   }
 
   private tenantViews(tenantId: string, now: number): MemoryFactView[] {
