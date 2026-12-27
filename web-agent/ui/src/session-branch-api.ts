@@ -38,7 +38,8 @@ export const sessionBranchApi = {
     anchor.click();
     anchor.remove();
     // Chromium 在 Linux headless runner 上会异步读取 Blob 才开始落盘；0ms 立即回收会让下载被取消。
-    // 与站内其它 Blob 导出（1000ms）保持一致，确保下载已接管后再释放 URL。
-    setTimeout(() => URL.revokeObjectURL(href), 1000);
+    // 全量回归并发高时浏览器接管 Blob 可能超过 1s（Nightly 曾出现等待 download 事件 45s 超时），
+    // 保留 60s 后回收，单个 Blob URL 内存开销可忽略，避免导出事件偶发丢失。
+    setTimeout(() => URL.revokeObjectURL(href), 60_000);
   },
 };

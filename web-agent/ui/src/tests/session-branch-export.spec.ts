@@ -36,7 +36,7 @@ describe('sessionBranchApi.download', () => {
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(clicks).toEqual([{ href: 'blob:mock-session', download: 'session-abc.json' }]);
     expect(revokeObjectURL).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1000);
+    vi.advanceTimersByTime(60_000);
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-session');
   });
 
