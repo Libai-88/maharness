@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.6.0](https://github.com/Libai-88/maharness/compare/v0.5.1...v0.6.0) (2026-12-27)
+
+### Added
+
+* **maintenance:** 本地备份恢复与数据运维中心 ([f599b5b](https://github.com/Libai-88/maharness/commit/f599b5bb71e0c26c1853df0688e2821cfad273fe))
+
 ## [0.5.1](https://github.com/Libai-88/maharness/compare/v0.5.0...v0.5.1) (2026-12-27)
 
 ### Fixed
