@@ -1,6 +1,7 @@
 name: E2E
 
 # 每次推送（任意分支）自动跑微信式气泡/引用/输入区 9 条冒烟用例；可手动触发
+# 全量 Playwright 回归在 ci.yml 里执行，这里只保留快速冒烟，避免同一 push 重复跑两遍全套。
 on:
   push:
   workflow_dispatch:
@@ -48,8 +49,8 @@ jobs:
         run: npx playwright install --with-deps chromium
         working-directory: web-agent/ui
 
-      - name: 运行 E2E 全量回归（单 worker；webServer 自动拉起后端，chat 接口已 mock，无需 API Key）
-        run: npm --prefix ui run e2e
+      - name: 运行气泡/引用/输入区冒烟回归（9 条；全量回归由 ci.yml 执行）
+        run: npm --prefix ui run e2e -- e2e/bubble-menu.spec.ts
 
       - name: 上传测试报告（失败时）
         if: failure()

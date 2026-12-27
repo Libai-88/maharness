@@ -37,6 +37,8 @@ export const sessionBranchApi = {
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
-    setTimeout(() => URL.revokeObjectURL(href), 0);
+    // Chromium 在 Linux headless runner 上会异步读取 Blob 才开始落盘；0ms 立即回收会让下载被取消。
+    // 与站内其它 Blob 导出（1000ms）保持一致，确保下载已接管后再释放 URL。
+    setTimeout(() => URL.revokeObjectURL(href), 1000);
   },
 };

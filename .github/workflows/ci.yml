@@ -5,6 +5,10 @@ on:
     branches: ["**"]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow_ref }}
+  cancel-in-progress: true
+
 defaults:
   run:
     working-directory: web-agent
