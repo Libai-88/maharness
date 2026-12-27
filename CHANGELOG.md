@@ -1,5 +1,18 @@
 # 更新日志
 
+## [0.7.0](https://github.com/Libai-88/maharness/compare/v0.6.0...v0.7.0) (2026-12-27)
+
+### Added
+
+* **observability:** OTel生产化采样与退避导出、成本预算归因与工具画像插件监督面板 ([8519b43](https://github.com/Libai-88/maharness/commit/8519b43cbe57c6d2573562fe37fc69341b93690d))
+* **security:** 技能供应链安全扫描签名与 MCP 策略/重连/Prompt 管理面板 ([4f569d8](https://github.com/Libai-88/maharness/commit/4f569d80a1adccd40c239bad9de137fa95806da2))
+* **sessions:** add branch lineage/version switch, image exports and CodingSession conflict/batch/PR tools ([697911c](https://github.com/Libai-88/maharness/commit/697911c209fe7103d9db80e3ac986c9abf8b0318))
+
+### Fixed
+
+* **skills:** 修复安全审查接入后的提案移除与导入/同步提示回归 ([d871a29](https://github.com/Libai-88/maharness/commit/d871a29819feb5f5ff8d67c2a3496e1f223b8d60))
+* **skills:** 拆分技能操作子函数使函数行数回归复杂度门禁 ([d251c11](https://github.com/Libai-88/maharness/commit/d251c11b05571e85b80e8e40d92234c461dea9bc))
+
 ## [0.6.0](https://github.com/Libai-88/maharness/compare/v0.5.1...v0.6.0) (2026-12-27)
 
 ### Added
