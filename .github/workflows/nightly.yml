@@ -75,7 +75,7 @@ jobs:
 
       - name: 上传夜间评测报告
         if: always() && steps.eval.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-eval-report
           path: web-agent/evals/reports/current.json
@@ -119,7 +119,7 @@ jobs:
 
       - name: 上传依赖审计报告
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nightly-dependency-audit-${{ matrix.name }}
           path: nightly-audit-${{ matrix.name }}.json

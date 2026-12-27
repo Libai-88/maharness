@@ -73,7 +73,7 @@ jobs:
         run: npm run eval:ci -- --report evals/reports/current.json
       - name: 上传确定性评测报告
         if: always() && steps.eval.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: maharness-eval-report
           path: web-agent/evals/reports/current.json
@@ -81,7 +81,7 @@ jobs:
       - name: 构建（UI + 类型检查）
         run: npm run build
       - name: 上传前端构建产物（供发布工作流复用，保证 Release UI 与 CI 同源）
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: maharness-ui-dist
           path: web-agent/ui/dist
