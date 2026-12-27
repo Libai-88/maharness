@@ -79,7 +79,9 @@ function SkillsBody({ catalog, guide, actions, query, setQuery }: BodyProps) {
 export default function SkillsView({ workspaceId }: { workspaceId?: string; workspaceName?: string }) {
   const catalog = useSkillsCatalog(workspaceId);
   const guide = useSkillGuide(workspaceId);
-  const actions = useSkillActions(catalog.load, guide.dismissUninstalled);
+  const actions = useSkillActions(catalog.load, guide.dismissUninstalled, (id) =>
+    catalog.setProposals((prev) => prev.filter((item) => item.id !== id)),
+  );
   const [query, setQuery] = useState('');
   return (
     <div className="skills-hub skills-root">

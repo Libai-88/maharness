@@ -8,15 +8,17 @@ import type { RiskReviewModalState } from '../skill-security/SkillRiskDialog';
 type RunFn = (key: string, action: () => Promise<void>) => Promise<void>;
 type ReviewModalSetter = (state: RiskReviewModalState | null) => void;
 
+type ActionOutcome = string | void;
+
 async function runReviewedAction(
   label: string,
-  action: (ack: boolean) => Promise<void>,
-  onSuccess: () => void,
+  action: (ack: boolean) => Promise<ActionOutcome>,
+  onSuccess: (detail?: string) => void,
   setReviewModal: ReviewModalSetter,
 ): Promise<void> {
   try {
-    await action(false);
-    onSuccess();
+    const detail = await action(false);
+    onSuccess(detail || undefined);
   } catch (err) {
     const review = extractSkillReview(err);
     if (!review) throw err;
@@ -28,9 +30,9 @@ async function runReviewedAction(
       mode: canAck ? 'confirm' : 'preview',
       onConfirm: canAck
         ? async () => {
-            await action(true);
-            toast.success(`已确认风险并完成${label}`);
-            onSuccess();
+            const detail = await action(true);
+            toast.success(detail ? `已确认风险并完成${label}：${detail}` : `已确认风险并完成${label}`);
+            onSuccess(detail || undefined);
           }
         : undefined,
     });
@@ -39,27 +41,38 @@ async function runReviewedAction(
 
 function useReviewRunner(load: () => Promise<void>) {
   const [reviewModal, setReviewModal] = useState<RiskReviewModalState | null>(null);
-  const runReviewed = (key: string, label: string, action: (ack: boolean) => Promise<void>, run: RunFn, successText: string) =>
+  const runReviewed = (key: string, label: string, action: (ack: boolean) => Promise<ActionOutcome>, run: RunFn, successText: string) =>
     void run(key, async () => {
-      await runReviewedAction(label, action, () => toast.success(successText), setReviewModal);
+      await runReviewedAction(label, action, (detail) => toast.success(detail ?? successText), setReviewModal);
       await load();
     });
   return { reviewModal, setReviewModal, runReviewed };
 }
 
-function syncAction(ack: boolean): Promise<void> {
-  return ack
-    ? skillInstallApi.syncLock().then((res) => {
-        const failed = res.results.filter((r) => !r.ok);
-        if (failed.length) throw new Error(failed[0].error ?? '部分技能同步失败');
-      })
-    : skillsApi.sync().then((result) => {
-        const failed = result.results.filter((item) => !item.ok);
-        if (failed.length) throw new Error(failed[0].error ?? '同步失败');
-      });
+interface SyncResultRow {
+  ok: boolean;
+  error?: string;
 }
 
-export function useSkillActions(load: () => Promise<void>, onUninstalled: (name: string) => void) {
+function syncSummaryText(results: readonly SyncResultRow[]): string {
+  const failed = results.filter((item) => !item.ok);
+  const okCount = results.length - failed.length;
+  if (!failed.length) return results.length ? `同步完成 ${okCount} 个` : '技能同步完成';
+  return `同步完成 ${okCount} 个，${failed.length} 个失败：${failed[0].error ?? '未知错误'}`;
+}
+
+function syncAction(ack: boolean): Promise<string> {
+  if (ack) {
+    return skillInstallApi.syncLock().then((res) => syncSummaryText(res.results));
+  }
+  return skillsApi.sync().then((result) => syncSummaryText(result.results));
+}
+
+export function useSkillActions(
+  load: () => Promise<void>,
+  onUninstalled: (name: string) => void,
+  onProposalSettled?: (id: string) => void,
+) {
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ text: string; onOk: () => void } | null>(null);
   const { reviewModal, setReviewModal, runReviewed } = useReviewRunner(load);
@@ -81,6 +94,8 @@ export function useSkillActions(load: () => Promise<void>, onUninstalled: (name:
       const result = action === 'accept' ? await evolveApi.accept(proposal.id) : await evolveApi.reject(proposal.id);
       if (!result.ok) throw new Error(result.error ?? '操作失败');
       toast.success(action === 'accept' ? `已采纳为技能：${proposal.name}` : '已忽略该提案');
+      onProposalSettled?.(proposal.id);
+      await load();
     });
 
   const previewOnline = (id: string) =>
@@ -114,7 +129,13 @@ export function useSkillActions(load: () => Promise<void>, onUninstalled: (name:
       runReviewed(`market:${id}`, '安装', (ack) => skillInstallApi.installOnlineMarket(id, ack).then(() => undefined), run, `已安装 ${id}`),
     previewOnline,
     importFolder: (path: string) =>
-      runReviewed('import', '导入', (ack) => skillInstallApi.importFolder(path, ack).then(() => undefined), run, '技能导入成功'),
+      runReviewed(
+        'import',
+        '导入',
+        (ack) => skillInstallApi.importFolder(path, ack).then((res) => `已导入 ${res.name || path}`),
+        run,
+        '技能导入成功',
+      ),
     requestUninstall,
     closeConfirm: () => setConfirm(null),
   };
