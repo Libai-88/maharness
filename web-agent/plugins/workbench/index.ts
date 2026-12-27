@@ -9,6 +9,7 @@ interface WorkbenchArgs {
   prio?: number;
   project?: string;
   repeat?: string;
+  blockedBy?: string[];
   note?: string;
   status?: string;
   id?: string;
@@ -38,6 +39,23 @@ interface WorkbenchResponse {
   status(code: number): WorkbenchResponse;
 }
 
+function toolFailure(error: unknown) {
+  const code = isItemError(error) ? error.code : 'WORKBENCH_ERROR';
+  const retryable = ['VERSION_CONFLICT', 'ITEM_NOT_FOUND', 'INVALID_WORKBENCH', 'INVALID_DEPENDENCY'].includes(code);
+  const hints: Record<string, string> = {
+    VERSION_CONFLICT: 'Call workbench_today to read the current record and updatedAt, then retry.',
+    ITEM_NOT_FOUND: 'Call workbench_today to find the current project or note id.',
+    ITEM_BLOCKED: 'Complete or cancel the blocking tasks first, then retry.',
+    INVALID_DEPENDENCY: 'Use existing task ids as blockedBy, avoid self references and dependency cycles.',
+  };
+  return {
+    ok: false,
+    error: error instanceof Error ? error.message : String(error),
+    data: { hint: hints[code] ?? 'Check the requested workbench record and retry.' },
+    failure: { code, retryable, outcome: 'not_started' as const },
+  };
+}
+
 export default {
   id: 'workbench',
   name: '办公工作台',
@@ -56,7 +74,7 @@ export default {
         priority: 4,
         description: '读取个人事项、项目、笔记和日记',
         content:
-          '工作台和个人待办共享数据。用户明确要求管理安排时可用 item_*；workbench_* 为兼容工具。日期不代表到点执行。执行步骤用 todo_*。额外推断的个人事项先建议，获采纳再保存。',
+          '工作台和个人待办共享数据。用户明确要求管理安排时可用 item_*；workbench_* 为兼容工具。日期不代表到点执行。执行步骤用 todo_*。任务可设置 blockedBy 前置依赖，存在未完成前置时不可标记完成。额外推断的个人事项先建议，获采纳再保存。',
       },
     });
     const text = { type: 'string' };
@@ -85,21 +103,7 @@ export default {
             try {
               return { ok: true, data: handler(args as WorkbenchArgs, service(), tctx.sessionId, tctx.tenantId ?? 'default') };
             } catch (error) {
-              const code = isItemError(error) ? error.code : 'WORKBENCH_ERROR';
-              const retryable = ['VERSION_CONFLICT', 'ITEM_NOT_FOUND', 'INVALID_WORKBENCH'].includes(code);
-              return {
-                ok: false,
-                error: error instanceof Error ? error.message : String(error),
-                data: {
-                  hint:
-                    code === 'VERSION_CONFLICT'
-                      ? 'Call workbench_today to read the current record and updatedAt, then retry.'
-                      : code === 'ITEM_NOT_FOUND'
-                        ? 'Call workbench_today to find the current project or note id.'
-                        : 'Check the requested workbench record and retry.',
-                },
-                failure: { code, retryable, outcome: 'not_started' },
-              };
+              return toolFailure(error);
             }
           },
         },
@@ -137,6 +141,7 @@ export default {
         prio: { type: 'number' },
         project: text,
         repeat: { type: 'string', enum: ['daily', 'weekdays', 'weekly', 'monthly'] },
+        blockedBy: { type: 'array', items: text, maxItems: 8 },
         note: text,
         status: { type: 'string', enum: ['todo', 'doing', 'wait'] },
       },
@@ -156,6 +161,8 @@ export default {
         done: { type: 'boolean' },
         due: text,
         prio: { type: 'number' },
+        repeat: { type: 'string', enum: ['', 'daily', 'weekdays', 'weekly', 'monthly'] },
+        blockedBy: { type: 'array', items: text, maxItems: 8 },
         status: { type: 'string', enum: ['todo', 'doing', 'wait', 'cancel'] },
         note: text,
         project: text,

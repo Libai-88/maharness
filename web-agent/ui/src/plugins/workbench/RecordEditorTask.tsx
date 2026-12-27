@@ -1,5 +1,5 @@
-import type { WorkbenchState } from '../../../../plugins/workbench/model';
-import type { Task } from '../../../../plugins/workbench/model';
+import { live, type Task, type WorkbenchState } from '../../../../plugins/workbench/model';
+import { wouldCreateDependencyCycle } from '../../../../plugins/workbench/dependencies';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
@@ -104,6 +104,51 @@ function TaskDates({ L, fieldId, task, setTask }: Pick<TaskProps, 'L' | 'fieldId
   );
 }
 
+function TaskDependencies({ L, data, task, setTask }: Pick<TaskProps, 'L' | 'data' | 'task' | 'setTask'>) {
+  const selected = task.blockedBy ?? [];
+  const candidates = data.tasks.filter((item) => item.id !== task.id && (live(item) || selected.includes(item.id)));
+  const toggle = (id: string, checked: boolean) => {
+    if (checked) {
+      if (selected.includes(id) || selected.length >= 8 || wouldCreateDependencyCycle(data.tasks, task.id, id)) return;
+      setTask({ ...task, blockedBy: [...selected, id] });
+    } else {
+      setTask({ ...task, blockedBy: selected.filter((item) => item !== id) });
+    }
+  };
+  return (
+    <Field>
+      <FieldLabel>{L('前置任务（最多 8 个）', 'Blocked by (up to 8)')}</FieldLabel>
+      {candidates.length ? (
+        <div className="max-h-36 space-y-1 overflow-y-auto rounded-md border p-2">
+          {candidates.map((item) => {
+            const checked = selected.includes(item.id);
+            const cycle = !checked && wouldCreateDependencyCycle(data.tasks, task.id, item.id);
+            return (
+              <div key={item.id} className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  id={`blocked-${task.id}-${item.id}`}
+                  checked={checked}
+                  disabled={cycle || (!checked && selected.length >= 8)}
+                  aria-label={item.title}
+                  onCheckedChange={(value) => toggle(item.id, !!value)}
+                />
+                <span className={!live(item) ? 'truncate opacity-60' : 'truncate'}>{item.title}</span>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">{L('暂无可选前置任务', 'No other tasks available')}</p>
+      )}
+      {selected.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {L('未完成前置任务时，该任务无法标记完成。', 'This task cannot be completed while any blocker is still open.')}
+        </p>
+      )}
+    </Field>
+  );
+}
+
 function TaskPlan({ L, fieldId, data, task, setTask }: TaskProps) {
   return (
     <section className="wb-editor-section">
@@ -120,6 +165,7 @@ function TaskPlan({ L, fieldId, data, task, setTask }: TaskProps) {
           options={[['', L('未关联', 'Unlinked')], ...data.projects.map((p) => [p.id, p.name] as [string, string])]}
         />
       </Field>
+      <TaskDependencies L={L} data={data} task={task} setTask={setTask} />
       <div className="wb-editor-grid">
         <Field>
           <FieldLabel>{L('重复', 'Repeat')}</FieldLabel>

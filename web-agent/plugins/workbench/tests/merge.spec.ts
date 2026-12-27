@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Capability, PluginContext, ToolDef } from '../../../kernel/types';
 import { PersonalItems } from '../../../core/todo/items';
-import { mergeData, mergeDiary, mergeMeta, type Note, type Project, type Task } from '../model';
+import { mergeData, mergeDiary, mergeMeta, normalize, removeRecords, toggleTask, type Note, type Project, type Task } from '../model';
+import { markdown } from '../model';
 import workbench from '../index';
 
 const t = (id: string, updatedAt: number, extra: Partial<Task> = {}): Task => ({
@@ -27,6 +28,7 @@ const t = (id: string, updatedAt: number, extra: Partial<Task> = {}): Task => ({
   note: '',
   status: 'todo',
   est: 0,
+  blockedBy: [],
   updatedAt,
   ...extra,
 });
@@ -161,6 +163,38 @@ describe('workbench 桥合并', () => {
       });
       assert.equal(changedNote.data.text, '终稿');
 
+      const blocker = await call('workbench_add_task', { title: '前置任务' });
+      assert.equal(blocker.ok, true);
+      const dependent = await call('workbench_add_task', { title: '依赖任务', blockedBy: [blocker.data.id] });
+      assert.equal(dependent.ok, true);
+      const blockedDone = await call('workbench_update_task', {
+        id: dependent.data.id,
+        revision: dependent.data.revision,
+        done: true,
+      });
+      assert.equal(blockedDone.ok, false);
+      assert.equal(blockedDone.failure.code, 'ITEM_BLOCKED');
+      assert.equal(blockedDone.failure.retryable, false);
+      const invalidCycle = await call('workbench_update_task', {
+        id: blocker.data.id,
+        revision: blocker.data.revision,
+        blockedBy: [dependent.data.id],
+      });
+      assert.equal(invalidCycle.failure.code, 'INVALID_DEPENDENCY');
+      assert.equal(invalidCycle.failure.retryable, true);
+      const doneBlocker = await call('workbench_update_task', {
+        id: blocker.data.id,
+        revision: blocker.data.revision,
+        done: true,
+      });
+      assert.equal(doneBlocker.ok, true);
+      const doneDependent = await call('workbench_update_task', {
+        id: dependent.data.id,
+        revision: dependent.data.revision,
+        done: true,
+      });
+      assert.equal(doneDependent.ok, true);
+
       const visible = await call('workbench_today', {});
       assert.equal(visible.data.projects[0].stage, '发布');
       assert.equal(visible.data.notes[0].text, '终稿');
@@ -235,6 +269,47 @@ describe('workbench 桥合并', () => {
     assert.equal(m.notes.length, 1);
     assert.equal(m.projects.length, 1);
     assert.equal(m.tasks.length, 0);
+  });
+
+  it('依赖收敛：清理悬空、自引用与环，保留合法前置并阻断完成', () => {
+    const state = normalize({
+      tasks: [t('a', 1, { blockedBy: ['a', 'missing', 'b'] }), t('b', 1, { blockedBy: ['a'] }), t('c', 1, { blockedBy: ['a'] })],
+      notes: [],
+      projects: [],
+      tomb: {},
+    });
+    const byId = new Map(state.tasks.map((task) => [task.id, task]));
+    assert.deepEqual(byId.get('a')!.blockedBy, []);
+    assert.deepEqual(byId.get('b')!.blockedBy, ['a']);
+    assert.deepEqual(byId.get('c')!.blockedBy, ['a']);
+    assert.equal(toggleTask(state, 'b'), false);
+    assert.equal(byId.get('b')!.done, false);
+    assert.match(markdown(state), /等待: a/);
+    assert.equal(toggleTask(state, 'a'), true);
+    assert.equal(toggleTask(state, 'b'), true);
+    assert.equal(byId.get('b')!.done, true);
+    assert.equal(toggleTask(state, 'b'), true);
+    assert.equal(byId.get('b')!.done, false);
+    assert.equal(toggleTask(state, 'b'), true);
+    assert.equal(byId.get('b')!.done, true);
+    removeRecords(state, 'task', ['a']);
+    assert.deepEqual(byId.get('b')!.blockedBy, []);
+    assert.deepEqual(byId.get('c')!.blockedBy, []);
+  });
+
+  it('合并后的依赖关系仍保持无环且确定性', () => {
+    const merged = normalize({
+      ...mergeData(
+        { tasks: [t('a', 10, { blockedBy: ['b'] }), t('b', 10)], notes: [], projects: [], tomb: {} },
+        { tasks: [t('b', 20, { blockedBy: ['a'] })], notes: [], projects: [], tomb: {} },
+      ),
+      notes: [],
+      projects: [],
+      tomb: {},
+    });
+    const byId = new Map(merged.tasks.map((task) => [task.id, task]));
+    assert.equal(byId.get('b')!.blockedBy.includes('a'), true);
+    assert.equal(byId.get('a')!.blockedBy.includes('b'), false);
   });
 
   it('mergeDiary 按日期时间戳取新', () => {

@@ -1,5 +1,6 @@
 import { Check, Trash2 } from 'lucide-react';
 import type { Project, Task } from '../../../../plugins/workbench/model';
+import { countBlockedSelected } from '../../../../plugins/workbench/dependencies';
 import { Choice, useWorkbench } from './shared';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -66,11 +67,13 @@ function BatchChoices({
 function BatchActions({
   ids,
   batchDate,
+  blockedCount,
   updateBatch,
   setSelected,
 }: {
   ids: string[];
   batchDate: string;
+  blockedCount: number;
   updateBatch: (patch: Partial<Task>) => void;
   setSelected: (ids: string[]) => void;
 }) {
@@ -80,9 +83,19 @@ function BatchActions({
       <Button variant="outline" size="sm" disabled={!ids.length} onClick={() => updateBatch({ due: batchDate })}>
         {L('设置日期', 'Set date')}
       </Button>
-      <Button variant="outline" size="sm" disabled={!ids.length} onClick={() => updateBatch({ done: true, doneAt: Date.now() })}>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={!ids.length || blockedCount > 0}
+        title={
+          blockedCount > 0
+            ? L(`有 ${blockedCount} 个任务仍有未完成前置任务`, `${blockedCount} tasks are blocked by open dependencies`)
+            : undefined
+        }
+        onClick={() => updateBatch({ done: true, doneAt: Date.now() })}
+      >
         <Check data-icon="inline-start" aria-hidden />
-        {L('完成', 'Complete')}
+        {blockedCount > 0 ? L('存在阻塞', 'Blocked') : L('完成', 'Complete')}
       </Button>
       <Button
         variant="outline"
@@ -116,6 +129,7 @@ export function BatchDock({
   setSelected: (ids: string[]) => void;
 }) {
   const { data, L } = useWorkbench();
+  const blockedCount = countBlockedSelected(data.tasks, ids);
   return (
     <section className="wb-batch-dock" aria-label={L('批量更新任务', 'Update selected tasks')}>
       <header className="wb-batch-head">
@@ -130,7 +144,7 @@ export function BatchDock({
       <div className="wb-batch-grid">
         <BatchChoices ids={ids} projects={data.projects} batchDate={batchDate} setBatchDate={setBatchDate} updateBatch={updateBatch} />
       </div>
-      <BatchActions ids={ids} batchDate={batchDate} updateBatch={updateBatch} setSelected={setSelected} />
+      <BatchActions ids={ids} batchDate={batchDate} blockedCount={blockedCount} updateBatch={updateBatch} setSelected={setSelected} />
     </section>
   );
 }

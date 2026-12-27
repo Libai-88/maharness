@@ -7,6 +7,9 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { parseDocumentSymbols, type LspSymbol } from './lsp-symbols';
+
+export type { LspSymbol } from './lsp-symbols';
 
 export interface LspServerConfig {
   command: string;
@@ -112,6 +115,7 @@ export class LspClient {
       capabilities: {
         textDocument: {
           definition: { linkSupport: true },
+          references: { dynamicRegistration: false },
           hover: { contentFormat: ['markdown', 'plaintext'] },
           documentSymbol: { hierarchicalDocumentSymbolSupport: true },
           publishDiagnostics: {},
@@ -241,6 +245,23 @@ export class LspClient {
       position: { line, character },
     })) as LspLocation | LspLocation[] | null;
     return result ? (Array.isArray(result) ? result : [result]) : [];
+  }
+
+  async references(file: string, line: number, character: number, includeDeclaration = true): Promise<LspLocation[]> {
+    await this.start();
+    const uri = await this.open(file);
+    const result = (await this.request('textDocument/references', {
+      textDocument: { uri },
+      position: { line, character },
+      context: { includeDeclaration },
+    })) as LspLocation[] | null;
+    return Array.isArray(result) ? result : [];
+  }
+
+  async documentSymbols(file: string): Promise<LspSymbol[]> {
+    await this.start();
+    const uri = await this.open(file);
+    return parseDocumentSymbols(await this.request('textDocument/documentSymbol', { textDocument: { uri } }));
   }
 
   async hover(file: string, line: number, character: number): Promise<string> {

@@ -4,7 +4,9 @@ import { DURATION, EASE_SNAPPY, SPRING_SETTLE } from '../../motion/tokens';
 import { useJustDone } from './useJustDone';
 import { useDraggable } from '@dnd-kit/core';
 import { ChevronDown, GripVertical, Pencil, Timer, Trash2 } from 'lucide-react';
-import { day, live, shift, toggleTask, type Project, type Task } from '../../../../plugins/workbench/model';
+import { day, live, shift, type Project, type Task } from '../../../../plugins/workbench/model';
+import { liveBlockers } from '../../../../plugins/workbench/dependencies';
+import { TaskCheck } from './TaskCheck';
 import type { Localize } from './shared';
 import { useWorkbench } from './shared';
 import { Badge } from '@/components/ui/badge';
@@ -32,11 +34,16 @@ const repeatLabel = (repeat: string, L: Localize) =>
     }) as Record<string, string>
   )[repeat] || repeat;
 
-function TaskStatusFacts({ task, L }: { task: Task; L: Localize }) {
+function TaskStatusFacts({ task, L, blockers }: { task: Task; L: Localize; blockers: Task[] }) {
   const status =
     task.status === 'doing' ? L('进行中', 'In progress') : task.status === 'wait' ? L('等待中', 'Waiting') : L('已取消', 'Cancelled');
   return (
     <>
+      {!task.done && blockers.length > 0 && (
+        <Badge variant="secondary" data-testid="workbench-blocked-badge" title={blockers.map((item) => item.title).join(' · ')}>
+          {L(`阻塞 · 等 ${blockers.length}`, `Blocked · ${blockers.length}`)}
+        </Badge>
+      )}
       {task.status !== 'todo' && !task.done && <Badge variant="secondary">{status}</Badge>}
       {task.repeat && <Badge variant="outline">{repeatLabel(task.repeat, L)}</Badge>}
       {(task.est > 0 || task.pomo > 0) && (
@@ -54,7 +61,7 @@ function TaskStatusFacts({ task, L }: { task: Task; L: Localize }) {
   );
 }
 
-function TaskFacts({ task, project, L }: { task: Task; project?: Project; L: Localize }) {
+function TaskFacts({ task, project, L, blockers }: { task: Task; project?: Project; L: Localize; blockers: Task[] }) {
   const overdue = live(task) && !!task.due && task.due < day();
   return (
     <>
@@ -72,7 +79,7 @@ function TaskFacts({ task, project, L }: { task: Task; project?: Project; L: Loc
           {project.name}
         </Badge>
       )}
-      <TaskStatusFacts task={task} L={L} />
+      <TaskStatusFacts task={task} L={L} blockers={blockers} />
     </>
   );
 }
@@ -175,30 +182,6 @@ function TaskSubtasks({ task, onToggle }: { task: Task; onToggle: (index: number
   );
 }
 
-function TaskCheck({
-  task,
-  selected,
-  select,
-  L,
-  onToggle,
-}: {
-  task: Task;
-  selected?: boolean;
-  select?: (checked: boolean) => void;
-  L: Localize;
-  onToggle: () => void;
-}) {
-  const choosing = !!select;
-  return (
-    <Checkbox
-      className="wb-task-check"
-      checked={choosing ? selected : task.done}
-      aria-label={`${choosing ? L('选择', 'Select') : L('完成', 'Complete')} ${task.title}`}
-      onCheckedChange={(checked) => (choosing ? select(!!checked) : onToggle())}
-    />
-  );
-}
-
 interface TitleProps {
   task: Task;
   renaming: boolean;
@@ -289,6 +272,7 @@ function useTaskRow(task: Task, draggable: boolean) {
 interface BodyProps {
   task: Task;
   project?: Project;
+  blockers: Task[];
   renaming: boolean;
   title: string;
   canceled: { current: boolean };
@@ -297,7 +281,7 @@ interface BodyProps {
   startRename: () => void;
 }
 
-function TaskRowBody({ task, project, renaming, title, canceled, setTitle, endRename, startRename }: BodyProps) {
+function TaskRowBody({ task, project, blockers, renaming, title, canceled, setTitle, endRename, startRename }: BodyProps) {
   const { store, L, edit, remove, startPomo } = useWorkbench();
   return (
     <div className="wb-task-body">
@@ -322,7 +306,7 @@ function TaskRowBody({ task, project, renaming, title, canceled, setTitle, endRe
         />
       </div>
       <div className="wb-task-meta">
-        <TaskFacts task={task} project={project} L={L} />
+        <TaskFacts task={task} project={project} blockers={blockers} L={L} />
         <TaskExtras task={task} L={L} />
       </div>
       {task.note && <p className="wb-task-note">{task.note}</p>}
@@ -333,6 +317,8 @@ function TaskRowBody({ task, project, renaming, title, canceled, setTitle, endRe
 export function TaskRow({ task, draggable = false, selected, select, fresh = false }: RowProps) {
   const { data, store, L, drag, renaming, title, setTitle, canceled, endRename, startRename } = useTaskRow(task, draggable);
   const project = data.projects.find((p) => p.id === task.pid);
+  const blockers = liveBlockers(task, data.tasks);
+  const blocked = !task.done && blockers.length > 0;
   const justDone = useJustDone(task.done);
   return (
     <Collapsible asChild ref={drag.setNodeRef}>
@@ -342,6 +328,7 @@ export function TaskRow({ task, draggable = false, selected, select, fresh = fal
         data-done={task.done}
         data-prio={task.prio}
         data-status={task.status}
+        data-blocked={blocked ? 'true' : 'false'}
         data-just-done={justDone ? 'true' : 'false'}
         data-motion="task-row"
         className={cn('wb-task', drag.isDragging && 'is-dragging')}
@@ -363,16 +350,11 @@ export function TaskRow({ task, draggable = false, selected, select, fresh = fal
               <GripVertical aria-hidden />
             </Button>
           )}
-          <TaskCheck
-            task={task}
-            selected={selected}
-            select={select}
-            L={L}
-            onToggle={() => store.commit((draft) => toggleTask(draft, task.id))}
-          />
+          <TaskCheck task={task} tasks={data.tasks} selected={selected} select={select} />
           <TaskRowBody
             task={task}
             project={project}
+            blockers={blockers}
             renaming={renaming}
             title={title}
             canceled={canceled}

@@ -1,3 +1,6 @@
+/** 工作台记录模型：任务/笔记/项目规范化、合并与导出。 */
+import { blockerSuffix, blockedByValue, canCompleteTask, normalizeDependencies, pruneRemovedDependencies } from './dependencies';
+import { mergeList, type Mergeable } from './merge-list';
 export interface RecordBase {
   id: string;
   updatedAt: number;
@@ -22,6 +25,8 @@ export interface Task extends RecordBase {
   note: string;
   status: string;
   est: number;
+  /** 前置任务 ID：任一未完成（且未取消）时阻止当前任务完成。 */
+  blockedBy: string[];
 }
 export interface Note extends RecordBase {
   text: string;
@@ -120,6 +125,7 @@ export function taskDefaults(patch: Partial<Task> = {}): Task {
     note: '',
     status: 'todo',
     est: 0,
+    blockedBy: [],
     ...patch,
   };
 }
@@ -165,12 +171,14 @@ export function normalize(input: unknown): WorkbenchState {
         note: text(k.note).slice(0, 2000),
         status: ['todo', 'doing', 'wait', 'cancel'].includes(text(k.status)) ? text(k.status) : 'todo',
         est: Math.max(0, Math.min(20, Math.round(Number(k.est) || 0))),
+        blockedBy: blockedByValue(k.blockedBy),
         subs: records(k.subs).map((s) => ({ ...s, t: text(s.t), d: !!s.d })),
       });
       delete task._open;
       return task;
     })
     .filter((k) => k.title);
+  normalizeDependencies(result.tasks);
   result.notes = records(d.notes)
     .map((n) => ({
       ...n,
@@ -195,25 +203,11 @@ export function normalize(input: unknown): WorkbenchState {
   return result;
 }
 
-type Mergeable = { id: string; updatedAt: number; _s?: unknown };
 interface MergeInput<A extends Mergeable, B extends Mergeable, C extends Mergeable> {
   tasks?: A[];
   notes?: B[];
   projects?: C[];
   tomb?: Record<string, number>;
-}
-function mergeList<T extends Mergeable>(local: T[], remote: T[], tomb: Record<string, number>) {
-  const lReal = local.some((x) => !x._s),
-    rReal = remote.some((x) => !x._s);
-  const left = local.filter((x) => !rReal || (lReal && !x._s));
-  const right = remote.filter((x) => !lReal || (rReal && !x._s));
-  const map = new Map(left.map((x) => [x.id, x]));
-  for (const record of right) if ((map.get(record.id)?.updatedAt ?? 0) < record.updatedAt) map.set(record.id, record);
-  return [...map.values()].filter((record) => {
-    if (tomb[record.id] && tomb[record.id] >= (Number(record.updatedAt) || 0)) return false;
-    delete tomb[record.id];
-    return true;
-  });
 }
 export function mergeData<A extends Mergeable, B extends Mergeable, C extends Mergeable>(
   local: MergeInput<A, B, C>,
@@ -285,9 +279,10 @@ export function nextDue(date: string, repeat: string) {
   }
   return base;
 }
-export function toggleTask(state: WorkbenchState, id: string) {
+export function toggleTask(state: WorkbenchState, id: string): boolean {
   const task = state.tasks.find((x) => x.id === id);
-  if (!task) return;
+  if (!task) return false;
+  if (!task.done && !canCompleteTask(task, state.tasks)) return false;
   task.done = !task.done;
   task.doneAt = task.done ? Date.now() : null;
   task.updatedAt = Date.now();
@@ -305,8 +300,10 @@ export function toggleTask(state: WorkbenchState, id: string) {
         note: task.note,
         est: task.est,
         subs: task.subs.slice(0, 9).map((sub) => ({ t: sub.t, d: false })),
+        blockedBy: [],
       }),
     );
+  return true;
 }
 const collection = { task: 'tasks', note: 'notes', proj: 'projects' } as const;
 export function removeRecords(state: WorkbenchState, kind: Kind, ids: string[]) {
@@ -325,6 +322,7 @@ export function removeRecords(state: WorkbenchState, kind: Kind, ids: string[]) 
           task.updatedAt = now;
         }
       });
+    if (kind === 'task') pruneRemovedDependencies(state.tasks, ids, now);
   });
   (state[key] as RecordBase[]) = items.filter((rec) => !ids.includes(rec.id));
 }
@@ -551,8 +549,9 @@ export function markdown(state: WorkbenchState, english = false, period?: { star
     if (!group.length) continue;
     lines.push(`### ${project.name}`, '');
     for (const task of group) {
+      const suffix = blockerSuffix(task, state.tasks, label('等待', 'Blocked by'));
       lines.push(
-        `- [${task.done ? 'x' : ' '}] ${task.title}${task.due ? ` (${task.start ? task.start + ' ~ ' : ''}${task.due})` : ''}${task.tags.length ? ' #' + task.tags.join(' #') : ''}${task.link ? ` [↗](${task.link})` : ''}`,
+        `- [${task.done ? 'x' : ' '}] ${task.title}${task.due ? ` (${task.start ? task.start + ' ~ ' : ''}${task.due})` : ''}${task.tags.length ? ' #' + task.tags.join(' #') : ''}${task.link ? ` [↗](${task.link})` : ''}${suffix}`,
       );
       task.subs.forEach((sub) => {
         lines.push(`  - [${sub.d ? 'x' : ' '}] ${sub.t}`);

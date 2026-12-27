@@ -8,8 +8,9 @@ import { existsSync, readdirSync, readFileSync, statSync, type Dirent } from 'no
 import { dirname, extname, join, relative, sep } from 'node:path';
 import type { Plugin, ToolContext } from '../../kernel/plugin-api';
 import { isDeniedReadPath, resolveInSandbox } from '../../kernel/core-sdk/content';
-import { isUnrestricted, resolveToolPath } from '../tools-fs/sdk';
+import { resolveToolPath } from '../tools-fs/sdk';
 import { LspClient, pickLspServer, type LspServerConfig } from './lsp';
+import { registerLspTools } from './lsp-tools';
 import { extractSymbolsWithTreeSitter, treeSitterSupported } from './treesitter';
 const CODE_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.py', '.go', '.rs', '.java', '.cs', '.cpp', '.c', '.h']);
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'data', '.dsh', 'vendor', 'coverage', '__pycache__']);
@@ -449,158 +450,10 @@ export default {
       },
     });
 
-    const lspTarget = (tctx: ToolContext, input?: string, server?: string) => {
-      const file = resolveToolPath(tctx, String(input ?? ''));
-      if (!existsSync(file)) return { error: `文件不存在: ${input}` };
-      if (isDeniedReadPath(file, tctx.sandboxRoot) && !isUnrestricted(tctx)) return { error: '拒绝读取受保护路径' };
-      const picked = lspClientFor(file, tctx, server);
-      if (!picked) return { error: '没有匹配的 language server；请在 config.json 配置 codeIntel.lsp' };
-      return { file, ...picked };
-    };
+    registerLspTools(ctx, lspClientFor, isDeniedReadPath);
 
-    ctx.register({
-      kind: 'tool',
-      tool: {
-        version: '2.0.0',
-        permissions: ['workspace.read'],
-        name: 'lsp_definition',
-        risk: 'low',
-        costHint: 'low',
-        timeoutMs: 60_000,
-        sideEffect: 'read',
-        output: '{definitions: [{file, line, character}], count}',
-        outputSchema: {
-          type: 'object',
-          required: ['count', 'definitions'],
-          properties: { count: { type: 'integer' }, definitions: { type: 'array' } },
-        },
-        description: '通过已配置的 language server 查找符号定义（精确跳转，优于文本搜索）。',
-        parameters: {
-          type: 'object',
-          properties: {
-            path: { type: 'string', description: '沙箱内文件路径' },
-            line: { type: 'integer', minimum: 1, description: '1-based 行号' },
-            character: { type: 'integer', minimum: 1, description: '1-based 列号' },
-            server: { type: 'string', description: '可选：指定 codeIntel.lsp 中的 server 名' },
-          },
-          required: ['path', 'line', 'character'],
-        },
-        async handler(args: { path?: string; line?: number; character?: number; server?: string }, tctx: ToolContext) {
-          const target = lspTarget(tctx, args.path, args.server);
-          if ('error' in target) return { ok: false, error: target.error };
-          try {
-            const locations = await target.client.definition(
-              target.file,
-              Math.max(0, Number(args.line) - 1),
-              Math.max(0, Number(args.character) - 1),
-            );
-            const definitions = locations
-              .map((loc) => ({
-                file: relative(target.root, target.client.pathOf(loc.uri)).split(sep).join('/'),
-                line: loc.range.start.line + 1,
-                character: loc.range.start.character + 1,
-              }))
-              .filter((loc) => !loc.file.startsWith('..'));
-            return { ok: true, data: { count: definitions.length, definitions } };
-          } catch (err) {
-            return { ok: false, error: `LSP definition 失败: ${err instanceof Error ? err.message : String(err)}` };
-          }
-        },
-      },
-    });
-
-    ctx.register({
-      kind: 'tool',
-      tool: {
-        version: '2.0.0',
-        permissions: ['workspace.read'],
-        name: 'lsp_hover',
-        risk: 'low',
-        costHint: 'low',
-        timeoutMs: 60_000,
-        sideEffect: 'read',
-        output: '{text, truncated}',
-        outputSchema: {
-          type: 'object',
-          required: ['text', 'truncated'],
-          properties: { text: { type: 'string' }, truncated: { type: 'boolean' } },
-        },
-        description: '通过 language server 获取光标位置的类型/文档悬停信息。',
-        parameters: {
-          type: 'object',
-          properties: {
-            path: { type: 'string' },
-            line: { type: 'integer', minimum: 1 },
-            character: { type: 'integer', minimum: 1 },
-            server: { type: 'string' },
-          },
-          required: ['path', 'line', 'character'],
-        },
-        async handler(args: { path?: string; line?: number; character?: number; server?: string }, tctx: ToolContext) {
-          const target = lspTarget(tctx, args.path, args.server);
-          if ('error' in target) return { ok: false, error: target.error };
-          try {
-            const text = await target.client.hover(
-              target.file,
-              Math.max(0, Number(args.line) - 1),
-              Math.max(0, Number(args.character) - 1),
-            );
-            return { ok: true, data: { text: text.slice(0, 8_000), truncated: text.length > 8_000 } };
-          } catch (err) {
-            return { ok: false, error: `LSP hover 失败: ${err instanceof Error ? err.message : String(err)}` };
-          }
-        },
-      },
-    });
-
-    ctx.register({
-      kind: 'tool',
-      tool: {
-        version: '2.0.0',
-        permissions: ['workspace.read'],
-        name: 'lsp_diagnostics',
-        risk: 'low',
-        costHint: 'medium',
-        timeoutMs: 60_000,
-        sideEffect: 'read',
-        output: '{file, diagnostics: [{line, character, severity, message}], count}',
-        outputSchema: {
-          type: 'object',
-          required: ['file', 'count', 'diagnostics'],
-          properties: { file: { type: 'string' }, count: { type: 'integer' }, diagnostics: { type: 'array' } },
-        },
-        description: '读取 language server 对单个文件发布的诊断（需要 server 支持 publishDiagnostics）。',
-        parameters: {
-          type: 'object',
-          properties: {
-            path: { type: 'string' },
-            server: { type: 'string' },
-          },
-          required: ['path'],
-        },
-        async handler(args: { path?: string; server?: string }, tctx: ToolContext) {
-          const target = lspTarget(tctx, args.path, args.server);
-          if ('error' in target) return { ok: false, error: target.error };
-          try {
-            const raw = await target.client.diagnostics(target.file);
-            const severity = ['unknown', 'error', 'warning', 'info', 'hint'] as const;
-            const diagnostics = raw.map((item) => ({
-              line: item.range.start.line + 1,
-              character: item.range.start.character + 1,
-              severity: severity[Math.max(0, Math.min(4, Number(item.severity) || 0))],
-              message: item.message,
-            }));
-            return {
-              ok: true,
-              data: { file: relative(target.root, target.file).split(sep).join('/'), count: diagnostics.length, diagnostics },
-            };
-          } catch (err) {
-            return { ok: false, error: `LSP diagnostics 失败: ${err instanceof Error ? err.message : String(err)}` };
-          }
-        },
-      },
-    });
-
-    ctx.logger.info('代码智能就绪: repo_map / find_symbol / project_diagnostics / lsp_definition / lsp_hover / lsp_diagnostics');
+    ctx.logger.info(
+      '代码智能就绪: repo_map / find_symbol / project_diagnostics / lsp_definition / lsp_references / lsp_symbols / lsp_hover / lsp_diagnostics',
+    );
   },
 } satisfies Plugin;

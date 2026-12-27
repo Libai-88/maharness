@@ -135,6 +135,40 @@ test('version conflict and invalid edits preserve the saved item', () => {
     f.clean();
   }
 });
+test('blockedBy 校验引用与环，完成保护且重复任务不继承依赖', () => {
+  const f = fixture();
+  try {
+    const blocker = f.items.create('default', { title: '设计接口' });
+    const dependent = f.items.create('default', { title: '联调', blockedBy: [blocker.id], repeat: 'daily', due: '2026-12-28' });
+    assert.deepEqual(dependent.blockedBy, [blocker.id]);
+    assert.throws(() => f.items.create('default', { title: '悬空', blockedBy: ['missing'] }), code('INVALID_DEPENDENCY'));
+    assert.throws(() => f.items.create('default', { title: '非数组', blockedBy: 'x' as never }), code('INVALID_DEPENDENCY'));
+    assert.throws(
+      () => f.items.update('default', blocker.id, f.items.get('default', blocker.id).revision, { blockedBy: [dependent.id] }),
+      code('INVALID_DEPENDENCY'),
+    );
+    assert.throws(() => f.items.update('default', dependent.id, dependent.revision, { lifecycle: 'done' }), code('ITEM_BLOCKED'));
+    assert.equal(f.items.get('default', dependent.id).lifecycle, 'todo');
+    const current = f.items.get('default', dependent.id);
+    assert.throws(
+      () => f.items.update('default', dependent.id, current.revision, { blockedBy: [dependent.id] }),
+      code('INVALID_DEPENDENCY'),
+    );
+    const snapshot = f.items.workspace('default');
+    const wire = snapshot.data.tasks.find((task) => task.id === dependent.id)!;
+    wire.done = true;
+    assert.throws(() => f.items.saveWorkspace('default', snapshot.data, snapshot.revision), code('ITEM_BLOCKED'));
+    const doneBlocker = f.items.update('default', blocker.id, f.items.get('default', blocker.id).revision, { lifecycle: 'done' });
+    assert.equal(doneBlocker.lifecycle, 'done');
+    const completed = f.items.update('default', dependent.id, current.revision, { lifecycle: 'done' });
+    assert.equal(completed.lifecycle, 'done');
+    const next = f.items.list('default').find((item) => item.id !== dependent.id && item.title === '联调');
+    assert.ok(next);
+    assert.deepEqual(next!.blockedBy, []);
+  } finally {
+    f.clean();
+  }
+});
 test('workbench validation failures use a retryable stable code', () => {
   const f = fixture();
   try {

@@ -4,6 +4,7 @@ import type { Browser, BrowserContext, Page } from 'playwright-core';
 import type { ToolContext } from '../../kernel/plugin-api';
 
 export const MAX_NETWORK_ENTRIES = 200;
+export const MAX_CONSOLE_ENTRIES = 200;
 
 export interface NetworkEntry {
   url: string;
@@ -13,11 +14,19 @@ export interface NetworkEntry {
   at: number;
 }
 
+export interface ConsoleEntry {
+  type: string;
+  text: string;
+  at: number;
+  location?: string;
+}
+
 export interface BrowserSession {
   context: BrowserContext;
   browser?: Browser;
   page: Page;
   network: NetworkEntry[];
+  console: ConsoleEntry[];
 }
 
 export interface BrowserPageConfig {
@@ -30,6 +39,34 @@ export interface BrowserPageConfig {
   executablePath?: string;
   dataDir: string;
   assertUrl: (url: string, allowPrivate: boolean) => Promise<URL>;
+}
+
+function attachPageObservers(target: Page, network: NetworkEntry[], consoleEntries: ConsoleEntry[]): void {
+  target.on('response', (response) => {
+    network.push({
+      url: response.url(),
+      method: response.request().method(),
+      status: response.status(),
+      resourceType: response.request().resourceType(),
+      at: Date.now(),
+    });
+    if (network.length > MAX_NETWORK_ENTRIES) network.splice(0, network.length - MAX_NETWORK_ENTRIES);
+  });
+  target.on('console', (message) => {
+    consoleEntries.push({
+      type: message.type(),
+      text: message.text().slice(0, 4_000),
+      at: Date.now(),
+      ...(message.location().url
+        ? { location: `${message.location().url}:${message.location().lineNumber + 1}:${message.location().columnNumber + 1}` }
+        : {}),
+    });
+    if (consoleEntries.length > MAX_CONSOLE_ENTRIES) consoleEntries.splice(0, consoleEntries.length - MAX_CONSOLE_ENTRIES);
+  });
+  target.on('pageerror', (error) => {
+    consoleEntries.push({ type: 'pageerror', text: String(error.message ?? error).slice(0, 4_000), at: Date.now() });
+    if (consoleEntries.length > MAX_CONSOLE_ENTRIES) consoleEntries.splice(0, consoleEntries.length - MAX_CONSOLE_ENTRIES);
+  });
 }
 
 export async function openBrowserPage(config: BrowserPageConfig, tctx: ToolContext): Promise<Page> {
@@ -71,16 +108,9 @@ export async function openBrowserPage(config: BrowserPageConfig, tctx: ToolConte
     });
   }
   const network: NetworkEntry[] = [];
-  page.on('response', (response) => {
-    network.push({
-      url: response.url(),
-      method: response.request().method(),
-      status: response.status(),
-      resourceType: response.request().resourceType(),
-      at: Date.now(),
-    });
-    if (network.length > MAX_NETWORK_ENTRIES) network.splice(0, network.length - MAX_NETWORK_ENTRIES);
-  });
-  config.sessions.set(key, { context, browser, page, network });
+  const consoleEntries: ConsoleEntry[] = [];
+  attachPageObservers(page, network, consoleEntries);
+  context.on('page', (next) => attachPageObservers(next, network, consoleEntries));
+  config.sessions.set(key, { context, browser, page, network, console: consoleEntries });
   return page;
 }

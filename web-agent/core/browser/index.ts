@@ -10,6 +10,8 @@ import { resolveToolPath } from '../tools-fs/sdk';
 const DEFAULT_MAX_CHARS = 8_000;
 const MAX_CHARS = 40_000;
 import { MAX_NETWORK_ENTRIES, openBrowserPage, type BrowserSession } from './page';
+import { registerBrowserActions, registerBrowserClose } from './actions';
+import { registerBrowserConsole } from './console-tool';
 function privateIpv4(ip: string): boolean {
   const parts = ip.split('.').map(Number);
   if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
@@ -191,7 +193,7 @@ export async function startBrowserProxy(
     },
   };
 }
-interface BrowserDeps {
+export interface BrowserDeps {
   sessions: Map<string, BrowserSession>;
   getPage: (tctx: ToolContext) => Promise<Page>;
   sessionKey: (tctx: ToolContext) => string;
@@ -503,34 +505,6 @@ function registerBrowserPress(ctx: PluginContext, deps: BrowserDeps): void {
     },
   });
 }
-function registerBrowserClose(ctx: PluginContext, deps: BrowserDeps): void {
-  ctx.register({
-    kind: 'tool',
-    tool: {
-      version: '2.0.0',
-      permissions: [],
-      name: 'browser_close',
-      risk: 'low',
-      costHint: 'low',
-      sideEffect: 'none',
-      outputSchema: {
-        type: 'object',
-        required: ['closed'],
-        properties: { closed: { type: 'boolean' }, note: { type: 'string' } },
-      },
-      description: '关闭当前会话的浏览器，释放资源。',
-      parameters: { type: 'object', properties: {} },
-      async handler(_args: unknown, tctx: ToolContext) {
-        const key = deps.sessionKey(tctx);
-        const session = deps.sessions.get(key);
-        if (!session) return { ok: true, data: { closed: false, note: '当前会话没有打开的浏览器' } };
-        deps.sessions.delete(key);
-        await session.context.close().catch(() => undefined);
-        return { ok: true, data: { closed: true } };
-      },
-    },
-  });
-}
 function registerBrowserScreenshot(ctx: PluginContext, deps: BrowserDeps): void {
   ctx.register({
     kind: 'tool',
@@ -630,7 +604,7 @@ export default {
         priority: 6,
         content: [
           '浏览器使用规则：',
-          '需要交互或读取渲染结果时用 browser_open + browser_snapshot；交互动作由审批边界拦截。',
+          '需要交互或读取渲染结果时用 browser_open + browser_snapshot；等待动态内容用 browser_wait_for，排查报错用 browser_console；交互动作由审批边界拦截。',
           '默认禁止私网地址；任务结束用 browser_close 释放会话。',
         ].join('\n'),
       },
@@ -638,12 +612,17 @@ export default {
     registerBrowserOpen(ctx, deps);
     registerBrowserSnapshot(ctx, deps);
     registerBrowserNetwork(ctx, deps);
+    registerBrowserConsole(ctx, deps);
     registerBrowserDownload(ctx, deps);
     registerBrowserClick(ctx, deps);
     registerBrowserType(ctx, deps);
     registerBrowserPress(ctx, deps);
+    registerBrowserActions(ctx, deps);
+    registerBrowserConsole(ctx, deps);
     registerBrowserClose(ctx, deps);
     registerBrowserScreenshot(ctx, deps);
-    ctx.logger.info(`浏览器就绪：browser_open / snapshot / click / type / press / screenshot / close（headless=${headless}）`);
+    ctx.logger.info(
+      `浏览器就绪：open / snapshot / click / type / press / hover / select / wait / back / forward / reload / console / network / download / screenshot / close（headless=${headless}）`,
+    );
   },
 } satisfies Plugin;

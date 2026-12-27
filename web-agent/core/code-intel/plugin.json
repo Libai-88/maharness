@@ -15,7 +15,16 @@
   },
   "permissions": {
     "capabilities": {
-      "tool": ["repo_map", "find_symbol", "project_diagnostics", "lsp_definition", "lsp_hover", "lsp_diagnostics"],
+      "tool": [
+        "repo_map",
+        "find_symbol",
+        "project_diagnostics",
+        "lsp_definition",
+        "lsp_references",
+        "lsp_symbols",
+        "lsp_hover",
+        "lsp_diagnostics"
+      ],
       "persona": ["code-intel-rules"]
     }
   },

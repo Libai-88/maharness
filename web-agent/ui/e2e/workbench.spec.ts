@@ -39,9 +39,9 @@ const state = {
   meta: { sample: false, itemsAtExport: 0, lastExport: null, lastOpen: today, created: 1, pomoLog: { [today]: 1 } },
 };
 
-async function setup(page: Page, { theme = 'light', lang = 'zh', width = 1440 } = {}) {
+async function setup(page: Page, { theme = 'light', lang = 'zh', width = 1440, data = state } = {}) {
   await page.setViewportSize({ width, height: 900 });
-  let snapshot = { revision: 1, data: structuredClone(state) };
+  let snapshot = { revision: 1, data: structuredClone(data) };
   await page.route('**/api/plugins/workbench/wb/data', (route) => {
     if (route.request().method() === 'PUT') {
       const incoming = route.request().postDataJSON();
@@ -101,6 +101,36 @@ test('工作台记录、搜索、撤销和导入导出可用', async ({ page }) 
   await expect(page.getByTestId('workbench-view')).toContainText('数据保存于应用存储');
   await page.getByRole('button', { name: '导出 JSON' }).click();
   await expect.poll(() => saved().meta.lastExport).toBeTruthy();
+  await checkAccessibility(page);
+});
+
+const blockedState = structuredClone(state);
+blockedState.tasks = [
+  { ...blockedState.tasks[0], id: 'task-blocker', title: '准备素材', status: 'todo', subs: [] },
+  { ...blockedState.tasks[0], id: 'task-dependent', title: '整理依赖', blockedBy: ['task-blocker'], subs: [] },
+];
+
+test('任务前置依赖阻止完成，前置完成后恢复并可在编辑中查看', async ({ page }) => {
+  const saved = await setup(page, { data: blockedState });
+  await page.getByRole('button', { name: '任务', exact: true }).click();
+  const blockerRow = page.getByTestId('workbench-task').filter({ hasText: '准备素材' });
+  const dependentRow = page.getByTestId('workbench-task').filter({ hasText: '整理依赖' });
+  await expect(dependentRow).toHaveAttribute('data-blocked', 'true');
+  await expect(dependentRow.getByTestId('workbench-blocked-badge')).toContainText('阻塞 · 等 1');
+  await expect(dependentRow.getByRole('checkbox', { name: '已阻塞 整理依赖' })).toBeDisabled();
+  await dependentRow.getByRole('button', { name: '整理依赖', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('前置任务（最多 8 个）')).toBeVisible();
+  await expect(dialog.getByRole('checkbox', { name: '准备素材' })).toBeChecked();
+  await dialog.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await blockerRow.getByRole('checkbox', { name: '完成 准备素材' }).click();
+  await expect(dependentRow).toHaveAttribute('data-blocked', 'false');
+  await expect(dependentRow.getByTestId('workbench-blocked-badge')).toHaveCount(0);
+  const enabledCheck = dependentRow.getByRole('checkbox', { name: '完成 整理依赖' });
+  await expect(enabledCheck).toBeEnabled();
+  await enabledCheck.click();
+  await expect.poll(() => saved().tasks.find((task) => task.id === 'task-dependent')?.done).toBe(true);
   await checkAccessibility(page);
 });
 

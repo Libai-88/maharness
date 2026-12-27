@@ -74,6 +74,12 @@ describe('内置工具副作用契约', () => {
       'recall_facts',
       'list_memory_blocks',
       'blackboard_get',
+      'lsp_definition',
+      'lsp_references',
+      'lsp_symbols',
+      'lsp_hover',
+      'lsp_diagnostics',
+      'browser_console',
     ];
     const blocks = new Map<string, string>();
     for (const entry of readdirSync(root, { withFileTypes: true })) {
@@ -105,6 +111,8 @@ describe('内置工具副作用契约', () => {
       'repo_map',
       'project_diagnostics',
       'lsp_definition',
+      'lsp_references',
+      'lsp_symbols',
       'lsp_hover',
       'lsp_diagnostics',
       'mcp_resource_read',

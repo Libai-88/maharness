@@ -5,30 +5,18 @@ import { createHash, randomUUID } from 'node:crypto';
 import { blank, mergeState, normalize, nextDue, taskDefaults } from '../../plugins/workbench/model';
 import type { Note, Project, Task, WorkbenchState } from '../../plugins/workbench/model';
 import type { MaterialRef } from '../../kernel/core-sdk/content';
+import {
+  completionIsBlocked,
+  convergeDependencies,
+  hasBlockedCompletion,
+  hasDependencyCycleInState,
+  hasUnknownBlocker,
+  normalizeBlockedByField,
+} from './dependency';
+import { fail, ItemError, isItemError } from './errors';
+import { createFingerprint } from './fingerprint';
 
-export class ItemError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'ItemError';
-  }
-}
-export function isItemError(error: unknown): error is ItemError {
-  const value = error as Partial<ItemError> | null;
-  const status = value?.status ?? 0;
-  return (
-    !!value &&
-    value.name === 'ItemError' &&
-    Number.isInteger(status) &&
-    status >= 400 &&
-    status < 600 &&
-    typeof value.code === 'string' &&
-    typeof value.message === 'string'
-  );
-}
+export { ItemError, isItemError };
 export interface PersonalItem extends Task {
   revision: number;
   lifecycle: 'todo' | 'review' | 'done' | 'archived';
@@ -49,9 +37,6 @@ export interface WorkbenchSnapshot {
   revision: number;
   data: WorkbenchState;
 }
-const fail = (code: string, message: string, status = 400): never => {
-  throw new ItemError(status, code, message);
-};
 function bounded(value: unknown, max: number, label: string) {
   if (typeof value !== 'string' || value.length > max) return fail('INVALID_ITEM', `${label}格式或长度无效`);
   return value.trim();
@@ -246,6 +231,9 @@ export class PersonalItems {
           this.validate(item);
           return item;
         });
+        if (importing) convergeDependencies(merged.tasks);
+        if (!importing && hasBlockedCompletion(merged.tasks, current.data.tasks))
+          fail('ITEM_BLOCKED', '存在未完成的前置任务，无法完成', 409);
         for (const old of current.data.tasks)
           if (!merged.tasks.some((task) => task.id === old.id))
             merged.tasks.push({
@@ -261,12 +249,14 @@ export class PersonalItems {
     this.changed(tenant);
     return this.workspace(tenant);
   }
-  private validate(item: PersonalItem) {
+  private validate(item: PersonalItem, state?: WorkbenchState) {
     item.title = bounded(item.title, 200, '标题');
     if (!item.title) fail('INVALID_ITEM', '标题不能为空');
     item.note = bounded(item.note, 2000, '说明');
     if (typeof item.due !== 'string' || (item.due && !validDate(item.due))) fail('INVALID_DATE', '日期无效');
     if (typeof item.pid !== 'string' || item.pid.length > 200) fail('INVALID_ITEM', '项目格式无效');
+    if (!normalizeBlockedByField(item)) fail('INVALID_DEPENDENCY', '前置任务列表无效（最多 8 个且不能重复）');
+    if (state && hasUnknownBlocker(item, state)) fail('INVALID_DEPENDENCY', '前置任务不存在或指向自身');
     if (item.dueTime !== undefined && typeof item.dueTime !== 'string') fail('INVALID_TIME', '时间格式无效');
     if (item.dueTime && (!item.due || !/^([01]\d|2[0-3]):[0-5]\d$/.test(item.dueTime)))
       fail('INVALID_TIME', '具体时间需要日期，格式为 HH:mm');
@@ -298,6 +288,9 @@ export class PersonalItems {
     )
       fail('INVALID_MATERIALS', '资料引用无效');
     if (new Set(item.materials.map((ref) => ref.id)).size !== item.materials.length) fail('INVALID_MATERIALS', '不能重复关联相同文件');
+  }
+  private validateDependencyGraph(state: WorkbenchState, item: PersonalItem) {
+    if (hasDependencyCycleInState(state, item)) fail('INVALID_DEPENDENCY', '任务依赖不能形成循环');
   }
   private validateNote(note: Note) {
     note.text = workbenchText(note.text, 1200, '笔记');
@@ -411,22 +404,7 @@ export class PersonalItems {
   create(tenant: string, args: Record<string, unknown>, sourceSessionId?: string) {
     if (!args || typeof args !== 'object' || Array.isArray(args)) fail('INVALID_ITEM', '事项格式无效');
     return this.mutate(tenant, (state, db) => {
-      const fingerprint = createHash('sha256')
-        .update(
-          JSON.stringify([
-            args.title,
-            args.note ?? '',
-            args.due ?? '',
-            args.dueTime ?? '',
-            args.timeZone ?? 'Asia/Shanghai',
-            args.prio ?? 3,
-            args.projectId ?? '',
-            args.repeat ?? '',
-            args.materials ?? [],
-            sourceSessionId ?? '',
-          ]),
-        )
-        .digest('hex');
+      const fingerprint = createHash('sha256').update(createFingerprint(args, sourceSessionId)).digest('hex');
       const key = args.operationId;
       if (key !== undefined && (typeof key !== 'string' || key.length > 100 || !key)) fail('INVALID_OPERATION', '操作标识无效');
       if (key) {
@@ -453,6 +431,7 @@ export class PersonalItems {
           pid: (args.projectId as string | undefined) ?? '',
           repeat: (args.repeat as string | undefined) ?? '',
           status: (args.status as string | undefined) ?? 'todo',
+          blockedBy: (args.blockedBy as string[] | undefined) ?? [],
         }),
       );
       Object.assign(item, {
@@ -461,7 +440,8 @@ export class PersonalItems {
         materials: args.materials ?? [],
         sourceSessionId,
       });
-      this.validate(item);
+      this.validate(item, state);
+      this.validateDependencyGraph(state, item);
       state.tasks.unshift(item);
       if (key) {
         db.prepare('INSERT INTO imports VALUES(?,?,?)').run(tenant, `create:${key}`, item.id);
@@ -487,6 +467,7 @@ export class PersonalItems {
         'dueTime',
         'timeZone',
         'repeat',
+        'blockedBy',
         'pid',
         'materials',
         'lifecycle',
@@ -501,8 +482,10 @@ export class PersonalItems {
       } as PersonalItem;
       if (item.lifecycle === 'archived') item.status = 'cancel';
       else if (old.lifecycle === 'archived') item.status = String(patch.status ?? 'todo');
-      this.validate(item);
+      this.validate(item, state);
+      this.validateDependencyGraph(state, item);
       item.done = item.lifecycle === 'done';
+      if (completionIsBlocked(item, old, state.tasks, id)) fail('ITEM_BLOCKED', '存在未完成的前置任务，无法完成', 409);
       item.doneAt = item.done ? Date.now() : null;
       state.tasks[index] = item;
       if (item.done && !old.done && item.repeat && item.due)
@@ -515,6 +498,7 @@ export class PersonalItems {
           revision: 1,
           due: nextDue(item.due, item.repeat),
           executionSessionId: undefined,
+          blockedBy: [],
           createdAt: Date.now(),
         });
       return item;

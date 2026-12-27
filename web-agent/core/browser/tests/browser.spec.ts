@@ -96,9 +96,14 @@ describe('浏览器插件', () => {
         res.end('downloaded report');
         return;
       }
+      if (req.url === '/two') {
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end('<html><body><h1 id="two">Page Two</h1></body></html>');
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'text/html' });
       res.end(
-        '<html><body><h1 id="title">Hello</h1><input id="name"><button id="go" onclick="document.getElementById(\'title\').textContent=\'Clicked\'">Go</button><a id="dl" href="/download" download>Download</a></body></html>',
+        '<html><body><h1 id="title">Hello</h1><input id="name"><select id="color"><option value="r">Red</option><option value="g">Green</option></select><button id="go" onclick="document.getElementById(\'title\').textContent=\'Clicked\'">Go</button><div id="hover" onmouseenter="document.getElementById(\'title\').textContent=\'Hovered\'">Hover</div><a id="two-link" href="/two">Two</a><a id="dl" href="/download" download>Download</a><script>console.error("boot-error")</script></body></html>',
       );
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -129,6 +134,15 @@ describe('浏览器插件', () => {
       assert.equal(opened.ok, true, opened.error);
       const first = await tools.get('browser_snapshot').handler({}, ctx);
       assert.match(first.data.text, /Hello/);
+      const waiting = await tools.get('browser_wait_for').handler({ selector: '#title', text: 'Hello', url: '127.0.0.1' }, ctx);
+      assert.equal(waiting.ok, true, waiting.error);
+      assert.deepEqual(waiting.data.matched, ['selector', 'text', 'url']);
+      const consoleLogs = await tools.get('browser_console').handler({ level: 'error' }, ctx);
+      assert.equal(consoleLogs.ok, true, consoleLogs.error);
+      assert.ok(consoleLogs.data.entries.some((entry: { text: string }) => entry.text.includes('boot-error')));
+      assert.deepEqual((await tools.get('browser_select').handler({ selector: '#color', values: ['g'] }, ctx)).data.selected, ['g']);
+      assert.equal((await tools.get('browser_hover').handler({ selector: '#hover' }, ctx)).ok, true);
+      assert.match((await tools.get('browser_snapshot').handler({}, ctx)).data.text, /Hovered/);
       const network = await tools.get('browser_network').handler({ filter: '127.0.0.1' }, ctx);
       assert.equal(network.ok, true, network.error);
       assert.ok(network.data.count >= 1);
@@ -140,6 +154,17 @@ describe('浏览器插件', () => {
       assert.equal((await tools.get('browser_click').handler({ selector: '#go' }, ctx)).ok, true);
       const after = await tools.get('browser_snapshot').handler({}, ctx);
       assert.match(after.data.text, /Clicked/);
+      assert.equal((await tools.get('browser_click').handler({ selector: '#two-link' }, ctx)).ok, true);
+      assert.match((await tools.get('browser_snapshot').handler({}, ctx)).data.text, /Page Two/);
+      const back = await tools.get('browser_back').handler({}, ctx);
+      assert.equal(back.ok, true, back.error);
+      assert.match(back.data.url, new RegExp(`:${port}/?$`));
+      const forward = await tools.get('browser_forward').handler({}, ctx);
+      assert.equal(forward.ok, true, forward.error);
+      assert.match(forward.data.url, /\/two$/);
+      const reload = await tools.get('browser_reload').handler({}, ctx);
+      assert.equal(reload.ok, true, reload.error);
+      assert.equal(reload.data.moved, true);
       assert.equal((await tools.get('browser_close').handler({}, ctx)).data.closed, true);
     } finally {
       cleanup?.();

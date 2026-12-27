@@ -5,7 +5,10 @@
  * agent-tool-preflight.ts，执行器/审批在 agent-tool-invoke.ts。
  */
 import { scanValueForWarnings, shouldScanToolContent, summarizeWarnings, validateAgainstSchema } from './agent-runtime';
-import { runToolCallFor, summarize, type ToolCallInput, type ToolCallOutcome, type ToolCallSlot } from './agent-tool-call';
+import { isParallelReadDef, isParallelSafeRead } from './agent-parallel';
+import { summarize, type ToolCallInput, type ToolCallOutcome, type ToolCallSlot } from './agent-tool-preflight';
+import { runToolPreflight } from './agent-tool-preflight';
+import { runToolInvoke } from './agent-tool-invoke';
 import { resultStore, sessionKeyOf } from './result-store';
 import type { ToolLoopBreaker } from './repeat-breaker';
 import { TaskStoppedError } from './provider-health';
@@ -176,40 +179,184 @@ async function* emitToolResult(
   return { halted: false, stored, ...(finalResult.handoff?.role ? { handoff: finalResult.handoff } : {}) };
 }
 
-export async function* runToolTurn(kernel: KernelLike, input: ToolTurnInput): AsyncGenerator<AgentEvent, ToolTurnOutcome> {
-  let pendingHandoff: { role: string; objective: string } | null = null;
-  let stored = false;
-  for (const [toolIndex, tc] of input.collected.entries()) {
-    if (input.signal?.aborted) throw new TaskStoppedError('已停止');
-    if (input.deadlineExpired()) {
-      const error = `任务已超过截止时间（${new Date(input.deadlineAt ?? Date.now()).toISOString()}）`;
-      yield {
-        type: 'task_failed',
-        objective: input.opts.task?.objective ?? '未命名任务',
-        checks: [{ ok: false, reason: error }],
-        evidence: [{ source: 'deadline', detail: error }],
-      };
-      input.emitFinish('failed', input.q, '', input.turn + 1);
-      yield { type: 'error', error, kind: 'deadline' };
-      return { kind: 'terminated', stored };
-    }
-    const slot: ToolCallSlot = { ...input, tc, toolIndex };
-    const call = yield* runToolCallFor(kernel, slot);
-    if (call.kind === 'effect-unknown') {
-      input.emitFinish('failed', input.q, '', input.turn + 1);
-      yield { type: 'error', error: call.error, kind: 'policy' };
-      return { kind: 'terminated', stored };
-    }
-    if (call.kind !== 'executed') continue;
+/** 同一轮内连续只读工具的最大并行度：避免模型一次吐出的工具风暴占满连接池。 */
+export const MAX_PARALLEL_READ_TOOLS = 4;
 
-    const hooked = await applyHooks(input, call);
-    const safety = scanSafety(input, call.tool, hooked);
-    const output = validateOutput(call.tool, safety.result, call.effectiveSideEffect);
-    finishStep(input, call, withoutView(output.result));
-    const emitted = yield* emitToolResult(input, tc, call, output.result, output.note + safety.note);
-    stored ||= emitted.stored;
-    if (emitted.halted) return { kind: 'terminated', stored };
-    if (emitted.handoff) pendingHandoff = emitted.handoff;
+type PreflightResult = {
+  slot: ToolCallSlot;
+  events: AgentEvent[];
+  outcome: ToolCallOutcome;
+  deferredHistory?: ToolCallInput['history'];
+};
+type Ready = Extract<ToolCallOutcome, { kind: 'ready' }>;
+
+async function collectPreflight(slot: ToolCallSlot): Promise<PreflightResult> {
+  const events: AgentEvent[] = [];
+  const gen = runToolPreflight(slot);
+  let step = await gen.next();
+  while (!step.done) {
+    events.push(step.value);
+    step = await gen.next();
   }
-  return { kind: 'continue', stored, ...(pendingHandoff ? { handoff: pendingHandoff } : {}) };
+  return { slot, events, outcome: step.value };
+}
+
+async function collectInvoke(
+  kernel: KernelLike,
+  slot: ToolCallSlot,
+  ready: Ready,
+): Promise<{ slot: ToolCallSlot; events: AgentEvent[]; outcome: ToolCallOutcome }> {
+  const events: AgentEvent[] = [];
+  const gen = runToolInvoke(kernel, slot, ready);
+  let step = await gen.next();
+  while (!step.done) {
+    events.push(step.value);
+    step = await gen.next();
+  }
+  return { slot, events, outcome: step.value };
+}
+
+/** 预检前先按原始工具声明判断是否值得尝试并行；写/审批/动态判定工具不提前跑钩子。 */
+function rawParallelCandidate(input: ToolTurnInput, tc: ToolCall): boolean {
+  const tool =
+    input.issuedTools.find((item) => item.name === tc.function.name) ?? input.toolDefs.find((item) => item.name === tc.function.name);
+  return !!tool && isParallelReadDef(tool);
+}
+
+type TurnState = {
+  pendingHandoff: { role: string; objective: string } | null;
+  stored: boolean;
+  index: number;
+  pendingPreflight: PreflightResult | null;
+};
+
+type Emitted = { stored: boolean; halted: boolean; handoff?: { role: string; objective: string } };
+
+async function* runExecuted(input: ToolTurnInput, tc: ToolCall, call: Executed): AsyncGenerator<AgentEvent, Emitted> {
+  const hooked = await applyHooks(input, call);
+  const safety = scanSafety(input, call.tool, hooked);
+  const output = validateOutput(call.tool, safety.result, call.effectiveSideEffect);
+  finishStep(input, call, withoutView(output.result));
+  return yield* emitToolResult(input, tc, call, output.result, output.note + safety.note);
+}
+
+async function* terminateDeadline(input: ToolTurnInput, state: TurnState): AsyncGenerator<AgentEvent, ToolTurnOutcome> {
+  const error = `任务已超过截止时间（${new Date(input.deadlineAt ?? Date.now()).toISOString()}）`;
+  yield {
+    type: 'task_failed',
+    objective: input.opts.task?.objective ?? '未命名任务',
+    checks: [{ ok: false, reason: error }],
+    evidence: [{ source: 'deadline', detail: error }],
+  };
+  input.emitFinish('failed', input.q, '', input.turn + 1);
+  yield { type: 'error', error, kind: 'deadline' };
+  return { kind: 'terminated', stored: state.stored };
+}
+
+async function* terminatePolicy(input: ToolTurnInput, state: TurnState, error: string): AsyncGenerator<AgentEvent, ToolTurnOutcome> {
+  input.emitFinish('failed', input.q, '', input.turn + 1);
+  yield { type: 'error', error, kind: 'policy' };
+  return { kind: 'terminated', stored: state.stored };
+}
+
+async function collectParallelBatch(
+  input: ToolTurnInput,
+  state: TurnState,
+  first: PreflightResult,
+): Promise<{ batch: PreflightResult[]; cursor: number; events: AgentEvent[]; pending: PreflightResult | null }> {
+  const batch: PreflightResult[] = [first];
+  const events: AgentEvent[] = [];
+  let cursor = state.index + 1;
+  while (cursor < input.collected.length && batch.length < MAX_PARALLEL_READ_TOOLS) {
+    if (input.signal?.aborted || input.deadlineExpired()) break;
+    const candidate = input.collected[cursor];
+    if (!rawParallelCandidate(input, candidate)) break;
+    const nextSlot: ToolCallSlot = { ...input, tc: candidate, toolIndex: cursor };
+    const historyBefore = input.history.length;
+    const nextPre = await collectPreflight(nextSlot);
+    if (nextPre.outcome.kind === 'ready' && isParallelSafeRead(nextPre.outcome)) {
+      events.push(...nextPre.events);
+      batch.push(nextPre);
+      cursor += 1;
+    } else {
+      // 预检若已写入工具错误消息，先摘出并在轮到该调用时再按原始顺序追加，避免打乱 tool 消息顺序。
+      if (input.history.length > historyBefore) nextPre.deferredHistory = input.history.splice(historyBefore);
+      return { batch, cursor, events, pending: nextPre };
+    }
+  }
+  return { batch, cursor, events, pending: null };
+}
+
+async function* runParallelStep(
+  kernel: KernelLike,
+  input: ToolTurnInput,
+  state: TurnState,
+  first: PreflightResult,
+): AsyncGenerator<AgentEvent, ToolTurnOutcome | null> {
+  const { batch, cursor, events, pending } = await collectParallelBatch(input, state, first);
+  for (const event of events) yield event;
+  state.pendingPreflight = pending;
+  const runs = await Promise.all(batch.map((item) => collectInvoke(kernel, item.slot, item.outcome as Ready)));
+  for (let offset = 0; offset < runs.length; offset += 1) {
+    const ran = runs[offset];
+    for (const event of ran.events) yield event;
+    if (ran.outcome.kind === 'effect-unknown') return yield* terminatePolicy(input, state, ran.outcome.error);
+    if (ran.outcome.kind !== 'executed') continue;
+    const emitted = yield* runExecuted(input, batch[offset].slot.tc, ran.outcome);
+    state.stored ||= emitted.stored;
+    if (emitted.halted) return { kind: 'terminated', stored: state.stored };
+    if (emitted.handoff) state.pendingHandoff = emitted.handoff;
+  }
+  state.index = cursor;
+  return null;
+}
+
+async function* runSerialStep(
+  kernel: KernelLike,
+  input: ToolTurnInput,
+  state: TurnState,
+  slot: ToolCallSlot,
+  ready: Ready,
+): AsyncGenerator<AgentEvent, ToolTurnOutcome | null> {
+  const outcome = yield* runToolInvoke(kernel, slot, ready);
+  if (outcome.kind === 'effect-unknown') return yield* terminatePolicy(input, state, outcome.error);
+  if (outcome.kind === 'executed') {
+    const emitted = yield* runExecuted(input, slot.tc, outcome);
+    state.stored ||= emitted.stored;
+    if (emitted.halted) return { kind: 'terminated', stored: state.stored };
+    if (emitted.handoff) state.pendingHandoff = emitted.handoff;
+  }
+  state.index += 1;
+  return null;
+}
+
+async function* runTurnStep(
+  kernel: KernelLike,
+  input: ToolTurnInput,
+  state: TurnState,
+): AsyncGenerator<AgentEvent, ToolTurnOutcome | null> {
+  if (input.deadlineExpired()) return yield* terminateDeadline(input, state);
+  const tc = input.collected[state.index];
+  const slot = state.pendingPreflight?.slot ?? { ...input, tc, toolIndex: state.index };
+  const pre = state.pendingPreflight ?? (await collectPreflight(slot));
+  state.pendingPreflight = null;
+  if (pre.deferredHistory?.length) input.history.push(...pre.deferredHistory);
+  for (const event of pre.events) yield event;
+  if (pre.outcome.kind === 'effect-unknown') return yield* terminatePolicy(input, state, pre.outcome.error);
+  if (pre.outcome.kind !== 'ready') {
+    state.index += 1;
+    return null;
+  }
+  if (!isParallelSafeRead(pre.outcome)) return yield* runSerialStep(kernel, input, state, slot, pre.outcome);
+  return yield* runParallelStep(kernel, input, state, pre);
+}
+
+export async function* runToolTurn(kernel: KernelLike, input: ToolTurnInput): AsyncGenerator<AgentEvent, ToolTurnOutcome> {
+  const state: TurnState = { pendingHandoff: null, stored: false, index: 0, pendingPreflight: null };
+  while (state.index < input.collected.length) {
+    if (input.signal?.aborted) throw new TaskStoppedError('已停止');
+    const terminated = yield* runTurnStep(kernel, input, state);
+    if (terminated) return terminated;
+  }
+  return { kind: 'continue', stored: state.stored, ...(state.pendingHandoff ? { handoff: state.pendingHandoff } : {}) };
 }

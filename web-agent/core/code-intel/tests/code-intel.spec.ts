@@ -7,6 +7,18 @@ import codeIntel, { extractSymbols, extractSymbolsForFile } from '../index';
 
 type Tool = { name: string; handler: (args: Record<string, unknown>, ctx: any) => Promise<any> };
 
+async function removeDirWithRetry(dir: string): Promise<void> {
+  for (let i = 0; i < 20; i++) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (i === 19) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+}
+
 function loadTools(): Map<string, Tool> {
   const tools = new Map<string, Tool>();
   (codeIntel as any).onLoad({
@@ -73,6 +85,73 @@ describe('代码智能', () => {
       const [source, expected] = cases[i]!;
       const symbols = await extractSymbolsForFile(source, `sample${exts[i]}`);
       assert.deepEqual(symbols.map((symbol) => symbol.name).sort(), [...expected].sort(), `ext=${exts[i]}`);
+    }
+  });
+
+  it('lsp_references 与 lsp_symbols 工具经插件注册并输出受限结果', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'mh-code-intel-lsp-'));
+    const file = join(root, 'a.ts');
+    const script = join(root, 'mock-lsp.mjs');
+    writeFileSync(file, 'class Demo { run() {} }\nconst x = new Demo();\n');
+    writeFileSync(
+      script,
+      `
+let buf = Buffer.alloc(0);
+function send(obj) { const body = Buffer.from(JSON.stringify(obj)); process.stdout.write('Content-Length: ' + body.length + '\\r\\n\\r\\n'); process.stdout.write(body); }
+process.stdin.on('data', (chunk) => {
+  buf = Buffer.concat([buf, chunk]);
+  for (;;) {
+    const at = buf.indexOf('\\r\\n\\r\\n'); if (at < 0) return;
+    const m = /Content-Length:\\s*(\\d+)/i.exec(buf.slice(0, at).toString('ascii')); if (!m) { buf = buf.slice(at + 4); continue; }
+    const len = Number(m[1]); if (buf.length < at + 4 + len) return;
+    const msg = JSON.parse(buf.slice(at + 4, at + 4 + len).toString('utf8')); buf = buf.slice(at + 4 + len);
+    if (msg.method === 'initialize') send({ jsonrpc:'2.0', id:msg.id, result:{ capabilities:{} } });
+    else if (msg.method === 'textDocument/references') send({ jsonrpc:'2.0', id:msg.id, result:[{ uri: msg.params.textDocument.uri, range:{ start:{line:1,character:6}, end:{line:1,character:9} } }] });
+    else if (msg.method === 'textDocument/documentSymbol') send({ jsonrpc:'2.0', id:msg.id, result:[{ name:'Demo', kind:5, range:{ start:{line:0,character:0}, end:{line:0,character:23} }, selectionRange:{ start:{line:0,character:6}, end:{line:0,character:10} }, children:[{ name:'run', kind:6, range:{ start:{line:0,character:13}, end:{line:0,character:20} }, selectionRange:{ start:{line:0,character:13}, end:{line:0,character:16} } }] }] });
+    else if (msg.method === 'shutdown') send({ jsonrpc:'2.0', id:msg.id, result:null });
+    else if (msg.method === 'exit') process.exit(0);
+  }
+});
+`,
+    );
+    const tools = new Map<string, Tool>();
+    let dispose: (() => unknown) | undefined;
+    codeIntel.onLoad({
+      config: {
+        get: (key: string, fallback: unknown) =>
+          key === 'codeIntel.lsp' ? { mock: { command: process.execPath, args: [script], extensions: ['.ts'] } } : fallback,
+      },
+      effect(fn: () => unknown, makeInverse: (value: unknown) => () => unknown) {
+        dispose = makeInverse(fn());
+        return () => {};
+      },
+      register(value: any) {
+        if (value.kind === 'tool') tools.set(value.tool.name, value.tool);
+      },
+      logger: { info() {} },
+    } as any);
+    try {
+      const ctx = { sandboxRoot: root, turn: 0, cache: {}, trace: {} };
+      const refs = await tools.get('lsp_references')!.handler({ path: 'a.ts', line: 2, character: 7 }, ctx);
+      assert.equal(refs.ok, true, refs.error);
+      assert.equal(refs.data.file, 'a.ts');
+      assert.equal(refs.data.count, 1);
+      assert.equal(refs.data.truncated, false);
+      assert.deepEqual(refs.data.references, [{ file: 'a.ts', line: 2, character: 7 }]);
+      const symbols = await tools.get('lsp_symbols')!.handler({ path: 'a.ts' }, ctx);
+      assert.equal(symbols.ok, true, symbols.error);
+      assert.deepEqual(
+        symbols.data.symbols.map((symbol: any) => [symbol.name, symbol.kind, symbol.depth, symbol.line]),
+        [
+          ['Demo', 'class', 0, 1],
+          ['run', 'method', 1, 1],
+        ],
+      );
+      assert.equal(symbols.data.symbols[0].character, 7);
+      await assert.rejects(() => tools.get('lsp_symbols')!.handler({ path: '../outside.ts' }, ctx), /路径越界/);
+    } finally {
+      await dispose?.();
+      await removeDirWithRetry(root);
     }
   });
 
