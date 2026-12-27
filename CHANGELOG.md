@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.8.0](https://github.com/Libai-88/maharness/compare/v0.7.0...v0.8.0) (2026-12-27)
+
+### Added
+
+* **security:** add card history center, vault secret usage trace and audit retention ([daca059](https://github.com/Libai-88/maharness/commit/daca0594ba0cd39ec82e91596a8139c05661bd06))
+
 ## [0.7.0](https://github.com/Libai-88/maharness/compare/v0.6.0...v0.7.0) (2026-12-27)
 
 ### Added
