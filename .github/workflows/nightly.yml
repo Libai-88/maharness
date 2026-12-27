@@ -1,0 +1,147 @@
+name: Nightly
+
+# 定时回归与发布健康监控（北京时间每天 02:17）：
+# - 全量单测/安全/质量门禁/构建/全量 E2E/确定性评测
+# - 服务端与 UI 生产依赖漏洞审计（high/critical 阻断并留报告）
+# - 最新 GitHub Release 完整性、commit 可追溯性与 SLSA 来源证明校验
+on:
+  schedule:
+    - cron: "17 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: web-agent
+    steps:
+      - name: 检出 maharness 分支（含完整历史与 tag）
+        uses: actions/checkout@v4
+        with:
+          ref: maharness
+          fetch-depth: 0
+
+      - name: 配置 Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            web-agent/package-lock.json
+            web-agent/ui/package-lock.json
+
+      - name: 安装后端依赖
+        run: npm ci
+
+      - name: 安装前端依赖
+        run: npm ci --prefix ui
+
+      - name: 单元测试（kernel + server）
+        run: npm test
+
+      - name: 安全回归
+        run: npm run test:security
+
+      - name: 质量门禁（lint / typecheck / 边界 / 复杂度 / 契约 / 覆盖率）
+        run: npm run check:quality
+
+      - name: 前端类型检查与单测
+        run: |
+          npm run ui:typecheck
+          npm --prefix ui run test
+
+      - name: 构建（UI + 类型检查）
+        run: npm run build
+
+      - name: 安装 Playwright Chromium
+        working-directory: web-agent/ui
+        run: npx playwright install --with-deps chromium
+
+      - name: Playwright 全量回归
+        run: npm run e2e
+
+      - name: 确定性 ReplayProvider 评测
+        id: eval
+        run: npm run eval:ci -- --report evals/reports/current.json
+
+      - name: 上传夜间评测报告
+        if: always() && steps.eval.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-eval-report
+          path: web-agent/evals/reports/current.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: server
+            dir: web-agent
+          - name: ui
+            dir: web-agent/ui
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - name: 检出 maharness 分支
+        uses: actions/checkout@v4
+        with:
+          ref: maharness
+
+      - name: 配置 Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 依赖漏洞审计（production，high/critical 阻断）
+        working-directory: ${{ github.workspace }}
+        run: |
+          cd "${{ matrix.dir }}"
+          npm audit --omit=dev --audit-level=high --json > "$GITHUB_WORKSPACE/nightly-audit-${{ matrix.name }}.json" || {
+            code=$?
+            echo "npm audit ${{ matrix.name }} 退出码 $code（high/critical 漏洞或审计错误）" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit $code
+          }
+
+      - name: 上传依赖审计报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-dependency-audit-${{ matrix.name }}
+          path: nightly-audit-${{ matrix.name }}.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  release-integrity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 检出 maharness 分支（含 tag 与历史）
+        uses: actions/checkout@v4
+        with:
+          ref: maharness
+          fetch-depth: 0
+
+      - name: 配置 Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 校验最新 Release 完整性、可追溯性与 SLSA 来源证明
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node .release/verify-release.mjs --repo "$GITHUB_REPOSITORY" --tag latest --verify-attestations --allow-empty

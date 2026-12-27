@@ -4,6 +4,10 @@ on:
   push:
     branches: ["**"]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.workflow_ref }}
@@ -16,6 +20,7 @@ defaults:
 jobs:
   quality:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,8 +28,12 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: |
+            .release/package-lock.json
             web-agent/package-lock.json
             web-agent/ui/package-lock.json
+      - name: 发布/回滚/完整性工具链自检
+        working-directory: ${{ github.workspace }}
+        run: node --test .release/*.test.mjs
       - name: 安装依赖（含生产依赖校验：tsx 已入 dependencies，--omit=dev 可启动）
         run: npm ci
       - name: 安装 UI 与 Playwright 依赖
@@ -71,6 +80,13 @@ jobs:
           if-no-files-found: error
       - name: 构建（UI + 类型检查）
         run: npm run build
+      - name: 上传前端构建产物（供发布工作流复用，保证 Release UI 与 CI 同源）
+        uses: actions/upload-artifact@v4
+        with:
+          name: maharness-ui-dist
+          path: web-agent/ui/dist
+          if-no-files-found: error
+          retention-days: 7
       - name: 安装 Playwright Chromium
         working-directory: web-agent/ui
         run: npx playwright install --with-deps chromium

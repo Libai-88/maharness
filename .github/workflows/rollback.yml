@@ -1,0 +1,85 @@
+name: Rollback
+
+# 手动安全回滚：把产品代码恢复到指定 release tag，保留审计历史与工程基础设施：
+#   1) 生成一条 revert 提交（不 force-push、不删除 tag/Release）
+#   2) 推送到 maharness 后 dispatch CI（GITHUB_TOKEN 的 workflow_dispatch 例外可触发工作流）
+#   3) CI 全绿 -> release.yml 自动发布下一个 patch 版本，可追溯、可再次回滚
+on:
+  workflow_dispatch:
+    inputs:
+      target_tag:
+        description: "要回滚到的 release tag（例如 v0.3.0）"
+        required: true
+        type: string
+      reason:
+        description: "回滚原因（写入提交信息与审计记录）"
+        required: true
+        type: string
+      dry_run:
+        description: "只演练并输出 diff，不修改/推送仓库"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: rollback-maharness
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 校验在 maharness 分支触发
+        run: test "${GITHUB_REF_NAME}" = "maharness"
+
+      - name: 检出完整历史与 tag
+        uses: actions/checkout@v4
+        with:
+          ref: maharness
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: 配置 Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 配置回滚提交身份
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: 生成回滚提交 / 演练
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node .release/rollback.mjs \
+            --target "${{ inputs.target_tag }}" \
+            --reason "${{ inputs.reason }}" \
+            --dry-run "${{ inputs.dry_run }}" \
+            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: 触发 CI 全量门禁（绿灯后自动 patch 发布）
+        if: ${{ inputs.dry_run != true }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref maharness
+
+      - name: 写入回滚摘要
+        if: always()
+        run: |
+          {
+            echo "## 回滚工作流摘要"
+            echo "- 目标 tag：\`${{ inputs.target_tag }}\`"
+            echo "- 原因：${{ inputs.reason }}"
+            if [ "${{ inputs.dry_run }}" = "true" ]; then
+              echo "- 模式：dry-run 演练，未修改仓库"
+            else
+              echo "- 已推送回滚提交并 dispatch CI；CI 绿灯后由 Release 工作流自动发布下一个 patch 版本"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

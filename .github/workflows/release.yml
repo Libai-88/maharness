@@ -1,0 +1,180 @@
+name: Release
+
+# 自动发版：CI 全绿后由 workflow_run 触发 semantic-release；
+# 版本提交/tag/GitHub Release 自动生成，随后上传可校验资产与 SLSA 来源证明。
+# 回滚工作流会 dispatch CI；CI 绿灯后同样经这里自动发布 patch。
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [maharness]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "只预览下一个版本与发布说明，不推送/不创建 Release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release-maharness
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'maharness' &&
+       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: 校验手动发布分支
+        if: github.event_name == 'workflow_dispatch'
+        run: test "${GITHUB_REF_NAME}" = "maharness"
+
+      - name: 检出待发布提交（含完整历史与 tag）
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: 准备 maharness 发布分支与 git 身份
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B maharness
+          git branch --show-current
+
+      - name: 确认待发布提交仍是 maharness 最新提交
+        id: headcheck
+        if: github.event_name == 'workflow_run'
+        run: |
+          REMOTE_HEAD=$(git ls-remote origin refs/heads/maharness | awk '{print $1}')
+          if [ "$REMOTE_HEAD" != "${{ github.event.workflow_run.head_sha }}" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "远端 maharness 已前进到 $REMOTE_HEAD，跳过旧提交发布；由最新提交的 CI/release 处理。"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 配置 Node 22 与 npm 缓存
+        if: steps.headcheck.outputs.skip != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: .release/package-lock.json
+
+      - name: 安装 .release 工具链（npm ci）
+        if: steps.headcheck.outputs.skip != 'true'
+        working-directory: .release
+        run: npm ci --ignore-scripts
+
+      - name: 计算版本并发布 GitHub Release（semantic-release）
+        id: semantic
+        if: steps.headcheck.outputs.skip != 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            node .release/node_modules/semantic-release/bin/semantic-release.js --dry-run
+          else
+            node .release/node_modules/semantic-release/bin/semantic-release.js
+          fi
+
+      - name: 识别本次是否产生新版本
+        id: release
+        if: steps.headcheck.outputs.skip != 'true'
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "released=false" >> "$GITHUB_OUTPUT"
+            echo "dry_run=true" >> "$GITHUB_OUTPUT"
+            echo "预览模式：未推送版本提交/tag，也未创建 Release。"
+            exit 0
+          fi
+          if TAG=$(git describe --tags --exact-match HEAD 2>/dev/null); then
+            echo "released=true" >> "$GITHUB_OUTPUT"
+            echo "dry_run=false" >> "$GITHUB_OUTPUT"
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+            echo "已发布 $TAG（commit $(git rev-parse HEAD)）"
+          else
+            echo "released=false" >> "$GITHUB_OUTPUT"
+            echo "dry_run=false" >> "$GITHUB_OUTPUT"
+            echo "本次提交不触发版本发布（没有 feat/fix/perf/revert/breaking 变更）。"
+          fi
+
+      - name: 下载 CI 已构建并通过 E2E 的前端产物
+        if: steps.release.outputs.released == 'true' && github.event_name == 'workflow_run'
+        uses: actions/download-artifact@v4
+        with:
+          name: maharness-ui-dist
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: release-inputs/ui-dist
+
+      - name: 手动非预览发布时构建前端产物
+        if: steps.release.outputs.released == 'true' && github.event_name == 'workflow_dispatch'
+        working-directory: web-agent
+        run: |
+          npm ci
+          npm ci --prefix ui
+          npm run ui:build
+
+      - name: 生成发布资产（源码包 / UI / SBOM / RELEASE.json / SHA256SUMS）
+        if: steps.release.outputs.released == 'true'
+        run: |
+          node .release/build-release-assets.mjs \
+            --tag "${{ steps.release.outputs.tag }}" \
+            --version "${{ steps.release.outputs.version }}" \
+            --ui-dist "${{ github.event_name == 'workflow_run' && 'release-inputs/ui-dist' || 'web-agent/ui/dist' }}" \
+            --out release-assets \
+            --tested-sha "${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}" \
+            --workflow-run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: 本地复核 SHA256SUMS
+        if: steps.release.outputs.released == 'true'
+        working-directory: release-assets
+        run: sha256sum -c SHA256SUMS
+
+      - name: 生成 SLSA 构建来源证明（GitHub Artifact Attestation）
+        if: steps.release.outputs.released == 'true'
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: release-assets/*
+
+      - name: 上传发布资产到 GitHub Release
+        if: steps.release.outputs.released == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ steps.release.outputs.tag }}" release-assets/* --clobber
+
+      - name: 写入发布摘要
+        if: always()
+        run: |
+          {
+            echo "## 自动发布摘要"
+            echo "- 触发：\`${{ github.event_name }}\`（run ${{ github.run_id }}）"
+            if [ "${{ steps.release.outputs.released }}" = "true" ]; then
+              echo "- 新版本：\`${{ steps.release.outputs.tag }}\`"
+              echo "- 发布页：${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ steps.release.outputs.tag }}"
+              echo "- 资产：源码包、CI 同源 UI 构建包、服务端/UI CycloneDX SBOM、RELEASE.json、SHA256SUMS"
+              echo "- 来源证明：已生成 SLSA provenance；本地校验可用 \`gh attestation verify <文件> --repo ${{ github.repository }}\`"
+            elif [ "${{ steps.release.outputs.dry_run }}" = "true" ]; then
+              echo "- 模式：dry-run 预览，未产生版本提交或 Release"
+            elif [ "${{ steps.headcheck.outputs.skip }}" = "true" ]; then
+              echo "- 结果：已有更新的 maharness 提交，跳过旧提交发布"
+            else
+              echo "- 结果：无版本变更（非 feat/fix/perf/revert/breaking 提交），未发布"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

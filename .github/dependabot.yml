@@ -1,0 +1,71 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /web-agent
+    schedule:
+      interval: weekly
+      day: monday
+      time: "18:00"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    rebase-strategy: auto
+    labels: [dependencies, automated]
+    commit-message:
+      prefix: fix(deps)
+      prefix-development: chore(deps)
+      include: scope
+    groups:
+      web-agent-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /web-agent/ui
+    schedule:
+      interval: weekly
+      day: monday
+      time: "18:10"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    rebase-strategy: auto
+    labels: [dependencies, automated]
+    commit-message:
+      prefix: fix(deps)
+      prefix-development: chore(deps)
+      include: scope
+    groups:
+      ui-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /.release
+    schedule:
+      interval: weekly
+      day: monday
+      time: "18:20"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 3
+    rebase-strategy: auto
+    labels: [dependencies, release-tooling]
+    commit-message:
+      prefix: chore(deps)
+      include: scope
+    groups:
+      release-tooling-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "18:30"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    rebase-strategy: auto
+    labels: [dependencies, github-actions]
+    commit-message:
+      prefix: ci(deps)
+      include: scope
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]

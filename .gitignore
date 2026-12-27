@@ -35,3 +35,8 @@ python_quick_sort.md
 
 # Playwright 本地运行产物
 web-agent/test-results/
+
+# 发布工程工具链本地依赖与临时产物（由 CI 重新生成）
+.release/node_modules/
+release-assets/
+release-inputs/
