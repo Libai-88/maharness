@@ -20,6 +20,8 @@ export function registerApiAuthorization(app: Express): void {
       '/api/security/center',
       '/api/security/secrets',
       '/api/mcp',
+      '/api/tool-ops',
+      '/api/observability',
     ],
     requireAdmin,
   );

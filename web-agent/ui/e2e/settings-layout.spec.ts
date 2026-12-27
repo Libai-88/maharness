@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { backupCenterFixture } from './backup-fixture';
+import { observabilityMock } from './observability-fixture';
 import { securityCenterFixture } from './security-fixture';
 
 const require = createRequire(import.meta.url);
@@ -247,6 +248,7 @@ async function setup(page: Page) {
     } else if (path === '/api/git/status') data = { repo: true, branch: 'main', ahead: 0, staged: [], changes: [] };
     else if (/\/config$/.test(path)) data = { config: {} };
     else if (/\/panel$/.test(path)) data = { title: '扩展信息', html: '<p>插件配置完整</p>' };
+    data = observabilityMock(path, method, body) ?? data;
     return route.fulfill({ json: data });
   });
   await page.goto('/');
@@ -546,6 +548,13 @@ async function checkAccessibility(page: Page) {
     )
     .toBe(true);
   await page.addScriptTag({ content: axeSource });
+  // 与 settings-redesign 一致：页签切换 CSS 过渡未落定时 axe 会读到中间色，等有限动画落定（上限 1.2s）再扫
+  await page.evaluate(async () => {
+    const deadline = Date.now() + 1200;
+    while (Date.now() < deadline && document.getAnimations().some((item) => item.playState === 'running')) {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
+  });
   const violations = await page.evaluate(async () => {
     const result = await (
       window as unknown as {
@@ -944,7 +953,7 @@ for (const width of [390, 900, 1440]) {
     await openSettings(page);
     await checkAccessibility(page);
     await page.screenshot({ path: testInfo.outputPath('settings.png') });
-    for (const name of ['模型', '对话与上下文', '记忆', '规则与技能', 'MCP 服务', '权限与审计', '备份与恢复', '高级']) {
+    for (const name of ['模型', '对话与上下文', '记忆', '规则与技能', 'MCP 服务', '权限与审计', '观测与成本', '备份与恢复', '高级']) {
       const tab = page.getByRole('tab', { name, exact: true });
       await tab.scrollIntoViewIfNeeded();
       await tab.click();

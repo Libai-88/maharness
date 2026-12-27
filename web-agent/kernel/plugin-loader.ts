@@ -1840,6 +1840,15 @@ export class PluginLoader {
     return resolveToolConflicts(entries);
   }
 
+  /** 进程型插件实时资源与生命周期指标（供运维监控面板采集）。 */
+  processMetrics(): Record<string, unknown>[] {
+    const out: Record<string, unknown>[] = [];
+    for (const [id, inst] of this.registry.entries()) {
+      if (inst.processHost) out.push({ pluginId: id, ...inst.processHost.processMetrics() });
+    }
+    return out;
+  }
+
   /** 实际暴露给 Agent 的工具集：同名只保留一个，避免模型看到重复定义。 */
   tools(): ToolDef[] {
     return this.toolCatalog()
@@ -1900,7 +1909,6 @@ export class PluginLoader {
     const digest = fileDigest(join(inst.dir, 'ui', rel));
     return digest ? `/api/plugins/${inst.manifest.id}/ui/${rel}?v=${digest}` : null;
   }
-
   async enable(id: string): Promise<void> {
     const inst = this.registry.get(id);
     if (!inst) throw new Error(`插件不存在: ${id}`);
@@ -1910,7 +1918,6 @@ export class PluginLoader {
       await this.enableInternal(cur);
     });
   }
-
   /** enable 内部实现（不排队） */
   private async enableInternal(inst: PluginInstance): Promise<void> {
     // 停用=完全撤离（副作用已随 stop 全部回收）；重新启用=重新部署（onLoad 重跑重建能力）——
@@ -1926,7 +1933,6 @@ export class PluginLoader {
     }
     await this.startInternal(inst);
   }
-
   async disable(id: string): Promise<void> {
     const inst = this.registry.get(id);
     if (!inst) throw new Error(`插件不存在: ${id}`);
@@ -1941,7 +1947,6 @@ export class PluginLoader {
       await this.stopInternal(cur);
     });
   }
-
   /** 卸载插件：停止 → 回收副作用 → 删除插件目录 → 从注册表移除。
    *  essential 插件禁止卸载（只能 disable 进入降级模式）。
    *  仅允许卸载用户插件目录（plugins/）下的插件，core/ 插件不可卸载。 */
@@ -1974,7 +1979,6 @@ export class PluginLoader {
       this.bus.emit(EventBus.event('plugin.unloaded', { id }));
     });
   }
-
   // ---------- 热监听（仅用户插件目录） ----------
 
   watch(): void {
@@ -2002,7 +2006,6 @@ export class PluginLoader {
       console.warn('[plugin] 目录监听不可用（Windows 递归监听失败时退化为手动 reload）:', err);
     }
   }
-
   /** 文件变更分派（防抖后执行）：窗口内事件路径定位到插件 → 定向 reload（只动一个插件，
    *  不再全目录重扫误伤无关插件）；定位不到（新建目录/null 事件）才全扫。
    *  rescanning 互斥：在途重扫/重载期间的新分派记 pending，收尾补扫。
@@ -2055,7 +2058,6 @@ export class PluginLoader {
       }
     }
   }
-
   /** 目录 mtime 快照：目录本体 + plugin.json 的较大值（子文件增删/改名会更新目录 mtime） */
   private snapshotMtime(dir: string): number {
     let m = 0;
@@ -2068,7 +2070,6 @@ export class PluginLoader {
     }
     return m;
   }
-
   /** 用户插件目录重扫：新目录注册、变更重载（事务性）、删除卸载 */
   private async rescanUser(): Promise<void> {
     this.diagnosticLog = [];
@@ -2107,7 +2108,6 @@ export class PluginLoader {
       }
     }
   }
-
   async dispose(): Promise<void> {
     this.offConfigWatch?.();
     this.offConfigWatch = undefined;

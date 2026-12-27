@@ -60,7 +60,7 @@
     "exports": 0
   },
   "kernel/plugin-process.ts": {
-    "lines": 526,
+    "lines": 523,
     "functionLines": 89,
     "complexity": 20,
     "exports": 3

@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { CATALOG_MANAGER_TOOLS, catalogToolEnabled } from './agent-runtime';
+import { isToolDisabled } from './tool-governance';
 import type { ToolCall, ToolDef, ToolSideEffect } from '../../kernel/plugin-api';
 
 export interface ResolvedToolCall {
@@ -109,9 +110,14 @@ export function resolveTool(input: ResolveToolInput): ResolvedToolCall {
   }
   const resultId = input.opts.runId ? randomUUID() : input.tc.id;
   const callName = input.tc.function.name;
+  if (isToolDisabled(callName))
+    return { args, argsError, resultId, displayName: callName, error: { code: 'TOOL_DISABLED', message: `工具 ${callName} 已被全局禁用` } };
   const direct = input.issuedTools.find((t) => t.name === callName);
   if (direct?.name === 'manage_tools' && !argsError && isPlainObject(args) && args.action === 'call') {
-    return resolveGatewayCall(input, direct, args, resultId);
+    const via = resolveGatewayCall(input, direct, args, resultId);
+    const targetName = via.displayName ?? via.tool?.name ?? '';
+    if (isToolDisabled(targetName)) return { ...via, error: { code: 'TOOL_DISABLED', message: `工具 ${targetName} 已被全局禁用` } };
+    return via;
   }
   if (!direct) return missingTool(input, callName, args, argsError, resultId);
   if (!catalogToolEnabled(input.toolDefs, direct.name)) {

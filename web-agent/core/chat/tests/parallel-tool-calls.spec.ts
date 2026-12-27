@@ -88,20 +88,34 @@ function multiToolProvider(calls: { id: string; name: string; args: Record<strin
 test('同一轮连续只读工具并行执行，且事件与结果保持模型调用顺序', async () => {
   const starts: string[] = [];
   const finishes: string[] = [];
-  const tools = [
-    readTool(
-      'read_a',
-      () => starts.push('a'),
-      () => finishes.push('a'),
+  let active = 0;
+  let maxActive = 0;
+  let entered = 0;
+  let release: () => void = () => {};
+  const bothEntered = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const guard = setTimeout(() => release(), 1500);
+  const barrierTool = (name: string, tag: string): ToolDef => ({
+    ...readTool(
+      name,
+      () => {},
+      () => {},
     ),
-    readTool(
-      'read_b',
-      () => starts.push('b'),
-      () => finishes.push('b'),
-    ),
-  ];
+    async handler(args) {
+      starts.push(tag);
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      entered += 1;
+      if (entered === 2) release();
+      await bothEntered;
+      finishes.push(tag);
+      active -= 1;
+      return { ok: true, data: { path: String((args as { path?: string }).path ?? ''), tool: name } };
+    },
+  });
+  const tools = [barrierTool('read_a', 'a'), barrierTool('read_b', 'b')];
   const events: { type: string; id?: unknown; name?: unknown; args?: unknown }[] = [];
-  const startedAt = Date.now();
   for await (const event of new AgentRunner(kernel(), bus).run({
     provider: multiToolProvider([
       { id: 'call-a', name: 'read_a', args: { path: 'a' } },
@@ -113,9 +127,9 @@ test('同一轮连续只读工具并行执行，且事件与结果保持模型�
     tools,
   }))
     events.push(event as { type: string; id?: unknown; name?: unknown; args?: unknown });
-  const elapsed = Date.now() - startedAt;
+  clearTimeout(guard);
 
-  assert.ok(elapsed < 170, `两个 90ms 只读工具应并行完成，实际 ${elapsed}ms`);
+  assert.equal(maxActive, 2, `两个只读工具必须在彼此完成前同时在途（确定性并发证据），最大并发活跃数 ${maxActive}`);
   assert.deepEqual([...starts].sort(), ['a', 'b']);
   assert.deepEqual([...finishes].sort(), ['a', 'b']);
   assert.deepEqual(

@@ -31,13 +31,13 @@
 | 自动化 Automations | n8n、Huginn、Temporal（本地轻量替代 Dagu） | L3 | `server/automations.ts`、`automation-delivery/*`、`automation-schedule.ts`、`scheduler.ts` 基础触发/投递/风险提示；**Wave 2** schema v29 可配置 `retryPolicy`/`misfireGraceMs`、`retrying` 状态与 `attempts/nextRetryAt`、`tickRetries` 自动重试/投递终态回调、工具 schema 3.1.0、起草台「失败与补跑」区与履历重试展示；**Wave 3 续批** schema v30 增加失败告警聚合/确认/解决/严重阈值、并发策略 `skip`/`queue`（排队上限 1）与 `queued` 状态、`Idempotency-Key` 幂等重放/冲突检测、带 SHA-256 的导入导出（skip/overwrite/copy + 逐项决策，导入强制待确认草稿）、告警中心/迁移备份栏/导入对话框；`automation-governance.spec.ts` 7 例、`automation-resilience.spec.ts` 5 例、`automations-view.spec.ts` 8 例 | 外部通知通道（Webhook/邮件需先评估 SSRF、凭据与单机边界）；其余核心治理闭环已补齐 | Wave 4 视边界评估 |
 | MCP 生态 | modelcontextprotocol/servers、MCP Inspector、FastMCP、mcp-use | L3 | `core/mcp/*`：stdio/http 连接、OAuth、协议、resources、sampling、server 端、registry 与安全测试；Wave 4.1 三级工具策略与连接/重试/耗时诊断；**Wave 5.1** 「MCP 服务」独立面板：工具热重载策略矩阵、服务器默认审批/白名单/退避重连配置、自动重连监督器（指数封顶+jitter、熔断与手动复位）、远程 Prompt allowlist 浏览（untrusted 标记）与本地 Prompt 模板工作台（CRUD/变量渲染/导入导出三策略） | 无 P1/P2 残余（Wave 5.1 已清零） | 已闭环（Wave 5.1） |
 | 技能 Skills | Anthropic Agent Skills、Socket.dev / Semgrep、Sigstore cosign / policy-controller | L3 | 技能注册/锁定/版本/依赖/回滚、5 份快照、评测与市场；**Wave 5.1** 17 条供应链风险规则扫描评分、Ed25519 目录树签名与受信公钥库（`enforce-trusted` 强制门禁）、四类依赖冲突诊断、四安装链路 staging 前原子拦截 + 409 风险确认弹窗重试 + 在线预检只读扫描 | 无 P1/P2 残余（Wave 5.1 已清零） | 已闭环（Wave 5.1） |
-| 插件 Plugin | OpenHands runtime、VS Code Extension Host 思路 | L3- | `plugins/*` 清单、进程隔离、原子重载与回滚、授权 grants、诊断与测试；`plugin-grants.spec.ts` | 插件资源配额面板、崩溃自动重启策略可视化、插件状态导出 | Wave 3（P2） |
+| 插件 Plugin | OpenHands runtime、VS Code Extension Host、systemd 思路 | L3 | `plugins/*` 清单、进程隔离、原子重载与回滚、授权 grants、诊断与测试；`plugin-grants.spec.ts`；子进程 RSS/CPU 指标、退避重启/窗口熔断/自动禁用与资源面板（Wave 5.2 已完成） | 插件状态导出与依赖拓扑可视化（P2） | Wave 3（P2） |
 | 工具与安全执行 | OpenHands runtime、Aider、Claude Code tools、Playwright MCP | L3 | `core/tools-fs`、`core/powershell`、`core/search`、`core/browser`、`core/vision`、`core/code-intel`；沙箱、审批、SSRF、路径边界与安全测试；Wave 4.1 浏览器 20 工具（含 tabs/upload/evaluate/dialog 与自动探测 Chromium） | 浏览器网络拦截 mock、trace/video 证据；工具延迟/失败率/成本画像 | Wave 4.2+（P1） |
 | 文档与材料 | LibreOffice、Stirling-PDF、MarkItDown、Tesseract | L3 | Office/PDF 读取编辑、PDF 预览与 OCR、materials 注册/导入、生成式 UI 视图；多组单测与 UI 预览 | 批量文档模板与格式校验报告、导出链路一致性抽查 | Wave 4（P2 回归/打磨） |
 | 搜索与抓取 | SearXNG、Firecrawl、Playwright | L3 | 内置搜索/抓取工具、SSRF 防护、超时与限额；`ssrf.spec.ts`、搜索测试 | 站点级缓存策略配置、搜索结果去重/引用质量评分 | Wave 4（P2） |
 | 子代理、并行与本地引擎 | OpenHands delegation、opencode、ACP（Agent Client Protocol） | L3- | `core/subagent`、`core/parallel`、本地引擎适配与调度器、隔离 worktree 写任务与 diff/证据回流、设置界面与 API 契约 | ACP 实时会话接入完善、按引擎能力矩阵选择读写/续聊、失败重试与成本上限 UI | Wave 3（P1） |
 | 目标/计划与工作台 | Obsidian Tasks、Vikunja、AppFlowy | L3- | `plugins/workbench/*`、`server` 工作台路由、repeat（daily/weekly/weekdays/monthly）、tags/projects/notes、30 天事件、卡片提醒、329KB 工作台页面 | 工作台数据导入导出/备份、日历月视图、提醒升级策略、项目归档 | Wave 3（P1/P2） |
-| 缓存、成本与可观测 | Langfuse、LiteLLM、OpenTelemetry | L3 | `server` stats/trace/cache、L1/L2/L3 缓存、成本统计、checkpoint、运行诊断；多组测试与 `trace/stats` UI | 预算阈值告警、按功能域成本归因导出、追踪采样策略配置 UI | Wave 4（P2） |
+| 缓存、成本与可观测 | Langfuse、LiteLLM、Helicone、OpenTelemetry | L3+ | `server` stats/trace/cache、L1/L2/L3 缓存、成本统计、checkpoint、运行诊断；OTel 生产级批导出/TraceID 采样/背压与重试/热配置 UI、预算多级告警与去重抑制、四维归因 CSV 导出、缓存失效诊断与工具画像启停（Wave 5.2 已完成） | 跨会话火焰图搜索与自定义看板（P2） | Wave 4（P2） |
 | SDK / CLI / Headless | opencode、OpenAI Codex CLI、OpenHands SDK | L3- | typed approvals、`answerUserInput`、CLI 参数与交互审批、协议 fixture 对照、受控 loopback MCP 回桥与 turn 凭据撤销 | 与 ACP 客户端联调的端到端脚本、SDK 事件流订阅示例、离线协议兼容报告 | Wave 3（P1/P2） |
 | 安全、权限与审计 | OpenHands security、本机 least-privilege 实践、Langfuse audit | L3 | local/trusted/remote 模式、读/写角色、mutation token、审批 token、密钥加密、审计表、422 条安全测试；**Wave 4.3** 统一权限与审计中心（工具/插件/MCP/规则/网络/密钥/审计一屏）、审计筛选/分页/CSV+JSON 导出（防公式注入）、SecretVault 轮换/吊销与管理动作审计 | 卡片历史筛选中心、按卡片追溯密钥使用、保留策略配置 UI（P1/P2） | Wave 4.3 已补齐 P1 主体 |
 | 本地持久化与迁移 | SQLite WAL 运维实践、Litestream/restic 备份校验与恢复前安全快照、Vaultwarden 本地恢复体验 | L3- | SQLite + 不可变迁移 SQL + manifest checksum（schema v30）、`db.spec.ts` 升级/分页/迁移测试；**Wave 5.0** 分类保留策略（auto 7 / manual 10 / pre-restore 5）、人工/安全备份 `.partial` 原子落盘 + SHA-256/`integrity_check`/必需表校验、下载/校验/需 `confirm` 删除（最后一份与 pending 引用保护）、`confirm:true` 暂存恢复 + 下次启动二次校验原子替换与恢复历史/失败隔离、迁移前备份扫描、五类存储占用与 SQLite/WAL/freelist/表体积统计、设置 →「备份与恢复」总览/清单/历史/占用 UI；`maintenance-backup.spec.ts` 7 例、UI 5 例、E2E 1 例 | 租户工作区备份创建/恢复界面、定时计划与加密/异地归档（P2） | Wave 5.0 已补齐 P1 主体 |
@@ -159,7 +159,7 @@
 
 ### 4.7 下一批（Wave 4.2+ 候选）
 
-- P1：导出图片与分支谱系/消息版本切换、CodingSession 人工冲突解决、卡片历史中心与密钥使用追溯、自动化外部通知、可观测预算告警/OTel、长会话虚拟滚动、浏览器 trace/video 与网络 mock（备份恢复 UI/迁移前备份/占用面板已完成 Wave 5.0；记忆自动提炼/遗忘与语义冲突已完成 Wave 4.4；**技能安装前风险扫描/签名策略与 MCP 策略/重连/Prompt 面板已完成 Wave 5.1**）。
+- P1：导出图片与分支谱系/消息版本切换、CodingSession 人工冲突解决、卡片历史中心与密钥使用追溯、自动化外部通知、长会话虚拟滚动、浏览器 trace/video 与网络 mock（备份恢复 UI/迁移前备份/占用面板已完成 Wave 5.0；记忆自动提炼/遗忘与语义冲突已完成 Wave 4.4；技能安装前风险扫描/签名策略与 MCP 策略/重连/Prompt 面板已完成 Wave 5.1；可观测预算告警/OTel 生产化/归因导出/缓存诊断/工具画像/插件崩溃自愈监督已完成 Wave 5.2）。
 - P2：kernel 大文件拆分继续只降不升、Windows 长路径/跨卷恢复、视觉回归基线、复杂卡片键盘全链路。
 - 不再使用“已达 L3 不盲目加范围”的旧表述：是否继续加固一律以审计文档逐项缺口和实测证据为准，未过 P0/P1 对照的域不标 L3。
 
@@ -170,7 +170,7 @@
 - **引擎与 ACP**：ACP 端到端联调脚本、按引擎能力配置、失败重试/成本上限。
 - **工作台**：导入导出、月视图、提醒升级、项目归档。
 - **记忆治理**：Wave 4.4 已完成自动抽取/晋升/遗忘队列、语义冲突检测、本地 OpenAI 兼容 embedding 与月度预算/回退；剩余 LLM 抽取与记忆质量评测（P2）。
-- **可观测/备份**：预算告警、成本归因导出（备份恢复 UI/校验/暂存恢复与占用面板已完成 Wave 5.0；剩余租户工作区备份创建恢复与定时/加密归档）。
+- **可观测/备份**：预算告警、成本归因导出、OTel 生产化、缓存失效诊断、工具画像启停与插件重启监督已完成 Wave 5.2（备份恢复 UI/校验/暂存恢复与占用面板已完成 Wave 5.0；剩余租户工作区备份创建恢复与定时/加密归档）。
 - **持续回归**：以 `whole-project-alignment-audit-2026-12-27.md` 的逐域缺口为准，先关闭 P0/P1 再讨论 L3；每批同样通过全量门禁与 E2E。
 
 ## 6. 验收与门禁（每批通用）

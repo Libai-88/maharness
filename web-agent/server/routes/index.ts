@@ -14,6 +14,8 @@ import { registerProviderRoutes } from './providers';
 import { registerPersonaRoutes } from './personas';
 import { registerSkillRoutes } from './skills';
 import { registerMcpAdminRoutes } from './mcp-admin';
+import { registerToolOpsRoutes } from './tool-ops';
+import { registerObservabilityRoutes } from './observability';
 import { registerEvolveRoutes } from './evolve';
 import { registerRulesRoutes } from './rules';
 import { registerSessionRoutes } from './sessions';
@@ -221,6 +223,8 @@ function registerResourceRoutes(app: Express, deps: RouteDeps, runs: RunService)
   registerPersonaRoutes(app, deps); // 人设管理
   registerSkillRoutes(app, deps); // Skills（内置 + 市场）
   registerMcpAdminRoutes(app, deps); // MCP 管理面板（工具策略/重连/Prompt 工作台）
+  registerToolOpsRoutes(app, deps); // 工具画像与全局按需禁用
+  registerObservabilityRoutes(app, deps); // OTel/成本预算归因/缓存诊断/插件运维
   registerEvolveRoutes(app, deps); // 技能提案（自进化）
   registerRulesRoutes(app, deps); // 用户规则（全局/项目/策略）
   registerSessionRoutes(app, deps); // 会话 CRUD / 消息 / 批量删除

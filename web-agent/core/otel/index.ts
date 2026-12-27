@@ -1,133 +1,252 @@
 /**
- * core/otel/index.ts —— 可选 OTLP/HTTP trace 导出
+ * core/otel/index.ts —— 生产级 OTLP/HTTP trace 导出与运行时可热重载服务（service:otel-runtime）。
  *
- * config.json：
- *   "otel": { "enabled": true, "endpoint": "http://127.0.0.1:4318", "serviceName": "maharness" }
- *
- * 监听 trace.step，把已完成步骤映射为标准 OTLP JSON span，批量 POST /v1/traces。
+ * config.json（otel.*）：
+ *   enabled, endpoint, serviceName, headers,
+ *   sampling (off | always_on | always_off | parentbased_traceidratio), samplingRatio (0–1),
+ *   maxQueueSize, maxBatchSize, flushIntervalMs, timeoutMs, maxRetries
  */
-import { createHash } from 'node:crypto';
 import type { Plugin, TraceStep } from '../../kernel/plugin-api';
+import { OtelBatchExporter, type OtelExportMetrics } from './exporter';
+import { normalizeOtelSampling, type OtelSamplingMode, shouldSampleSpan } from './sampler';
+import { spanTraceIdOf, stepToOtlpSpan, toOtlpPayload } from './payload';
 
-interface OtlpAttribute {
-  key: string;
-  value: { stringValue?: string; intValue?: string; boolValue?: boolean };
+export { stepToOtlpSpan, toOtlpPayload };
+
+export interface ResolvedOtelConfig {
+  enabled: boolean;
+  endpoint: string;
+  serviceName: string;
+  headers: Record<string, string>;
+  sampling: OtelSamplingMode;
+  samplingRatio: number;
+  maxQueueSize: number;
+  maxBatchSize: number;
+  flushIntervalMs: number;
+  timeoutMs: number;
+  maxRetries: number;
 }
 
-function hexId(value: string, bytes: number): string {
-  return createHash('sha256')
-    .update(value)
-    .digest('hex')
-    .slice(0, bytes * 2);
+export interface OtelRuntimeStatus {
+  enabled: boolean;
+  exporting: boolean;
+  endpoint: string;
+  tracesUrl: string;
+  serviceName: string;
+  sampling: OtelSamplingMode;
+  samplingRatio: number;
+  headersKeys: string[];
+  configUpdatedAt: number;
+  receivedSpans: number;
+  sampledSpans: number;
+  exporter: OtelExportMetrics | null;
 }
 
-function attr(key: string, value: string | number | boolean | undefined): OtlpAttribute | null {
-  if (value === undefined || value === '') return null;
-  if (typeof value === 'number') return { key, value: { intValue: String(Math.trunc(value)) } };
-  if (typeof value === 'boolean') return { key, value: { boolValue: value } };
-  return { key, value: { stringValue: value } };
+export interface OtelRuntimeService {
+  status(): OtelRuntimeStatus;
+  config(): ResolvedOtelConfig;
+  applyConfig(input: unknown): OtelRuntimeStatus;
+  flush(): Promise<void>;
 }
 
-export function stepToOtlpSpan(step: TraceStep): Record<string, unknown> {
-  const start = Math.max(0, step.ts) * 1_000_000;
-  const durationMs = Math.max(0, Number((step as { durationMs?: number }).durationMs ?? 0));
-  const end = start + durationMs * 1_000_000;
-  const attributes = [
-    attr('maharness.step.type', step.type),
-    attr('maharness.step.status', step.status),
-    attr('maharness.turn', step.turn),
-    attr('maharness.attempt', step.attempt),
-    attr('maharness.plugin.id', step.pluginId),
-    attr('maharness.session.id', step.sessionId),
-    attr('maharness.error.category', step.errorCategory),
-    attr('maharness.error.code', step.errorCode),
-    attr('maharness.parent.id', step.parentId),
-  ].filter((item): item is OtlpAttribute => !!item);
+const intInRange = (v: unknown, def: number, min: number, max: number): number => {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : def;
+};
+
+function mergeHeaders(raw: unknown, prev?: Record<string, string>): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...(prev ?? {}) };
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!k.trim() || typeof v !== 'string') continue;
+    out[k.trim()] = v.startsWith('__MASKED__') ? (prev?.[k] ?? v) : v;
+  }
+  return out;
+}
+
+/** 清洗外部输入为合法 OTLP 配置；headers 值为 __MASKED__ 前缀时保留旧值（凭据掩码回传不丢真值）。 */
+function pickDefined(input: unknown): Record<string, unknown> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+  return Object.fromEntries(Object.entries(input as Record<string, unknown>).filter(([, v]) => v !== undefined));
+}
+
+export function sanitizeOtelConfig(input: unknown, prev?: ResolvedOtelConfig): ResolvedOtelConfig {
+  const defaults: ResolvedOtelConfig = {
+    enabled: false,
+    endpoint: '',
+    serviceName: 'maharness',
+    headers: {},
+    sampling: 'parentbased_traceidratio',
+    samplingRatio: 1,
+    maxQueueSize: 512,
+    maxBatchSize: 100,
+    flushIntervalMs: 2_000,
+    timeoutMs: 10_000,
+    maxRetries: 2,
+  };
+  const merged = { ...defaults, ...pickDefined(prev ?? {}), ...pickDefined(input) };
+  const sampling = normalizeOtelSampling(merged.sampling, merged.samplingRatio);
+  const endpoint = String(merged.endpoint ?? '').trim();
+  if (endpoint && !/^https?:\/\/[^\s]+$/i.test(endpoint)) throw new Error('OTLP endpoint 必须是合法的 http:// 或 https:// 地址');
   return {
-    traceId: hexId(step.traceId, 16),
-    spanId: hexId(step.id, 8),
-    parentSpanId: step.parentId ? hexId(step.parentId, 8) : undefined,
-    name: step.name || step.type,
-    kind: 1,
-    startTimeUnixNano: String(start),
-    endTimeUnixNano: String(Math.max(start, end)),
-    attributes,
-    status: {
-      code: step.status === 'error' ? 2 : 1,
-      ...(step.error ? { message: step.error.slice(0, 500) } : {}),
-    },
+    enabled: merged.enabled === true,
+    endpoint,
+    serviceName: typeof merged.serviceName === 'string' && merged.serviceName.trim() ? merged.serviceName.trim() : 'maharness',
+    headers: mergeHeaders(input && typeof input === 'object' ? (input as Record<string, unknown>).headers : undefined, prev?.headers),
+    sampling: sampling.mode,
+    samplingRatio: sampling.ratio,
+    maxQueueSize: intInRange(merged.maxQueueSize, 512, 16, 10_000),
+    maxBatchSize: intInRange(merged.maxBatchSize, 100, 1, 500),
+    flushIntervalMs: intInRange(merged.flushIntervalMs, 2_000, 500, 60_000),
+    timeoutMs: intInRange(merged.timeoutMs, 10_000, 500, 120_000),
+    maxRetries: intInRange(merged.maxRetries, 2, 0, 5),
   };
 }
 
-export function toOtlpPayload(steps: TraceStep[], serviceName = 'maharness'): Record<string, unknown> {
-  return {
-    resourceSpans: [
+function transportSignature(cfg: ResolvedOtelConfig): string {
+  return JSON.stringify([
+    cfg.enabled,
+    cfg.endpoint,
+    cfg.headers,
+    cfg.serviceName,
+    cfg.maxQueueSize,
+    cfg.maxBatchSize,
+    cfg.flushIntervalMs,
+    cfg.timeoutMs,
+    cfg.maxRetries,
+  ]);
+}
+
+type ExporterDeps = ConstructorParameters<typeof OtelBatchExporter>[1];
+
+export class OtelRuntime {
+  private cfg: ResolvedOtelConfig;
+  private exporter: OtelBatchExporter | null = null;
+  private signature = '';
+  private configUpdatedAt = Date.now();
+  private receivedSpans = 0;
+  private sampledSpans = 0;
+
+  constructor(
+    private readonly logger: { info: (m: string) => void; warn: (m: string) => void },
+    initial: ResolvedOtelConfig,
+    private readonly deps: ExporterDeps = {},
+  ) {
+    this.cfg = initial;
+    this.rebuildIfNeeded();
+  }
+
+  private rebuildIfNeeded(): void {
+    const sig = transportSignature(this.cfg);
+    if (sig === this.signature) return;
+    this.signature = sig;
+    const old = this.exporter;
+    this.exporter = null;
+    if (old) void old.close();
+    if (!this.cfg.enabled || !this.cfg.endpoint) return;
+    this.exporter = new OtelBatchExporter(
       {
-        resource: { attributes: [attr('service.name', serviceName)].filter(Boolean) },
-        scopeSpans: [{ scope: { name: 'maharness.trace', version: '0.1.0' }, spans: steps.map(stepToOtlpSpan) }],
+        endpoint: this.cfg.endpoint,
+        serviceName: this.cfg.serviceName,
+        headers: this.cfg.headers,
+        maxQueueSize: this.cfg.maxQueueSize,
+        maxBatchSize: this.cfg.maxBatchSize,
+        flushIntervalMs: this.cfg.flushIntervalMs,
+        timeoutMs: this.cfg.timeoutMs,
+        maxRetries: this.cfg.maxRetries,
+        retryBaseMs: 500,
       },
-    ],
-  };
+      { ...this.deps, onError: (msg) => this.logger.warn(msg) },
+    );
+    this.logger.info(
+      `OTLP 导出已启用：${this.exporter.url}（service=${this.cfg.serviceName}, sampling=${this.cfg.sampling}:${this.cfg.samplingRatio}）`,
+    );
+  }
+
+  applyConfig(input: unknown): OtelRuntimeStatus {
+    this.cfg = sanitizeOtelConfig(input, this.cfg);
+    this.configUpdatedAt = Date.now();
+    this.rebuildIfNeeded();
+    return this.metrics();
+  }
+
+  currentConfig(): ResolvedOtelConfig {
+    return { ...this.cfg, headers: { ...this.cfg.headers } };
+  }
+
+  ingest(step: TraceStep): void {
+    if (step.status === 'running') return;
+    this.receivedSpans++;
+    if (!this.exporter) return;
+    if (!shouldSampleSpan(spanTraceIdOf(step.traceId), { mode: this.cfg.sampling, ratio: this.cfg.samplingRatio })) return;
+    if (this.exporter.push(step)) this.sampledSpans++;
+  }
+
+  flush(): Promise<void> {
+    return this.exporter ? this.exporter.flush() : Promise.resolve();
+  }
+
+  metrics(): OtelRuntimeStatus {
+    return {
+      enabled: this.cfg.enabled,
+      exporting: !!this.exporter,
+      endpoint: this.cfg.endpoint,
+      tracesUrl: this.exporter?.url ?? '',
+      serviceName: this.cfg.serviceName,
+      sampling: this.cfg.sampling,
+      samplingRatio: this.cfg.samplingRatio,
+      headersKeys: Object.keys(this.cfg.headers),
+      configUpdatedAt: this.configUpdatedAt,
+      receivedSpans: this.receivedSpans,
+      sampledSpans: this.sampledSpans,
+      exporter: this.exporter ? this.exporter.metrics() : null,
+    };
+  }
+
+  async dispose(): Promise<void> {
+    const exp = this.exporter;
+    this.exporter = null;
+    this.signature = '';
+    if (exp) await exp.close();
+  }
+}
+
+function readInitialConfig(get: <T>(key: string, def: T) => T): ResolvedOtelConfig {
+  return sanitizeOtelConfig({
+    enabled: get<boolean>('otel.enabled', false),
+    endpoint: get<string>('otel.endpoint', process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? ''),
+    serviceName: get<string>('otel.serviceName', 'maharness'),
+    headers: get<Record<string, string>>('otel.headers', {}),
+    sampling: get<string>('otel.sampling', 'parentbased_traceidratio'),
+    samplingRatio: get<number>('otel.samplingRatio', 1),
+    maxQueueSize: get<number>('otel.maxQueueSize', 512),
+    maxBatchSize: get<number>('otel.maxBatchSize', 100),
+    flushIntervalMs: get<number>('otel.flushIntervalMs', 2_000),
+    timeoutMs: get<number>('otel.timeoutMs', 10_000),
+    maxRetries: get<number>('otel.maxRetries', 2),
+  });
 }
 
 export default {
   id: 'otel',
   name: 'OTLP 追踪导出',
-  version: '0.1.0',
+  version: '0.7.0',
   onLoad(ctx) {
-    const enabled = ctx.config.get<boolean>('otel.enabled', false);
-    if (!enabled) {
-      ctx.logger.info('OTLP 导出未启用（config.json 设 otel.enabled=true 后重载）');
-      return;
-    }
-    const endpoint = ctx.config.get<string>('otel.endpoint', process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? '');
-    if (!endpoint) {
-      ctx.logger.warn('OTLP 导出已启用但未配置 otel.endpoint');
-      return;
-    }
-    const serviceName = ctx.config.get<string>('otel.serviceName', 'maharness');
-    const headers = ctx.config.get<Record<string, string>>('otel.headers', {});
-    const url = /\/v1\/traces\/?$/.test(endpoint) ? endpoint : `${endpoint.replace(/\/+$/, '')}/v1/traces`;
-    let queue: TraceStep[] = [];
-    let timer: NodeJS.Timeout | null = null;
-    let sending = false;
-
-    const flush = async (): Promise<void> => {
-      if (sending || queue.length === 0) return;
-      sending = true;
-      const batch = queue;
-      queue = [];
-      try {
-        await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...headers },
-          body: JSON.stringify(toOtlpPayload(batch, serviceName)),
-          signal: AbortSignal.timeout(10_000),
-        });
-      } catch (err) {
-        ctx.logger.warn(`OTLP 导出失败（丢弃本批 ${batch.length} 条）: ${err instanceof Error ? err.message : String(err)}`);
-      } finally {
-        sending = false;
-      }
+    const runtime = new OtelRuntime(
+      ctx.logger,
+      readInitialConfig((k, d) => ctx.config.get(k, d)),
+    );
+    const service: OtelRuntimeService = {
+      status: () => runtime.metrics(),
+      config: () => runtime.currentConfig(),
+      applyConfig: (input) => runtime.applyConfig(input),
+      flush: () => runtime.flush(),
     };
-
+    ctx.provide('service:otel-runtime', service);
     ctx.on('trace.step', (event) => {
       const step = (event as { data?: TraceStep }).data;
-      if (!step || step.status === 'running') return;
-      queue.push(step);
-      if (queue.length >= 100) void flush();
+      if (step) runtime.ingest(step);
     });
-    timer = setInterval(() => {
-      void flush();
-    }, 1_000);
-    (timer as { unref?: () => void }).unref?.();
-    ctx.effect<void>(
-      () => undefined,
-      () => () => {
-        if (timer) clearInterval(timer);
-        void flush();
-      },
-    );
-    ctx.logger.info(`OTLP 导出已启用：${url}（service=${serviceName}）`);
+    ctx.resources?.defer(() => runtime.dispose());
   },
 } satisfies Plugin;

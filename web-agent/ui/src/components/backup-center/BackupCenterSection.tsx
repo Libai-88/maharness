@@ -88,7 +88,7 @@ function BackupHeader({ center }: { center: BackupCenterState }) {
   const createBusy = center.activeAction === 'create';
   return (
     <SettingsHeading
-      index="08"
+      index="09"
       title="备份与恢复"
       description="本机 SQLite 数据库热备份、完整性校验、下载、暂存恢复与数据目录占用；恢复在下次启动原子生效并保留恢复前安全快照。"
     >

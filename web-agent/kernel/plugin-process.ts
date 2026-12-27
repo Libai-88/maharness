@@ -9,8 +9,7 @@
  *
  * 不是安全沙箱：子进程仍拥有 Node 的 fs/network/process 能力。权限收敛仍由加载前
  * 源码审查、manifest runtime 声明和 OS 账户/容器负责。
- */
-import { fork, type ChildProcess } from 'node:child_process';
+ */ import { fork, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Event, EventListener, Plugin, PluginContext, PluginManifest, ToolContext, ToolDef, ToolResult } from './types';
@@ -54,7 +53,6 @@ function childExecArgv(memoryMb: number): string[] {
   }
   return [...args, `--max-old-space-size=${memoryMb}`];
 }
-
 interface PendingCall {
   resolve: (result: ToolResult) => void;
   reject: (error: Error) => void;
@@ -63,7 +61,6 @@ interface PendingCall {
   onAbort?: () => void;
   interruption?: string;
 }
-
 export interface ProcessPluginOptions {
   manifest: PluginManifest;
   loadDir: string;
@@ -81,7 +78,12 @@ export interface ProcessPluginOptions {
   eventBus: { on(event: string, listener: EventListener, priority?: number): () => void };
   logger: PluginContext['logger'];
 }
-
+interface ResourceSample {
+  rss: number;
+  heapUsed: number;
+  cpuUser: number;
+  cpuSystem: number;
+}
 export class ProcessPluginHost {
   private child?: ChildProcess;
   private hostCtx?: PluginContext;
@@ -94,10 +96,11 @@ export class ProcessPluginHost {
   private pending = new Map<number, PendingCall>();
   private subscriptions = new Map<number, () => void>();
   private restarting?: Promise<void>;
+  private resourceUsage?: ResourceSample;
+  private lastExit?: { code: number | null; signal: string | null; at: number; intentional: boolean };
 
   constructor(private opts: ProcessPluginOptions) {}
 
-  /** 返回给 loader 的 Plugin 门面：生命周期全部转到子进程。 */
   facade(): Plugin {
     const { manifest } = this.opts;
     return {
@@ -120,7 +123,6 @@ export class ProcessPluginHost {
       },
     };
   }
-
   private spawnAndLoad(): Promise<ProcessToolDescriptor[]> {
     if (this.stopped) return Promise.reject(new Error(`插件 ${this.opts.manifest.id} 已停用`));
     this.dead = false;
@@ -143,7 +145,7 @@ export class ProcessPluginHost {
       if (this.child === child) this.onExit(1, err.message);
     });
     child.on('message', (raw: unknown) => {
-      if (this.child === child) this.onMessage(raw as HostToParent);
+      if (this.child === child && !this.captureMetrics(raw)) this.onMessage(raw as HostToParent);
     });
 
     return new Promise<ProcessToolDescriptor[]>((resolve, reject) => {
@@ -178,20 +180,15 @@ export class ProcessPluginHost {
       });
     });
   }
-
   private registerTool(descriptor: ProcessToolDescriptor): void {
     if (!this.hostCtx) throw new Error('process 插件缺少宿主上下文');
     if (descriptor.invokesTools) throw new Error('PLUGIN_PROCESS_COMPOSITION_UNSUPPORTED: ToolContext.invoke 需要可信宿主执行模式');
     if (this.toolUnregisters.has(descriptor.name)) return;
     this.tools.set(descriptor.name, descriptor);
-    const def: ToolDef = {
-      ...descriptor,
-      handler: (args: unknown, tctx: ToolContext) => this.callTool(descriptor.name, args, tctx),
-    };
+    const def: ToolDef = { ...descriptor, handler: (args: unknown, tctx: ToolContext) => this.callTool(descriptor.name, args, tctx) };
     const off = this.hostCtx.register({ kind: 'tool', tool: def });
     this.toolUnregisters.set(descriptor.name, off);
   }
-
   private unregisterTool(name: string): void {
     this.tools.delete(name);
     const off = this.toolUnregisters.get(name);
@@ -203,7 +200,6 @@ export class ProcessPluginHost {
       /* 作用域回收时可能已执行 */
     }
   }
-
   private requestStart(): Promise<void> {
     if (this.dead || this.stopped) return Promise.reject(new Error(`插件 ${this.opts.manifest.id} 子进程已终止`));
     this.send({ type: 'start' });
@@ -223,7 +219,6 @@ export class ProcessPluginHost {
       if (previous) previous.reject(new Error('启动请求被新的请求覆盖'));
     });
   }
-
   private startWaiter?: { resolve: () => void; reject: (err: Error) => void };
 
   private async ensureLive(): Promise<void> {
@@ -242,7 +237,6 @@ export class ProcessPluginHost {
     }
     await this.restarting;
   }
-
   private async callTool(name: string, args: unknown, tctx: ToolContext): Promise<ToolResult> {
     if (tctx.signal?.aborted)
       return { ok: false, error: '调用已取消', failure: { code: 'TOOL_INTERRUPTED', retryable: false, outcome: 'not_started' } };
@@ -320,7 +314,6 @@ export class ProcessPluginHost {
       }
     });
   }
-
   private onMessage(message: HostToParent): void {
     if (!message || typeof message !== 'object') return;
     switch (message.type) {
@@ -410,7 +403,6 @@ export class ProcessPluginHost {
         return;
     }
   }
-
   private registerToolSafely(tool: ProcessToolDescriptor): void {
     try {
       this.registerTool(tool);
@@ -423,7 +415,6 @@ export class ProcessPluginHost {
       this.kill();
     }
   }
-
   private settle(id: number): void {
     const pending = this.pending.get(id);
     if (!pending) return;
@@ -431,7 +422,6 @@ export class ProcessPluginHost {
     clearTimeout(pending.timer);
     if (pending.signal && pending.onAbort) pending.signal.removeEventListener('abort', pending.onAbort);
   }
-
   private onExit(code: number | null, signal: string | null): void {
     if (!this.dead) {
       const err = new Error(`插件 ${this.opts.manifest.id} 子进程退出（code=${code ?? 'null'}${signal ? `, signal=${signal}` : ''}）`);
@@ -440,9 +430,10 @@ export class ProcessPluginHost {
       this.startWaiter?.reject(err);
       this.startWaiter = undefined;
     }
+    this.lastExit = { code, signal, at: Date.now(), intentional: this.stopped };
+    this.opts.bus.emit({ type: 'plugin.process.exit', data: { pluginId: this.opts.manifest.id, ...this.lastExit } } as never);
     this.markDead();
   }
-
   private markDead(): void {
     this.dead = true;
     for (const pending of this.pending.values()) {
@@ -464,16 +455,13 @@ export class ProcessPluginHost {
     }
     this.subscriptions.clear();
   }
-
   private send(message: ParentToHost): void {
     if (!this.child || !this.child.connected) throw new Error(`插件 ${this.opts.manifest.id} 子进程未连接`);
     this.child.send(message);
   }
-
   private kill(): void {
     void this.terminate();
   }
-
   private termination?: Promise<void>;
   private terminate(): Promise<void> {
     if (this.termination) return this.termination;
@@ -501,7 +489,16 @@ export class ProcessPluginHost {
     });
     return this.termination;
   }
+  private captureMetrics(raw: unknown): boolean {
+    const m = raw as { type?: string; message?: string; meta?: ResourceSample } | null;
+    if (!m || m.type !== 'log' || m.message !== '__metrics__' || !m.meta) return false;
+    this.resourceUsage = m.meta;
+    return true;
+  }
 
+  processMetrics(): Record<string, unknown> {
+    return { pid: this.child?.pid ?? null, alive: !this.dead, usage: this.resourceUsage ?? null, lastExit: this.lastExit ?? null };
+  }
   async dispose(): Promise<void> {
     if (this.stopped) return;
     this.stopped = true;

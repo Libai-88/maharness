@@ -115,7 +115,7 @@
 | 分层与依赖边界 | VS Code 内核分层、OpenHands runtime 边界 | `kernel/` 66+ 文件、`core/` 不直接依赖 server/UI；`check:boundaries`、`check:framework`、复杂度基线守护 | 部分内核大文件（plugin-loader/process-host）仍偏大，拆分需防回归（P2） | L3- |
 | 效果作用域与取消 | EffectScope、结构化并发 | kernel scope/effect、ExecutionPool、abort 传播、子代理级联取消；Wave 4.1 并行批对抗测试覆盖 abort 后不执行后续写工具、超时与钩子提前拦截 | 跨进程资源取消观测仍有限（P2） | L3 |
 | 工具账本/重放/审批 | OpenHands event stream、Claude Code permission model | `tool-journal.ts`、`tool-replay.ts`、`budget.ts`、`capture/approval` 与安全测试；Wave 4.3 统一权限与审计中心聚合工具风险/审批/遮蔽视图 | 账本查询 UI 仍偏粗（P2） | L3 |
-| 插件隔离与清单 | VS Code Extension Host、OpenHands runtime plugins | manifest/lock/snapshot/review/trial、进程插件宿主、capability 授权、签名校验 | 进程插件 OS 级沙箱/资源配额可视化不足；无内置插件崩溃自动重启策略面板（P1） | L3- |
+| 插件隔离与清单 | VS Code Extension Host、OpenHands runtime plugins | manifest/lock/snapshot/review/trial、进程插件宿主、capability 授权、签名校验；子进程 RSS/CPU 指标与退出事件、崩溃退避重启/窗口熔断/自动禁用面板（Wave 5.2 已完成） | 进程插件 OS 级沙箱资源硬配额（CPU/内存 cgroup 限制）属 OS 边界声明，跨平台硬隔离需原生 sandbox（P2） | L3 |
 | 文件/写入原子性 | SQLite WAL、原子写工具实践 | `atomic-file.ts`、write-lock、沙箱路径解析、read-boundary 安全测试 | Windows 文件锁/长路径边界仍以现有测试为准，缺跨卷恢复测试（P2） | L3- |
 
 ### 3.2 Agent 循环、规划与上下文
@@ -142,7 +142,7 @@
 ### 3.4 插件、技能、MCP 与自扩展
 | 子能力 | 开源专精对标 | 现状与证据 | 缺口（P 级） | 评级 |
 | --- | --- | --- | --- | --- |
-| 插件热加载与回滚 | VS Code Extension Host、Obsidian plugins | plugin-loader 快照/回滚/失败隔离、lock/sign/validate、scaffold 模板 | 缺插件资源占用/错误率面板、崩溃重启策略与自动禁用规则展示（P1） | L3- |
+| 插件热加载与回滚 | VS Code Extension Host、Obsidian plugins | plugin-loader 快照/回滚/失败隔离、lock/sign/validate、scaffold 模板；插件资源占用/错误率画像、systemd 式重启策略与自动熔断禁用面板（Wave 5.2 已完成） | 更细粒度的插件间依赖拓扑可视化（P2） | L3 |
 | 插件开发 SDK | VS Code API、Figma plugin API | `kernel/plugin-api.ts`/`plugin-sdk.ts`、`plugin:scaffold`、`plugin:validate`、`plugin:lock`、`self-extend` | 自定义卡片/页面 API 文档与示例仍少；端到端发布/升级演练缺（P1） | L3- |
 | 技能安装/版本/市场 | Socket.dev / OSV-Scanner / Semgrep、Sigstore policy-controller / cosign、npm arborist、VS Code 扩展信任策略 | skills sync/lock/sign/snapshot/rollback、skill-eval、skill-train；**Wave 5.1** 17 条静态风险规则（critical/high/medium 分级评分）、Ed25519 目录树签名与受信公钥指纹、`off/warn/enforce-trusted` 签名强制门禁、四类依赖冲突诊断（requires/bins/env/tools）、四条安装链路 staging 前原子阻断与 409 确认重试、在线市场预检不落盘、`skill-security` 设置面板（`wave51-skills-security.spec.ts` 8 passed + Playwright 实机闭环） | 静态规则可继续扩充生态样本库（持续项，非 P1/P2 阻断缺口） | L3 |
 | MCP 客户端与服务端 | MCP 官方 Inspector、FastMCP、VS Code MCP 管理 | stdio/http、OAuth、resources、sampling、loopback 回桥、安全测试；Wave 4.1 三级工具策略与 `mcp_status` 诊断；**Wave 5.1** 独立「MCP 服务」设置面板：服务器状态/env 仅键名脱敏展示、工具启用/审批热重载矩阵（在线零重连重注册）、远程 Prompt allowlist + untrusted 标记、Prompt 模板工作台（CRUD/变量渲染/JSON 导入导出三冲突策略/200 配额）、指数退避+jitter 自动重连监督器（熔断上限、auth-required 不拉起、手动复位），15 条 REST 接口与 `wave51-mcp-admin.spec.ts` 7 passed + Playwright 闭环 | 无 P1/P2 残余 | L3 |
@@ -180,8 +180,8 @@
 ### 3.9 缓存、成本、可观测与持久化
 | 子能力 | 开源专精对标 | 现状与证据 | 缺口（P 级） | 评级 |
 | --- | --- | --- | --- | --- |
-| 上下文缓存 | Anthropic prompt cache、LiteLLM cache | L1/L2/L3 缓存、prefix 稳定、cache ledger/预算/统计接口与 UI | 显式缓存真实供应商命中/Breakpoint 实测有限；缓存失效原因诊断不够细（P1） | L3- |
-| Trace/成本/统计 | Langfuse、OpenTelemetry、Helicone | trace 事件、usage/cost、stats/cache-admin 路由、运行统计页 | `core/otel` 仍薄（1 文件级），预算告警/归属导出/采样配置 UI 缺；OTel 导出未达生产级（P1） | L3- |
+| 上下文缓存 | Anthropic prompt cache、LiteLLM cache | L1/L2/L3 缓存、prefix 稳定、cache ledger/预算/统计接口与 UI；按 cacheChangeReason 桶的可避免/结构性失效诊断、未命中 Token 估算与优化建议（Wave 5.2） | 显式缓存真实供应商命中/Breakpoint 实测（P2，Wave 5.10 处理） | L3 |
+| Trace/成本/统计 | Langfuse、OpenTelemetry、LiteLLM/Helicone | trace 事件、usage/cost、stats/cache-admin、运行统计；OTLP 批处理队列背压/429 Retry-After 退避重试/TraceID 确定性采样/热更新与掩码配置 UI；月/日多级阈值去重告警、忽略抑制与 model/provider/session/day 归因 CSV 导出（Wave 5.2）；工具延迟/失败率/成本画像与热启停（Wave 5.2） | 跨会话 Trace 火焰图搜索与自定义仪表盘（P2） | L3+ |
 | 存储/迁移/备份 | SQLite WAL 运维实践、Litestream/restic 备份校验与恢复前快照、Vaultwarden 本地恢复体验 | schema v30、不可变迁移校验、`db:verify/upgrade/export/maintain`；**Wave 5.0**：备份分类保留策略（启动 auto 7 / 人工 10 / 恢复前安全快照 5）、人工与安全备份 `.partial` 原子落盘 + SHA-256/`integrity_check`/必需表校验、下载/校验/删除（需 `confirm` + 最后一份与 pending 引用保护）、`confirm:true` 暂存恢复 + 下次启动二次校验原子替换（失败隔离不阻断启动、记录历史）、迁移前备份扫描、只读五类存储占用与 SQLite/WAL/freelist/表体积统计；设置 →「备份与恢复」总览/清单/历史/占用 UI | 租户工作区备份的界面创建/恢复未纳入（当前仅统计占用）；多备份定时计划与异地/加密归档未纳入（P2） | L3- |
 
 ### 3.10 安全、认证、SDK、CLI 与评测

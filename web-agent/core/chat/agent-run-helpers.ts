@@ -6,6 +6,7 @@ import { withHistoryEdit } from './history-edit';
 import { historyTools } from './history-tools';
 import { createResultTool, isResultTool } from './result-tool';
 import { resolveHarnessProfile } from './profile';
+import { filterEnabledTools } from './tool-governance';
 import type { RunStats } from './agent-support';
 import type { KernelLike, LLMMessage, RunOptions, ToolDef } from '../../kernel/plugin-api';
 
@@ -68,7 +69,7 @@ export function assembleRunTools(
 ): { availableTools: ToolDef[]; toolDefs: ToolDef[]; pendingResultTool?: ToolDef } {
   const tools =
     typeof kernel.plugins.tools === 'function' ? kernel.plugins.tools() : kernel.plugins.capabilities('tool').map((c) => c.tool);
-  const availableTools = withHistoryEdit([...(opts.tools ?? tools)], history, historyEdit);
+  const availableTools = withHistoryEdit(filterEnabledTools(opts.tools ?? tools), history, historyEdit);
   const existingReader = availableTools.find((tool) => tool.name === 'recall_tool_result');
   if (existingReader && !isResultTool(existingReader)) throw new Error('TOOL_DEFINITION_CONFLICT: recall_tool_result');
   let pendingResultTool: ToolDef | undefined;
@@ -100,7 +101,7 @@ export function createCatalogSync(
   contextWindow: number,
 ): { refresh: (toolDefs: ToolDef[], turn: number) => void } {
   const authorized = () => {
-    const fresh = opts.resolveTools?.() ?? [];
+    const fresh = filterEnabledTools(opts.resolveTools?.() ?? []);
     const staticTools = availableTools.filter((tool) => ['recall_tool_result', 'search_history', 'read_history'].includes(tool.name));
     return [...fresh, ...staticTools.filter((tool) => !fresh.some((item) => item.name === tool.name))].map(annotateToolDef);
   };

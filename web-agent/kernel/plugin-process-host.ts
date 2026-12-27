@@ -202,14 +202,8 @@ function makeCache(): CacheLike {
     stats: () => ({ ...stats, byProvider: snapshotL3Providers(stats) }),
   };
 }
-
 function makeTrace(): TraceLike {
-  const noop: StepHandle = {
-    id: 'process-noop',
-    finish: () => undefined,
-    fail: () => undefined,
-    cancel: () => undefined,
-  };
+  const noop: StepHandle = { id: 'process-noop', finish: () => undefined, fail: () => undefined, cancel: () => undefined };
   return {
     startStep: () => noop,
     stats: () => ({
@@ -224,7 +218,6 @@ function makeTrace(): TraceLike {
     }),
   };
 }
-
 function makeBus(): PluginBus {
   const eventOf = (event: { type: string; data?: unknown; ts?: number; traceId?: string }) => ({
     type: event.type,
@@ -251,7 +244,6 @@ function makeBus(): PluginBus {
     },
   };
 }
-
 function makeContext(opts: {
   pluginId: string;
   loadDir: string;
@@ -356,12 +348,10 @@ function makeContext(opts: {
     logger,
   };
 }
-
 function normalizeResult(value: unknown): ToolResult {
   if (value && typeof value === 'object' && typeof (value as ToolResult).ok === 'boolean') return value as ToolResult;
   return { ok: true, data: value };
 }
-
 async function loadPlugin(message: Extract<ParentToHost, { type: 'load' }>): Promise<void> {
   if (message.runtime?.network) {
     installNetworkGuard({
@@ -405,7 +395,6 @@ async function loadPlugin(message: Extract<ParentToHost, { type: 'load' }>): Pro
   await plugin.onLoad?.(context);
   send({ type: 'ready', tools: [...childCtx.descriptors.values()] });
 }
-
 async function handleCall(message: Extract<ParentToHost, { type: 'call' }>): Promise<void> {
   const ctx = childCtx;
   if (!ctx) {
@@ -444,7 +433,6 @@ async function handleCall(message: Extract<ParentToHost, { type: 'call' }>): Pro
     ctx.controllers.delete(message.id);
   }
 }
-
 async function shutdown(reason?: string): Promise<void> {
   const ctx = childCtx;
   childCtx = undefined;
@@ -478,7 +466,6 @@ async function shutdown(reason?: string): Promise<void> {
   if (reason === 'fatal') process.exit(1);
   process.exit(0);
 }
-
 process.on('message', (raw: unknown) => {
   const message = raw as ParentToHost;
   if (!message || typeof message !== 'object') return;
@@ -525,3 +512,16 @@ process.on('message', (raw: unknown) => {
 process.on('disconnect', () => {
   void shutdown('disconnect');
 });
+
+const metricsTimer = setInterval(() => {
+  if (!process.connected) return;
+  const m = process.memoryUsage();
+  const c = process.cpuUsage();
+  send({
+    type: 'log',
+    level: 'debug',
+    message: '__metrics__',
+    meta: { rss: m.rss, heapUsed: m.heapUsed, cpuUser: c.user, cpuSystem: c.system },
+  });
+}, 4_000);
+metricsTimer.unref();

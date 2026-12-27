@@ -2,11 +2,12 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { backupCenterFixture } from './backup-fixture';
+import { observabilityMock } from './observability-fixture';
 import { securityCenterFixture } from './security-fixture';
 
 const require = createRequire(import.meta.url);
 const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
-const TABS = ['通用', '模型', '对话与上下文', '记忆', '规则与技能', 'MCP 服务', '权限与审计', '备份与恢复', '高级'];
+const TABS = ['通用', '模型', '对话与上下文', '记忆', '规则与技能', 'MCP 服务', '权限与审计', '观测与成本', '备份与恢复', '高级'];
 
 const memoryStats = {
   total: 0,
@@ -296,6 +297,7 @@ async function setup(page: Page) {
     else if (path === '/api/git/status') data = { repo: true, branch: 'main', ahead: 0, staged: [], changes: [] };
     else if (/\/config$/.test(path)) data = { config: {} };
     else if (/\/panel$/.test(path)) data = { title: '扩展信息', html: '<p>插件配置完整</p>' };
+    data = observabilityMock(path, method, body) ?? data;
     return route.fulfill({ json: data });
   });
   await page.goto('/');

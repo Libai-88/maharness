@@ -37,3 +37,11 @@ const isAuthError = coreIsAuthError;
 const LLMHttpError = CoreLLMHttpError;
 
 export { getProviderHealth, noteProviderFailure, noteProviderSuccess, isAuthError, LLMHttpError };
+export {
+  computeToolProfiles,
+  filterEnabledTools,
+  normalizeDisabledTools,
+  readDisabledTools,
+  setDisabledTools,
+} from '../../../core/chat/tool-governance';
+export type { ToolProfile } from '../../../core/chat/tool-governance';

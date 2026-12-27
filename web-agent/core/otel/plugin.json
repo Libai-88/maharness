@@ -1,7 +1,7 @@
 {
   "id": "otel",
   "name": "OTLP 追踪导出",
-  "version": "0.1.0",
+  "version": "0.7.0",
   "entry": "index.ts",
   "enabled": true,
   "compatibility": {
@@ -30,6 +30,27 @@
       },
       "headers": {
         "type": "object"
+      },
+      "sampling": {
+        "type": "string"
+      },
+      "samplingRatio": {
+        "type": "number"
+      },
+      "maxQueueSize": {
+        "type": "number"
+      },
+      "maxBatchSize": {
+        "type": "number"
+      },
+      "flushIntervalMs": {
+        "type": "number"
+      },
+      "timeoutMs": {
+        "type": "number"
+      },
+      "maxRetries": {
+        "type": "number"
       }
     }
   },
