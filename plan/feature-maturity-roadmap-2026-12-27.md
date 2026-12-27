@@ -25,8 +25,8 @@
 | 聊天会话与导出 | OpenHands、opencode、LibreChat、ChatGPT/Claude Code 会话模型 | L3- | `server/routes/sessions.ts`（列表/分页/搜索/改名/归档/置顶/批量删除/checkpoint）；`ui` 侧栏与消息分页；**Wave 1 新增** `session-branch.ts` 分叉与 Markdown/JSON 导出、`SessionBranchMenu`、单测 + E2E | 消息级分叉 UI 与分支谱系视图、编辑后重发、导出保留图片、会话合并/搬迁 | Wave 3 |
 | 编码会话 CodingSession | Vibe Kanban、OpenHands、Conductor、Claude Code worktree | L3 | `server/coding/*` 持久 linked worktree、轮次提交、diff/digest；**Wave 1** merge 审批（绑定 headSha/digest/targetBaseSha）、冲突自动中止回滚、`merged` 状态、复述分支名清理 worktree/分支；**Wave 3 2.1 新增** 按轮次 diff 与二次确认回滚（`rolled_back` 状态、必须重置到轮次 baseSha 且工作树干净）、`git merge-tree` 无副作用冲突预检并返回冲突文件（`MERGE_CONFLICT` + `details.conflicts`）、worktree 外部丢失时安全 prune/删分支清理（拒绝 symlink/junction 逃逸）、会话搜索与状态筛选；`CodingSessionsPanel` UI 搜索/筛选、轮次 diff/回滚确认、冲突文件清单与重试按钮；后端 15 例定向 + 新增 1 条 E2E。 | 手动冲突解决编辑流、会话批量管理、PR 状态同步 | 已做 2.1；余项 P2 |
 | 通用交互卡片与密钥库 | OpenHands confirmation mode、Open WebUI tools approval、Vaultwarden 类本机密钥生命周期 | L3- | `core/chat/card-*`、`server/cards/*`、`SecretVault` 本机加密、question/secret/approval 卡片、卡片 token/幂等/过期、聊天与工作台提醒；E2E `cards-coding.spec.ts` | 卡片历史中心/按会话筛选、密钥列表与轮换/撤销 UI、卡片过期清理策略、审批审计导出 | Wave 3 |
-| 记忆 Memory | Mem0、Letta（MemGPT）、Zep | L3- | `core/memory/*` 支持 facts/blocks/向量/打分/隐私与 Agent 工具 `remember_fact` / `recall_facts` / `forget_fact`；**Wave 2 新增** `MemoryAdminService` + `server/routes/memory.ts`（列表搜索/筛选/新建/编辑/置顶/撤回/恢复/删除/批量清理/核心块 CRUD + 容量与权限校验）与设置页 `MemorySection`（统计条、长期记忆卡、核心块卡、确认弹窗）；`memory-admin.spec.ts` 6 例 + `memory-settings.spec.ts` 3 例 | 记忆导入导出、冲突合并 UI、长期记忆自动提炼策略 | Wave 3 |
-| 自动化 Automations | n8n、Huginn、Temporal（本地轻量替代 Dagu） | L3- | `server/automations.ts`、`automation-delivery/*`、`automation-schedule.ts`、`scheduler.ts` 基础触发/投递/风险提示；**Wave 2 新增** schema v29 可配置 `retryPolicy`（含首次 1–5 次、等待 0–1h、退避倍率 1–10）与 `misfireGraceMs`（0–7 天）、`retrying` 状态与 `attempts/nextRetryAt`、`tickRetries` 自动重试/投递终态回调、工具 schema 3.1.0；`AutomationDraftPanel`「失败与补跑」区与履历重试展示；`automation-resilience.spec.ts` 5 例 + `automations-view.spec.ts` 11 例 | 失败告警聚合、并发/幂等键可配置、自动化导入导出 | Wave 3 |
+| 记忆 Memory | Mem0、Letta（MemGPT）、Zep、portable-memory | L3 | `core/memory/*` 支持 facts/blocks/向量/打分/隐私与 Agent 工具 `remember_fact` / `recall_facts` / `forget_fact`；**Wave 2** `MemoryAdminService` + `server/routes/memory.ts`（列表搜索/筛选/新建/编辑/置顶/撤回/恢复/删除/批量清理/核心块 CRUD + 容量与权限校验）与设置页 `MemorySection`；**Wave 3 续批** 增加带 SHA-256 完整性校验的 JSON/Markdown 导出与三策略导入（merge/overwrite/skip）、逐项预览与配额提示、Mem0 外部数组兼容、冲突检测/合并/保留/忽略面板；`memory-admin.spec.ts` 6 例、`memory-portability.spec.ts` + `memory-conflicts.spec.ts` 8 例、`memory-settings.spec.ts` 5 例 | 长期记忆自动提炼策略（从对话中自动抽取/晋升/遗忘的定时治理与可解释候选队列） | Wave 4 |
+| 自动化 Automations | n8n、Huginn、Temporal（本地轻量替代 Dagu） | L3 | `server/automations.ts`、`automation-delivery/*`、`automation-schedule.ts`、`scheduler.ts` 基础触发/投递/风险提示；**Wave 2** schema v29 可配置 `retryPolicy`/`misfireGraceMs`、`retrying` 状态与 `attempts/nextRetryAt`、`tickRetries` 自动重试/投递终态回调、工具 schema 3.1.0、起草台「失败与补跑」区与履历重试展示；**Wave 3 续批** schema v30 增加失败告警聚合/确认/解决/严重阈值、并发策略 `skip`/`queue`（排队上限 1）与 `queued` 状态、`Idempotency-Key` 幂等重放/冲突检测、带 SHA-256 的导入导出（skip/overwrite/copy + 逐项决策，导入强制待确认草稿）、告警中心/迁移备份栏/导入对话框；`automation-governance.spec.ts` 7 例、`automation-resilience.spec.ts` 5 例、`automations-view.spec.ts` 8 例 | 外部通知通道（Webhook/邮件需先评估 SSRF、凭据与单机边界）；其余核心治理闭环已补齐 | Wave 4 视边界评估 |
 | MCP 生态 | modelcontextprotocol/servers、FastMCP、mcp-use | L3 | `core/mcp/*`：stdio/http 连接、OAuth、协议、resources、sampling、server 端、registry 与安全测试；设置页与审批链路 | 工具级授权策略 UI、prompt 模板面板、连接健康度诊断与自动重连策略 | Wave 3（P1/P2） |
 | 技能 Skills | Anthropic Agent Skills、开源 skills 市场生态 | L3- | 技能注册/锁定/版本/依赖/回滚、5 份快照、评测与在线市场；`SkillsOnlineMarket` 与本地市场；UI 重设计测试 | 技能级权限与沙箱差异说明、安装前静态风险扫描、市场来源签名/校验 | Wave 3（P2） |
 | 插件 Plugin | OpenHands runtime、VS Code Extension Host 思路 | L3- | `plugins/*` 清单、进程隔离、原子重载与回滚、授权 grants、诊断与测试；`plugin-grants.spec.ts` | 插件资源配额面板、崩溃自动重启策略可视化、插件状态导出 | Wave 3（P2） |
@@ -38,7 +38,7 @@
 | 缓存、成本与可观测 | Langfuse、LiteLLM、OpenTelemetry | L3 | `server` stats/trace/cache、L1/L2/L3 缓存、成本统计、checkpoint、运行诊断；多组测试与 `trace/stats` UI | 预算阈值告警、按功能域成本归因导出、追踪采样策略配置 UI | Wave 4（P2） |
 | SDK / CLI / Headless | opencode、OpenAI Codex CLI、OpenHands SDK | L3- | typed approvals、`answerUserInput`、CLI 参数与交互审批、协议 fixture 对照、受控 loopback MCP 回桥与 turn 凭据撤销 | 与 ACP 客户端联调的端到端脚本、SDK 事件流订阅示例、离线协议兼容报告 | Wave 3（P1/P2） |
 | 安全、权限与审计 | OpenHands security、本机 least-privilege 实践 | L3 | local/trusted/remote 模式、读/写角色、mutation token、审批 token、密钥加密、审计表、422 条安全测试 | 统一权限中心 UI（当前策略分散在设置页）、审计日志筛选/导出、密钥轮换流程 | Wave 3（P2） |
-| 本地持久化与迁移 | SQLite WAL、Litestream 备份思路 | L3 | SQLite + 不可变迁移 SQL + manifest checksum（schema v29）、`db.spec.ts` 升级/分页/迁移测试、复杂度基线 | 一键备份/恢复校验、迁移前自动备份提示、数据目录占用仪表 | Wave 4（P2） |
+| 本地持久化与迁移 | SQLite WAL、Litestream 备份思路 | L3 | SQLite + 不可变迁移 SQL + manifest checksum（schema v30）、`db.spec.ts` 升级/分页/迁移测试、复杂度基线 | 一键备份/恢复校验、迁移前自动备份提示、数据目录占用仪表 | Wave 4（P2） |
 | UI/UX 与无障碍 | shadcn/ui、Radix UI、Motion、LibreChat/LobeChat | L3 | 侧栏 5 入口、渐变/层级设计系统、响应式与布局单测、键盘 `/` 搜索、E2E 全量回归；本轮新增分支/导出/合并/清理入口 | 复杂长会话的虚拟滚动打磨、审批卡键盘可达性专项回归、空态引导补齐 | Wave 3（P2） |
 
 ## 3. Wave 1（本轮已落地）
@@ -79,9 +79,33 @@
 - 契约/测试：`contracts/api.ts` 增 `rolled_back` 与 `CodingRoundRollbackResponse` 并重生成 `ui/src/generated/{contracts,ui}.ts`；新增 `server/tests/coding-v21.spec.ts` 5 例（轮次 diff/回滚、搜索筛选、worktree 丢失与 symlink 拒绝、真实 HTTP 路由含 400/404/409 `details.conflicts`），更新 `coding-merge.spec.ts`；UI 单测新增 4 例（`coding-panel.spec.tsx` 10 例），E2E `cards-coding.spec.ts` 新增 1 条覆盖搜索/筛选/清除、轮次 diff/回滚确认、冲突提示与改回 main 重试。
 - 门禁：后端全量 2189 例（2187 passed / 2 skipped / 0 failed）、`test:security` 422/422、`check:quality` EXIT=0（复杂度基线 139 未上调）、UI 单测 45 文件 / 204 例、`ui:typecheck` / `ui:build` 通过、全量 Playwright E2E **291 passed（8.3m）**；schema 保持 v29 无迁移。
 
-### 4.4 下一批（Wave 3 续批候选）
-- 记忆与自动化继续打磨：记忆导入导出/冲突合并 UI/自动提炼策略；自动化失败告警聚合、并发与幂等键配置、导入导出。
-- 会话体验、卡片与密钥中心等待选 P1/P2 见第 5 节。
+### 4.4 Wave 3 续批：记忆可迁移与自动化治理（本轮已落地，2026-12-27；对标 Letta / Zep / Mem0 / portable-memory / n8n / Temporal）
+- 范围边界：仍是单机本地自包含 Agent Harness；只补本地记忆和自动化治理闭环，不引入多主机、配对、心跳、Team Room。
+
+#### 4.4.1 记忆导入导出与冲突治理（对标 Letta AgentFile、Zep 冲突/双时间线、Mem0 export/import、portable-memory）
+- 数据与格式：`core/memory/{io-types,io-format,io-plan,io-apply,conflicts}.ts` 提供 `maharness.memory.bundle` v1（规范化 JSON + SHA-256 完整性摘要），支持导出 JSON / Markdown；导入解析兼容本机 bundle 与 Mem0 外部记忆数组，严格校验格式/版本/完整性、忽略危险/无效字段并生成结构化 warnings。
+- 导入计划与写入：`POST /api/memory/import/preview` 不落库返回逐项计划（new/duplicate_text/id_conflict/block_conflict 等、处理动作、配额与 warnings），`POST /api/memory/import` 支持 `merge`（默认）/`overwrite`/`skip` 三策略，在事务内应用并对冲突项给出明确动作与结果计数；保留事实上限、核心块上限、敏感内容拒绝与租户隔离；写路由保持只读角色 403。
+- 冲突治理：`GET /api/memory/conflicts` 列出未解决双向冲突（去重/稳定排序/租户隔离），`POST /api/memory/conflicts/resolve` 支持 `keep_a`/`keep_b`/`merge`/`dismiss`：保留一方会撤回另一方并清冲突引用，合并生成新的长期记忆并保留来源/时间，忽略仅清除冲突标记；已解决/不存在冲突有明确错误码。
+- UI：设置 → 记忆新增「记忆冲突」卡片（并排展示 A/B 来源、置信度、置顶与正文；可保留 A/B、合并为新文本（预填 `A；B` 且限长可编辑）、忽略冲突；解决后立即刷新统计与列表）和「备份、导出与导入」卡片（下载 JSON/Markdown、打开导入对话框，支持选择文件或粘贴内容、三策略选择、预览计划/配额/warnings、确认导入后刷新并 toast 汇总）。`memory-settings.spec.ts` 新增冲突合并与导出/导入 2 条 E2E，共 5 例覆盖完整闭环。
+- 测试：`server/tests/memory-portability.spec.ts` 与 `memory-conflicts.spec.ts` 共 8 例覆盖导出格式/完整性篡改/策略计划/事务写入/Mem0 兼容/冲突检测与合并/跨租户/权限。
+
+#### 4.4.2 自动化告警聚合、并发排队、幂等键与迁移备份（对标 n8n error workflow/package、Temporal retry policies / durable alert dispatch）
+- 数据/迁移：schema v30（`016_v30_automation_governance.sql`，manifest 登记 checksum）新增 `automations.overlap_policy`、自动化告警表/策略/持久化状态与 `automation_idempotency_keys`（含过期时间与请求指纹）。
+- 失败告警聚合：自动化的最终失败按「每租户+每自动化至多一条未解决告警」聚合；`warning` 达阈值（默认 3 次，可调 1–20）升为 `critical`；`open → acknowledged → resolved` 状态机；相同 occurrence 重试/回调幂等不重复计数，重试期间不告警；后续运行成功自动解决并写入「后续运行成功，自动恢复」；已解决告警不可再确认（409 `AUTOMATION_ALERT_RESOLVED`），保留最近 200 条已解决记录；告警保留最近 200 条已解决。API：`GET /api/automations/alerts?status=&limit=`、`GET/PUT /api/automations/alerts/policy`、`POST /api/automations/alerts/:id/ack`、`POST /api/automations/alerts/:id/resolve`（可带说明），写端点只读 403。
+- 并发策略：`overlapPolicy: 'skip' | 'queue'`，默认 `skip`（前一次未结束时拒绝并记录跳过原因）；`queue` 时前一次运行仍在执行则把本次 occurrence 置为 `queued` 排队，队列上限 1，超限跳过并写原因；运行结束后自动启动排队项；暂停/取消/删除自动化会清理 queued 项并说明原因；`queued` 在履历中展示排队状态与原因。工具/契约/表单同步字段与展示。
+- 幂等键：`POST /api/automations` 与运行触发端点支持 `Idempotency-Key`（1–128 非空白/控制字符）；同 key 同指纹在 7 天内直接回放原结果（含 HTTP 状态/响应体），同 key 异载荷 409 `IDEMPOTENCY_KEY_CONFLICT`，失败请求不占用 key，非法 key 400 `INVALID_IDEMPOTENCY_KEY`，过期 key 自动清理。
+- 自动化导入导出：`GET /api/automations/export` 导出 `maharness.automation.bundle` v1（规范化 JSON + SHA-256，最多 200 项，不含运行态 `state`/审批/下一次排期），文件名 `maharness-automations-YYYY-MM-DD.json`；`POST /api/automations/import/preview` 与 `/import` 支持 `skip`（默认）/`overwrite`/`copy` 以及逐项 `resolutions` 覆盖；严格校验格式/版本/完整性/重复 id/策略/触发器，整包解析失败原子不写入；导入结果一律强制为 `draft`（待用户确认）、`approval='pending'`、清空 `nextDueAt`；`overwrite` 保留原 id 并重置草稿，`copy` 生成新 id 新 UUID；跨租户 id 自动新建并给出 warning。
+- UI：自动化页新增「失败告警」中心（未解决/全部/已解决筛选、计数、严重/状态徽标、首次/最近/确认/解决时间、确认、填写说明后标记解决、严重阈值表单保存）与「迁移与备份」栏（导出全部下载、导入对话框：文件/粘贴、策略、预览计划、逐项 skip/replace/copy 决策后重新预览、确认导入并提示导入项均为待确认草稿）；起草台新增并发策略选择，行卡与履历显示并发策略与 `queued` 状态。`automations-view.spec.ts` 新增告警、排队、导出导入 3 条 E2E 并回归旧 5 例，共 8 例。
+- 架构/契约/测试：`AutomationReadPort`/`AutomationWritePort` 保持原有窄接口（3/6 方法），新增独立 `AutomationGovernancePort` 并由路由按 `alerts`/`portability` 子端口访问，框架审计基线不上调；`contracts/api.ts` 新增告警、导入导出、overlap 与 idempotency 相关类型并重生成；`server/tests/automation-governance.spec.ts` 7 例覆盖并发、告警幂等/阈值/成功恢复/权限、幂等键冲突与隔离、导入导出校验与草稿强制、HTTP 路由顺序与 schema v30 新列。
+
+#### 4.4.3 本轮门禁与实机证据
+- 后端：全量 `npm test` **2204 例（2202 passed / 2 skipped / 0 failed）**；`npm run test:security` **422/422**；`npm run check:quality` EXIT=0（lint / typecheck / boundaries / complexity 基线 139 未上调 / framework 未超基线 / contracts 一致 / coverage 21/21）；记忆专项 8 例、自动化治理 7 例、旧自动化三件套回归通过。
+- UI：`ui` 类型检查通过、`npm test` **45 文件 / 204 例**、`npm run build` 通过；定向 Playwright `memory-settings.spec.ts` **5 passed**、`automations-view.spec.ts` **8 passed**；全量 Playwright E2E **296 passed（10.0m）**（含全部既有页面与 axe/响应式回归）。
+- 仍待后续：长期记忆自动提炼策略、自动化外部通知通道（如 Webhook/邮件，需另行评估 SSRF/凭据/单机边界）；不改变现有本地范围。
+
+### 4.5 下一批（Wave 4 候选）
+- 记忆自动提炼/遗忘治理、会话体验余项（消息级分支 UI/编辑重发/导出图片）、卡片与密钥中心、工作台导入导出与月视图、可观测预算告警与 SQLite 一键备份/恢复校验。
+- 已达 L3 的 MCP/技能/插件/文档/搜索等模块不盲目加范围，只做真实缺口与回归加固。
 
 ## 5. Wave 3 续批 / Wave 4（P1/P2 储备）
 
