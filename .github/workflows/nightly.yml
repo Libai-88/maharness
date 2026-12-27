@@ -25,7 +25,7 @@ jobs:
         working-directory: web-agent
     steps:
       - name: 检出 maharness 分支（含完整历史与 tag）
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: maharness
           fetch-depth: 0
@@ -98,7 +98,7 @@ jobs:
         working-directory: ${{ matrix.dir }}
     steps:
       - name: 检出 maharness 分支
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: maharness
 
@@ -131,7 +131,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: 检出 maharness 分支（含 tag 与历史）
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: maharness
           fetch-depth: 0

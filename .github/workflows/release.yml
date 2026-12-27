@@ -39,7 +39,7 @@ jobs:
         run: test "${GITHUB_REF_NAME}" = "maharness"
 
       - name: 检出待发布提交（含完整历史与 tag）
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
           fetch-depth: 0

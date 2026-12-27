@@ -38,7 +38,7 @@ jobs:
         run: test "${GITHUB_REF_NAME}" = "maharness"
 
       - name: 检出完整历史与 tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: maharness
           fetch-depth: 0
