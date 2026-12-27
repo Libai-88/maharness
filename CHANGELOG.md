@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.5.1](https://github.com/Libai-88/maharness/compare/v0.5.0...v0.5.1) (2026-12-27)
+
+### Fixed
+
+* **export:** 延长会话导出 Blob URL 回收延迟以避免夜间回归下载超时 ([25eed2f](https://github.com/Libai-88/maharness/commit/25eed2ffca8be38621edafe93a052a07a23503f1))
+
 ## [0.5.0](https://github.com/Libai-88/maharness/compare/v0.4.0...v0.5.0) (2026-12-27)
 
 ### Added
