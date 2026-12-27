@@ -540,9 +540,7 @@ async function setupMemoryPage(page: Page, options: { conflicts?: boolean; gover
             existing.updatedAt = ts;
             updated += 1;
           } else if (existing.status === 'kept' && existing.reviewAt > ts) {
-            continue;
           } else if (existing.status === 'forgotten' && fact.revokedAt) {
-            continue;
           } else {
             existing.status = 'pending';
             existing.reason = reason;

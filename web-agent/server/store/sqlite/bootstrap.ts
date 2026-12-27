@@ -203,6 +203,19 @@ function applySessionColumns(db: Database.Database): void {
   if (!sCols.some((c) => c.name === 'tenant_id')) {
     db.exec("ALTER TABLE sessions ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'default'");
   }
+  if (!sCols.some((c) => c.name === 'parent_session_id')) {
+    db.exec('ALTER TABLE sessions ADD COLUMN parent_session_id TEXT');
+  }
+  if (!sCols.some((c) => c.name === 'branch_root_id')) {
+    db.exec('ALTER TABLE sessions ADD COLUMN branch_root_id TEXT');
+  }
+  if (!sCols.some((c) => c.name === 'fork_message_id')) {
+    db.exec('ALTER TABLE sessions ADD COLUMN fork_message_id TEXT');
+  }
+  if (!sCols.some((c) => c.name === 'fork_index')) {
+    db.exec('ALTER TABLE sessions ADD COLUMN fork_index INTEGER');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_session_id)');
 }
 
 function applyColumnAdditions(db: Database.Database): void {

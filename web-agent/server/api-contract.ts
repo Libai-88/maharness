@@ -218,6 +218,13 @@ const API_CONTRACT_ENTRIES: readonly Omit<ApiContractEntry, 'schema'>[] = [
   obj('GET', '/api/providers/:id/diagnose', 'Provider 诊断'),
   { method: 'GET', path: '/api/events', response: 'sse', description: '全局事件流' },
   { method: 'POST', path: '/api/sessions/:id/chat', response: 'sse', description: '会话事件流' },
+  obj('GET', '/api/sessions/:id/lineage', '查询会话分支谱系树与同位消息版本组'),
+  obj('GET', '/api/coding/sessions/:id/conflicts', '读取 CodingSession worktree 当前合并冲突与三方版本'),
+  obj('POST', '/api/coding/sessions/:id/conflicts/start', '在会话 worktree 合入基准分支并进入冲突人工解决流程'),
+  obj('POST', '/api/coding/sessions/:id/conflicts/resolve', '提交冲突文件人工解决结果并完成会话分支合并提交'),
+  obj('POST', '/api/coding/sessions/:id/conflicts/abort', '中止会话 worktree 内正在进行的冲突合并'),
+  obj('POST', '/api/coding/sessions/:id/pr-status', '查询会话分支对应 GitHub PR 状态与可合并性'),
+  obj('POST', '/api/coding/sessions/batch', '批量生成合并审批请求或按分支确认批量清理 CodingSession'),
 ];
 
 const SCHEMA_BY_ROUTE: Record<string, ApiJsonSchema> = {

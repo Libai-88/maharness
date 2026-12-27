@@ -65,6 +65,10 @@ export class CodingService {
     if (failed) console.log(`[coding] 重启清理 ${failed} 个未完成轮次`);
   }
 
+  gitWorkspace(): GitWorkspace {
+    return this.git;
+  }
+
   listSessions(tenantId: string, opts: CodingSessionListOptions = {}): CodingSessionRow[] {
     const q = textField(opts.q).slice(0, 200);
     const status = opts.status ?? 'all';

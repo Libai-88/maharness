@@ -29,6 +29,7 @@ import { registerConfigRoutes } from './config';
 import { registerLocalEngineRoutes } from './local-engines';
 import { registerCardRoutes } from './cards';
 import { registerCodingRoutes } from './coding';
+import { registerCodingOpsRoutes } from './coding-ops';
 import { CardsService } from '../cards/cards-service';
 import { CodingService } from '../coding/coding-service';
 import { registerPluginRoutes } from './plugins';
@@ -248,6 +249,7 @@ function registerResourceRoutes(app: Express, deps: RouteDeps, runs: RunService)
   registerApprovalRoutes(app, deps); // 审批
   registerCardRoutes(app, deps); // 通用卡片（question/secret/approval）
   registerCodingRoutes(app, deps); // 本地 CodingSession
+  registerCodingOpsRoutes(app, deps); // CodingSession 冲突人工解决 / PR 状态同步 / 批量管理
   registerEventRoutes(app, deps); // 全局事件流（SSE）
   registerCommandRoutes(app, deps); // 斜杠命令
 }

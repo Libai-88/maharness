@@ -31,6 +31,10 @@ export interface SessionCursorPage {
 
 export type { SessionMessagePage };
 
+function optStr(v: unknown): string | undefined {
+  return typeof v === 'string' ? v : undefined;
+}
+
 function mapSessionRow(r: Record<string, unknown>): Session {
   return {
     id: r.id as string,
@@ -50,6 +54,10 @@ function mapSessionRow(r: Record<string, unknown>): Session {
     updatedAt: r.updatedAt as number,
     lastMsg: (r.lastMsg as string) ?? '',
     lastRole: (r.lastRole as 'user' | 'assistant' | undefined) ?? undefined,
+    parentSessionId: optStr(r.parentSessionId),
+    branchRootId: optStr(r.branchRootId),
+    forkMessageId: optStr(r.forkMessageId),
+    forkIndex: typeof r.forkIndex === 'number' ? r.forkIndex : undefined,
   };
 }
 
@@ -223,6 +231,15 @@ export class SqliteSessionRepo implements SessionPort {
   }
   touchSession(id: string): void {
     this.db.prepare('UPDATE sessions SET updated_at = ? WHERE id = ?').run(Date.now(), id);
+  }
+
+  setSessionLineage(
+    id: string,
+    lineage: { parentSessionId?: string; branchRootId?: string; forkMessageId?: string; forkIndex?: number },
+  ): void {
+    this.db
+      .prepare('UPDATE sessions SET parent_session_id = ?, branch_root_id = ?, fork_message_id = ?, fork_index = ? WHERE id = ?')
+      .run(lineage.parentSessionId ?? null, lineage.branchRootId ?? null, lineage.forkMessageId ?? null, lineage.forkIndex ?? null, id);
   }
 
   deleteSessions(ids: string[], tenantId?: string): number {

@@ -39,7 +39,7 @@ function runtimeAt(root: string, injections?: Map<string, (value: unknown) => vo
 function fixture(plan?: VectorPlan) {
   const root = mkdtempSync(join(tmpdir(), 'mh-memory-embed-'));
   const injections = new Map<string, (value: unknown) => void>();
-  let clock = Date.now();
+  const clock = Date.now();
   const runtime = runtimeAt(root, injections);
   const admin = new MemoryAdminService(runtime, () => clock);
   const requests: RecordedRequest[] = [];

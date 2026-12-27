@@ -45,7 +45,7 @@ function viewFact(fact: MemoryFact, now = Date.now()): MemoryFactView {
 }
 
 function hasOwn(value: object, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(value, key);
+  return Object.hasOwn(value, key);
 }
 
 function requireText(value: unknown): string {

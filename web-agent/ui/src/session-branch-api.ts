@@ -1,14 +1,15 @@
 // ui/src/session-branch-api.ts —— 会话分叉与导出（独立小模块，避免继续膨胀 api.ts）。
-import type { SessionForkRequest, SessionForkResponse } from './generated/contracts';
+import type { Session, SessionForkRequest, SessionForkResponse, SessionLineageResponse } from './generated/contracts';
 import { api, authHeaders } from './http';
 
-export type SessionExportFormat = 'markdown' | 'json';
+export type SessionExportFormat = 'markdown' | 'json' | 'zip';
 
 function exportFilename(id: string, format: SessionExportFormat, header: string | null): string {
   const matched = header?.match(/filename="([^"]+)"/);
   if (matched?.[1]) return matched[1];
   const safe = id.replace(/[^A-Za-z0-9_-]/g, '_');
-  return `session-${safe}.${format === 'json' ? 'json' : 'md'}`;
+  const ext = format === 'zip' ? 'zip' : format === 'json' ? 'json' : 'md';
+  return `session-${safe}.${ext}`;
 }
 
 async function exportErrorMessage(res: Response): Promise<string> {
@@ -22,6 +23,14 @@ export const sessionBranchApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+
+  lineage: (id: string) => api<SessionLineageResponse>(`/api/sessions/${encodeURIComponent(id)}/lineage`),
+  getSession: (id: string) => api<Session>(`/api/sessions/${encodeURIComponent(id)}`),
+  listMessages: (id: string) =>
+    api<
+      | { messages?: Array<{ id: string; role: string; content: string; images?: string[] }> }
+      | Array<{ id: string; role: string; content: string; images?: string[] }>
+    >(`/api/sessions/${encodeURIComponent(id)}/messages?limit=500`),
 
   download: async (id: string, format: SessionExportFormat = 'markdown'): Promise<void> => {
     const url = `/api/sessions/${encodeURIComponent(id)}/export?format=${format}`;

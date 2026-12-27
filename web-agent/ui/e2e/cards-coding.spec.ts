@@ -660,6 +660,7 @@ async function forkBranchForExport(page: Page) {
       method: 'POST',
     });
   await expect(page.locator('.chat-session-title')).toContainText('卡片验证会话 · 分支');
+  await expect(page.getByTestId('session-actions-menu')).toBeEnabled();
   return state;
 }
 
@@ -668,7 +669,9 @@ async function forkBranchForExport(page: Page) {
 test('会话分支与导出：创建分支后导出 Markdown 文件', async ({ page }) => {
   await forkBranchForExport(page);
   await page.getByTestId('session-actions-menu').click();
-  const [mdDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: '导出 Markdown' }).click()]);
+  const mdItem = page.getByTestId('export-md-action');
+  await expect(mdItem).toBeEnabled();
+  const [mdDownload] = await Promise.all([page.waitForEvent('download'), mdItem.click()]);
   expect(mdDownload.suggestedFilename()).toBe('session-e2e-fork.md');
   // Playwright 1.63 的 Windows headless shell 会取消 Blob 下载落盘（path() 报 canceled），
   // 与 bubble-menu.spec.ts 保持一致：Windows 只验证浏览器确实发起下载，内容校验留给 Linux CI。
@@ -680,7 +683,9 @@ test('会话分支与导出：创建分支后导出 Markdown 文件', async ({ p
 test('会话分支与导出：创建分支后导出 JSON 文件', async ({ page }) => {
   await forkBranchForExport(page);
   await page.getByTestId('session-actions-menu').click();
-  const [jsonDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: '导出 JSON' }).click()]);
+  const jsonItem = page.getByTestId('export-json-action');
+  await expect(jsonItem).toBeEnabled();
+  const [jsonDownload] = await Promise.all([page.waitForEvent('download'), jsonItem.click()]);
   expect(jsonDownload.suggestedFilename()).toBe('session-e2e-fork.json');
   if (process.platform !== 'win32') {
     expect(JSON.parse(readFileSync(await jsonDownload.path(), 'utf8'))).toMatchObject({ format: 'maharness.session.v1' });

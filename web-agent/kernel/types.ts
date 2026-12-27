@@ -989,8 +989,6 @@ export interface KernelEvents {
 // ============ 缓存 ============
 
 export * from './cache-types';
-
-// ============ 会话/消息（数据模型） ============
 export interface Session {
   workspace?: string;
   /** 稳定的工作区/项目身份；workspace 是兼容的绝对路径（团队租户为其 .tenants 子目录） */
@@ -1011,11 +1009,13 @@ export interface Session {
   pinned: number; // 0/1 置顶标记（会话管理）
   createdAt: number;
   updatedAt: number;
-  /** 列表派生字段（非 sessions 列）：最后一句"真正说出口的话"与其角色。
-   *  排除带 tool_calls 的过程轮（那是内心旁白，不是发给对方的消息），
-   *  供侧栏像微信一样显示摘要，而不是恒为「私聊」两个字的死文本。 */
+  /** 列表派生字段（非 sessions 列）：最后一句"真正说出口的话"（排除带 tool_calls 的过程轮）与其角色。 */
   lastMsg?: string;
   lastRole?: 'user' | 'assistant';
+  parentSessionId?: string;
+  branchRootId?: string;
+  forkMessageId?: string;
+  forkIndex?: number;
 }
 
 export interface Message extends Omit<import('../contracts/api').Message, 'toolCalls'> {

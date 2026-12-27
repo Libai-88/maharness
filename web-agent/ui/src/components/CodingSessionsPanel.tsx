@@ -11,6 +11,7 @@ import CodingActionsSection from './coding/CodingActionsSection';
 import CodingApprovalCards from './coding/CodingApprovalCards';
 import CodingCleanupControl from './coding/CodingCleanupControl';
 import CodingSessionFilters, { type CodingSessionStatusFilter } from './coding/CodingSessionFilters';
+import CodingBatchBar from './coding/CodingBatchBar';
 import { formatWhen, runningRoundOf, sessionStatusLabel, shortSha } from './coding/coding-format';
 import {
   useCodingCards,
@@ -56,47 +57,88 @@ interface SessionListProps {
   onSelect: (id: string) => void;
   onQueryChange: (value: string) => void;
   onStatusChange: (value: CodingSessionStatusFilter) => void;
+  onBatchChanged: () => void;
 }
 
-function SessionList({ sessions, selectedId, query, status, onSelect, onQueryChange, onStatusChange }: SessionListProps) {
+function SessionListRow({
+  session,
+  active,
+  checked,
+  onSelect,
+  onToggleCheck,
+}: {
+  session: CodingSessionWire;
+  active: boolean;
+  checked: boolean;
+  onSelect: (id: string) => void;
+  onToggleCheck: (id: string) => void;
+}) {
+  return (
+    <li className="flex items-center gap-1">
+      <input
+        type="checkbox"
+        className="size-3.5 shrink-0 accent-primary"
+        aria-label={`批量选择 ${session.title}`}
+        data-testid={`coding-batch-check-${session.id}`}
+        checked={checked}
+        onChange={() => onToggleCheck(session.id)}
+      />
+      <button
+        type="button"
+        data-testid={`coding-session-${session.id}`}
+        data-active={active}
+        onClick={() => onSelect(session.id)}
+        className={`min-w-0 flex-1 rounded-xl px-2.5 py-2 text-left transition-colors ${active ? 'bg-primary/10 text-foreground' : 'hover:bg-muted/60'}`}
+      >
+        <span className="flex items-center justify-between gap-2">
+          <span className="truncate text-xs font-medium">{session.title}</span>
+          <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[9.5px] font-normal">
+            {sessionStatusLabel(session.status)}
+          </Badge>
+        </span>
+        <span className="mt-0.5 flex items-center justify-between gap-2 font-mono text-[10px] text-muted-foreground">
+          <span className="truncate">{session.branch}</span>
+          <span className="shrink-0">{formatWhen(session.updatedAt)}</span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function emptyListHint(filtered: boolean, query: string): string {
+  if (!filtered) return '还没有编码会话，先在上方选择工作区新建一个。';
+  const q = query.trim();
+  return `没有匹配${q ? `「${q}」` : ''}的编码会话，试试清除搜索或切换状态。`;
+}
+
+function SessionList({ sessions, selectedId, query, status, onSelect, onQueryChange, onStatusChange, onBatchChanged }: SessionListProps) {
+  const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
   const filtered = !!query.trim() || status !== 'all';
+  const toggleCheck = (id: string) => {
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
   return (
     <aside className="rounded-[18px] border border-border/80 bg-card p-2 shadow-[var(--shadow-2xs)]">
       <p className="px-2 py-1.5 text-[10px] font-medium tracking-[0.18em] text-muted-foreground">会话列表 · {sessions.length}</p>
       <CodingSessionFilters query={query} status={status} onQueryChange={onQueryChange} onStatusChange={onStatusChange} />
-      {!sessions.length && (
-        <p className="px-2 py-3 text-[11px] text-muted-foreground">
-          {filtered
-            ? `没有匹配${query.trim() ? `「${query.trim()}」` : ''}的编码会话，试试清除搜索或切换状态。`
-            : '还没有编码会话，先在上方选择工作区新建一个。'}
-        </p>
-      )}
+      <CodingBatchBar sessions={sessions} checkedIds={checkedIds} onCheckedChange={setCheckedIds} onChanged={onBatchChanged} />
+      {!sessions.length && <p className="px-2 py-3 text-[11px] text-muted-foreground">{emptyListHint(filtered, query)}</p>}
       <ul className="flex max-h-[60vh] flex-col gap-1 overflow-auto lg:max-h-[70vh]">
-        {sessions.map((session) => {
-          const active = session.id === selectedId;
-          return (
-            <li key={session.id}>
-              <button
-                type="button"
-                data-testid={`coding-session-${session.id}`}
-                data-active={active}
-                onClick={() => onSelect(session.id)}
-                className={`w-full rounded-xl px-2.5 py-2 text-left transition-colors ${active ? 'bg-primary/10 text-foreground' : 'hover:bg-muted/60'}`}
-              >
-                <span className="flex items-center justify-between gap-2">
-                  <span className="truncate text-xs font-medium">{session.title}</span>
-                  <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[9.5px] font-normal">
-                    {sessionStatusLabel(session.status)}
-                  </Badge>
-                </span>
-                <span className="mt-0.5 flex items-center justify-between gap-2 font-mono text-[10px] text-muted-foreground">
-                  <span className="truncate">{session.branch}</span>
-                  <span className="shrink-0">{formatWhen(session.updatedAt)}</span>
-                </span>
-              </button>
-            </li>
-          );
-        })}
+        {sessions.map((session) => (
+          <SessionListRow
+            key={session.id}
+            session={session}
+            active={session.id === selectedId}
+            checked={checkedIds.has(session.id)}
+            onSelect={onSelect}
+            onToggleCheck={toggleCheck}
+          />
+        ))}
       </ul>
     </aside>
   );
@@ -192,6 +234,7 @@ export default function CodingSessionsPanel({ currentChatSessionId, onOpenSessio
             onSelect={setSelectedId}
             onQueryChange={setQuery}
             onStatusChange={setStatus}
+            onBatchChanged={bump}
           />
           <div className="flex min-w-0 flex-col gap-4">
             {detail ? (

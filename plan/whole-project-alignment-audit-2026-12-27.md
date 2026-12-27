@@ -158,9 +158,9 @@
 ### 3.6 会话、CodingSession 与产物
 | 子能力 | 开源专精对标 | 现状与证据 | 缺口（P 级） | 评级 |
 | --- | --- | --- | --- | --- |
-| 会话管理 | ChatGPT/Claude/OpenCode session | 列表/搜索/FTS/分页/重命名/归档/置顶/批量删除、会话事件、恢复；Wave 4.2 消息菜单支持按消息分支（through/before）与编辑并重发（历史装载后自动发送），UI 单测与 E2E 覆盖 | 导出图片未做；分支谱系树/消息版本切换器未做（P1） | L3- |
-| 会话分支/导出/合并 | ChatGPT branches、Claude Code resume/fork | session-branch（messageId + boundary through/before）、导出 Markdown/JSON（Blob 延迟回收修复）、合并审批、清理、测试与 UI（Wave 1/4.2） | 合并冲突可视化仍可补（P1）；导出保留图片待做 | L3- |
-| CodingSession | Claude Code worktrees、Codex CLI、aider | worktree、持久会话、轮次提交/diff/回滚、丢失恢复、搜索筛选、合并回基准分支冲突预检与审批（Wave 1–3） | 冲突的人工解决工作流、PR 状态同步、批量会话管理缺（P1） | L3- |
+| 会话管理 | ChatGPT/Claude/OpenCode session | 列表/搜索/FTS/分页/重命名/归档/置顶/批量删除、会话事件、恢复；Wave 4.2 消息菜单按消息分支与编辑重发；Wave 5.3 新增分支谱系持久化与树弹窗（`/lineage` + `SessionLineageDialog`）及用户消息底部 `< n/m >` 版本切换（ChatGPT branch navigator 对标）、Canvas 分享长图 PNG 导出 | 会话跨家族合并/搬迁属后续增强（P2） | L3 |
+| 会话分支/导出/合并 | ChatGPT branches、Claude Code resume/fork、ChatGPT ZIP export | session-branch（messageId + boundary through/before）、导出 Markdown/JSON；Wave 5.3 新增保留图片含图 ZIP（`session.md`/`session.json`/`images/`，零依赖 Store ZIP + CRC32）与多页 PNG 分享图导出 | 无 P1/P2 残余（Wave 5.3 已清零） | L3+ |
+| CodingSession | Claude Code worktrees、Codex CLI、GitLens / GitHub Resolve conflicts、Vibe Kanban | worktree、轮次提交/diff/回滚、丢失恢复、搜索筛选、合并预检与审批；Wave 5.3 新增会话 worktree 内人工冲突解决（segments 解析/ours-theirs-both 三选一/路径与标记校验/双亲 merge commit/abort，主工作区零污染）、批量合并审批与复述确认批量清理（隔离失败汇总）、GitHub PR 状态同步（Vault token、mergeable 状态徽标） | 无 P1/P2 残余（Wave 5.3 已清零） | L3+ |
 | 通用卡片/密钥请求 | Anthropic tool use cards、1Password secret refs | `ask_user` / `request_secret` / 审批卡片；SecretVault 本地加密；Wave 4.3 密钥清单/轮换/吊销 UI、版本/轮换元数据与 `secret.store/rotate/revoke` 审计 | 卡片历史中心/筛选、按卡片追溯密钥使用记录仍缺（P1） | L3- |
 
 ### 3.7 自动化与治理
@@ -220,7 +220,7 @@
 5. **质量门禁全量通过**（已完成 Wave 4.1）：见第 6 节实测数字。
 
 ### P1（把 L3-/L2+ 推到可称 L3 的关键产品化）
-- 消息级会话分支选择器 / 编辑重发（**已完成 Wave 4.2**）/ 导出图片；分支谱系/消息版本切换；CodingSession 人工解决冲突与批量管理。
+- 消息级会话分支选择器 / 编辑重发（**已完成 Wave 4.2**）/ 导出图片（含图 ZIP + PNG 分享长图，**已完成 Wave 5.3**）；分支谱系/消息版本切换（**已完成 Wave 5.3**）；CodingSession 人工解决冲突、PR 状态同步与批量管理（**已完成 Wave 5.3**）。
 - 统一权限与审计中心：工具、插件、密钥、MCP、网络/审批策略一屏与审计导出；密钥列表/轮换/吊销 UI（**已完成 Wave 4.3**；剩余卡片历史筛选中心与按卡片追溯密钥使用）。
 - 记忆自动抽取/晋升/遗忘队列与语义冲突检测；本地 embedding 配置与成本预算（**已完成 Wave 4.4**；剩余模型驱动抽取与记忆质量评测基准，P2）。
 - 通知渠道（SMTP/Webhook/IM）按本地边界实施，先做 SSRF/凭据/失败降级/告警抑制升级。

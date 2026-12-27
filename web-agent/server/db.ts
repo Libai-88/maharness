@@ -688,6 +688,9 @@ export class Store {
   touchSession(id: string): void {
     this.sessionRepo.touchSession(id);
   }
+  setSessionLineage(id: string, lineage: import('../contracts/api').SessionLineagePatch): void {
+    this.sessionRepo.setSessionLineage(id, lineage);
+  }
   /** 删除会话（事务原子：messages 与 sessions 双删要么都成、要么都不成——参照 deleteSessions 写法） */
   deleteSession(id: string): void {
     this.deleteSessions([id]);

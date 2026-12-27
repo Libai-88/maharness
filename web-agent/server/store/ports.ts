@@ -148,6 +148,7 @@ export type RouteStore = Pick<
   | 'upsertPersona'
   | 'upsertProvider'
 > & {
+  setSessionLineage?: (id: string, lineage: import('../../contracts/api').SessionLineagePatch) => void;
   runs: Store['runs'];
   evidence: Store['evidence'];
   materials: Pick<Store['materials'], 'get' | 'register' | 'resolve' | 'validate'>;

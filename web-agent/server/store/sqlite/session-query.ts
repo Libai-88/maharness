@@ -19,7 +19,8 @@ export interface SessionListSql {
 }
 
 const SESSION_SELECT = `SELECT s.id, s.title, s.model, s.provider, s.mode, s.agent_mode AS agentMode, s.plan_pending AS planPending, s.role, s.tenant_id AS tenantId,
-                       s.workspace, s.workspace_id AS workspaceId, s.archived, s.pinned, s.created_at AS createdAt, s.updated_at AS updatedAt
+                       s.workspace, s.workspace_id AS workspaceId, s.archived, s.pinned, s.created_at AS createdAt, s.updated_at AS updatedAt,
+                       s.parent_session_id AS parentSessionId, s.branch_root_id AS branchRootId, s.fork_message_id AS forkMessageId, s.fork_index AS forkIndex
                 FROM sessions s`;
 
 const LAST_MESSAGE_FILTER = `m.role IN ('user','assistant')

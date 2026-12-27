@@ -7,6 +7,7 @@ import { codingApi, type CodingActionInput } from '../../coding-api';
 import type { CodingActionWire, CodingDiffWire, CodingSessionWire } from '../../generated/contracts';
 import { conflictFilesOf, errorText } from './coding-format';
 import CodingMergeConflict from './CodingMergeConflict';
+import CodingPrStatusPanel from './CodingPrStatusPanel';
 
 interface Props {
   session: CodingSessionWire;
@@ -287,6 +288,7 @@ export default function CodingActionsSection({ session, diff, hasRunningRound, o
           }}
         />
       )}
+      <CodingPrStatusPanel session={session} onChanged={onChanged} />
       {message && <p className="mt-2 text-[11px] text-emerald-600">{message}</p>}
       {error && <p className="mt-2 text-[11px] text-destructive">{error}</p>}
     </section>

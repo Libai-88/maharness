@@ -2,10 +2,12 @@ import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { requestSessionBranch } from '../../session-branch-events';
 import type { ChatMessage } from '../../types';
+import { useBranchVersionSwitch } from './use-branch-version-switch';
 
 /** ChatView 的消息级分支/编辑重发桥接：集中放在独立 hook 中，避免主组件继续膨胀。 */
 export function useMessageBranchEdit(sessionKey: string | null | undefined, streaming: boolean) {
   const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null);
+  const versionSwitch = useBranchVersionSwitch(sessionKey);
 
   const branchMessage = useCallback(
     (message: ChatMessage) => {
@@ -24,7 +26,10 @@ export function useMessageBranchEdit(sessionKey: string | null | undefined, stre
     [streaming],
   );
 
-  const messageActions = useMemo(() => ({ onBranchMessage: branchMessage, onEditResend: editMessage }), [branchMessage, editMessage]);
+  const messageActions = useMemo(
+    () => ({ onBranchMessage: branchMessage, onEditResend: editMessage, versionSwitch }),
+    [branchMessage, editMessage, versionSwitch],
+  );
 
   const submitEdit = useCallback(
     async (text: string) => {

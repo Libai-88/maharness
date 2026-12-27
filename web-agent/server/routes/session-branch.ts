@@ -7,6 +7,8 @@
 import type { Express, Response } from 'express';
 import type { Message, Session } from '../../kernel/types';
 import { isHiddenMessage } from '../db';
+import { createStoreZip, extractImageAssets, imageMarkdownLines } from '../session-archive';
+import { registerSessionLineageRoutes } from './session-lineage';
 import { sessionQuotaError } from './session-workspace';
 import { tenantIdOf, type RouteDeps } from './shared';
 
@@ -59,6 +61,34 @@ function cloneMessage(message: Message): Omit<Message, 'id' | 'createdAt' | 'ses
 
 type ForkResult = { ok: true; session: Session; messageCount: number } | { ok: false; status: 400 | 429; error: string };
 
+function persistForkContent(
+  deps: RouteDeps,
+  created: Session,
+  source: Session,
+  tenantId: string,
+  slice: Message[],
+  body: Record<string, unknown>,
+) {
+  const title = forkTitle(source, body.title);
+  deps.store.updateSession(created.id, {
+    title,
+    mode: source.mode,
+    ...(source.role !== undefined ? { role: source.role } : {}),
+  });
+  deps.store.replaceSessionMessages(created.id, slice.map(cloneMessage));
+  const anchorId = typeof body.messageId === 'string' ? body.messageId : slice[slice.length - 1]?.id;
+  const lineage = {
+    parentSessionId: source.id,
+    branchRootId: source.branchRootId ?? source.id,
+    ...(anchorId ? { forkMessageId: anchorId } : {}),
+    forkIndex: slice.length,
+  };
+  deps.store.setSessionLineage?.(created.id, lineage);
+  deps.store.touchSession(created.id);
+  const session = { ...(deps.store.getSession(created.id, tenantId) ?? { ...created, title, mode: source.mode }), ...lineage, title };
+  return session;
+}
+
 function forkSession(source: Session, tenantId: string, deps: RouteDeps, body: Record<string, unknown>): ForkResult {
   const quotaError = sessionQuotaError(deps, tenantId);
   if (quotaError) return { ok: false, status: 429, error: quotaError };
@@ -77,15 +107,7 @@ function forkSession(source: Session, tenantId: string, deps: RouteDeps, body: R
     source.agentMode ?? 'standard',
   );
   try {
-    const title = forkTitle(source, body.title);
-    deps.store.updateSession(created.id, {
-      title,
-      mode: source.mode,
-      ...(source.role !== undefined ? { role: source.role } : {}),
-    });
-    deps.store.replaceSessionMessages(created.id, slice.map(cloneMessage));
-    deps.store.touchSession(created.id);
-    const session = deps.store.getSession(created.id, tenantId) ?? { ...created, title, mode: source.mode };
+    const session = persistForkContent(deps, created, source, tenantId, slice, body);
     return { ok: true, session, messageCount: slice.length };
   } catch (error) {
     try {
@@ -97,7 +119,7 @@ function forkSession(source: Session, tenantId: string, deps: RouteDeps, body: R
   }
 }
 
-function markdownOf(session: Session, messages: Message[]): string {
+function markdownOf(session: Session, messages: Message[], linkBySource?: Map<string, string>): string {
   const lines = [
     `# ${session.title || '未命名会话'}`,
     '',
@@ -113,20 +135,46 @@ function markdownOf(session: Session, messages: Message[]): string {
     lines.push('_暂无消息_', '');
     return lines.join('\n');
   }
-  for (const message of messages) {
-    if (message.role !== 'user' && message.role !== 'assistant') continue;
-    const body = (message.content ?? '').trim();
-    if (!body && !message.images?.length) continue;
-    lines.push(message.role === 'user' ? '## 用户' : '## 助手', '');
-    if (body) lines.push(body, '');
+  for (const message of messages) pushMarkdownMessage(lines, message, linkBySource);
+  return `${lines.join('\n').trimEnd()}\n`;
+}
+
+function pushMarkdownMessage(lines: string[], message: Message, linkBySource?: Map<string, string>): void {
+  if (message.role !== 'user' && message.role !== 'assistant') return;
+  const body = (message.content ?? '').trim();
+  if (!body && !message.images?.length) return;
+  lines.push(message.role === 'user' ? '## 用户' : '## 助手', '');
+  if (body) lines.push(body, '');
+  if (!linkBySource) {
     if (message.images?.length) lines.push(`> 附图片 ${message.images.length} 张（导出仅保留数量）`, '');
+    return;
   }
-  return lines.join('\n').trimEnd() + '\n';
+  for (const src of message.images ?? []) {
+    const link = linkBySource?.get(src) ?? src;
+    lines.push(...imageMarkdownLines(src, link, link.startsWith('images/')));
+  }
+}
+
+function sendZipExport(res: Response, session: Session, messages: Message[]): void {
+  const { assets, linkBySource } = extractImageAssets(messages.map((m) => m.images));
+  const portableMessages = messages.map((m) =>
+    m.images?.length ? { ...m, images: m.images.map((src) => linkBySource.get(src) ?? src) } : m,
+  );
+  const payload = { format: 'maharness.session.v1', exportedAt: new Date().toISOString(), session, messages: portableMessages };
+  const zip = createStoreZip([
+    { name: 'session.md', data: Buffer.from(markdownOf(session, messages, linkBySource), 'utf8') },
+    { name: 'session.json', data: Buffer.from(JSON.stringify(payload, null, 2), 'utf8') },
+    ...assets,
+  ]);
+  const safeId = session.id.replace(/[^A-Za-z0-9_-]/g, '_');
+  res.setHeader('Content-Disposition', `attachment; filename="session-${safeId}.zip"`);
+  res.type('application/zip').send(zip);
 }
 
 function sendExport(res: Response, session: Session, messages: Message[], format: string) {
   const visible = messages.filter((message) => !isHiddenMessage(message.role, message.content));
   const safeId = session.id.replace(/[^A-Za-z0-9_-]/g, '_');
+  if (format === 'zip') return sendZipExport(res, session, visible);
   if (format === 'json') {
     const payload = {
       format: 'maharness.session.v1',
@@ -140,6 +188,15 @@ function sendExport(res: Response, session: Session, messages: Message[], format
   }
   res.setHeader('Content-Disposition', `attachment; filename="session-${safeId}.md"`);
   res.type('text/markdown; charset=utf-8').send(markdownOf(session, messages));
+}
+
+type ExportFormat = 'markdown' | 'json' | 'zip';
+
+function normalizeExportFormat(raw: unknown): ExportFormat | null {
+  const value = typeof raw === 'string' ? raw.trim().toLowerCase() : 'markdown';
+  if (value === 'json' || value === 'zip') return value;
+  if (value === 'markdown' || value === 'md') return 'markdown';
+  return null;
 }
 
 export function registerSessionBranchRoutes(app: Express, deps: RouteDeps): void {
@@ -160,10 +217,9 @@ export function registerSessionBranchRoutes(app: Express, deps: RouteDeps): void
     const tenantId = tenantIdOf(req);
     const session = deps.store.getSession(req.params.id, tenantId);
     if (!session) return void res.status(404).json({ error: '会话不存在' });
-    const rawFormat = typeof req.query.format === 'string' ? req.query.format.trim().toLowerCase() : 'markdown';
-    if (rawFormat !== 'markdown' && rawFormat !== 'md' && rawFormat !== 'json') {
-      return void res.status(400).json({ error: '导出格式仅支持 markdown / json' });
-    }
-    sendExport(res, session, deps.store.listMessages(session.id), rawFormat === 'json' ? 'json' : 'markdown');
+    const format = normalizeExportFormat(req.query.format);
+    if (!format) return void res.status(400).json({ error: '导出格式仅支持 markdown / json / zip' });
+    sendExport(res, session, deps.store.listMessages(session.id), format);
   });
+  registerSessionLineageRoutes(app, deps);
 }

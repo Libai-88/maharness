@@ -5,14 +5,7 @@ import { MessageView, StoppedMarker, type MessageViewProps } from './MessageView
 import { AGENT_NAME, money } from '../../voice';
 import type { ChatPart, ChatRun } from '../../chat/model';
 import Markdown from '../Markdown';
-import {
-  Zap as IconBolt,
-  Check as IconCheck,
-  Coins as IconCoin,
-  Copy as IconCopy,
-  RefreshCw as IconRefresh,
-  TriangleAlert as IconWarn,
-} from 'lucide-react';
+import { Zap as IconBolt, Check as IconCheck, Coins as IconCoin, Copy as IconCopy, TriangleAlert as IconWarn } from 'lucide-react';
 import { Alert, AlertAction, AlertTitle } from '@/components/ui/alert';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Message, MessageContent, MessageFooter, MessageHeader } from '@/components/ui/message';
@@ -33,6 +26,7 @@ import { ActivityLog } from './ActivityLog';
 import AssistantAvatar from './AssistantAvatar';
 import { MessageImages } from './MessageImages';
 import { MessageMenu } from './message-menu';
+import { UserMessageFooter } from './UserMessageFooter';
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -151,19 +145,7 @@ export function UserMessage({
             </BubbleContent>
           </MessageMenu>
         </Bubble>
-        {canResend && (
-          <MessageFooter className="justify-end opacity-100 transition-opacity sm:opacity-0 sm:group-hover/message:opacity-100 sm:group-focus-within/message:opacity-100 motion-reduce:transition-none">
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              title="重试这条消息"
-              aria-label="重试这条消息"
-              onClick={() => onResend(message.content, undefined, message.images)}
-            >
-              <IconRefresh size={12} />
-            </Button>
-          </MessageFooter>
-        )}
+        <UserMessageFooter message={message} canResend={canResend} onResend={onResend} />
       </MessageContent>
     </Message>
   );

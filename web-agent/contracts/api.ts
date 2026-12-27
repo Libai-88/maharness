@@ -35,6 +35,56 @@ export interface Session {
   /** 侧栏摘要：最后一句"真正说出口的话"及其角色（服务端派生，非 sessions 列） */
   lastMsg?: string;
   lastRole?: 'user' | 'assistant';
+  /** 分叉来源父会话 id（无 parent 表示根会话） */
+  parentSessionId?: string;
+  /** 同一分支家族共享的根会话 id（根会话为自身 id） */
+  branchRootId?: string;
+  /** 分叉点在源会话中的锚点消息 id */
+  forkMessageId?: string;
+  /** 分叉时复制的前缀消息数（可见非 system 消息计数） */
+  forkIndex?: number;
+}
+
+export interface SessionLineageNode {
+  id: string;
+  title: string;
+  parentSessionId?: string;
+  branchRootId?: string;
+  forkIndex?: number;
+  messageCount: number;
+  updatedAt: number;
+  archived: number;
+  isCurrent: boolean;
+  children: SessionLineageNode[];
+}
+
+export interface SessionBranchVersionOption {
+  sessionId: string;
+  title: string;
+  messageId: string;
+  preview: string;
+  isCurrent: boolean;
+}
+
+export interface SessionBranchVersionGroup {
+  /** 0-based 用户消息序号 */
+  userIndex: number;
+  currentMessageId: string;
+  options: SessionBranchVersionOption[];
+}
+
+export interface SessionLineageResponse {
+  rootId: string;
+  currentId: string;
+  tree: SessionLineageNode;
+  versions: SessionBranchVersionGroup[];
+}
+
+export interface SessionLineagePatch {
+  parentSessionId?: string;
+  branchRootId?: string;
+  forkMessageId?: string;
+  forkIndex?: number;
 }
 
 export interface SessionPage {
