@@ -8,6 +8,8 @@ import type {
   AuthorizationAuditStats,
 } from './audit-types';
 
+import { applyAuditRetentionDeletes, type AuditRetentionPolicy, getAuditRetentionPolicy, previewAuditRetention } from './audit-retention';
+
 const OUTCOMES: readonly AuthorizationAuditOutcome[] = ['granted', 'denied', 'connected', 'disconnected'];
 const OUTCOME_SET = new Set<string>(OUTCOMES);
 const MAX_LIMIT = 500;
@@ -59,18 +61,37 @@ function whereClause(query: AuthorizationAuditQuery): { sql: string; params: unk
   return { sql: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', params };
 }
 
-export function appendAuditEntry(db: Database.Database, entry: AuthorizationAuditEntry): void {
+export function appendAuditEntry(
+  db: Database.Database,
+  entry: AuthorizationAuditEntry,
+  policy: AuditRetentionPolicy = getAuditRetentionPolicy(),
+): void {
+  const now = entry.occurredAt ?? Date.now();
   const tx = db.transaction(() => {
     db.prepare(
       `INSERT INTO authorization_audit (occurred_at, outcome, subject, capability, object, reason)
        VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(entry.occurredAt ?? Date.now(), entry.outcome, entry.subject, entry.capability, entry.object, entry.reason);
-    db.prepare(
-      `DELETE FROM authorization_audit WHERE id NOT IN
-       (SELECT id FROM authorization_audit ORDER BY id DESC LIMIT 10000)`,
-    ).run();
+    ).run(now, entry.outcome, entry.subject, entry.capability, entry.object, entry.reason);
+    applyAuditRetentionDeletes(db, policy, now);
   });
   tx();
+}
+
+export function runAuditRetention(
+  db: Database.Database,
+  policy: AuditRetentionPolicy,
+  execute: boolean,
+  now = Date.now(),
+): { deleted: number; remaining: number; preview?: import('./audit-retention').AuditRetentionPreview } {
+  if (!execute) {
+    const preview = previewAuditRetention(db, policy, now);
+    return { deleted: preview.totalToDelete, remaining: preview.remainingAfter, preview };
+  }
+  const tx = db.transaction(() => {
+    const deleted = applyAuditRetentionDeletes(db, policy, now);
+    return { deleted, remaining: previewAuditRetention(db, policy, now).remainingAfter };
+  });
+  return tx();
 }
 
 export function listAuditRows(db: Database.Database, limit = 100): AuthorizationAuditRow[] {

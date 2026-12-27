@@ -94,7 +94,10 @@ async function handlePrStatus(deps: Deps, service: CodingService, req: Request, 
       throw new CodingError(400, 'GIT_REMOTE_MISSING', `未找到 git 远程仓库：${remote}`);
     }
     const tokenRef = body.tokenRef?.trim() || 'github.token';
-    const token = deps.cards?.getVault()?.get(tenantId, tokenRef);
+    const token = deps.cards?.getVault()?.get(tenantId, tokenRef, {
+      codingSessionId: session.id,
+      subject: 'pr-status-sync',
+    });
     if (!token) throw new CodingError(400, 'GIT_TOKEN_MISSING', `本机密钥保管库缺少 ${tokenRef}，请先登记 GitHub Token`);
     const pr = await fetchPullRequestStatus(deps.fetchImpl ?? fetch, {
       remoteUrl: remoteResult.stdout.trim(),

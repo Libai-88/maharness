@@ -89,9 +89,21 @@ function viewOf(entry: VaultEntry): VaultEntryView {
   };
 }
 
+export interface SecretUseContext {
+  codingSessionId?: string;
+  sessionId?: string;
+  cardId?: string;
+  subject?: string;
+}
+
 export class SecretVault {
   readonly path: string;
   private cache?: VaultFile;
+  private useAuditHook?: (tenantId: string, ref: string, context?: SecretUseContext) => void;
+
+  setUseAuditHook(hook: (tenantId: string, ref: string, context?: SecretUseContext) => void): void {
+    this.useAuditHook = hook;
+  }
 
   constructor(
     dataDir: string,
@@ -152,11 +164,17 @@ export class SecretVault {
     return viewOf(entry);
   }
 
-  /** 仅服务端内部取用（如 git push / GitHub PR）；值不得回传 API/模型/日志。 */
-  get(tenantId: string, ref: string): string | undefined {
+  /** 仅服务端内部取用（如 git push / GitHub PR）；值不得回传 API/模型/日志。可选 context 用于使用审计追溯。 */
+  get(tenantId: string, ref: string, context?: SecretUseContext): string | undefined {
     const entry = this.load().entries[entryKey(tenantId, ref)];
     if (!entry) return undefined;
-    return this.secrets.decrypt(entry.ciphertext, purposeFor(tenantId, ref));
+    const value = this.secrets.decrypt(entry.ciphertext, purposeFor(tenantId, ref));
+    try {
+      this.useAuditHook?.(tenantId, ref, context);
+    } catch {
+      // 审计写入失败不阻断内部密钥取用
+    }
+    return value;
   }
 
   has(tenantId: string, ref: string): boolean {

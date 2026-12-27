@@ -60,9 +60,10 @@ function pushEnvFor(
   tenantId: string,
   tokenRef: string,
   vault: SecretVault,
+  codingSessionId?: string,
 ): { env: NodeJS.ProcessEnv; cleanup: () => void; token?: string } {
   if (!remoteNeedsHttpToken(remoteUrl)) return { env: {}, cleanup: () => {} };
-  const token = vault.get(tenantId, tokenRef);
+  const token = vault.get(tenantId, tokenRef, { codingSessionId, subject: 'coding-push' });
   if (!token) {
     throw new CodingError(400, 'GIT_TOKEN_MISSING', `本机密钥保管库中没有 ${tokenRef}，请先通过安全卡片提交 GitHub 令牌`);
   }
@@ -78,7 +79,7 @@ function pushBranch(
   vault: SecretVault,
 ): { output: string } {
   const contextDir = session.worktreePath.replace(/[\\/]worktree$/, '');
-  const auth = pushEnvFor(contextDir, remoteUrl, payload.tenantId, payload.tokenRef, vault);
+  const auth = pushEnvFor(contextDir, remoteUrl, payload.tenantId, payload.tokenRef, vault, session.id);
   try {
     const result = git.run(
       ['-C', session.worktreePath, 'push', payload.remote, `refs/heads/${payload.branch}:refs/heads/${payload.branch}`],
@@ -102,7 +103,10 @@ async function executePr(
 ): Promise<ActionResult> {
   const repo = parseGitHubRemote(remoteUrl);
   if (!repo) return { status: 'failed', error: 'PR 仅支持 GitHub 远程仓库（HTTPS 或 git@github.com 形式）' };
-  const token = deps.vault.get(payload.tenantId, payload.tokenRef);
+  const token = deps.vault.get(payload.tenantId, payload.tokenRef, {
+    codingSessionId: session.id,
+    subject: 'coding-pr',
+  });
   if (!token) return { status: 'failed', error: `本机密钥保管库中没有 ${payload.tokenRef}，请先提交 GitHub 令牌` };
   const base = payload.baseBranch || session.baseBranch || 'main';
   const title = (payload.prTitle || `maharness: ${session.title}`).slice(0, 200);

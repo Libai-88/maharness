@@ -45,6 +45,7 @@ import { registerMemoryRoutes } from './memory';
 import { registerWorkbenchRoutes } from './workbench';
 import { registerExperienceRoutes } from './experience';
 import { registerSecurityCenterRoutes } from './security-center';
+import { registerSecurityAuditToolRoutes } from './security-audit-tools';
 import type { Scheduler } from '../scheduler';
 import { createHostServices } from '../host/container';
 import { getChatRuntime, SseConnectionLimiter, type RouteDeps } from './shared';
@@ -250,6 +251,7 @@ function registerResourceRoutes(app: Express, deps: RouteDeps, runs: RunService)
   registerCardRoutes(app, deps); // 通用卡片（question/secret/approval）
   registerCodingRoutes(app, deps); // 本地 CodingSession
   registerCodingOpsRoutes(app, deps); // CodingSession 冲突人工解决 / PR 状态同步 / 批量管理
+  registerSecurityAuditToolRoutes(app, deps); // 审计保留策略 / Vault 密钥使用追溯
   registerEventRoutes(app, deps); // 全局事件流（SSE）
   registerCommandRoutes(app, deps); // 斜杠命令
 }

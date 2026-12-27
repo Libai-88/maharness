@@ -44,6 +44,9 @@ export interface CardListFilter {
   kind?: CardRow['kind'];
   statuses?: CardStatus[];
   since?: number;
+  until?: number;
+  before?: number;
+  q?: string;
   limit?: number;
 }
 
@@ -133,7 +136,7 @@ export class CardsRepository {
     return raw ? toRow(raw) : undefined;
   }
 
-  list(filter: CardListFilter): CardRow[] {
+  private whereOf(filter: CardListFilter): { sql: string; params: unknown[] } {
     const where: string[] = ['tenant_id = ?'];
     const params: unknown[] = [filter.tenantId];
     if (filter.sessionId) {
@@ -156,11 +159,49 @@ export class CardsRepository {
       where.push('created_at >= ?');
       params.push(filter.since);
     }
+    if (filter.before) {
+      where.push('created_at < ?');
+      params.push(filter.before);
+    }
+    if (filter.q?.trim()) {
+      const pattern = `%${filter.q.trim().replace(/[\\%_]/g, '\\$&')}%`;
+      where.push("(title LIKE ? ESCAPE '\\' OR COALESCE(body, '') LIKE ? ESCAPE '\\')");
+      params.push(pattern, pattern);
+    }
+    return { sql: where.join(' AND '), params };
+  }
+
+  list(filter: CardListFilter): CardRow[] {
+    const { sql, params } = this.whereOf(filter);
     const limit = Math.min(200, Math.max(1, Math.floor(filter.limit ?? 100)));
-    const rows = this.db
-      .prepare(`SELECT * FROM cards WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ${limit}`)
-      .all(...params) as RawCard[];
+    const rows = this.db.prepare(`SELECT * FROM cards WHERE ${sql} ORDER BY created_at DESC LIMIT ${limit}`).all(...params) as RawCard[];
     return rows.map(toRow);
+  }
+
+  count(filter: Omit<CardListFilter, 'limit'>): number {
+    const { sql, params } = this.whereOf(filter);
+    const row = this.db.prepare(`SELECT COUNT(*) AS n FROM cards WHERE ${sql}`).get(...params) as { n: number };
+    return Number(row.n);
+  }
+
+  statusCounts(tenantId: string): Record<string, number> {
+    const rows = this.db.prepare('SELECT status, COUNT(*) AS n FROM cards WHERE tenant_id = ? GROUP BY status').all(tenantId) as Array<{
+      status: string;
+      n: number;
+    }>;
+    const out: Record<string, number> = {};
+    for (const r of rows) out[r.status] = Number(r.n);
+    return out;
+  }
+
+  /** 只清理非 pending 的终态历史卡片；绝不删除待处理卡片。 */
+  pruneTerminal(tenantId: string, olderThanDays: number, now = Date.now()): { pruned: number; cutoff: number } {
+    const days = Math.max(0, Math.min(3650, Math.floor(olderThanDays)));
+    const cutoff = now - days * 86_400_000;
+    const info = this.db
+      .prepare("DELETE FROM cards WHERE tenant_id = ? AND status != 'pending' AND COALESCE(resolved_at, created_at) < ?")
+      .run(tenantId, cutoff);
+    return { pruned: Number(info.changes), cutoff };
   }
 
   /** 只允许 pending → 终态；返回是否实际迁移（并发时只有一个调用成功）。 */

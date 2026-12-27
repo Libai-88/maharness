@@ -239,7 +239,7 @@ test('empty CSL dates preserve known metadata and leave requested year unavailab
 test('HTTP client errors and invalid searches do not become temporary service failures', async () => {
   for (const status of [400, 401, 403]) {
     const result = await verifyCitation({ doi: actual.doi }, undefined, async () => {
-      throw Object.assign(new Error('HTTP ' + status), { status });
+      throw Object.assign(new Error(`HTTP ${status}`), { status });
     });
     assert.ok('reasonCode' in result && 'retryable' in result);
     assert.equal(result.reasonCode, 'request_rejected');
@@ -255,7 +255,7 @@ test('DOI URL delimiters remain encoded path data and BibTeX keeps identifier pu
     assert.ok(url.includes('%23part%3Fx%3D2'));
     return { finalUrl: url, body: JSON.stringify({ DOI: doi, title: 'Example' }) };
   });
-  assert.ok(bibtex({ doi, type: 'book', journal: 'Unused container' }).includes('doi = {' + doi + '}'));
+  assert.ok(bibtex({ doi, type: 'book', journal: 'Unused container' }).includes(`doi = {${doi}}`));
   assert.doesNotMatch(bibtex({ type: 'book', journal: 'Unused container' }), /journal =/);
 });
 

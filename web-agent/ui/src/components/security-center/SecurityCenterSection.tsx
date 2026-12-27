@@ -14,6 +14,8 @@ import PluginsPermissionCard from './PluginsPermissionCard';
 import PolicyAndNetworkCard from './PolicyAndNetworkCard';
 import SkillSecuritySection from '../skill-security/SkillSecuritySection';
 import SecretsCard from './SecretsCard';
+import SecretUsageCard from './SecretUsageCard';
+import AuditRetentionCard from './AuditRetentionCard';
 import ToolsPermissionCard from './ToolsPermissionCard';
 
 function CenterBody({ center, onRefresh }: { center: SecurityCenter; onRefresh: () => Promise<void> }) {
@@ -26,7 +28,9 @@ function CenterBody({ center, onRefresh }: { center: SecurityCenter; onRefresh: 
       <PluginsPermissionCard plugins={center.plugins} />
       <McpPermissionCard mcp={center.mcp} />
       <SecretsCard inventory={center.secrets} onChanged={onRefresh} />
+      <SecretUsageCard />
       <SkillSecuritySection />
+      <AuditRetentionCard />
       <AuditLogCard stats={center.audit} />
     </>
   );

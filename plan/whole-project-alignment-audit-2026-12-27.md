@@ -161,7 +161,7 @@
 | 会话管理 | ChatGPT/Claude/OpenCode session | 列表/搜索/FTS/分页/重命名/归档/置顶/批量删除、会话事件、恢复；Wave 4.2 消息菜单按消息分支与编辑重发；Wave 5.3 新增分支谱系持久化与树弹窗（`/lineage` + `SessionLineageDialog`）及用户消息底部 `< n/m >` 版本切换（ChatGPT branch navigator 对标）、Canvas 分享长图 PNG 导出 | 会话跨家族合并/搬迁属后续增强（P2） | L3 |
 | 会话分支/导出/合并 | ChatGPT branches、Claude Code resume/fork、ChatGPT ZIP export | session-branch（messageId + boundary through/before）、导出 Markdown/JSON；Wave 5.3 新增保留图片含图 ZIP（`session.md`/`session.json`/`images/`，零依赖 Store ZIP + CRC32）与多页 PNG 分享图导出 | 无 P1/P2 残余（Wave 5.3 已清零） | L3+ |
 | CodingSession | Claude Code worktrees、Codex CLI、GitLens / GitHub Resolve conflicts、Vibe Kanban | worktree、轮次提交/diff/回滚、丢失恢复、搜索筛选、合并预检与审批；Wave 5.3 新增会话 worktree 内人工冲突解决（segments 解析/ours-theirs-both 三选一/路径与标记校验/双亲 merge commit/abort，主工作区零污染）、批量合并审批与复述确认批量清理（隔离失败汇总）、GitHub PR 状态同步（Vault token、mergeable 状态徽标） | 无 P1/P2 残余（Wave 5.3 已清零） | L3+ |
-| 通用卡片/密钥请求 | Anthropic tool use cards、1Password secret refs | `ask_user` / `request_secret` / 审批卡片；SecretVault 本地加密；Wave 4.3 密钥清单/轮换/吊销 UI、版本/轮换元数据与 `secret.store/rotate/revoke` 审计 | 卡片历史中心/筛选、按卡片追溯密钥使用记录仍缺（P1） | L3- |
+| 通用卡片/密钥请求 | Anthropic tool use cards、1Password secret refs / usage history | `ask_user` / `request_secret` / 审批卡片；SecretVault 本地加密；Wave 4.3 密钥清单/轮换/吊销 UI、版本/轮换元数据与 `secret.store/rotate/revoke` 审计；**Wave 5.4 新增** 卡片历史中心（`GET /api/cards/history` 关键字/类型/状态/游标筛选、状态计数、工作台 `CardHistoryCenter` 渐进披露面板、超时过期与 N 天前终态清理）与 Vault 密钥使用追溯（`SecretVault` use hook 写 `secret.use` 审计不含明文、`GET /api/security/secrets/usage` 按 ref/卡片/编码会话过滤 + `SecretUsageCard`） | 无 P1 残余 | L3+ |
 
 ### 3.7 自动化与治理
 | 子能力 | 开源专精对标 | 现状与证据 | 缺口（P 级） | 评级 |
@@ -221,7 +221,7 @@
 
 ### P1（把 L3-/L2+ 推到可称 L3 的关键产品化）
 - 消息级会话分支选择器 / 编辑重发（**已完成 Wave 4.2**）/ 导出图片（含图 ZIP + PNG 分享长图，**已完成 Wave 5.3**）；分支谱系/消息版本切换（**已完成 Wave 5.3**）；CodingSession 人工解决冲突、PR 状态同步与批量管理（**已完成 Wave 5.3**）。
-- 统一权限与审计中心：工具、插件、密钥、MCP、网络/审批策略一屏与审计导出；密钥列表/轮换/吊销 UI（**已完成 Wave 4.3**；剩余卡片历史筛选中心与按卡片追溯密钥使用）。
+- 统一权限与审计中心：工具、插件、密钥、MCP、网络/审批策略一屏与审计导出；密钥列表/轮换/吊销 UI（**已完成 Wave 4.3**）；卡片历史筛选中心、按卡片/会话追溯密钥使用、审计保留策略配置 UI（**已完成 Wave 5.4**）。
 - 记忆自动抽取/晋升/遗忘队列与语义冲突检测；本地 embedding 配置与成本预算（**已完成 Wave 4.4**；剩余模型驱动抽取与记忆质量评测基准，P2）。
 - 通知渠道（SMTP/Webhook/IM）按本地边界实施，先做 SSRF/凭据/失败降级/告警抑制升级。
 - 成本/缓存/OTel：预算告警、归因导出、采样配置与供应商实测；`core/otel` 生产化。

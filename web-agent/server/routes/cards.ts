@@ -6,6 +6,7 @@ import { auditAuthorizationDenial, auditAuthorizationGrant, decideCredentialAuth
 import { CARD_TOKEN_HEADER, cardTokenRequired, cardTokens, providedCardToken } from '../cards/card-tokens';
 import type { CardActionBody } from '../cards/cards-types';
 import type { CardRow, CardStatus } from '../store/cards-repo';
+import { registerCardHistoryRoutes } from './card-history';
 
 const VALID_STATUSES = new Set<CardStatus>([
   'pending',
@@ -132,6 +133,7 @@ function registerRespondRoute(app: Express, deps: RouteDeps): void {
 }
 
 export function registerCardRoutes(app: Express, deps: RouteDeps): void {
+  registerCardHistoryRoutes(app, deps);
   registerListRoute(app, deps);
   registerSecretRequestRoute(app, deps);
   registerRespondRoute(app, deps);

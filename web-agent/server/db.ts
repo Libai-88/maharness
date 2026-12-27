@@ -6,7 +6,8 @@ import { type ModelRow, type PersonaRow, providerPurpose, type ProviderRow, type
 import type { AuthorizationAuditPage, AuthorizationAuditQuery, AuthorizationAuditRow, AuthorizationAuditStats } from './store/audit-types';
 export * from './db-schema';
 import type Database from 'better-sqlite3';
-import { appendAuditEntry, auditStats, listAuditPage, listAuditRows } from './store/audit-repo';
+import { appendAuditEntry, auditStats, listAuditPage, listAuditRows, runAuditRetention } from './store/audit-repo';
+import type { AuditRetentionPolicy, AuditRetentionPreview } from './store/audit-retention';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Message, Session } from '../kernel/types';
 import { decryptSecret, encryptSecret, isEncrypted } from './secrets';
@@ -125,18 +126,15 @@ export class Store {
     this.tenantRepo = new SqliteTenantRepo(this.db);
     this.experience.interruptRunning();
   }
-
   /** 当前数据库 schema 版本（PRAGMA user_version） */
   get schemaVersion(): number {
     return Number(this.db.pragma('user_version', { simple: true }));
   }
-
   /** 校验数据库完整性（integrity_check）；返回错误清单（空 = 通过） */
   integrityCheck(): string[] {
     const rows = this.db.pragma('integrity_check') as { integrity_check: string }[];
     return rows.map((r) => r.integrity_check).filter((r) => r !== 'ok');
   }
-
   /** 一致性维护：checkpoint 清理 + WAL 截断（备份前/日常维护调用） */
   vacuum(): void {
     try {
@@ -145,12 +143,10 @@ export class Store {
       /* 只读连接等场景下失败不致命 */
     }
   }
-
   /** 热备份到目标路径（better-sqlite3 backup API：备份过程中页面写入不中断） */
   backupTo(targetFile: string): Promise<void> {
     return this.db.backup(targetFile) as unknown as Promise<void>;
   }
-
   /** 备份与数据运维中心使用的库体积/分表统计快照（只读）。 */
   maintenanceStats(dbFile: string): ReturnType<typeof readDatabaseStats> {
     return readDatabaseStats(this.db, dbFile);
@@ -183,15 +179,18 @@ export class Store {
   appendAuthorizationAudit(entry: Omit<AuthorizationAuditRow, 'id' | 'occurredAt'> & { occurredAt?: number }): void {
     appendAuditEntry(this.db, entry);
   }
-
+  runAuthorizationAuditRetention(
+    policy: AuditRetentionPolicy,
+    execute: boolean,
+  ): { deleted: number; remaining: number; preview?: AuditRetentionPreview } {
+    return runAuditRetention(this.db, policy, execute);
+  }
   listAuthorizationAudit(limit = 100): AuthorizationAuditRow[] {
     return listAuditRows(this.db, limit);
   }
-
   queryAuthorizationAudit(query: AuthorizationAuditQuery = {}): AuthorizationAuditPage {
     return listAuditPage(this.db, query);
   }
-
   authorizationAuditStats(): AuthorizationAuditStats {
     return auditStats(this.db);
   }

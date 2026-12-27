@@ -14,6 +14,7 @@ import { Skeleton } from './ui/skeleton';
 import AutomationDeliveries from './workbench/AutomationDeliveries';
 import AutomationQueue from './workbench/AutomationQueue';
 import CardReminder from './workbench/CardReminder';
+import CardHistoryCenter from './workbench/CardHistoryCenter';
 import DeskCollections from './workbench/DeskCollections';
 import FocusStrip from './workbench/FocusStrip';
 import RunLedger from './workbench/RunLedger';
@@ -155,6 +156,7 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
           />
           <div className="flex min-w-0 flex-col gap-5">
             <CardReminder cards={summary.cards} onChat={() => onChat?.()} onCoding={() => onCoding?.()} onSession={onSession} />
+            <CardHistoryCenter />
             <AutomationQueue
               items={summary.pendingAutomations}
               busy={busy}
