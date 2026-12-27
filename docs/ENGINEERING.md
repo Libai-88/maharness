@@ -129,7 +129,7 @@ Nightly 失败排查入口：Actions -> Nightly -> 对应 run 的 Summary/Artifa
 node .release/verify-release.mjs --repo Libai-88/maharness --tag latest --verify-attestations
 ```
 
-最近一次本地收口复核（2026-12-27 Wave 4.4 P1）：`npm run check:quality` EXIT=0（lint / typecheck / boundaries 7/7 / complexity 基线 139 不上调 / framework kernel 14314 < 14340 / contracts 1090 行一致 / coverage 21 项达标）；后端 `npm test` **2247 例（2246 passed / 1 skipped / 0 failed）**、`npm run test:security` **422/422**；UI 单测 **49 文件 / 221 例**、`ui:typecheck` / `ui:build` 通过；`e2e/memory-settings.spec.ts` **7 passed（23.1s）**；`.release` 工具链自检 6/6 通过。推送后由 CI / Release 自动再次验证并生成下一次发布。
+最近一次本地收口复核（2026-12-27 Wave 4.4 P1）：`npm run check:quality` EXIT=0（lint / typecheck / boundaries 7/7 / complexity 基线 139 不上调 / framework kernel 14314 < 14340 / contracts 1090 行一致 / coverage 21 项达标）；后端 `npm test` **2247 例（2246 passed / 1 skipped / 0 failed）**、`npm run test:security` **422/422**；UI 单测 **49 文件 / 221 例**、`ui:typecheck` / `ui:build` 通过；`e2e/memory-settings.spec.ts` **7 passed（23.1s）**；`.release` 工具链自检 6/6 通过。推送后远端 CI 首次在 UI 干净安装（`npm ci`）暴露 `@napi-rs/canvas` 双版本锁文件校验失败，已重生成 `web-agent/ui/package-lock.json`（顶层 `1.2.1` 满足 `jsdom` 可选 peer、`pdfjs-dist` 下嵌套 `0.1.100` 满足其可选依赖，新包 `resolved` 归一 `registry.npmjs.org`）并修复 `memory-governance-draft.spec.ts` 的 TS2353 类型错误；本地重新验证 `npm ci --ignore-scripts`、`ui:typecheck`、`ui:build`、UI 单测 49 文件 / 221 例与 `npm audit` 0 漏洞通过。推送后由 CI / Release 自动再次验证并生成下一次发布。
 
 ## 7. 仓库设置与权限
 
