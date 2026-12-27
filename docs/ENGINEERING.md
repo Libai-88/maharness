@@ -118,8 +118,8 @@ gh workflow run rollback.yml --repo Libai-88/maharness --ref maharness \
 | 主门禁 | `ci.yml` | push/PR/手动 | 全量测试、质量、契约、E2E、评测；失败阻断合并与发版 |
 | 快速 E2E | `e2e.yml` | push/手动 | 气泡/引用/输入区 9 条冒烟 + 可选 reasoning |
 | 静态安全 | `codeql.yml` | push/PR/每周日 02:23（北京时间）/手动 | `javascript-typescript` + `security-extended`，SARIF 上传 Security 面板 |
-| 依赖升级 | `dependabot.yml` | 每周一 18:00 后（北京时间） | `/web-agent`、`/web-agent/ui`、`/.release` npm 与 GitHub Actions 分组升级 PR |
-| 依赖告警 | GitHub Dependabot alerts + security updates | 持续 | 漏洞告警与自动修复 PR；high/critical 优先处理 |
+| 依赖升级 | `dependabot.yml` | 暂缓（`open-pull-requests-limit: 0`） | 原计划每周一 18:00 后分组升级 `/web-agent`、`/web-agent/ui`、`/.release` 与 Actions；因 `exceljs -> unzipper` 暂无升级路径导致 Dependabot 更新作业反复失败并发送错误邮件，已临时暂停版本升级 PR；修复传递依赖后改回 `1` 并按月重开 |
+| 依赖告警 | GitHub Dependabot alerts + Nightly 审计 | 持续 | Dependabot alerts 已开启（automated security updates 当前关闭）；high/critical 漏洞由 Nightly 生产依赖 `npm audit` 阻断并留报告，优先修复 |
 | 定时回归 | `nightly.yml` | 每天 02:17（北京时间）/手动 | 全量单测/质量/评测/E2E；服务端与 UI 生产依赖 `npm audit` high/critical 阻断并留报告；最新 Release 的 SHA256SUMS、RELEASE.json、commit 可追溯性与 SLSA 来源证明校验 |
 | 发布可见性 | README badges + Actions/Releases 页面 | 持续 | CI/E2E/Release/CodeQL/Nightly 状态一眼可见；每次发布有 RELEASE.json 与来源证明 |
 
@@ -134,7 +134,7 @@ node .release/verify-release.mjs --repo Libai-88/maharness --tag latest --verify
 - 仓库默认分支指向 `maharness`（定时工作流按默认分支识别，确保 CodeQL/Nightly 定时触发）。
 - Workflow 级权限最小化：`ci.yml`/`nightly.yml`/`codeql.yml` 只读内容/安全事件；`release.yml` 需要 `contents: write`、`id-token: write`、`attestations: write`；`rollback.yml` 需要 `contents: write`、`actions: write`。
 - 无需自建 PAT 或外部密钥：发版、回滚、来源证明均使用 `GITHUB_TOKEN` + OIDC。若仓库策略将 Actions 权限限制为只读且阻止工作流申请写权限，需在 Settings -> Actions -> General 将 Workflow permissions 调整为允许读写。
-- Dependabot alerts、Dependabot security updates、secret scanning / push protection 保持启用。
+- Dependabot alerts 与 secret scanning / push protection 保持启用；Dependabot automated security updates 当前为关闭状态（`automated-security-fixes.enabled=false`），版本升级 PR 暂由 `dependabot.yml` 的 `open-pull-requests-limit: 0` 暂停，避免 `exceljs -> unzipper` 等无可用修复路径的依赖引发重复失败通知；恢复前需先处理 `unzipper` 高危传递依赖并运行全量门禁。
 - 本地工具链：`.release/`（Node >= 22.22.2，与 CI 的 Node 22 一致），依赖由 `.release/package-lock.json` 锁定；脚本自检 `node --test .release/*.test.mjs`。
 
 ## 8. 变更本体系时
