@@ -111,6 +111,8 @@ gh workflow run rollback.yml --repo Libai-88/maharness --ref maharness \
 - 推送后由工作流 `gh workflow run ci.yml` 触发全量 CI；CI 绿灯后 Release 工作流自动发布下一个 patch（例如回滚 v0.4.0 -> v0.3.0 后发布 v0.3.1）。
 - 若回滚提交推送被拒绝（远端有新提交），重新拉取后再次执行；不要绕过流程强推。
 
+回滚实机演练（2026-12-27）：`rollback.yml` dry-run run `52119403799` success，目标 tag `v0.4.0`（`a142e7d`）、当前 HEAD `9b61439`，识别将回滚 6 个提交并保留 `.github`、`.release`、`release.config.mjs`、`CHANGELOG.md`；运行前后 `git ls-remote origin refs/heads/maharness` 与 tag 均未变化，确认未改仓库、未推送。正式（`dry_run=false`）回滚未对真实仓库执行（会移除 Wave 4.4 并自动发 patch）；写仓库/推送路径由 `.release/rollback.test.mjs` 的真实 bare remote 集成测试覆盖。
+
 ## 6. 监控与安全（可监控）
 
 | 能力 | 载体 | 触发 | 检查内容/响应 |
@@ -130,6 +132,8 @@ node .release/verify-release.mjs --repo Libai-88/maharness --tag latest --verify
 ```
 
 最近一次本地收口复核（2026-12-27 Wave 4.4 P1）：`npm run check:quality` EXIT=0（lint / typecheck / boundaries 7/7 / complexity 基线 139 不上调 / framework kernel 14314 < 14340 / contracts 1090 行一致 / coverage 21 项达标）；后端 `npm test` **2247 例（2246 passed / 1 skipped / 0 failed）**、`npm run test:security` **422/422**；UI 单测 **49 文件 / 221 例**、`ui:typecheck` / `ui:build` 通过；`e2e/memory-settings.spec.ts` **7 passed（23.1s）**；`.release` 工具链自检 6/6 通过。推送后远端 CI 首次在 UI 干净安装（`npm ci`）暴露 `@napi-rs/canvas` 双版本锁文件校验失败，已重生成 `web-agent/ui/package-lock.json`（顶层 `1.2.1` 满足 `jsdom` 可选 peer、`pdfjs-dist` 下嵌套 `0.1.100` 满足其可选依赖，新包 `resolved` 归一 `registry.npmjs.org`）并修复 `memory-governance-draft.spec.ts` 的 TS2353 类型错误；本地重新验证 `npm ci --ignore-scripts`、`ui:typecheck`、`ui:build`、UI 单测 49 文件 / 221 例与 `npm audit` 0 漏洞通过。推送后由 CI / Release 自动再次验证并生成下一次发布。
+
+Nightly 实机验证（2026-12-27）：首轮手动触发 run `52119400263`（`9b61439`）中 `release-integrity` 与两项生产依赖审计通过，`regression` 的 Playwright 全量回归 **303 passed / 1 failed（7.9m）**，失败为 `e2e/cards-coding.spec.ts:680` 导出 JSON 等待 `download` 事件超时；根因是全量并发下 Chromium 接管 Blob URL 超过原 1000ms 回收延迟。已将会话导出 Blob URL 回收延迟提高到 60s 并同步单测（`25eed2f`）；修复后 CI `52121435608` success、CodeQL `52121435554` success、E2E `52121435556` success，Release `52123686723` success 自动发布 **v0.5.1**（`b90371c`）。随后 Nightly 重跑 run `52123839987`（`b90371c`）**success**：`release-integrity` 校验 v0.5.1 通过、server/UI 生产依赖审计通过、`regression` 17/17 步通过（单元测试/安全回归/质量门禁/前端类型检查与单测/构建/Playwright **304 passed（7.7m）**/ReplayProvider 评测 **28 通过 / 0 失败**），并成功上传 `nightly-eval-report`、`nightly-dependency-audit-server`、`nightly-dependency-audit-ui` 三个 artifact。
 
 ## 7. 仓库设置与权限
 
