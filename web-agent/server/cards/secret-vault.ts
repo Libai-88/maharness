@@ -20,16 +20,31 @@ export class VaultCorruptError extends Error {
   }
 }
 
+export class VaultEntryNotFoundError extends Error {
+  readonly code = 'SECRET_VAULT_NOT_FOUND';
+  constructor(ref: string) {
+    super(`保管库中不存在密钥引用：${ref}`);
+  }
+}
+
 export interface VaultEntryView {
   ref: string;
   masked: string;
   updatedAt: number;
+  createdAt: number;
+  rotatedAt: number | null;
+  rotationCount: number;
+  version: number;
 }
 
 interface VaultEntry {
   ciphertext: string;
   masked: string;
   updatedAt: number;
+  createdAt?: number;
+  rotatedAt?: number;
+  rotationCount?: number;
+  version?: number;
   tenantId: string;
   ref: string;
 }
@@ -54,6 +69,26 @@ function purposeFor(tenantId: string, ref: string): string {
   return `card-secret:${tenantId}:${ref}`;
 }
 
+function cleanSecretValue(value: string): string {
+  const plain = value.trim();
+  if (!plain) throw new Error('密钥不能为空');
+  if (plain.length > 8192) throw new Error('密钥过长（≤8192 字符）');
+  return plain;
+}
+
+/** 旧版文件只有 ref/masked/updatedAt；读取时为旧条目补齐版本/轮换字段。 */
+function viewOf(entry: VaultEntry): VaultEntryView {
+  return {
+    ref: entry.ref,
+    masked: entry.masked,
+    updatedAt: entry.updatedAt,
+    createdAt: entry.createdAt ?? entry.updatedAt,
+    rotatedAt: entry.rotatedAt ?? null,
+    rotationCount: entry.rotationCount ?? 0,
+    version: entry.version ?? 1,
+  };
+}
+
 export class SecretVault {
   readonly path: string;
   private cache?: VaultFile;
@@ -71,21 +106,50 @@ export class SecretVault {
 
   set(tenantId: string, ref: string, value: string): VaultEntryView {
     if (!this.secrets.available()) throw new VaultUnavailableError();
-    const plain = value.trim();
-    if (!plain) throw new Error('密钥不能为空');
-    if (plain.length > 8192) throw new Error('密钥过长（≤8192 字符）');
+    const plain = cleanSecretValue(value);
     const file = this.load();
-    const masked = maskSecretValue(plain);
+    const now = Date.now();
+    const previous = file.entries[entryKey(tenantId, ref)];
     const entry: VaultEntry = {
       ciphertext: this.secrets.encrypt(plain, purposeFor(tenantId, ref)),
-      masked,
-      updatedAt: Date.now(),
+      masked: maskSecretValue(plain),
+      updatedAt: now,
+      createdAt: previous ? viewOf(previous).createdAt : now,
+      rotatedAt: previous?.rotatedAt,
+      rotationCount: previous?.rotationCount ?? 0,
+      version: previous ? viewOf(previous).version + 1 : 1,
       tenantId,
       ref,
     };
     file.entries[entryKey(tenantId, ref)] = entry;
     this.persist(file);
-    return { ref, masked, updatedAt: entry.updatedAt };
+    return viewOf(entry);
+  }
+
+  /** 轮换已有引用的密钥值：保留创建时间与轮换计数，版本号递增并记录 rotatedAt。 */
+  rotate(tenantId: string, ref: string, value: string): VaultEntryView {
+    if (!this.secrets.available()) throw new VaultUnavailableError();
+    const plain = cleanSecretValue(value);
+    const file = this.load();
+    const key = entryKey(tenantId, ref);
+    const previous = file.entries[key];
+    if (!previous) throw new VaultEntryNotFoundError(ref);
+    const before = viewOf(previous);
+    const now = Date.now();
+    const entry: VaultEntry = {
+      ciphertext: this.secrets.encrypt(plain, purposeFor(tenantId, ref)),
+      masked: maskSecretValue(plain),
+      updatedAt: now,
+      createdAt: before.createdAt,
+      rotatedAt: now,
+      rotationCount: before.rotationCount + 1,
+      version: before.version + 1,
+      tenantId,
+      ref,
+    };
+    file.entries[key] = entry;
+    this.persist(file);
+    return viewOf(entry);
   }
 
   /** 仅服务端内部取用（如 git push / GitHub PR）；值不得回传 API/模型/日志。 */
@@ -102,8 +166,13 @@ export class SecretVault {
   list(tenantId: string): VaultEntryView[] {
     return Object.values(this.load().entries)
       .filter((entry) => entry.tenantId === tenantId)
-      .map((entry) => ({ ref: entry.ref, masked: entry.masked, updatedAt: entry.updatedAt }))
+      .map(viewOf)
       .sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  describe(tenantId: string, ref: string): VaultEntryView | undefined {
+    const entry = this.load().entries[entryKey(tenantId, ref)];
+    return entry ? viewOf(entry) : undefined;
   }
 
   remove(tenantId: string, ref: string): boolean {

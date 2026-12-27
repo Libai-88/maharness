@@ -84,6 +84,27 @@
    - 后端定向 `server/tests/session-branch.spec.ts` 3 passed；UI 单测新增 `message-branch.spec.tsx` 8 passed、`session-branch-export.spec.ts` 2 passed；E2E `e2e/cards-coding.spec.ts` 扩展到 8 passed（新增消息级分支与编辑重发两条，Windows headless shell 的 Blob 下载缺陷做条件断言，Linux CI 继续校验文件内容）。
    - 仍不做导出图片、分支谱系树、手动冲突解决等后续 P1 项；不引入任何多主机/配对/心跳/Team Room 能力。
 
+## 2.3 Wave 4.3 P1 本轮真实交付（2026-12-27 续批）
+
+对标 OpenHands security/permissions、Claude Code permission model、1Password secret references、Langfuse audit log，补齐「统一权限与审计中心 + 密钥生命周期」P1 缺口（保持单机本地自包含，不引入多主机/配对/心跳/Team Room）：
+
+1. **统一权限快照与查询接口（后端）**
+   - `server/security-center/snapshot.ts` 聚合工具、插件、MCP、规则、网络边界、Provider 凭据与保管库引用、工作区权限、审计统计 8 类视图；所有凭据仅暴露掩码与生命周期元数据，响应禁止出现 apiKey、密文或 vault 明文。
+   - 新增 `server/routes/security-center.ts`：`GET /api/security/center`（no-store 聚合快照）、`GET /api/security/secrets`（凭据清单）、`POST /api/security/secrets/vault/:ref/rotate`（轮换并写 `secret.rotate` 审计）、`DELETE /api/security/secrets/vault/:ref`（吊销并写 `secret.revoke` 审计）；`/api/security/center` 与 `/api/security/secrets` 纳入 admin 守卫，`contracts/api.ts` 与生成的 UI 类型同步。
+   - 审计查询下沉到 `server/store/audit-repo.ts`（独立 `server/store/audit-types.ts` 控制 db-schema 导出基线）：支持 q/outcome/capability/subject/from/to 过滤、分页、outcome 统计、24h 新增、能力清单与保留最近 10000 条；`server/db.ts` 薄委托并保持旧 `listAuthorizationAudit` 兼容。
+2. **审计导出与敏感操作闭环**
+   - `server/http/audit-export.ts` 严格校验查询参数（非法 outcome/时间/格式、from>to 返回 400）；`GET /api/security/audit` 支持 JSON 与 CSV 导出，CSV 含 UTF-8 BOM、RFC 4180 转义、`= + - @ \t \r` 开头文本前置单引号防 Excel 公式注入，文件名 `maharness-audit-<ISO>.csv`，响应 `Cache-Control: no-store`。
+   - 管理动作写审计：Provider 创建/更新/删除与 Key 轮换（`provider.create` / `provider.update` / `provider.key.rotate` / `provider.delete`）、卡片保存密钥（`secret.store`）、保管库轮换/吊销（`secret.rotate` / `secret.revoke`）；仅记录 capability/object/reason 摘要，不落任何密钥明文。
+   - SecretVault 生命周期：条目视图新增 `createdAt/rotatedAt/rotationCount/version`，`set` 保留创建元数据并递增版本，`rotate` 记录轮换时间与次数，`describe` / `VaultEntryNotFoundError` 支撑 404 语义；旧格式条目读取时向后兼容。
+3. **统一权限与审计中心界面**
+   - 设置页新增「权限与审计」一级分类（`SettingTab = 'security'`，系统分组位于「高级」之前）：`SecurityCenterSection` 汇聚安全姿态（原 `SettingsSecuritySection`）、权限总览 6 指标 + 网络边界、工作区权限、规则/审批策略、工具权限、插件运行时、MCP 连接与策略、密钥清单/轮换/吊销、授权审计；原「高级」页移出安全与工作区权限并同步标题序号/文案，避免重复配置。
+   - 独立 `security-types.ts` / `security-api.ts` 控制 `ui/src/api.ts` 基线不增长；新组件拆分至 `ui/src/components/security-center/`，满足复杂度门禁（文件 ≤400 行 / 函数 ≤60 行 / 圈复杂度 ≤15 / 导出 ≤12）。
+   - `SecretsCard` 提供轮换对话框（输入新值、失败保留重试、toast）与吊销二次确认（不可逆提示），成功后刷新快照与审计统计；`AuditLogCard` 提供关键字/结果/能力/时间范围筛选、25 条分页、加载/失败重试/空态与 CSV/JSON 下载（按 Content-Disposition 取文件名）。
+4. **测试与验证**
+   - 后端新增 `server/tests/security-center.spec.ts` 9 passed：快照无明文/无密文、secrets 清单、只读 token 403、轮换元数据与审计、吊销重复 404、参数边界 400/404、审计筛选分页、CSV BOM/转义/公式注入防御。
+   - UI 新增 `ui/src/tests/security-center-cards.spec.tsx` 3 passed：中心快照渲染、轮换调用与刷新、审计筛选/CSV 导出；E2E 夹具 `ui/e2e/security-fixture.ts` 覆盖 `/api/security/center|secrets|audit`，`settings-layout.spec.ts` 将权限开关断言迁至「权限与审计」并扩充 tab 遍历。
+   - 全量门禁与实机结果见第 6 节；仍不做 OS 级沙箱、卡片历史筛选中心与远程审计归档（保留 P1/P2 清单）。
+
 ## 3. 逐域细粒度对标（真实证据 + 缺口 + 评级）
 
 > 证据均指向仓库内真实文件或实机测试；没有实机/自动化证据的能力不写成成熟。
@@ -93,7 +114,7 @@
 | --- | --- | --- | --- | --- |
 | 分层与依赖边界 | VS Code 内核分层、OpenHands runtime 边界 | `kernel/` 66+ 文件、`core/` 不直接依赖 server/UI；`check:boundaries`、`check:framework`、复杂度基线守护 | 部分内核大文件（plugin-loader/process-host）仍偏大，拆分需防回归（P2） | L3- |
 | 效果作用域与取消 | EffectScope、结构化并发 | kernel scope/effect、ExecutionPool、abort 传播、子代理级联取消；Wave 4.1 并行批对抗测试覆盖 abort 后不执行后续写工具、超时与钩子提前拦截 | 跨进程资源取消观测仍有限（P2） | L3 |
-| 工具账本/重放/审批 | OpenHands event stream、Claude Code permission model | `tool-journal.ts`、`tool-replay.ts`、`budget.ts`、`capture/approval` 与安全测试 | 统一“权限中心”前端汇总与导出未做；账本查询 UI 粗（P1） | L3- |
+| 工具账本/重放/审批 | OpenHands event stream、Claude Code permission model | `tool-journal.ts`、`tool-replay.ts`、`budget.ts`、`capture/approval` 与安全测试；Wave 4.3 统一权限与审计中心聚合工具风险/审批/遮蔽视图 | 账本查询 UI 仍偏粗（P2） | L3 |
 | 插件隔离与清单 | VS Code Extension Host、OpenHands runtime plugins | manifest/lock/snapshot/review/trial、进程插件宿主、capability 授权、签名校验 | 进程插件 OS 级沙箱/资源配额可视化不足；无内置插件崩溃自动重启策略面板（P1） | L3- |
 | 文件/写入原子性 | SQLite WAL、原子写工具实践 | `atomic-file.ts`、write-lock、沙箱路径解析、read-boundary 安全测试 | Windows 文件锁/长路径边界仍以现有测试为准，缺跨卷恢复测试（P2） | L3- |
 
@@ -140,7 +161,7 @@
 | 会话管理 | ChatGPT/Claude/OpenCode session | 列表/搜索/FTS/分页/重命名/归档/置顶/批量删除、会话事件、恢复；Wave 4.2 消息菜单支持按消息分支（through/before）与编辑并重发（历史装载后自动发送），UI 单测与 E2E 覆盖 | 导出图片未做；分支谱系树/消息版本切换器未做（P1） | L3- |
 | 会话分支/导出/合并 | ChatGPT branches、Claude Code resume/fork | session-branch（messageId + boundary through/before）、导出 Markdown/JSON（Blob 延迟回收修复）、合并审批、清理、测试与 UI（Wave 1/4.2） | 合并冲突可视化仍可补（P1）；导出保留图片待做 | L3- |
 | CodingSession | Claude Code worktrees、Codex CLI、aider | worktree、持久会话、轮次提交/diff/回滚、丢失恢复、搜索筛选、合并回基准分支冲突预检与审批（Wave 1–3） | 冲突的人工解决工作流、PR 状态同步、批量会话管理缺（P1） | L3- |
-| 通用卡片/密钥请求 | Anthropic tool use cards、1Password secret refs | `ask_user` / `request_secret` / 审批卡片；SecretVault 本地加密；幂等/过期/撤销后端 | 卡片历史中心/筛选、密钥列表/轮换/吊销 UI、审计导出缺（P1） | L3- |
+| 通用卡片/密钥请求 | Anthropic tool use cards、1Password secret refs | `ask_user` / `request_secret` / 审批卡片；SecretVault 本地加密；Wave 4.3 密钥清单/轮换/吊销 UI、版本/轮换元数据与 `secret.store/rotate/revoke` 审计 | 卡片历史中心/筛选、按卡片追溯密钥使用记录仍缺（P1） | L3- |
 
 ### 3.7 自动化与治理
 | 子能力 | 开源专精对标 | 现状与证据 | 缺口（P 级） | 评级 |
@@ -166,8 +187,8 @@
 ### 3.10 安全、认证、SDK、CLI 与评测
 | 子能力 | 开源专精对标 | 现状与证据 | 缺口（P 级） | 评级 |
 | --- | --- | --- | --- | --- |
-| 本地安全边界 | OpenHands sandbox、Claude Code permissions | loopback Host/Origin 校验、mutation token、审批、SecretBox、路径/SSRF/插件授权安全测试（`test:security`） | 统一权限中心（工具/插件/密钥/网络策略一屏）缺；OS 沙箱不做，需明确威胁模型边界（P1/P2） | L3- |
-| 审计与合规 | Langfuse audit、OpenHands logs | approvals/工具账本/迁移审计/社会生命周期审计（仓库已有审计基础）、轨迹导出 | 审计日志统一筛选/导出/保留策略 UI 仍缺（P1） | L3- |
+| 本地安全边界 | OpenHands sandbox、Claude Code permissions | loopback Host/Origin 校验、mutation token、审批、SecretBox、路径/SSRF/插件授权安全测试（`test:security`）；Wave 4.3 统一权限与审计中心（工具/插件/MCP/规则/网络/密钥/审计一屏 + `GET /api/security/center`） | OS 沙箱不做，已在威胁模型声明边界（P2） | L3 |
+| 审计与合规 | Langfuse audit、OpenHands logs | approvals/工具账本/迁移审计/社会生命周期审计；Wave 4.3 审计查询/筛选/分页、CSV（BOM/RFC4180/防公式注入）与 JSON 导出、Provider/密钥管理动作审计、保留最近 10000 条 | 保留策略配置 UI 与远程归档未做（P2） | L3- |
 | SDK / CLI / headless | OpenAI Agents SDK、Claude Agent SDK、OpenCode CLI | `sdk/` typed client/headless/SSE（3 测试）；CLI 参数、审批交互、回调、loopback MCP；协议 fixture 对照 | ACP live session E2E、SDK 示例集/版本兼容矩阵、headless 权限模式文档仍缺（P1） | L3- |
 | Evals / 基线 / 发布门禁 | SWE-bench harness、promptfoo、Braintrust | `evals/` 大量基线、release/loop/outcome/workbench/experience 等多套脚本；`eval:ci`、质量门禁 | live eval 依赖外部 key，离线重放覆盖面不均；多供应商发布验收仍靠人工触发（P1） | L3- |
 | 本地引擎/外部代理 | Aider/OpenCode CLI adapter、ACP | EngineAdapter 调度器、并发/冷却、配置 API/UI、外部代理隔离 worktree 与 diff 回流 | ACP live 会话、成本/重试 UI、能力矩阵展示仍缺（P1） | L3- |
@@ -198,7 +219,7 @@
 
 ### P1（把 L3-/L2+ 推到可称 L3 的关键产品化）
 - 消息级会话分支选择器 / 编辑重发（**已完成 Wave 4.2**）/ 导出图片；分支谱系/消息版本切换；CodingSession 人工解决冲突与批量管理。
-- 统一权限中心：工具、插件、密钥、MCP、网络/审批策略一屏与审计导出；密钥列表/轮换/吊销 UI。
+- 统一权限与审计中心：工具、插件、密钥、MCP、网络/审批策略一屏与审计导出；密钥列表/轮换/吊销 UI（**已完成 Wave 4.3**；剩余卡片历史筛选中心与按卡片追溯密钥使用）。
 - 记忆自动抽取/晋升/遗忘队列与语义冲突检测；本地 embedding 配置与成本预算。
 - 通知渠道（SMTP/Webhook/IM）按本地边界实施，先做 SSRF/凭据/失败降级/告警抑制升级。
 - 成本/缓存/OTel：预算告警、归因导出、采样配置与供应商实测；`core/otel` 生产化。
@@ -211,27 +232,28 @@
 - 学术/搜索/文档工具的边界测试与离线质量样本；规则命中审计与精简建议。
 - Windows PowerShell 之外 shell 适配（用户当前 Windows 优先，不阻塞）。
 
-## 6. 验证命令快照（Wave 4.2 收口实测）
+## 6. 验证命令快照（Wave 4.3 收口实测）
 
 ```powershell
 cd D:\DEEPSEEK\maharness\web-agent
 npm test
 npm run test:security
 npm run check:quality
-node --import tsx --test server/tests/session-branch.spec.ts
+node --import tsx --test server/tests/security-center.spec.ts
 npm run ui:typecheck
 npm run ui:build
 npm --prefix ui test -- --run
-npm --prefix ui test -- --run src/tests/message-branch.spec.tsx src/tests/session-branch-export.spec.ts
-$env:PW_CHROMIUM_EXECUTABLE_PATH='D:\DEEPSEEK\pw-browsers\chromium_headless_shell-1243\chrome-headless-shell-win64\chrome-headless-shell.exe'
-npm run e2e -- e2e/cards-coding.spec.ts
+npm --prefix ui test -- --run src/tests/security-center-cards.spec.tsx
+npm run e2e -- e2e/settings-redesign.spec.ts e2e/settings-layout.spec.ts
 ```
 
-- 已通过（Wave 4.2 P1）：后端全量 `npm test` **2228 例（2227 passed / 1 skipped / 0 failed）**；`npm run test:security` **422/422**；`npm run check:quality` EXIT=0（lint / typecheck / boundaries 7/7 / complexity 基线 139 未上调 / framework kernel 14314 < 14340 / contracts 一致 / coverage 21 项达标）；后端定向 `session-branch.spec.ts` **3 passed**；UI 单测 **47 文件 / 214 例**（新增 `message-branch.spec.tsx` 8、`session-branch-export.spec.ts` 2）；`ui:typecheck` / `ui:build` 成功；`e2e/cards-coding.spec.ts` **9 passed（21.0s）**（拆分为 Markdown/JSON 各一次单下载测试，规避 Chromium 同页多文件下载拦截；含消息级分支/编辑重发）。
+- 已通过（Wave 4.3 P1）：后端全量 `npm test` **2237 例（2236 passed / 1 skipped / 0 failed）**；`npm run test:security` **422/422**；`npm run check:quality` EXIT=0（lint / typecheck / boundaries 7/7 / complexity 基线 139 不上调 / framework kernel 14314 < 14340 / contracts 一致 / coverage 21 项达标）；定向 `security-center.spec.ts` **9 passed**；UI 单测 **48 文件 / 217 例**（新增 `security-center-cards.spec.tsx` 3）；`ui:typecheck` / `ui:build` 成功；设置页实机 E2E `settings-redesign.spec.ts` + `settings-layout.spec.ts` **41 passed（2.1m）**，含权限与审计页明暗/768/390 可访问性、密钥与审计卡片渲染、权限开关迁移与 axe 检查。
+- 历史记录（Wave 4.2 P1）：后端全量 `npm test` **2228 例（2227 passed / 1 skipped / 0 failed）**；`npm run test:security` **422/422**；`npm run check:quality` EXIT=0（lint / typecheck / boundaries 7/7 / complexity 基线 139 未上调 / framework kernel 14314 < 14340 / contracts 一致 / coverage 21 项达标）；后端定向 `session-branch.spec.ts` **3 passed**；UI 单测 **47 文件 / 214 例**（新增 `message-branch.spec.tsx` 8、`session-branch-export.spec.ts` 2）；`ui:typecheck` / `ui:build` 成功；`e2e/cards-coding.spec.ts` **9 passed（21.0s）**（拆分为 Markdown/JSON 各一次单下载测试，规避 Chromium 同页多文件下载拦截；含消息级分支/编辑重发）。
 - 历史记录（Wave 4.1）：后端全量 2228 例（2227 passed / 1 skipped / 0 failed）、`test:security` 422/422、`check:quality` EXIT=0、定向 8 spec 72 tests、工作台 E2E 8 passed、浏览器实机扩展 2 passed + 既有 4 passed / 1 skipped、UI 单测 45 文件 / 204 例。
 
 ## 7. 结论
 
 - Wave 4.0/4.1 已把**框架并行与对抗、内置工具（LSP + 20 个浏览器工具）、MCP 工具级策略与诊断、工作台依赖导入导出与边界清理**做成可测试、可实机验证的增量；同时把“整个项目所有细节对齐”拆成了可核查的逐域清单，并诚实下调了提前 L3。
-- Wave 4.2 P1 已补消息级分支（`through`/`before`）与编辑重发，并修复 Blob 导出与 CI 双份 E2E 报错；距离“每个功能单拎出来都比别人强”仍保留 P1/P2 缺口，优先是统一权限/审计中心、CodingSession 人工冲突解决、卡片与密钥中心、记忆自动抽取、OTel/成本告警、备份恢复 UI、技能安装风险扫描、长会话虚拟滚动与视觉回归。
+- Wave 4.2 P1 已补消息级分支（`through`/`before`）与编辑重发，并修复 Blob 导出与 CI 双份 E2E 报错；Wave 4.3 P1 已补统一权限与审计中心（工具/插件/MCP/规则/网络/密钥/审计一屏、审计筛选/分页/CSV+JSON 导出、SecretVault 轮换/吊销与管理动作审计），保持单机本地边界与复杂度基线不增长。
+- 距离“每个功能单拎出来都比别人强”仍保留 P1/P2 缺口，优先是 CodingSession 人工冲突解决、卡片历史中心、记忆自动抽取、OTel/成本告警、备份恢复 UI、技能安装风险扫描、长会话虚拟滚动与视觉回归。
 - 后续按第 5 节 P1→P2 顺序推进，每项完成后必须补：专精开源对照、对抗/边界测试、UI/恢复路径、实机验证、文档同步与提交推送。

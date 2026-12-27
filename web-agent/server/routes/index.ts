@@ -40,6 +40,7 @@ import { registerAutomationRoutes } from './automations';
 import { registerMemoryRoutes } from './memory';
 import { registerWorkbenchRoutes } from './workbench';
 import { registerExperienceRoutes } from './experience';
+import { registerSecurityCenterRoutes } from './security-center';
 import type { Scheduler } from '../scheduler';
 import { createHostServices } from '../host/container';
 import { getChatRuntime, SseConnectionLimiter, type RouteDeps } from './shared';
@@ -192,6 +193,7 @@ export function registerRoutes(
     activeRunCount: () => runs.active.size,
     cards,
     coding,
+    workspacePermission: (tenantId: string) => runs.workspacePermission(tenantId),
   };
   registerRunRoutes(app, deps, runs);
   registerItemRoutes(app, deps, runs);
@@ -226,6 +228,7 @@ function registerResourceRoutes(app: Express, deps: RouteDeps, runs: RunService)
   registerMemoryRoutes(app, deps);
   registerWorkbenchRoutes(app, deps);
   registerExperienceRoutes(app, deps);
+  registerSecurityCenterRoutes(app, deps);
   registerChatRoutes(app, deps, runs);
   registerWorkspaceRoutes(app, deps); // 工作区
   registerFileRoutes(app, deps); // 文件 API（沙箱内）

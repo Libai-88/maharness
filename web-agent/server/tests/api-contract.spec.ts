@@ -44,6 +44,7 @@ describe('API-01 v1 contract registry', () => {
       '../routes/rules.ts',
       '../routes/sessions.ts',
       '../routes/skills.ts',
+      '../routes/security-center.ts',
       '../routes/stats.ts',
       '../routes/trace.ts',
       '../routes/workspaces.ts',

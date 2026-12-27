@@ -42,6 +42,7 @@ import {
   decideCredentialAuthorization,
 } from './security-policy';
 import { apiContractFor, setApiSchemaHeaders } from './api-contract';
+import { auditExportFilename, auditToCsv, parseAuditHttpQuery } from './http/audit-export';
 import { validateAgainstSchema } from '../kernel/validate';
 import { resolveDeployMode, methodRequiresAuth, type DeployConfig } from './deploy-mode';
 
@@ -582,8 +583,16 @@ async function startServerResources(lifecycle: ServerLifecycle) {
   });
 
   app.get('/api/security/audit', (req, res) => {
-    const rawLimit = Number(req.query.limit ?? 100);
-    res.json({ events: store.listAuthorizationAudit(Number.isFinite(rawLimit) ? rawLimit : 100) });
+    const parsed = parseAuditHttpQuery(req.query as Record<string, unknown>);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+    const page = store.queryAuthorizationAudit(parsed.value);
+    res.setHeader('Cache-Control', 'no-store');
+    if (parsed.value.format === 'csv') {
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${auditExportFilename()}"`);
+      return res.send(auditToCsv(page.events));
+    }
+    res.json({ ...page, generatedAt: Date.now() });
   });
 
   registerMaintenanceRoutes(app, store, kernel.paths.dbFile, lifecycle);

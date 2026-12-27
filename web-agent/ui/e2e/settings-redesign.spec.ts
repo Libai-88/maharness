@@ -1,10 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { securityCenterFixture } from './security-fixture';
 
 const require = createRequire(import.meta.url);
 const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
-const TABS = ['通用', '模型', '对话与上下文', '记忆', '规则与技能', '高级'];
+const TABS = ['通用', '模型', '对话与上下文', '记忆', '规则与技能', '权限与审计', '高级'];
 
 const memoryStats = {
   total: 0,
@@ -101,6 +102,7 @@ async function setup(page: Page) {
     pluginDevelopment: { enabled: false, permissions: ['workspace.read', 'workspace.write'], dependencies: [] as string[] },
     allowedPluginDependencies: [] as string[],
   };
+  const security = securityCenterFixture();
   const mutations: { path: string; method: string; body: Record<string, unknown> }[] = [];
   await page.route('**/api/**', async (route) => {
     const request = route.request();
@@ -257,6 +259,9 @@ async function setup(page: Page) {
         credentials: { broken: [] },
         policy: {},
       };
+    else if (path === '/api/security/center') data = security.center;
+    else if (path === '/api/security/secrets') data = security.secrets;
+    else if (path === '/api/security/audit') data = security.auditPage;
     else if (path === '/api/skills')
       data = { installed: [{ name: 'design-skill', description: '界面设计指南', source: 'user' }], market: [] };
     else if (path === '/api/skills/market/search') data = { ok: true, total: 0, page: 1, pageSize: 20, items: [] };
@@ -530,11 +535,19 @@ test('技能页单一标题与高级入口签、权限开关', async ({ page }, 
 
   await goTab(page, '高级');
   await expect(page.locator('.settings-segment')).toHaveCount(3);
-  await expect(page.locator('.settings-segment-title')).toHaveText(['运行与复盘', '扩展入口', '文件、审计与安全']);
+  await expect(page.locator('.settings-segment-title')).toHaveText(['运行与复盘', '扩展入口', '文件与本地数据']);
   await expect(page.locator('.settings-mode-card')).toHaveCount(0);
   await expect(page.getByText('AI 用户复盘', { exact: true })).toBeVisible();
   await expect(page.locator('.settings-review-budget-details')).not.toHaveAttribute('open', '');
   await expect(page.getByText('OCR 引擎配置', { exact: true })).toBeVisible();
+  for (const name of ['插件管理', '运行记录', '缓存与成本']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole('button', { name: '打开JSONL 审计日志', exact: true })).toBeVisible();
+  await expect(page.locator('.settings-audit-path').first()).toHaveText('data/traces');
+
+  await goTab(page, '权限与审计');
+  await expect(page.getByRole('heading', { name: '权限与审计', level: 1 })).toBeVisible();
   const securityExpert = page.getByTestId('security-expert-settings');
   await expect(securityExpert).not.toHaveAttribute('open', '');
   await expect(page.getByLabel('当前租户', { exact: true })).not.toBeVisible();
@@ -544,11 +557,11 @@ test('技能页单一标题与高级入口签、权限开关', async ({ page }, 
   await expect(page.getByLabel('变更凭据', { exact: true })).toBeVisible();
   await securityExpert.scrollIntoViewIfNeeded();
   await securityExpert.screenshot({ path: testInfo.outputPath('security-expert-1440.png') });
-  for (const name of ['插件管理', '运行记录', '缓存与成本']) {
-    await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
-  }
-  await expect(page.getByRole('button', { name: '打开JSONL 审计日志', exact: true })).toBeVisible();
-  await expect(page.locator('.settings-audit-path').first()).toHaveText('data/traces');
+  await expect(page.getByTestId('security-tools')).toContainText('run_shell');
+  await expect(page.getByTestId('security-plugins')).toContainText('示例插件');
+  await expect(page.getByTestId('security-mcp')).toContainText('local-docs');
+  await expect(page.getByTestId('security-secrets')).toContainText('coding/github-token');
+  await expect(page.getByTestId('security-audit')).toContainText('secret.rotate');
   const dev = page.getByRole('switch', { name: '任务插件开发', exact: true });
   await expect(dev).not.toBeChecked();
   await dev.click();

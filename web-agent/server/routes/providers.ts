@@ -6,6 +6,7 @@
  */
 import type { Express, Response } from 'express';
 import type { RouteDeps } from './shared';
+import { auditSecurityAction } from '../http/audit-actions';
 import { UsecaseError } from '../usecases/error';
 import {
   checkToolCall,
@@ -29,6 +30,31 @@ export { buildProviderDiagnostics, buildProviderGatewaySnapshot };
 function fail(res: Response, error: unknown): Response | undefined {
   if (error instanceof UsecaseError) return res.status(error.status).json({ error: error.message });
   return undefined;
+}
+
+type ProviderRouteCtx = Parameters<typeof listProviders>[0];
+
+async function createProviderAudited(ctx: ProviderRouteCtx, store: RouteDeps['store'], body: Record<string, unknown>) {
+  const out = await createProvider(ctx, body);
+  auditSecurityAction(store, { capability: 'provider.create', object: `provider:${out.id}`, reason: 'created' });
+  return out;
+}
+
+async function updateProviderAudited(ctx: ProviderRouteCtx, store: RouteDeps['store'], id: string, input: Record<string, unknown>) {
+  const rotated = typeof input.apiKey === 'string' && input.apiKey.trim().length > 0;
+  const out = await updateProvider(ctx, id, input);
+  auditSecurityAction(store, {
+    capability: rotated ? 'provider.key.rotate' : 'provider.update',
+    object: `provider:${id}`,
+    reason: rotated ? 'api-key-updated' : 'updated',
+  });
+  return out;
+}
+
+async function removeProviderAudited(ctx: ProviderRouteCtx, store: RouteDeps['store'], id: string, body: Record<string, unknown>) {
+  const out = await removeProvider(ctx, id, body);
+  auditSecurityAction(store, { capability: 'provider.delete', object: `provider:${id}`, reason: 'deleted' });
+  return out;
 }
 
 export function registerProviderRoutes(app: Express, deps: RouteDeps): void {
@@ -72,15 +98,15 @@ export function registerProviderRoutes(app: Express, deps: RouteDeps): void {
   );
   app.post(
     '/api/providers',
-    route(({ body }) => createProvider(ctx, body as Record<string, unknown>)),
+    route(({ body }) => createProviderAudited(ctx, deps.store, body as Record<string, unknown>)),
   );
   app.patch(
     '/api/providers/:id',
-    route(({ params, body }) => updateProvider(ctx, params.id, body as Record<string, unknown>)),
+    route(({ params, body }) => updateProviderAudited(ctx, deps.store, params.id, body as Record<string, unknown>)),
   );
   app.delete(
     '/api/providers/:id',
-    route(({ params, body }) => removeProvider(ctx, params.id, body as Record<string, unknown>)),
+    route(({ params, body }) => removeProviderAudited(ctx, deps.store, params.id, body as Record<string, unknown>)),
   );
 
   /** 连接测试：HTTP 语义与原来一致——失败也是 400，body 带 ok:false。 */

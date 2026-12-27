@@ -11,6 +11,7 @@ import SettingsSkillsSection from './SettingsSkillsSection';
 import { SettingsHeading } from './settings-common';
 import AdvancedSection from './settings/AdvancedSection';
 import ContextSection from './settings/ContextSection';
+import SecurityCenterSection from './security-center/SecurityCenterSection';
 import { GeneralTab } from './settings/GeneralTab';
 import MemorySection from './settings/memory/MemorySection';
 import ProvidersTab from './settings/ProvidersTab';
@@ -70,6 +71,9 @@ function SettingsPanels(props: PanelsProps) {
           <PersonaPanel />
           <SettingsRulesSection />
           <SettingsSkillsSection workspace={props.skillsWorkspace} />
+        </TabsContent>
+        <TabsContent value="security" className="settings-panel">
+          <SecurityCenterSection />
         </TabsContent>
         <TabsContent value="advanced" className="settings-panel">
           <AdvancedSection

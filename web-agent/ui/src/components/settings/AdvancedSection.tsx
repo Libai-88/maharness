@@ -5,8 +5,6 @@ import { metaApi } from '../../api';
 import type { PluginNavItem } from '../../types';
 import DocumentSettings from '../DocumentSettings';
 import ExperienceSettings from '../ExperienceSettings';
-import SettingsSecuritySection from '../SettingsSecuritySection';
-import WorkspacePermissions from '../WorkspacePermissions';
 import { SettingsHeading } from '../settings-common';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -126,7 +124,7 @@ interface AdvancedProps {
 export default function AdvancedSection({ onOpenPlugins, onOpenRuns, onOpenStats, pluginNav = [], onOpenPluginNav }: AdvancedProps) {
   return (
     <div className="settings-advanced flex flex-col gap-5">
-      <SettingsHeading index="06" title="高级" description="执行复盘、文件处理、本地存储与安全。" />
+      <SettingsHeading index="07" title="高级" description="执行复盘、文件处理与本地存储。" />
       <section className="settings-segment">
         <SegmentHeading index="01" title="运行与复盘" note="复盘入口与最近状态" />
         <ExperienceSettings onOpenRuns={onOpenRuns} />
@@ -142,11 +140,9 @@ export default function AdvancedSection({ onOpenPlugins, onOpenRuns, onOpenStats
         />
       </section>
       <section className="settings-segment">
-        <SegmentHeading index="03" title="文件、审计与安全" note="OCR 引擎、本地数据、授权与安全姿态" />
+        <SegmentHeading index="03" title="文件与本地数据" note="OCR 引擎与本地存储位置" />
         <DocumentSettings mode="config" />
         <AuditStorageCard />
-        <WorkspacePermissions />
-        <SettingsSecuritySection />
       </section>
     </div>
   );

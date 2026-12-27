@@ -46,16 +46,6 @@ export interface StoreKeyStatus {
   broken: { id: string; label: string; reason: string }[];
 }
 
-export interface AuthorizationAuditRow {
-  id: number;
-  occurredAt: number;
-  outcome: 'granted' | 'denied' | 'connected' | 'disconnected';
-  subject: string;
-  capability: string;
-  object: string;
-  reason: string | null;
-}
-
 /** Optimistic write failure: caller must reload the current row before retrying. */
 export class ConcurrentStoreWriteError extends Error {
   readonly code = 'concurrent_write';

@@ -4,6 +4,7 @@ import type { Kernel } from '../../kernel';
 import type { Store } from '../db';
 import type { CardRow, CardStatus } from '../store/cards-repo';
 import { getCardRuntime, type RuntimePendingCard } from '../http/chat-service';
+import { auditSecurityAction } from '../http/audit-actions';
 import { SecretVault, VaultUnavailableError, type VaultEntryView } from './secret-vault';
 import { cardTokens } from './card-tokens';
 import { ApprovalCardRegistry, type ApprovalCardWaiter } from './approval-cards';
@@ -284,6 +285,12 @@ export class CardsService {
       if (error instanceof VaultUnavailableError) return fail(503, error.code, error.message);
       return fail(500, 'SECRET_VAULT_WRITE_FAILED', error instanceof Error ? error.message : '密钥保存失败');
     }
+    auditSecurityAction(this.store, {
+      subject: 'card-token',
+      capability: 'secret.store',
+      object: `vault:${secretRef}`,
+      reason: `${stored.masked} · v${stored.version}`,
+    });
     const response = chat.submitSecretCard(
       row.id,
       { secretRef: stored.ref, masked: stored.masked },

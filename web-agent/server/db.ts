@@ -2,16 +2,11 @@
  * server/db.ts —— SQLite 持久化（better-sqlite3，同步 API，零配置）
  * 表（与 CREATE TABLE 一致）：sessions / messages / providers / models / personas / workspaces / agent_checkpoints / plugin_state；plugin_state 预留（插件状态由内核注册表与 plugin.json 承载），缓存落 data/cache.json。
  */
-import {
-  type AuthorizationAuditRow,
-  type ModelRow,
-  type PersonaRow,
-  providerPurpose,
-  type ProviderRow,
-  type StoreKeyStatus,
-} from './db-schema';
+import { type ModelRow, type PersonaRow, providerPurpose, type ProviderRow, type StoreKeyStatus } from './db-schema';
+import type { AuthorizationAuditPage, AuthorizationAuditQuery, AuthorizationAuditRow, AuthorizationAuditStats } from './store/audit-types';
 export * from './db-schema';
 import type Database from 'better-sqlite3';
+import { appendAuditEntry, auditStats, listAuditPage, listAuditRows } from './store/audit-repo';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Message, Session } from '../kernel/types';
 import { decryptSecret, encryptSecret, isEncrypted } from './secrets';
@@ -180,25 +175,19 @@ export class Store {
   }
 
   appendAuthorizationAudit(entry: Omit<AuthorizationAuditRow, 'id' | 'occurredAt'> & { occurredAt?: number }): void {
-    const tx = this.db.transaction(() => {
-      this.db
-        .prepare(`INSERT INTO authorization_audit (occurred_at, outcome, subject, capability, object, reason)
-        VALUES (?, ?, ?, ?, ?, ?)`)
-        .run(entry.occurredAt ?? Date.now(), entry.outcome, entry.subject, entry.capability, entry.object, entry.reason);
-      this.db
-        .prepare(`DELETE FROM authorization_audit WHERE id NOT IN
-        (SELECT id FROM authorization_audit ORDER BY id DESC LIMIT 10000)`)
-        .run();
-    });
-    tx();
+    appendAuditEntry(this.db, entry);
   }
 
   listAuthorizationAudit(limit = 100): AuthorizationAuditRow[] {
-    const bounded = Math.max(1, Math.min(500, Math.floor(limit) || 100));
-    return this.db
-      .prepare(`SELECT id, occurred_at AS occurredAt, outcome, subject, capability, object, reason
-      FROM authorization_audit ORDER BY id DESC LIMIT ?`)
-      .all(bounded) as AuthorizationAuditRow[];
+    return listAuditRows(this.db, limit);
+  }
+
+  queryAuthorizationAudit(query: AuthorizationAuditQuery = {}): AuthorizationAuditPage {
+    return listAuditPage(this.db, query);
+  }
+
+  authorizationAuditStats(): AuthorizationAuditStats {
+    return auditStats(this.db);
   }
 
   /**

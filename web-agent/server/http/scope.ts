@@ -30,6 +30,8 @@ export interface RouteDeps extends HostPorts {
   cards?: CardsService;
   /** 本地持久 CodingSession 服务（P2）。 */
   coding?: CodingService;
+  /** 工作区权限快照（统一权限中心读取；index 路由装配时注入）。 */
+  workspacePermission?: (tenantId: string) => unknown;
 }
 
 export const DEFAULT_TENANT = 'default';

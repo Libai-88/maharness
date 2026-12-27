@@ -10,7 +10,18 @@ export const requireAdmin: RequestHandler = (req, res, next) => {
 
 /** Express 同时匹配授权挂载点与业务路由，保持大小写和路径分段语义一致。 */
 export function registerApiAuthorization(app: Express): void {
-  app.use(['/api/tenants', '/api/tokens', '/api/maintenance', '/api/cache/hints', '/api/security/audit'], requireAdmin);
+  app.use(
+    [
+      '/api/tenants',
+      '/api/tokens',
+      '/api/maintenance',
+      '/api/cache/hints',
+      '/api/security/audit',
+      '/api/security/center',
+      '/api/security/secrets',
+    ],
+    requireAdmin,
+  );
   app.use(
     ['/api/providers', '/api/config', '/api/plugins', '/api/skills', '/api/workspaces', '/api/personas', '/api/rules', '/api/evolve'],
     (req, res, next) => {

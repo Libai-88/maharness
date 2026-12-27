@@ -4,7 +4,7 @@
 > 边界不变：单机、本地、自包含的 Agent Harness；不引入多主机、配对、心跳、runtime JWT、Team Room。
 > 评级是内部排期尺子（L1 原型 / L2 可用 / L3 成熟 / L4 专精级），不是对外宣传结论。
 
-> **评级校正（2026-12-27，Wave 4.0/4.1/4.2）**：第 2 节矩阵是 Wave 1–3 的历史排期快照，不再作为当前成熟度结论。用户明确要求“整个项目所有细节逐项对齐专精开源”，已另行完成 [全项目细粒度对标审计](whole-project-alignment-audit-2026-12-27.md)，逐域列出子能力、专精开源基准、代码/测试证据、P0/P1/P2 缺口与保守评级。Wave 4.1 已关闭审计中全部 P0；Wave 4.2 已补消息级分支（through/before）与编辑重发并修复导出/CI 回归。后续以审计文档第 3、5 节为权威清单，按 P1→P2 推进，不提前标 L3。
+> **评级校正（2026-12-27，Wave 4.0/4.1/4.2/4.3）**：第 2 节矩阵是 Wave 1–3 的历史排期快照，不再作为当前成熟度结论。用户明确要求“整个项目所有细节逐项对齐专精开源”，已另行完成 [全项目细粒度对标审计](whole-project-alignment-audit-2026-12-27.md)，逐域列出子能力、专精开源基准、代码/测试证据、P0/P1/P2 缺口与保守评级。Wave 4.1 已关闭审计中全部 P0；Wave 4.2 已补消息级分支（through/before）与编辑重发并修复导出/CI 回归；Wave 4.3 已补统一权限与审计中心（工具/插件/MCP/规则/网络/密钥/审计一屏、密钥轮换/吊销与管理动作审计、CSV/JSON 导出）。后续以审计文档第 3、5 节为权威清单，按 P1→P2 推进，不提前标 L3。
 
 ## 1. 评级口径
 
@@ -39,7 +39,7 @@
 | 目标/计划与工作台 | Obsidian Tasks、Vikunja、AppFlowy | L3- | `plugins/workbench/*`、`server` 工作台路由、repeat（daily/weekly/weekdays/monthly）、tags/projects/notes、30 天事件、卡片提醒、329KB 工作台页面 | 工作台数据导入导出/备份、日历月视图、提醒升级策略、项目归档 | Wave 3（P1/P2） |
 | 缓存、成本与可观测 | Langfuse、LiteLLM、OpenTelemetry | L3 | `server` stats/trace/cache、L1/L2/L3 缓存、成本统计、checkpoint、运行诊断；多组测试与 `trace/stats` UI | 预算阈值告警、按功能域成本归因导出、追踪采样策略配置 UI | Wave 4（P2） |
 | SDK / CLI / Headless | opencode、OpenAI Codex CLI、OpenHands SDK | L3- | typed approvals、`answerUserInput`、CLI 参数与交互审批、协议 fixture 对照、受控 loopback MCP 回桥与 turn 凭据撤销 | 与 ACP 客户端联调的端到端脚本、SDK 事件流订阅示例、离线协议兼容报告 | Wave 3（P1/P2） |
-| 安全、权限与审计 | OpenHands security、本机 least-privilege 实践 | L3 | local/trusted/remote 模式、读/写角色、mutation token、审批 token、密钥加密、审计表、422 条安全测试 | 统一权限中心 UI（当前策略分散在设置页）、审计日志筛选/导出、密钥轮换流程 | Wave 3（P2） |
+| 安全、权限与审计 | OpenHands security、本机 least-privilege 实践、Langfuse audit | L3 | local/trusted/remote 模式、读/写角色、mutation token、审批 token、密钥加密、审计表、422 条安全测试；**Wave 4.3** 统一权限与审计中心（工具/插件/MCP/规则/网络/密钥/审计一屏）、审计筛选/分页/CSV+JSON 导出（防公式注入）、SecretVault 轮换/吊销与管理动作审计 | 卡片历史筛选中心、按卡片追溯密钥使用、保留策略配置 UI（P1/P2） | Wave 4.3 已补齐 P1 主体 |
 | 本地持久化与迁移 | SQLite WAL、Litestream 备份思路 | L3 | SQLite + 不可变迁移 SQL + manifest checksum（schema v30）、`db.spec.ts` 升级/分页/迁移测试、复杂度基线 | 一键备份/恢复校验、迁移前自动备份提示、数据目录占用仪表 | Wave 4（P2） |
 | UI/UX 与无障碍 | shadcn/ui、Radix UI、Motion、LibreChat/LobeChat | L3 | 侧栏 5 入口、渐变/层级设计系统、响应式与布局单测、键盘 `/` 搜索、E2E 全量回归；本轮新增分支/导出/合并/清理入口 | 复杂长会话的虚拟滚动打磨、审批卡键盘可达性专项回归、空态引导补齐 | Wave 3（P2） |
 
@@ -132,16 +132,23 @@
 - **导出/CI 修复**：Blob URL 回收延迟 1000ms + `session-branch-export.spec.ts` 2 passed 回归；`ci.yml` concurrency 取消旧运行、`e2e.yml` 收敛为 bubble-menu 冒烟；E2E 将连续两次 Blob 下载拆为 Markdown/JSON 两条单下载用例，规避 Chromium 同页多文件下载拦截。
 - **全量门禁**：后端全量 `npm test` **2228 例（2227 passed / 1 skipped / 0 failed）**；`test:security` **422/422**；`check:quality` EXIT=0（complexity 139 / framework 14314 < 14340 / boundaries 7/7 / contracts / coverage 21）；UI 单测 **47 文件 / 214 例**、`ui:typecheck` / `ui:build` 通过、`e2e/cards-coding.spec.ts` **9 passed（21.0s）**。
 
+### 4.6.2 Wave 4.3 P1（统一权限与审计中心，2026-12-27 续批）
+
+- **后端与契约**：`server/security-center/snapshot.ts` 聚合 8 类权限视图（无 apiKey/密文/明文）；`server/routes/security-center.ts` 提供 `GET /api/security/center`、`GET /api/security/secrets`、`POST /api/security/secrets/vault/:ref/rotate`、`DELETE /api/security/secrets/vault/:ref`，纳入 admin 守卫并登记契约；审计查询下沉 `server/store/audit-repo.ts`，`GET /api/security/audit` 支持过滤/分页/JSON 与 CSV（BOM、RFC 4180、防 Excel 公式注入）。
+- **密钥与管理动作审计**：SecretVault 新增版本/轮换次数/轮换时间/创建时间元数据与 `rotate`/`describe`，兼容旧文件；Provider 创建/更新/Key 轮换/删除、卡片保存密钥、保管库轮换/吊销均写审计（仅 capability/object/reason 摘要，不写密钥）。
+- **界面**：设置页新增「权限与审计」一级分类（位于「高级」前），汇聚安全姿态、权限总览 6 指标 + 网络边界、工作区权限、规则/审批策略、工具/插件/MCP 权限卡、密钥轮换/吊销与审计筛选分页/CSV+JSON 导出；原「高级」页移除安全与工作区权限并同步序号文案；独立 `security-types.ts` / `security-api.ts` 不增长 `api.ts` 基线，复杂度门禁全过。
+- **测试与全量门禁**：后端 `security-center.spec.ts` **9 passed**；UI `security-center-cards.spec.tsx` **3 passed**；后端全量 `npm test` **2237 例（2236 passed / 1 skipped / 0 failed）**；`test:security` **422/422**；`check:quality` EXIT=0（complexity 139 / framework 14314 < 14340 / boundaries 7/7 / contracts / coverage 21）；UI 单测 **48 文件 / 217 例**、`ui:typecheck` / `ui:build` 通过；`settings-redesign.spec.ts` + `settings-layout.spec.ts` **41 passed（2.1m）**，含明暗/768/390 可访问性与 axe。
+
 ### 4.7 下一批（Wave 4.2+ 候选）
 
-- P1：导出图片与分支谱系/消息版本切换、CodingSession 人工冲突解决、卡片与密钥中心、统一权限与审计中心、记忆自动提炼/遗忘与语义冲突、自动化外部通知、可观测预算告警/OTel、备份恢复 UI、技能安装前风险扫描、MCP 策略管理面板、长会话虚拟滚动、浏览器 trace/video 与网络 mock。
+- P1：导出图片与分支谱系/消息版本切换、CodingSession 人工冲突解决、卡片历史中心与密钥使用追溯、记忆自动提炼/遗忘与语义冲突、自动化外部通知、可观测预算告警/OTel、备份恢复 UI、技能安装前风险扫描、MCP 策略管理面板（详情页）、长会话虚拟滚动、浏览器 trace/video 与网络 mock。
 - P2：kernel 大文件拆分继续只降不升、Windows 长路径/跨卷恢复、视觉回归基线、复杂卡片键盘全链路。
 - 不再使用“已达 L3 不盲目加范围”的旧表述：是否继续加固一律以审计文档逐项缺口和实测证据为准，未过 P0/P1 对照的域不标 L3。
 
 ## 5. Wave 3 续批 / Wave 4（P1/P2 储备）
 
 - **会话体验**：消息级分支 UI 与编辑重发（Wave 4.2 已完成，through/before + 自动发送）；剩余分支谱系/消息版本切换、导出保留图片。
-- **卡片与密钥中心**：审批/密钥历史检索、密钥轮换/撤销、审计导出。
+- **卡片与密钥中心**：密钥列表/轮换/吊销与审计导出已完成（Wave 4.3）；剩余审批/密钥历史检索、按卡片/编码会话追溯密钥引用。
 - **引擎与 ACP**：ACP 端到端联调脚本、按引擎能力配置、失败重试/成本上限。
 - **工作台**：导入导出、月视图、提醒升级、项目归档。
 - **可观测/备份**：预算告警、成本归因导出、SQLite 一键备份与恢复校验。

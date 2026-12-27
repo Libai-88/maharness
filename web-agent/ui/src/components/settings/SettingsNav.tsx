@@ -18,7 +18,10 @@ const GROUPS: { label: string; items: SettingsNavItem[] }[] = [
   },
   {
     label: '系统',
-    items: [{ key: 'advanced', label: '高级' }],
+    items: [
+      { key: 'security', label: '权限与审计' },
+      { key: 'advanced', label: '高级' },
+    ],
   },
 ];
 
