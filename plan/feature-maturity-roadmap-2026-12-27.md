@@ -4,6 +4,8 @@
 > 边界不变：单机、本地、自包含的 Agent Harness；不引入多主机、配对、心跳、runtime JWT、Team Room。
 > 评级是内部排期尺子（L1 原型 / L2 可用 / L3 成熟 / L4 专精级），不是对外宣传结论。
 
+> **评级校正（2026-12-27，Wave 4.0）**：第 2 节矩阵是 Wave 1–3 的历史排期快照，不再作为当前成熟度结论。用户明确要求“整个项目所有细节逐项对齐专精开源”，本轮已另行完成 [全项目细粒度对标审计](whole-project-alignment-audit-2026-12-27.md)，逐域列出子能力、专精开源基准、代码/测试证据、P0/P1/P2 缺口与保守评级。旧矩阵中提前标为 L3 的域已在校验后下调为 L3-/L2+（本轮审计没有任何域被无条件评为 L3）；后续以审计文档第 3、4 节为权威清单，按第 5 节 P0→P1 推进。
+
 ## 1. 评级口径
 
 一个功能域达到 L3「成熟产品级」至少同时满足：
@@ -103,9 +105,23 @@
 - UI：`ui` 类型检查通过、`npm test` **45 文件 / 204 例**、`npm run build` 通过；定向 Playwright `memory-settings.spec.ts` **5 passed**、`automations-view.spec.ts` **8 passed**；全量 Playwright E2E **296 passed（10.0m）**（含全部既有页面与 axe/响应式回归）。
 - 仍待后续：长期记忆自动提炼策略、自动化外部通知通道（如 Webhook/邮件，需另行评估 SSRF/凭据/单机边界）；不改变现有本地范围。
 
-### 4.5 下一批（Wave 4 候选）
-- 记忆自动提炼/遗忘治理、会话体验余项（消息级分支 UI/编辑重发/导出图片）、卡片与密钥中心、工作台导入导出与月视图、可观测预算告警与 SQLite 一键备份/恢复校验。
-- 已达 L3 的 MCP/技能/插件/文档/搜索等模块不盲目加范围，只做真实缺口与回归加固。
+### 4.5 Wave 4.0（本轮已落地，2026-12-27；全项目逐项对齐首批）
+
+> 详细逐域清单、缺口评级与下一波排序见 `plan/whole-project-alignment-audit-2026-12-27.md`；本节只记录本轮实做与验证。
+
+- **框架并行只读工具**：`agent-tool-preflight.ts` 增加静态只读安全判定；`agent-tool-turn.ts` 将连续只读工具按最多 4 个并行、写/外部/审批工具保持串行，结果与事件严格按原调用顺序回填；提前 boundary 预检消息延迟到对应调用位置；新增 `core/chat/tests/parallel-tool-calls.spec.ts` 2 例通过。
+- **LSP 工具对齐**：`lsp.ts` / `index.ts` 增加 `lsp_references` 与 `lsp_symbols`（1-based 行列、最多 200 条、`truncated`、`contentTrust: untrusted`）；补齐 `core/code-intel/plugin.json` 工具授权（修复插件加载时“未获准注册 capability tool:lsp_references”）；新增插件 handler 测试（含路径越界拒绝）通过。
+- **浏览器操作对齐**：新增 `browser_back/forward/reload/hover/select/wait_for/console`，页面会话采集 console/pageerror（上限 200 条）；实机 `browser.spec.ts` 4 passed / 1 skipped（下载用例需 `MAHARNESS_TEST_DOWNLOAD=1` 与完整 Chromium，测试浏览器 1243 需通过 `MAHARNESS_TEST_BROWSER` 指定）。
+- **工作台任务依赖**：任务 `blockedBy`（最多 8 个、去重、无自引用/环/悬空）、阻塞完成保护（`ITEM_BLOCKED` 409）、删除清理、重复任务不继承依赖、导入/合并后依赖图收敛；`workbench_add_task`/`workbench_update_task` 工具与 UI 编辑前置任务、任务行阻塞徽标、完成勾选框禁用、批量完成阻塞保护；修复浅色主题 `--wb-amber` 对比度（4.34→5.03）通过 axe；`plugins/workbench/tests/merge.spec.ts`、`core/todo/tests/items.spec.ts` 新增依赖用例通过，UI 单测与 `e2e/workbench.spec.ts` 6 例通过。
+- **全项目审计**：新增 `plan/whole-project-alignment-audit-2026-12-27.md`，覆盖内核/框架循环/上下文/工具/浏览器/代码智能/插件/技能/MCP/记忆/会话/CodingSession/卡片密钥/自动化/工作台/UI/缓存可观测/安全/SDK/评测等逐项缺口，反转提前 L3；Wave 4.1+ P0 已列出（浏览器 tabs/upload/evaluate/dialog、MCP 工具策略与诊断、并行批对抗测试、工作台依赖导入导出与边界、全量门禁）。
+- **复杂度收口**：为满足“基线只降不升”拆分新模块（`core/chat/agent-parallel.ts`、`core/code-intel/lsp-{symbols,tools}.ts`、`core/browser/{actions,console-tool}.ts`、`core/todo/{dependency,errors,fingerprint}.ts`、`plugins/workbench/{dependencies,merge-list}.ts`、`ui/src/plugins/workbench/TaskCheck.tsx`），复杂度基线保持 139 个文件不上调，框架/边界/契约/覆盖检查全部通过。
+- **全量门禁**：后端全量 `npm test` **2210 例（2208 passed / 2 skipped / 0 failed）**；`npm run test:security` **422/422**；`npm run check:quality` EXIT=0（lint / typecheck / boundaries / complexity / framework 14314 < 14340 / contracts / coverage 21 项）；UI 单测 **45 文件 / 204 例**、`ui:typecheck` / `ui:build` 通过、`e2e/workbench.spec.ts` **6 passed**（含依赖阻塞、键盘与 axe 明暗回归）；浏览器实机 `browser.spec.ts` **4 passed / 1 skipped**（下载用例需完整 Chromium 与 `MAHARNESS_TEST_DOWNLOAD=1`）。
+
+### 4.6 下一批（Wave 4.1 候选）
+
+- P0：浏览器 tabs/upload/evaluate/dialog 与默认浏览器发现；MCP 工具级启用/审批策略与连接诊断；并行批与审批/取消/账本对抗测试；工作台依赖导入导出/归档清理/键盘与 E2E 回归；全量门禁收口。
+- P1：消息级会话分支 UI/编辑重发/导出图片、CodingSession 人工冲突解决、卡片与密钥中心、统一权限与审计中心、记忆自动提炼/遗忘与语义冲突、自动化外部通知、可观测预算告警/OTel、备份恢复 UI、技能安装前风险扫描、长会话虚拟滚动。
+- 不再使用“已达 L3 不盲目加范围”的旧表述：是否继续加固一律以审计文档逐项缺口和实测证据为准，未过 P0/P1 对照的域不标 L3。
 
 ## 5. Wave 3 续批 / Wave 4（P1/P2 储备）
 
@@ -114,7 +130,7 @@
 - **引擎与 ACP**：ACP 端到端联调脚本、按引擎能力配置、失败重试/成本上限。
 - **工作台**：导入导出、月视图、提醒升级、项目归档。
 - **可观测/备份**：预算告警、成本归因导出、SQLite 一键备份与恢复校验。
-- **持续回归**：MCP/技能/插件/文档/搜索等已达 L3 的模块不盲目加范围，只做真实缺口与回归加固；每批同样通过全量门禁与 E2E。
+- **持续回归**：以 `whole-project-alignment-audit-2026-12-27.md` 的逐域缺口为准，先关闭 P0/P1 再讨论 L3；每批同样通过全量门禁与 E2E。
 
 ## 6. 验收与门禁（每批通用）
 
