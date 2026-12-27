@@ -97,11 +97,12 @@ describe('记忆治理 · 本地 Embedding 草稿校验', () => {
   });
 
   it('从视图切片只保留配置字段，用量变化不覆盖尚未保存的草稿', () => {
-    const slice = embeddingSliceOf({
+    const view = {
       ...baseView,
       usage: { ...baseView.usage, tokens: 42 },
       budget: { ...baseView.budget, tokensUsed: 42 },
-    });
+    };
+    const slice = embeddingSliceOf(view);
     expect(JSON.stringify(slice)).not.toContain('usage');
     expect(JSON.stringify(slice)).not.toContain('tokensUsed');
     expect(Object.keys(slice).sort()).toEqual(
