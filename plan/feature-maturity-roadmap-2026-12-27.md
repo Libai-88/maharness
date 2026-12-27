@@ -4,7 +4,7 @@
 > 边界不变：单机、本地、自包含的 Agent Harness；不引入多主机、配对、心跳、runtime JWT、Team Room。
 > 评级是内部排期尺子（L1 原型 / L2 可用 / L3 成熟 / L4 专精级），不是对外宣传结论。
 
-> **评级校正（2026-12-27，Wave 4.0/4.1）**：第 2 节矩阵是 Wave 1–3 的历史排期快照，不再作为当前成熟度结论。用户明确要求“整个项目所有细节逐项对齐专精开源”，已另行完成 [全项目细粒度对标审计](whole-project-alignment-audit-2026-12-27.md)，逐域列出子能力、专精开源基准、代码/测试证据、P0/P1/P2 缺口与保守评级。Wave 4.1 已关闭审计中全部 P0（浏览器扩展、MCP 工具策略/诊断、并行对抗、工作台依赖导入导出与门禁）；后续以审计文档第 3、5 节为权威清单，按 P1→P2 推进，不提前标 L3。
+> **评级校正（2026-12-27，Wave 4.0/4.1/4.2）**：第 2 节矩阵是 Wave 1–3 的历史排期快照，不再作为当前成熟度结论。用户明确要求“整个项目所有细节逐项对齐专精开源”，已另行完成 [全项目细粒度对标审计](whole-project-alignment-audit-2026-12-27.md)，逐域列出子能力、专精开源基准、代码/测试证据、P0/P1/P2 缺口与保守评级。Wave 4.1 已关闭审计中全部 P0；Wave 4.2 已补消息级分支（through/before）与编辑重发并修复导出/CI 回归。后续以审计文档第 3、5 节为权威清单，按 P1→P2 推进，不提前标 L3。
 
 ## 1. 评级口径
 
@@ -125,15 +125,22 @@
 - **工作台依赖闭环**：导入/导出保留并收敛 `blockedBy`；删除/归档/取消/项目删除清理依赖并推进版本；恢复与重复任务语义固化；`dependency-roundtrip.spec.ts` 6 passed；`e2e/workbench.spec.ts` 扩展至 **8 passed**（键盘阻塞完成/Enter/Escape 编辑、JSON 导出 Blob 断言与合并导入、axe）。
 - **全量门禁**：后端全量 `npm test` **2228 例（2227 passed / 1 skipped / 0 failed）**；`test:security` **422/422**；`check:quality` EXIT=0（lint / typecheck / boundaries 7/7 / complexity 基线 139 未上调 / framework kernel 14314 < 14340 / contracts / coverage 21 项）；定向回归 8 spec 72 tests 通过；UI 单测 45 文件 / 204 例、`ui:build` 通过、工作台 E2E 8 passed；浏览器实机扩展 2 passed + 既有 4 passed / 1 skipped。
 
+### 4.6.1 Wave 4.2 P1（消息级分支与编辑重发，2026-12-27）
+
+- **后端与契约**：`POST /api/sessions/:id/fork` 增加 `boundary?: 'through' | 'before'`（through 默认包含目标消息，before 排除目标消息）；无 messageId 传 before 或非法值 400；`contracts/api.ts` 与生成类型同步；`session-branch.spec.ts` 3 passed。
+- **消息级 UI**：气泡菜单新增「从此消息分支」「编辑并重发」（用户消息可编辑、流式中隐藏）；`MessageEditDialog` 预填/校验/错误内联/保留图片提示；`session-branch-events.ts` Promise 化请求 + 60s TTL 一次性草稿；`use-session-load` 历史装载完成后消费草稿广播就绪，`use-chat-send` 自动发送到新分支避免竞态；抽离 `use-message-branch-edit.ts`、`MessageMenuItems`、`useEditState` 保持复杂度基线 139 不上调。
+- **导出/CI 修复**：Blob URL 回收延迟 1000ms + `session-branch-export.spec.ts` 2 passed 回归；`ci.yml` concurrency 取消旧运行、`e2e.yml` 收敛为 bubble-menu 冒烟；E2E 将连续两次 Blob 下载拆为 Markdown/JSON 两条单下载用例，规避 Chromium 同页多文件下载拦截。
+- **全量门禁**：后端全量 `npm test` **2228 例（2227 passed / 1 skipped / 0 failed）**；`test:security` **422/422**；`check:quality` EXIT=0（complexity 139 / framework 14314 < 14340 / boundaries 7/7 / contracts / coverage 21）；UI 单测 **47 文件 / 214 例**、`ui:typecheck` / `ui:build` 通过、`e2e/cards-coding.spec.ts` **9 passed（21.0s）**。
+
 ### 4.7 下一批（Wave 4.2+ 候选）
 
-- P1：消息级会话分支 UI/编辑重发/导出图片、CodingSession 人工冲突解决、卡片与密钥中心、统一权限与审计中心、记忆自动提炼/遗忘与语义冲突、自动化外部通知、可观测预算告警/OTel、备份恢复 UI、技能安装前风险扫描、MCP 策略管理面板、长会话虚拟滚动、浏览器 trace/video 与网络 mock。
+- P1：导出图片与分支谱系/消息版本切换、CodingSession 人工冲突解决、卡片与密钥中心、统一权限与审计中心、记忆自动提炼/遗忘与语义冲突、自动化外部通知、可观测预算告警/OTel、备份恢复 UI、技能安装前风险扫描、MCP 策略管理面板、长会话虚拟滚动、浏览器 trace/video 与网络 mock。
 - P2：kernel 大文件拆分继续只降不升、Windows 长路径/跨卷恢复、视觉回归基线、复杂卡片键盘全链路。
 - 不再使用“已达 L3 不盲目加范围”的旧表述：是否继续加固一律以审计文档逐项缺口和实测证据为准，未过 P0/P1 对照的域不标 L3。
 
 ## 5. Wave 3 续批 / Wave 4（P1/P2 储备）
 
-- **会话体验**：消息级分支 UI（后端已支持 `messageId`）、分支谱系、编辑后重发、导出保留图片。
+- **会话体验**：消息级分支 UI 与编辑重发（Wave 4.2 已完成，through/before + 自动发送）；剩余分支谱系/消息版本切换、导出保留图片。
 - **卡片与密钥中心**：审批/密钥历史检索、密钥轮换/撤销、审计导出。
 - **引擎与 ACP**：ACP 端到端联调脚本、按引擎能力配置、失败重试/成本上限。
 - **工作台**：导入导出、月视图、提醒升级、项目归档。

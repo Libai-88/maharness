@@ -130,6 +130,8 @@ AI 劳动组织层与 AI 社会运行层（部门、制度版本、角色调度�
 
 SQLite schema（当前 v30）保存会话、Run、文件、事项、插件授权、审批、自动化、Run 来源、体验复盘与 `schema_migrations` 迁移审计。`organization_*` 历史表仍在 schema 中，仅用于兼容已发布迁移；领域代码已无读写者，经审计决定保留为惰性遗留，不执行 drop。迁移前保留数据库、配置和插件清单备份；版本化迁移在事务内执行，失败不启动新执行。迁移由 `server/migrations/` 下的不可变 SQL 文件与 `manifest.json` 校验和驱动，`schema_migrations` 记录已应用版本；已发布迁移文件不可修改，修改旧迁移或 schema 必须追加新版本并说明原因。最低支持 v15，v14 及更低版本拒绝打开。
 
+会话提供整段与消息级分叉：`POST /api/sessions/:id/fork` 支持 `messageId` 与 `boundary: through | before`（through 含目标消息，before 排除目标消息供编辑重发，非法边界/缺 messageId 返回 400），分支事务复制可见消息并剥离旧 trace/token/cost，失败回滚。UI 将消息分支/编辑重发抽象为事件请求与 60 秒 TTL 的一次性草稿：历史装载完成事件后才自动发送编辑后的内容，避免与会话切换竞态；导出 Markdown/JSON 的 Blob URL 延迟 1000ms 回收，兼容 Linux headless Chromium 异步落盘。
+
 接口见 [运行时与插件契约 v3](RUNTIME-V2.md)。确定性回归由 npm test、npm run test:security、npm run selftest、npm run eval:ci 与浏览器 E2E 执行。真实模型验收使用当前已配置的单一模型和既有预算，样本、调用回执、源码指纹与门禁结果分开保存。
 
 ## AI 原生脚手架（设计前提）

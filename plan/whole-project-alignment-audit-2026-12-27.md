@@ -68,6 +68,22 @@
    - 新增 `plugins/workbench/tests/dependency-roundtrip.spec.ts` 6 passed：JSON 导出保留 `blockedBy`、导入合并较新版本胜出与悬空/自引用/环收敛、删除归档清理、`items.update` 归档/取消清理与恢复不复活、重复任务不继承、项目删除只清空 pid 并保留/恢复任务依赖、循环合并幂等。
    - UI E2E：`e2e/workbench.spec.ts` 扩展至 8 passed，新增键盘完成阻塞任务/Enter 编辑/Escape 关闭、JSON 导出（Blob 内容断言 `blockedBy`）与合并导入后阻塞徽标仍生效，axe 无障碍通过。
 
+## 2.2 Wave 4.2 P1 本轮真实交付（2026-12-27 续批）
+
+对标 ChatGPT / Claude / OpenCode 的消息级 fork 与 edit-resend，补上审计 3.6 项第一条核心缺口（保持单机本地边界）：
+
+1. **消息级分支边界语义（后端 + 契约）**
+   - `POST /api/sessions/:id/fork` 请求体新增 `boundary?: 'through' | 'before'`：`through`（默认）复制到目标消息并包含目标；`before` 复制到目标消息之前（不含目标），供“编辑并重发”使用；无 `messageId` 传 `before` 或非法 boundary 一律 400，跨租户 404 与配额 429 语义保持不变。
+   - `contracts/api.ts` 的 `SessionForkRequest` 同步并通过 `check:contracts --write` 重新生成 UI 类型；后端 `server/tests/session-branch.spec.ts` 覆盖 before 前缀、首条消息 before 得到空分支、非法 boundary 与缺 messageId 的 400 拒绝。
+2. **消息级分支 / 编辑重发 UI**
+   - `ui/src/components/chat/message-menu.tsx` 从消息气泡抽出菜单，新增「从此消息分支」「编辑并重发」入口（仅用户消息显示编辑，流式生成中隐藏，保留原复制/重试等动作）；`message-actions.tsx` 用 Context 隔离回调。
+   - `MessageEditDialog.tsx` 预填原文、多行编辑、空内容校验与内联错误、保留图片提示；`session-branch-events.ts` 用 Promise 化事件请求发起 fork，并登记 60 秒 TTL 的一次性待发送草稿。
+   - `use-session-actions.ts` 监听请求事件完成 fork → 登记草稿 → 合并侧栏 → 切换新会话；`use-session-load.ts` 等新分支历史装载完成后再消费草稿并广播就绪事件，避免与 `setMessages(history)` 竞态；`use-chat-send.ts` 收到就绪事件自动把编辑后的内容发到新分支（绕过装载瞬间 streaming 保护）。
+   - 回归 CI 修复：导出 Blob URL 回收延迟 1000ms，并新增 `session-branch-export.spec.ts` 锁定 1000ms 延迟与错误路径；`ci.yml` 增加 concurrency cancel-in-progress，`e2e.yml` 只跑 bubble-menu 冒烟，避免同一 push 重复全量 E2E 产生双份失败邮件。
+3. **验证与边界**
+   - 后端定向 `server/tests/session-branch.spec.ts` 3 passed；UI 单测新增 `message-branch.spec.tsx` 8 passed、`session-branch-export.spec.ts` 2 passed；E2E `e2e/cards-coding.spec.ts` 扩展到 8 passed（新增消息级分支与编辑重发两条，Windows headless shell 的 Blob 下载缺陷做条件断言，Linux CI 继续校验文件内容）。
+   - 仍不做导出图片、分支谱系树、手动冲突解决等后续 P1 项；不引入任何多主机/配对/心跳/Team Room 能力。
+
 ## 3. 逐域细粒度对标（真实证据 + 缺口 + 评级）
 
 > 证据均指向仓库内真实文件或实机测试；没有实机/自动化证据的能力不写成成熟。
@@ -121,8 +137,8 @@
 ### 3.6 会话、CodingSession 与产物
 | 子能力 | 开源专精对标 | 现状与证据 | 缺口（P 级） | 评级 |
 | --- | --- | --- | --- | --- |
-| 会话管理 | ChatGPT/Claude/OpenCode session | 列表/搜索/FTS/分页/重命名/归档/置顶/批量删除、会话事件、恢复 | 消息级 UI 分支仍是薄弱点（后端支持 messageId，UI 主要为会话级分支）；会话内编辑重发/导出图片未做（P1） | L3- |
-| 会话分支/导出/合并 | ChatGPT branches、Claude Code resume/fork | session-branch、导出 Markdown/JSON、合并审批、清理、测试与 UI（Wave 1） | 消息级分支选择器与合并冲突可视化仍可补（P1） | L3- |
+| 会话管理 | ChatGPT/Claude/OpenCode session | 列表/搜索/FTS/分页/重命名/归档/置顶/批量删除、会话事件、恢复；Wave 4.2 消息菜单支持按消息分支（through/before）与编辑并重发（历史装载后自动发送），UI 单测与 E2E 覆盖 | 导出图片未做；分支谱系树/消息版本切换器未做（P1） | L3- |
+| 会话分支/导出/合并 | ChatGPT branches、Claude Code resume/fork | session-branch（messageId + boundary through/before）、导出 Markdown/JSON（Blob 延迟回收修复）、合并审批、清理、测试与 UI（Wave 1/4.2） | 合并冲突可视化仍可补（P1）；导出保留图片待做 | L3- |
 | CodingSession | Claude Code worktrees、Codex CLI、aider | worktree、持久会话、轮次提交/diff/回滚、丢失恢复、搜索筛选、合并回基准分支冲突预检与审批（Wave 1–3） | 冲突的人工解决工作流、PR 状态同步、批量会话管理缺（P1） | L3- |
 | 通用卡片/密钥请求 | Anthropic tool use cards、1Password secret refs | `ask_user` / `request_secret` / 审批卡片；SecretVault 本地加密；幂等/过期/撤销后端 | 卡片历史中心/筛选、密钥列表/轮换/吊销 UI、审计导出缺（P1） | L3- |
 
@@ -181,7 +197,7 @@
 5. **质量门禁全量通过**（已完成 Wave 4.1）：见第 6 节实测数字。
 
 ### P1（把 L3-/L2+ 推到可称 L3 的关键产品化）
-- 消息级会话分支选择器 / 编辑重发 / 导出图片；CodingSession 人工解决冲突与批量管理。
+- 消息级会话分支选择器 / 编辑重发（**已完成 Wave 4.2**）/ 导出图片；分支谱系/消息版本切换；CodingSession 人工解决冲突与批量管理。
 - 统一权限中心：工具、插件、密钥、MCP、网络/审批策略一屏与审计导出；密钥列表/轮换/吊销 UI。
 - 记忆自动抽取/晋升/遗忘队列与语义冲突检测；本地 embedding 配置与成本预算。
 - 通知渠道（SMTP/Webhook/IM）按本地边界实施，先做 SSRF/凭据/失败降级/告警抑制升级。
@@ -195,27 +211,27 @@
 - 学术/搜索/文档工具的边界测试与离线质量样本；规则命中审计与精简建议。
 - Windows PowerShell 之外 shell 适配（用户当前 Windows 优先，不阻塞）。
 
-## 6. 验证命令快照（Wave 4.1 收口实测）
+## 6. 验证命令快照（Wave 4.2 收口实测）
 
 ```powershell
 cd D:\DEEPSEEK\maharness\web-agent
 npm test
 npm run test:security
 npm run check:quality
-node --import tsx --test core/chat/tests/parallel-adversarial.spec.ts core/mcp/tests/mcp-policy.spec.ts plugins/workbench/tests/dependency-roundtrip.spec.ts
-$env:MAHARNESS_TEST_BROWSER='D:\DEEPSEEK\pw-browsers\chromium_headless_shell-1243\chrome-headless-shell-win64\chrome-headless-shell.exe'
-node --import tsx --test core/browser/tests/browser.spec.ts core/browser/tests/browser-extended.spec.ts
-cd ui
-npm test
-npm run build
+node --import tsx --test server/tests/session-branch.spec.ts
+npm run ui:typecheck
+npm run ui:build
+npm --prefix ui test -- --run
+npm --prefix ui test -- --run src/tests/message-branch.spec.tsx src/tests/session-branch-export.spec.ts
 $env:PW_CHROMIUM_EXECUTABLE_PATH='D:\DEEPSEEK\pw-browsers\chromium_headless_shell-1243\chrome-headless-shell-win64\chrome-headless-shell.exe'
-npm run e2e -- e2e/workbench.spec.ts
+npm run e2e -- e2e/cards-coding.spec.ts
 ```
 
-- 已通过（Wave 4.1）：后端全量 `npm test` **2228 例（2227 passed / 1 skipped / 0 failed）**；`npm run test:security` **422/422**；`npm run check:quality` EXIT=0（lint / typecheck / boundaries 7/7 / complexity 基线 139 未上调 / framework kernel 14314 < 14340 / contracts 一致 / coverage 21 项达标）；定向回归 8 个 spec 共 **72 tests 全过**（含 MCP 策略/安全/生命周期、todo items、workbench merge/依赖往返、并行批与对抗）；浏览器实机 `browser-extended.spec.ts` **2 passed**、`browser.spec.ts` **4 passed / 1 skipped**；UI 单测 **45 文件 / 204 例**；`ui:typecheck` / `ui:build` 成功；`e2e/workbench.spec.ts` **8 passed（22.0s）**（含依赖阻塞、键盘交互、JSON 导出合并与 axe）。
+- 已通过（Wave 4.2 P1）：后端全量 `npm test` **2228 例（2227 passed / 1 skipped / 0 failed）**；`npm run test:security` **422/422**；`npm run check:quality` EXIT=0（lint / typecheck / boundaries 7/7 / complexity 基线 139 未上调 / framework kernel 14314 < 14340 / contracts 一致 / coverage 21 项达标）；后端定向 `session-branch.spec.ts` **3 passed**；UI 单测 **47 文件 / 214 例**（新增 `message-branch.spec.tsx` 8、`session-branch-export.spec.ts` 2）；`ui:typecheck` / `ui:build` 成功；`e2e/cards-coding.spec.ts` **9 passed（21.0s）**（拆分为 Markdown/JSON 各一次单下载测试，规避 Chromium 同页多文件下载拦截；含消息级分支/编辑重发）。
+- 历史记录（Wave 4.1）：后端全量 2228 例（2227 passed / 1 skipped / 0 failed）、`test:security` 422/422、`check:quality` EXIT=0、定向 8 spec 72 tests、工作台 E2E 8 passed、浏览器实机扩展 2 passed + 既有 4 passed / 1 skipped、UI 单测 45 文件 / 204 例。
 
 ## 7. 结论
 
 - Wave 4.0/4.1 已把**框架并行与对抗、内置工具（LSP + 20 个浏览器工具）、MCP 工具级策略与诊断、工作台依赖导入导出与边界清理**做成可测试、可实机验证的增量；同时把“整个项目所有细节对齐”拆成了可核查的逐域清单，并诚实下调了提前 L3。
-- 距离“每个功能单拎出来都比别人强”仍保留 P1/P2 缺口，优先是消息级会话分支、统一权限/审计中心、记忆自动抽取、OTel/成本告警、备份恢复 UI、技能安装风险扫描、长会话虚拟滚动与视觉回归。
+- Wave 4.2 P1 已补消息级分支（`through`/`before`）与编辑重发，并修复 Blob 导出与 CI 双份 E2E 报错；距离“每个功能单拎出来都比别人强”仍保留 P1/P2 缺口，优先是统一权限/审计中心、CodingSession 人工冲突解决、卡片与密钥中心、记忆自动抽取、OTel/成本告警、备份恢复 UI、技能安装风险扫描、长会话虚拟滚动与视觉回归。
 - 后续按第 5 节 P1→P2 顺序推进，每项完成后必须补：专精开源对照、对抗/边界测试、UI/恢复路径、实机验证、文档同步与提交推送。
