@@ -31,6 +31,9 @@ jobs:
             .release/package-lock.json
             web-agent/package-lock.json
             web-agent/ui/package-lock.json
+      - name: 安装发布工具链依赖（.release 独立 lockfile）
+        working-directory: .release
+        run: npm ci --ignore-scripts
       - name: 发布/回滚/完整性工具链自检
         working-directory: ${{ github.workspace }}
         run: node --test .release/*.test.mjs

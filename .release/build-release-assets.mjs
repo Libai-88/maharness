@@ -111,7 +111,11 @@ function runNpm(args, cwd) {
 }
 
 function generateSbom(repoRoot, scope, cwdRel, outFile, version) {
-  const stdout = runNpm(['sbom', '--omit=dev', '--sbom-format=cyclonedx'], join(repoRoot, cwdRel));
+  // --package-lock-only 直接从 lockfile 生成生产依赖清单，不要求构建机已安装 node_modules。
+  const stdout = runNpm(
+    ['sbom', '--omit=dev', '--sbom-format=cyclonedx', '--package-lock-only'],
+    join(repoRoot, cwdRel),
+  );
   const parsed = JSON.parse(stdout);
   if (parsed.bomFormat !== 'CycloneDX') {
     throw new Error(`${scope} SBOM 输出不是 CycloneDX JSON`);

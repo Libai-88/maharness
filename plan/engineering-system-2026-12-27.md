@@ -31,7 +31,7 @@
 
 - 工具链测试：`node --test .release/*.test.mjs` → 6/6 通过（版本同步、校验和篡改/缺失/多余/穿越检测、发布资产端到端、manifest 校验、rollback 提交信息/参数、rollback dry-run 与真实 bare remote 推送保留保护路径）。
 - semantic-release 本地 dry-run：识别 450 个历史提交、下一版本 `0.3.0`（`refactor`/`docs` 在 release notes 中隐藏后复跑通过；在首次实际发布流程中复核）。
-- SBOM 本地实测：`npm sbom --omit=dev --sbom-format=cyclonedx` 在 `web-agent`（293 components）与 `web-agent/ui`（279 components）均输出合法 CycloneDX JSON；`build-release-assets.mjs` 可递归定位 artifact 下载后的嵌套 UI 目录 `index.html`。
+- SBOM 本地实测：`npm sbom --omit=dev --sbom-format=cyclonedx --package-lock-only` 在无 `node_modules` 的 lockfile 副本上输出合法 CycloneDX JSON（server 328 components），并在 server/UI 实装依赖树验证通过；`build-release-assets.mjs` 可递归定位 artifact 下载后的嵌套 UI 目录 `index.html`。
 - 推送后：CI 全绿 -> Release 自动产出 `v0.3.0` -> 校验 SHA256SUMS/RELEASE.json/来源证明 -> Nightly 手动触发复核三 job。
 
 ## 已知边界与后续
