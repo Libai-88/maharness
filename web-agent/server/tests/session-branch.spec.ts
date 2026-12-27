@@ -176,6 +176,41 @@ test('指定消息边界：复制到该条可见消息（含），未见/隐藏�
       tenantId: 'default',
     });
     assert.equal(missing.status, 400);
+    const before = f.call('POST /api/sessions/:id/fork', {
+      params: { id: session.id },
+      body: { messageId: secondUser.id, boundary: 'before' },
+      tenantId: 'default',
+    });
+    assert.equal(before.status, 200);
+    const beforeBody = before.body as { session: { id: string }; messageCount: number };
+    assert.equal(beforeBody.messageCount, 4);
+    assert.deepEqual(
+      f.store.listMessages(beforeBody.session.id).map((m) => m.content),
+      ['第一个问题', null, '工具结果', '第一个答复'],
+      'before 边界应排除目标用户消息，供编辑重发使用',
+    );
+    const firstUser = f.store.listMessages(session.id).find((m) => m.role === 'user');
+    const empty = f.call('POST /api/sessions/:id/fork', {
+      params: { id: session.id },
+      body: { messageId: firstUser?.id, boundary: 'before' },
+      tenantId: 'default',
+    });
+    assert.equal(empty.status, 200);
+    assert.equal((empty.body as { messageCount: number }).messageCount, 0);
+    const badBoundary = f.call('POST /api/sessions/:id/fork', {
+      params: { id: session.id },
+      body: { messageId: secondUser.id, boundary: 'after' },
+      tenantId: 'default',
+    });
+    assert.equal(badBoundary.status, 400);
+    assert.match(String((badBoundary.body as { error: string }).error), /分叉边界仅支持/);
+    const beforeWithoutId = f.call('POST /api/sessions/:id/fork', {
+      params: { id: session.id },
+      body: { boundary: 'before' },
+      tenantId: 'default',
+    });
+    assert.equal(beforeWithoutId.status, 400);
+    assert.match(String((beforeWithoutId.body as { error: string }).error), /before 边界必须指定消息 id/);
     const otherTenant = f.call('POST /api/sessions/:id/fork', {
       params: { id: session.id },
       body: {},

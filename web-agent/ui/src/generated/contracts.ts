@@ -49,9 +49,11 @@ export interface SessionPage {
   hasMore: boolean;
 }
 
-/** 会话分叉：不传 messageId 复制整段对话；传 messageId 复制到该条可见消息（含）。 */
+/** 会话分叉：不传 messageId 复制整段对话；传 messageId 默认复制到该条可见消息（含），boundary=before 复制到它之前。 */
 export interface SessionForkRequest {
   messageId?: string;
+  /** through（默认）包含目标消息；before 排除目标消息，用于“编辑并重发”建新分支。 */
+  boundary?: 'through' | 'before';
   title?: string;
 }
 

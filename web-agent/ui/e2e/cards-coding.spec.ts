@@ -13,6 +13,7 @@ interface MockState {
   codingCards: Record<string, unknown>[];
   sessions: Record<string, unknown>[];
   rounds: Record<string, unknown>[];
+  messagesBySession: Record<string, Record<string, unknown>[]>;
   requests: RecordedRequest[];
   cardsById: Map<string, Record<string, unknown>>;
 }
@@ -123,6 +124,7 @@ function makeState(): MockState {
     codingCards: [approvalCard],
     sessions: [baseCodingSession(), { ...baseCodingSession('清理缓存', 'cs_2'), status: 'merged' }],
     rounds: [baseCodingRound()],
+    messagesBySession: {},
     requests: [],
     cardsById: new Map([
       ['card_q1', questionCard],
@@ -280,7 +282,7 @@ function handleCardsApi(
   return { handled: false };
 }
 
-function handleAppApi(path: string, method: string, state: MockState): { handled: boolean; data?: unknown } {
+function handleAppApi(path: string, method: string, body: Record<string, unknown>, state: MockState): { handled: boolean; data?: unknown } {
   if (path === '/api/commands/list')
     return { handled: true, data: { commands: [{ name: 'help', usage: '', description: '列出帮助', source: 'builtin' }] } };
   if (path === '/api/sessions' && method === 'GET') {
@@ -303,12 +305,23 @@ function handleAppApi(path: string, method: string, state: MockState): { handled
   }
   const forkMatch = /^\/api\/sessions\/([^/]+)\/fork$/.exec(path);
   if (forkMatch && method === 'POST') {
+    const source = state.messagesBySession[forkMatch[1]] ?? [];
+    const messageId = typeof body.messageId === 'string' ? body.messageId : '';
+    const boundary = body.boundary === 'before' ? 'before' : 'through';
+    let copied = source;
+    if (messageId) {
+      const index = source.findIndex((message) => message.id === messageId);
+      if (index >= 0) copied = source.slice(0, boundary === 'before' ? index : index + 1);
+    }
+    const isMessageFork = !!messageId;
+    const forkId = boundary === 'before' ? 'e2e-edit-fork' : isMessageFork ? 'e2e-branch-fork' : 'e2e-fork';
+    state.messagesBySession[forkId] = copied;
     return {
       handled: true,
       data: {
         session: {
-          id: 'e2e-fork',
-          title: '卡片验证会话 · 分支',
+          id: forkId,
+          title: boundary === 'before' ? '卡片验证会话 · 编辑分支' : '卡片验证会话 · 分支',
           mode: 'normal',
           provider: 'design',
           model: 'design-model',
@@ -317,11 +330,46 @@ function handleAppApi(path: string, method: string, state: MockState): { handled
           updatedAt: now,
           createdAt: now,
         },
-        messageCount: 2,
+        messageCount: copied.length,
       },
     };
   }
-  if (/\/messages$/.test(path)) return { handled: true, data: [] };
+  const messagesMatch = /^\/api\/sessions\/([^/]+)\/messages$/.exec(path);
+  if (messagesMatch && method === 'GET') return { handled: true, data: state.messagesBySession[messagesMatch[1]] ?? [] };
+  const runCreateMatch = /^\/api\/v2\/sessions\/([^/]+)\/runs$/.exec(path);
+  if (runCreateMatch && method === 'POST') {
+    return {
+      handled: true,
+      data: {
+        runId: 'run-branch-e2e',
+        run: {
+          id: 'run-branch-e2e',
+          sessionId: runCreateMatch[1],
+          status: 'running',
+          eventCursor: 0,
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+    };
+  }
+  if (path === '/api/v2/runs/run-branch-e2e' && method === 'GET') {
+    return {
+      handled: true,
+      data: {
+        id: 'run-branch-e2e',
+        sessionId: 'e2e-edit-fork',
+        status: 'completed',
+        eventCursor: 2,
+        answer: '已收到修改后的问题',
+        tokensIn: 1,
+        tokensOut: 2,
+        cost: 0,
+        createdAt: now,
+        updatedAt: now,
+      },
+    };
+  }
   if (/\/checkpoint$/.test(path)) return { handled: true, data: { exists: false } };
   if (path === '/api/models')
     return {
@@ -474,8 +522,9 @@ function handleAppApi(path: string, method: string, state: MockState): { handled
   return { handled: false };
 }
 
-async function setup(page: Page) {
+async function setup(page: Page, initialMessages: Record<string, unknown>[] = []) {
   const state = makeState();
+  state.messagesBySession['e2e-chat'] = initialMessages;
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const url = request.url();
@@ -483,6 +532,20 @@ async function setup(page: Page) {
     const method = request.method();
     const body = method === 'GET' ? {} : ((request.postDataJSON() ?? {}) as Record<string, unknown>);
     if (path === '/api/events') return route.fulfill({ contentType: 'text/event-stream', body: '' });
+    if (/^\/api\/v2\/runs\/run-branch-e2e\/events$/.test(path) && method === 'GET') {
+      const sse = [
+        'id: 1',
+        'event: delta',
+        'data: {"text":"已收到修改后的问题"}',
+        '',
+        'id: 2',
+        'event: done',
+        'data: {"content":"已收到修改后的问题","usage":{"input":1,"output":2},"cost":0}',
+        '',
+        '',
+      ].join('\n');
+      return route.fulfill({ status: 200, contentType: 'text/event-stream', body: sse });
+    }
     const exportMatch = /^\/api\/sessions\/([^/]+)\/export$/.exec(path);
     if (exportMatch && method === 'GET') {
       const format = new URL(url).searchParams.get('format') ?? 'markdown';
@@ -507,7 +570,7 @@ async function setup(page: Page) {
     if (coding.handled) return route.fulfill({ status: coding.status ?? 200, json: coding.data ?? {} });
     const cards = handleCardsApi(url, method, body, state);
     if (cards.handled) return route.fulfill({ json: cards.data ?? {} });
-    const app = handleAppApi(path, method, state);
+    const app = handleAppApi(path, method, body, state);
     return route.fulfill({ json: app.data ?? {} });
   });
   await page.goto('/');
@@ -587,7 +650,7 @@ test('工作台卡片提醒展示并跳转编码会话', async ({ page }) => {
   await expect(page.getByTestId('coding-sessions-panel')).toBeVisible();
 });
 
-test('会话分支与导出：创建分支后切到新会话，导出 Markdown/JSON 文件', async ({ page }) => {
+async function forkBranchForExport(page: Page) {
   const state = await setup(page);
   await page.getByTestId('session-actions-menu').click();
   await page.getByRole('menuitem', { name: '创建分支会话' }).click();
@@ -597,16 +660,77 @@ test('会话分支与导出：创建分支后切到新会话，导出 Markdown/J
       method: 'POST',
     });
   await expect(page.locator('.chat-session-title')).toContainText('卡片验证会话 · 分支');
+  return state;
+}
 
+// 每次测试只触发一次 Blob 下载：Chromium 对同页连续多个程序化下载会触发“多文件下载”拦截，
+// 这不是产品缺陷（真实用户逐次点击时浏览器会提示允许），拆开测试即可在 Linux CI 校验文件内容。
+test('会话分支与导出：创建分支后导出 Markdown 文件', async ({ page }) => {
+  await forkBranchForExport(page);
   await page.getByTestId('session-actions-menu').click();
   const [mdDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: '导出 Markdown' }).click()]);
   expect(mdDownload.suggestedFilename()).toBe('session-e2e-fork.md');
-  expect(readFileSync(await mdDownload.path(), 'utf8')).toContain('## 用户');
+  // Playwright 1.63 的 Windows headless shell 会取消 Blob 下载落盘（path() 报 canceled），
+  // 与 bubble-menu.spec.ts 保持一致：Windows 只验证浏览器确实发起下载，内容校验留给 Linux CI。
+  if (process.platform !== 'win32') {
+    expect(readFileSync(await mdDownload.path(), 'utf8')).toContain('## 用户');
+  }
+});
 
+test('会话分支与导出：创建分支后导出 JSON 文件', async ({ page }) => {
+  await forkBranchForExport(page);
   await page.getByTestId('session-actions-menu').click();
   const [jsonDownload] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: '导出 JSON' }).click()]);
   expect(jsonDownload.suggestedFilename()).toBe('session-e2e-fork.json');
-  expect(JSON.parse(readFileSync(await jsonDownload.path(), 'utf8'))).toMatchObject({ format: 'maharness.session.v1' });
+  if (process.platform !== 'win32') {
+    expect(JSON.parse(readFileSync(await jsonDownload.path(), 'utf8'))).toMatchObject({ format: 'maharness.session.v1' });
+  }
+});
+
+function branchTestMessages() {
+  return [
+    { id: 'm-u1', role: 'user', content: '第一个问题', createdAt: now, tokensIn: 0, tokensOut: 0, cost: 0 },
+    { id: 'm-a1', role: 'assistant', content: '第一个答复', createdAt: now + 1, tokensIn: 0, tokensOut: 0, cost: 0 },
+    { id: 'm-u2', role: 'user', content: '第二个问题', createdAt: now + 2, tokensIn: 0, tokensOut: 0, cost: 0 },
+    { id: 'm-a2', role: 'assistant', content: '第二个答复', createdAt: now + 3, tokensIn: 0, tokensOut: 0, cost: 0 },
+  ];
+}
+
+test('消息级会话分支：从指定用户消息创建分支，只复制到该消息（含）', async ({ page }) => {
+  const state = await setup(page, branchTestMessages());
+  const userBubbles = page.getByTestId('msg-bubble-user');
+  await expect(userBubbles).toHaveCount(2);
+  await userBubbles.nth(1).click({ button: 'right' });
+  await expect(page.getByTestId('menu-branch')).toBeVisible();
+  await page.getByTestId('menu-branch').click();
+  await expect
+    .poll(() => state.requests.find((item) => item.path === '/api/sessions/e2e-chat/fork'))
+    .toMatchObject({ method: 'POST', body: { messageId: 'm-u2', boundary: 'through' } });
+  await expect(page.locator('.chat-session-title')).toContainText('卡片验证会话 · 分支');
+  await expect(page.getByTestId('msg-bubble-user')).toHaveCount(2);
+  await expect(page.getByText('第二个问题')).toBeVisible();
+});
+
+test('消息级编辑重发：before 边界建新分支并在新会话自动发送修改后内容', async ({ page }) => {
+  const state = await setup(page, branchTestMessages());
+  await page.getByTestId('msg-bubble-user').nth(1).click({ button: 'right' });
+  await page.getByTestId('menu-edit-resend').click();
+  await expect(page.getByTestId('message-edit-dialog')).toBeVisible();
+  await expect(page.getByTestId('message-edit-input')).toHaveValue('第二个问题');
+  await page.getByTestId('message-edit-input').fill('修改后的问题');
+  await page.getByTestId('message-edit-submit').click();
+  await expect
+    .poll(() => state.requests.find((item) => item.path === '/api/sessions/e2e-chat/fork'))
+    .toMatchObject({ method: 'POST', body: { messageId: 'm-u2', boundary: 'before' } });
+  await expect
+    .poll(() => state.requests.find((item) => item.path === '/api/v2/sessions/e2e-edit-fork/runs'))
+    .toMatchObject({ method: 'POST', body: { message: '修改后的问题' } });
+  await expect(page.locator('.chat-session-title')).toContainText('卡片验证会话 · 编辑分支');
+  await expect(page.getByTestId('message-edit-dialog')).toHaveCount(0);
+  await expect(page.getByTestId('msg-bubble-user')).toHaveCount(2);
+  await expect(page.getByTestId('msg-bubble-user').last()).toContainText('修改后的问题');
+  await expect(page.locator('body')).not.toContainText('第二个问题');
+  await expect(page.getByText('已收到修改后的问题')).toBeVisible();
 });
 
 test('编码会话 v2：合并回基准分支生成审批卡，清理 worktree 需复述分支名', async ({ page }) => {

@@ -1,5 +1,7 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { MaterialRef } from '../material-api';
+import type { PendingBranchDraft } from '../session-branch-events';
+import { SESSION_BRANCH_READY_EVENT } from '../session-branch-events';
 import { streamChat } from '../run-api';
 import { runProjection } from '../run-projection';
 import type { ChatHandlers } from '../api';
@@ -125,10 +127,12 @@ async function dispatchSend(
   materials?: MaterialRef[],
   requestKey?: string,
   images?: string[],
+  branchSessionId?: string,
+  allowWhileLoading = false,
 ) {
-  const sid = sendTarget(text, deps.activeId) ?? (images?.length && deps.activeId ? deps.activeId : null);
+  const sid = branchSessionId ?? sendTarget(text, deps.activeId) ?? (images?.length && deps.activeId ? deps.activeId : null);
   deps.setPendingInference(null);
-  if (deps.streaming || sid === null) return;
+  if ((deps.streaming && !allowWhileLoading) || sid === null) return;
   if (text.trim().startsWith('/')) return runSlash(deps, sid, text);
   const key = requestKey ?? crypto.randomUUID();
   const attached = images?.length ? images : undefined;
@@ -177,6 +181,18 @@ async function dispatchSend(
 
 export function useChatSend(deps: ChatSendDeps) {
   const makeStreamHandlers = useStreamHandlers(deps);
+  const latestRef = useRef({ deps, makeStreamHandlers });
+  latestRef.current = { deps, makeStreamHandlers };
+  useEffect(() => {
+    const onBranchDraftReady = (event: Event) => {
+      const draft = (event as CustomEvent<PendingBranchDraft>).detail;
+      if (!draft?.sessionId || draft.sessionId !== latestRef.current.deps.activeIdRef.current) return;
+      const { deps: current, makeStreamHandlers: handlers } = latestRef.current;
+      void dispatchSend(current, handlers, draft.text, undefined, undefined, undefined, draft.images, draft.sessionId, true);
+    };
+    window.addEventListener(SESSION_BRANCH_READY_EVENT, onBranchDraftReady);
+    return () => window.removeEventListener(SESSION_BRANCH_READY_EVENT, onBranchDraftReady);
+  }, []);
   const send = useCallback(
     (text: string, frameworkChangeId?: string, materials?: MaterialRef[], requestKey?: string, images?: string[]) =>
       dispatchSend(deps, makeStreamHandlers, text, frameworkChangeId, materials, requestKey, images),

@@ -11,22 +11,12 @@ import {
   Coins as IconCoin,
   Copy as IconCopy,
   RefreshCw as IconRefresh,
-  CornerUpLeft as IconReturn,
-  Trash2 as IconTrash,
   TriangleAlert as IconWarn,
 } from 'lucide-react';
 import { Alert, AlertAction, AlertTitle } from '@/components/ui/alert';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Message, MessageContent, MessageFooter, MessageHeader } from '@/components/ui/message';
 import { Button } from '@/components/ui/button';
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuGroup,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from '@/components/ui/context-menu';
 import { Spinner } from '@/components/ui/spinner';
 import {
   Trace,
@@ -42,82 +32,7 @@ import { cn } from '@/lib/utils';
 import { ActivityLog } from './ActivityLog';
 import AssistantAvatar from './AssistantAvatar';
 import { MessageImages } from './MessageImages';
-
-function MessageMenu({
-  message,
-  children,
-  canResend,
-  onResend,
-  onQuote,
-  onRemove,
-}: {
-  message: ChatMessage;
-  children: React.ReactNode;
-  canResend: boolean;
-  onResend: (text: string, requestKey?: string, images?: string[]) => void;
-  onQuote?: (message: ChatMessage) => void;
-  onRemove?: (id: string) => void;
-}) {
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger
-        asChild
-        data-slot="bubble-content"
-        className="select-text"
-        onKeyDown={(event) => {
-          if (event.target !== event.currentTarget) return;
-          if (event.key === 'Enter' || (event.shiftKey && event.key === 'F10') || event.key === 'ContextMenu') {
-            event.preventDefault();
-            const rect = event.currentTarget.getBoundingClientRect();
-            event.currentTarget.dispatchEvent(
-              new MouseEvent('contextmenu', { bubbles: true, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }),
-            );
-          }
-        }}
-      >
-        {children}
-      </ContextMenuTrigger>
-      <ContextMenuContent data-testid="bubble-menu" aria-label="消息操作">
-        <ContextMenuGroup>
-          <ContextMenuItem
-            data-testid="menu-copy"
-            onSelect={() => {
-              void navigator.clipboard.writeText(message.content).catch(() => toast.error('复制失败，请重试'));
-            }}
-          >
-            <IconCopy />
-            复制
-          </ContextMenuItem>
-          {message.role === 'user' ? (
-            canResend && (
-              <ContextMenuItem data-testid="menu-resend" onSelect={() => onResend(message.content, undefined, message.images)}>
-                <IconRefresh />
-                重新发送
-              </ContextMenuItem>
-            )
-          ) : (
-            <ContextMenuItem data-testid="menu-quote" onSelect={() => onQuote?.(message)}>
-              <IconReturn />
-              引用
-            </ContextMenuItem>
-          )}
-        </ContextMenuGroup>
-        <ContextMenuSeparator />
-        <ContextMenuGroup>
-          <ContextMenuItem
-            variant="destructive"
-            data-testid="menu-remove"
-            title="仅从当前视图移除（服务端记录保留）"
-            onSelect={() => onRemove?.(message.id)}
-          >
-            <IconTrash size={13} />
-            删除
-          </ContextMenuItem>
-        </ContextMenuGroup>
-      </ContextMenuContent>
-    </ContextMenu>
-  );
-}
+import { MessageMenu } from './message-menu';
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);

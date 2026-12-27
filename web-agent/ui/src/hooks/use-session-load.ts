@@ -8,6 +8,7 @@ import { replayMessages } from '../replay';
 import { runProjection } from '../run-projection';
 import { toast } from 'sonner';
 import type { ChatMessage, PlanState } from '../types';
+import { dispatchPendingBranchDraft } from '../session-branch-events';
 import type { useMessagePage } from './use-message-page';
 
 type Paging = ReturnType<typeof useMessagePage>;
@@ -68,6 +69,7 @@ export function useSessionLoad(deps: SessionLoadDeps) {
         } else {
           setMessages(history);
           setStreaming(false);
+          dispatchPendingBranchDraft(activeId);
         }
       })
       .catch((error) => {

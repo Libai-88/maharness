@@ -23,13 +23,25 @@ function forkTitle(source: Session, raw: unknown): string {
   return `${base} · 分支`.slice(0, MAX_TITLE);
 }
 
-function sliceForFork(messages: Message[], rawMessageId: unknown): Message[] {
-  if (rawMessageId === undefined || rawMessageId === null || rawMessageId === '') return messages;
+type ForkBoundary = 'through' | 'before';
+
+function parseBoundary(raw: unknown): ForkBoundary {
+  if (raw === undefined || raw === null || raw === '') return 'through';
+  if (raw === 'through' || raw === 'before') return raw;
+  throw new Error('分叉边界仅支持 through / before');
+}
+
+function sliceForFork(messages: Message[], rawMessageId: unknown, rawBoundary: unknown): Message[] {
+  const boundary = parseBoundary(rawBoundary);
+  if (rawMessageId === undefined || rawMessageId === null || rawMessageId === '') {
+    if (boundary === 'before') throw new Error('before 边界必须指定消息 id');
+    return messages;
+  }
   if (typeof rawMessageId !== 'string') throw new Error('消息 id 非法');
   const index = messages.findIndex((message) => message.id === rawMessageId);
   if (index < 0) throw new Error('指定消息不存在或不可见');
   if (isHiddenMessage(messages[index].role, messages[index].content)) throw new Error('只能从用户或助手消息分叉');
-  return messages.slice(0, index + 1);
+  return messages.slice(0, boundary === 'before' ? index : index + 1);
 }
 
 function cloneMessage(message: Message): Omit<Message, 'id' | 'createdAt' | 'sessionId'> {
@@ -52,7 +64,7 @@ function forkSession(source: Session, tenantId: string, deps: RouteDeps, body: R
   if (quotaError) return { ok: false, status: 429, error: quotaError };
   let slice: Message[];
   try {
-    slice = sliceForFork(nonSystemMessages(deps.store, source.id), body.messageId);
+    slice = sliceForFork(nonSystemMessages(deps.store, source.id), body.messageId, body.boundary);
   } catch (error) {
     return { ok: false, status: 400, error: error instanceof Error ? error.message : String(error) };
   }

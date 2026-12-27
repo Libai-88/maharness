@@ -13,6 +13,9 @@ import GoalPlanTrace from './chat/GoalPlanTrace';
 import { useCards } from '../hooks/useCards';
 import { useChatComposer } from '../hooks/useChatComposer';
 import ChatThread from './chat/ChatThread';
+import { MessageActionsContext } from './chat/message-actions';
+import MessageEditDialog from './chat/MessageEditDialog';
+import { useMessageBranchEdit } from './chat/use-message-branch-edit';
 import LegacyCheckpoint from './LegacyCheckpoint';
 import ChatComposer from './chat/ChatComposer';
 
@@ -106,6 +109,7 @@ export default function ChatView({
 }: Props) {
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [patId, setPatId] = useState<string | null>(null);
+  const { editingMessage, clearEditing, messageActions, submitEdit } = useMessageBranchEdit(sessionKey, streaming);
   const patTimerRef = useRef(0);
   const { cards, respond: onCardRespond } = useCards(sessionKey);
 
@@ -139,7 +143,6 @@ export default function ChatView({
     },
     [streaming, onSend],
   );
-
   const patAgent = useCallback(
     (id: string) => {
       const lines = [
@@ -171,6 +174,7 @@ export default function ChatView({
   useEffect(() => {
     setJumpRequest(null);
     setOutlineActiveId(null);
+    clearEditing();
   }, [sessionKey]);
   useEffect(() => {
     if (focusMessageId) setJumpRequest(null);
@@ -217,31 +221,33 @@ export default function ChatView({
         onRoleReset={onRoleReset}
       />
 
-      <ChatThread
-        key={sessionKey}
-        timeline={timeline}
-        hasModels={hasModels}
-        hasEarlierMessages={hasEarlierMessages}
-        loadingEarlierMessages={loadingEarlierMessages}
-        onLoadEarlierMessages={onLoadEarlierMessages}
-        onSend={onSend}
-        onDraft={(value) => composer.setInput((previous) => [previous.trim(), value].filter(Boolean).join('\n\n'))}
-        canResend={!streaming}
-        onResend={resend}
-        modelTag={modelTag}
-        squad={squad}
-        pattedId={patId}
-        onPat={patAgent}
-        onQuote={composer.quoteMessage}
-        onRemove={onRemoveMessage}
-        greet={greet}
-        streaming={streaming}
-        onOpenSettings={onOpenSettings}
-        focusMessageId={focusMessageId}
-        jumpRequest={jumpRequest}
-        outlineEntries={outline}
-        onOutlineActiveChange={setOutlineActiveId}
-      />
+      <MessageActionsContext.Provider value={messageActions}>
+        <ChatThread
+          key={sessionKey}
+          timeline={timeline}
+          hasModels={hasModels}
+          hasEarlierMessages={hasEarlierMessages}
+          loadingEarlierMessages={loadingEarlierMessages}
+          onLoadEarlierMessages={onLoadEarlierMessages}
+          onSend={onSend}
+          onDraft={(value) => composer.setInput((previous) => [previous.trim(), value].filter(Boolean).join('\n\n'))}
+          canResend={!streaming}
+          onResend={resend}
+          modelTag={modelTag}
+          squad={squad}
+          pattedId={patId}
+          onPat={patAgent}
+          onQuote={composer.quoteMessage}
+          onRemove={onRemoveMessage}
+          greet={greet}
+          streaming={streaming}
+          onOpenSettings={onOpenSettings}
+          focusMessageId={focusMessageId}
+          jumpRequest={jumpRequest}
+          outlineEntries={outline}
+          onOutlineActiveChange={setOutlineActiveId}
+        />
+      </MessageActionsContext.Provider>
 
       <ChatComposer
         sessionKey={sessionKey}
@@ -279,6 +285,13 @@ export default function ChatView({
             </>
           ) : undefined
         }
+      />
+      <MessageEditDialog
+        message={editingMessage}
+        onOpenChange={(open) => {
+          if (!open) clearEditing();
+        }}
+        onSubmit={submitEdit}
       />
     </section>
   );

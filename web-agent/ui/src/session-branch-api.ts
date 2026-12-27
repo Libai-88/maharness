@@ -1,5 +1,5 @@
 // ui/src/session-branch-api.ts —— 会话分叉与导出（独立小模块，避免继续膨胀 api.ts）。
-import type { SessionForkResponse } from './generated/contracts';
+import type { SessionForkRequest, SessionForkResponse } from './generated/contracts';
 import { api, authHeaders } from './http';
 
 export type SessionExportFormat = 'markdown' | 'json';
@@ -17,7 +17,7 @@ async function exportErrorMessage(res: Response): Promise<string> {
 }
 
 export const sessionBranchApi = {
-  fork: (id: string, body: { messageId?: string; title?: string } = {}) =>
+  fork: (id: string, body: SessionForkRequest = {}) =>
     api<SessionForkResponse>(`/api/sessions/${encodeURIComponent(id)}/fork`, {
       method: 'POST',
       body: JSON.stringify(body),

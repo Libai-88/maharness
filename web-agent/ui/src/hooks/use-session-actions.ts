@@ -10,6 +10,9 @@ import { sessionApi } from '../api';
 import { writeViewLocation } from '../app-shell';
 import type { MainTab } from '../components/sidebar-tabs';
 import { sessionModePatch } from '../session-helpers';
+import { sessionBranchApi } from '../session-branch-api';
+import { setPendingBranchDraft, SESSION_BRANCH_REQUEST_EVENT, type SessionBranchRequestDetail } from '../session-branch-events';
+import type { SessionForkResponse } from '../generated/contracts';
 import type { Session } from '../types';
 
 interface Options {
@@ -181,8 +184,38 @@ function useSessionMode({ activeId, setSessions }: Options) {
   );
 }
 
-/** 会话分叉后由 SessionBranchMenu 广播事件：先并入侧栏列表，再切换到新会话。 */
-function useSessionForkListener({ setSessions, selectSession, setFocusMessageId }: Options) {
+type BranchEventListenerDetail = SessionBranchRequestDetail & {
+  resolve?: (result: SessionForkResponse) => void;
+  reject?: (error: Error) => void;
+};
+
+async function forkFromMessageRequest(
+  detail: BranchEventListenerDetail,
+  options: Pick<Options, 'setSessions' | 'selectSession' | 'setFocusMessageId'>,
+): Promise<void> {
+  const { setSessions, selectSession, setFocusMessageId } = options;
+  try {
+    const result = await sessionBranchApi.fork(detail.sessionId, {
+      messageId: detail.messageId,
+      boundary: detail.boundary,
+      ...(detail.title ? { title: detail.title } : {}),
+    });
+    if (detail.draft) {
+      setPendingBranchDraft({ sessionId: result.session.id, text: detail.draft.text, images: detail.draft.images });
+    }
+    setSessions((prev) => [result.session, ...prev.filter((item) => item.id !== result.session.id)]);
+    setFocusMessageId(null);
+    writeViewLocation('chat', result.session.id);
+    await selectSession(result.session.id, { seed: result.session });
+    detail.resolve?.(result);
+  } catch (error) {
+    detail.reject?.(error instanceof Error ? error : new Error(String(error)));
+  }
+}
+
+/** 会话/消息分叉事件：统一并入侧栏列表并切到新会话；消息级请求会把结果回传给调用方。 */
+function useSessionForkListener(options: Options) {
+  const { setSessions, selectSession, setFocusMessageId } = options;
   useEffect(() => {
     const onForked = (event: Event) => {
       const session = (event as CustomEvent<{ session?: Session }>).detail?.session;
@@ -192,8 +225,17 @@ function useSessionForkListener({ setSessions, selectSession, setFocusMessageId 
       writeViewLocation('chat', session.id);
       void selectSession(session.id, { seed: session });
     };
+    const onMessageBranch = (event: Event) => {
+      const detail = (event as CustomEvent<BranchEventListenerDetail>).detail;
+      if (!detail?.sessionId || !detail.messageId) return;
+      void forkFromMessageRequest(detail, { setSessions, selectSession, setFocusMessageId });
+    };
     window.addEventListener('maharness:session-forked', onForked);
-    return () => window.removeEventListener('maharness:session-forked', onForked);
+    window.addEventListener(SESSION_BRANCH_REQUEST_EVENT, onMessageBranch);
+    return () => {
+      window.removeEventListener('maharness:session-forked', onForked);
+      window.removeEventListener(SESSION_BRANCH_REQUEST_EVENT, onMessageBranch);
+    };
   }, [setSessions, selectSession, setFocusMessageId]);
 }
 
