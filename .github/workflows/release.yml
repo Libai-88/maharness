@@ -116,7 +116,7 @@ jobs:
 
       - name: 下载 CI 已构建并通过 E2E 的前端产物
         if: steps.release.outputs.released == 'true' && github.event_name == 'workflow_run'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: maharness-ui-dist
           run-id: ${{ github.event.workflow_run.id }}
