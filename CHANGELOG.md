@@ -1,5 +1,15 @@
 # 更新日志
 
+## [0.4.0](https://github.com/Libai-88/maharness/compare/v0.3.0...v0.4.0) (2026-12-27)
+
+### Added
+
+* **security:** 统一权限与审计中心与密钥轮换吊销 ([ab48dca](https://github.com/Libai-88/maharness/commit/ab48dca79074d4683e0af8c1f366c83e4b492870))
+
+### Fixed
+
+* **engineering:** 暂停 Dependabot 版本升级作业并记录 Release v0.3.0 校验 ([5ac1769](https://github.com/Libai-88/maharness/commit/5ac176919b08d0f2c7bc7fa6e78d31a4198a833b))
+
 ## [0.3.0](https://github.com/Libai-88/maharness/compare/v0.2.0...v0.3.0) (2026-12-27)
 
 ### Added
