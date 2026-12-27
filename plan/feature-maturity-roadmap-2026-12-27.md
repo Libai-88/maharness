@@ -29,8 +29,8 @@
 | 通用交互卡片与密钥库 | OpenHands confirmation mode、Open WebUI tools approval、Vaultwarden 类本机密钥生命周期 | L3- | `core/chat/card-*`、`server/cards/*`、`SecretVault` 本机加密、question/secret/approval 卡片、卡片 token/幂等/过期、聊天与工作台提醒；E2E `cards-coding.spec.ts` | 卡片历史中心/按会话筛选、密钥列表与轮换/撤销 UI、卡片过期清理策略、审批审计导出 | Wave 3 |
 | 记忆 Memory | Mem0、Letta（MemGPT）、Zep、portable-memory | L3 | `core/memory/*` 支持 facts/blocks/向量/打分/隐私与 Agent 工具 `remember_fact` / `recall_facts` / `forget_fact`；**Wave 2** `MemoryAdminService` + `server/routes/memory.ts`（列表搜索/筛选/新建/编辑/置顶/撤回/恢复/删除/批量清理/核心块 CRUD + 容量与权限校验）与设置页 `MemorySection`；**Wave 3 续批** 增加带 SHA-256 完整性校验的 JSON/Markdown 导出与三策略导入（merge/overwrite/skip）、逐项预览与配额提示、Mem0 外部数组兼容、冲突检测/合并/保留/忽略面板；`memory-admin.spec.ts` 6 例、`memory-portability.spec.ts` + `memory-conflicts.spec.ts` 8 例、`memory-settings.spec.ts` 5 例 | 长期记忆自动提炼策略（从对话中自动抽取/晋升/遗忘的定时治理与可解释候选队列） | Wave 4 |
 | 自动化 Automations | n8n、Huginn、Temporal（本地轻量替代 Dagu） | L3 | `server/automations.ts`、`automation-delivery/*`、`automation-schedule.ts`、`scheduler.ts` 基础触发/投递/风险提示；**Wave 2** schema v29 可配置 `retryPolicy`/`misfireGraceMs`、`retrying` 状态与 `attempts/nextRetryAt`、`tickRetries` 自动重试/投递终态回调、工具 schema 3.1.0、起草台「失败与补跑」区与履历重试展示；**Wave 3 续批** schema v30 增加失败告警聚合/确认/解决/严重阈值、并发策略 `skip`/`queue`（排队上限 1）与 `queued` 状态、`Idempotency-Key` 幂等重放/冲突检测、带 SHA-256 的导入导出（skip/overwrite/copy + 逐项决策，导入强制待确认草稿）、告警中心/迁移备份栏/导入对话框；`automation-governance.spec.ts` 7 例、`automation-resilience.spec.ts` 5 例、`automations-view.spec.ts` 8 例 | 外部通知通道（Webhook/邮件需先评估 SSRF、凭据与单机边界）；其余核心治理闭环已补齐 | Wave 4 视边界评估 |
-| MCP 生态 | modelcontextprotocol/servers、FastMCP、mcp-use | L3 | `core/mcp/*`：stdio/http 连接、OAuth、协议、resources、sampling、server 端、registry 与安全测试；设置页与审批链路；**Wave 4.1** 工具级启用/审批策略（精确 > `*` > server）、`mcp_status` 策略与连接/重试/耗时诊断 | 工具级策略管理面板、prompt 模板面板、自动重连策略配置 UI | Wave 4.2+（P1） |
-| 技能 Skills | Anthropic Agent Skills、开源 skills 市场生态 | L3- | 技能注册/锁定/版本/依赖/回滚、5 份快照、评测与在线市场；`SkillsOnlineMarket` 与本地市场；UI 重设计测试 | 技能级权限与沙箱差异说明、安装前静态风险扫描、市场来源签名/校验 | Wave 3（P2） |
+| MCP 生态 | modelcontextprotocol/servers、MCP Inspector、FastMCP、mcp-use | L3 | `core/mcp/*`：stdio/http 连接、OAuth、协议、resources、sampling、server 端、registry 与安全测试；Wave 4.1 三级工具策略与连接/重试/耗时诊断；**Wave 5.1** 「MCP 服务」独立面板：工具热重载策略矩阵、服务器默认审批/白名单/退避重连配置、自动重连监督器（指数封顶+jitter、熔断与手动复位）、远程 Prompt allowlist 浏览（untrusted 标记）与本地 Prompt 模板工作台（CRUD/变量渲染/导入导出三策略） | 无 P1/P2 残余（Wave 5.1 已清零） | 已闭环（Wave 5.1） |
+| 技能 Skills | Anthropic Agent Skills、Socket.dev / Semgrep、Sigstore cosign / policy-controller | L3 | 技能注册/锁定/版本/依赖/回滚、5 份快照、评测与市场；**Wave 5.1** 17 条供应链风险规则扫描评分、Ed25519 目录树签名与受信公钥库（`enforce-trusted` 强制门禁）、四类依赖冲突诊断、四安装链路 staging 前原子拦截 + 409 风险确认弹窗重试 + 在线预检只读扫描 | 无 P1/P2 残余（Wave 5.1 已清零） | 已闭环（Wave 5.1） |
 | 插件 Plugin | OpenHands runtime、VS Code Extension Host 思路 | L3- | `plugins/*` 清单、进程隔离、原子重载与回滚、授权 grants、诊断与测试；`plugin-grants.spec.ts` | 插件资源配额面板、崩溃自动重启策略可视化、插件状态导出 | Wave 3（P2） |
 | 工具与安全执行 | OpenHands runtime、Aider、Claude Code tools、Playwright MCP | L3 | `core/tools-fs`、`core/powershell`、`core/search`、`core/browser`、`core/vision`、`core/code-intel`；沙箱、审批、SSRF、路径边界与安全测试；Wave 4.1 浏览器 20 工具（含 tabs/upload/evaluate/dialog 与自动探测 Chromium） | 浏览器网络拦截 mock、trace/video 证据；工具延迟/失败率/成本画像 | Wave 4.2+（P1） |
 | 文档与材料 | LibreOffice、Stirling-PDF、MarkItDown、Tesseract | L3 | Office/PDF 读取编辑、PDF 预览与 OCR、materials 注册/导入、生成式 UI 视图；多组单测与 UI 预览 | 批量文档模板与格式校验报告、导出链路一致性抽查 | Wave 4（P2 回归/打磨） |
@@ -159,7 +159,7 @@
 
 ### 4.7 下一批（Wave 4.2+ 候选）
 
-- P1：导出图片与分支谱系/消息版本切换、CodingSession 人工冲突解决、卡片历史中心与密钥使用追溯、自动化外部通知、可观测预算告警/OTel、技能安装前风险扫描、MCP 策略管理面板（详情页）、长会话虚拟滚动、浏览器 trace/video 与网络 mock（备份恢复 UI/迁移前备份/占用面板已完成 Wave 5.0；记忆自动提炼/遗忘与语义冲突已完成 Wave 4.4）。
+- P1：导出图片与分支谱系/消息版本切换、CodingSession 人工冲突解决、卡片历史中心与密钥使用追溯、自动化外部通知、可观测预算告警/OTel、长会话虚拟滚动、浏览器 trace/video 与网络 mock（备份恢复 UI/迁移前备份/占用面板已完成 Wave 5.0；记忆自动提炼/遗忘与语义冲突已完成 Wave 4.4；**技能安装前风险扫描/签名策略与 MCP 策略/重连/Prompt 面板已完成 Wave 5.1**）。
 - P2：kernel 大文件拆分继续只降不升、Windows 长路径/跨卷恢复、视觉回归基线、复杂卡片键盘全链路。
 - 不再使用“已达 L3 不盲目加范围”的旧表述：是否继续加固一律以审计文档逐项缺口和实测证据为准，未过 P0/P1 对照的域不标 L3。
 

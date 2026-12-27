@@ -7,7 +7,7 @@ import { McpDiagnostics } from './diagnostics';
 import { HttpConnection } from './http-connection';
 import { McpCallLimiter } from './limits';
 import { McpOAuthClient, OAuthLoginRequiredError, type OAuthTokenData, type OAuthTokenStore } from './oauth';
-import type { McpConnection, ServerCfg, ServerStatus } from './protocol';
+import type { McpConnection, McpToolDef, ServerCfg, ServerStatus } from './protocol';
 import type { McpEntry, McpRuntimeHost, McpStatusSnapshot } from './runtime-types';
 import { adminToolDenied, callModel, currentModelScope, type ProviderGateway } from './sdk';
 import { assertSafeMcpUrl } from './security';
@@ -17,18 +17,19 @@ import { planMcpTools, normalizeSamplingParams, sanitize, wrapMcpTool } from './
 
 /** MCP 插件的运行时状态与生命周期；`index.ts` 只负责把 onLoad 委托给这里。 */
 export class McpRuntime implements McpRuntimeHost {
-  readonly servers: Record<string, ServerCfg> | undefined;
+  get servers(): Record<string, ServerCfg> {
+    return this.ctx.config.get<Record<string, ServerCfg>>('mcp.servers', {});
+  }
   private readonly statuses = new Map<string, ServerStatus>();
   private readonly connections = new Map<string, McpConnection>();
+  private readonly lastExposed = new Map<string, McpToolDef[]>();
   private readonly toolUnregisters = new Map<string, Map<string, () => void>>();
   private readonly limiters = new Map<string, McpCallLimiter>();
   private readonly breakers = new Map<string, McpCircuitBreaker>();
   private readonly oauthClients = new Map<string, McpOAuthClient>();
   private readonly diagnostics = new McpDiagnostics();
 
-  constructor(private readonly ctx: PluginContext) {
-    this.servers = ctx.config.get<Record<string, ServerCfg>>('mcp.servers', {});
-  }
+  constructor(private readonly ctx: PluginContext) {}
 
   limiterFor(name: string, cfg: ServerCfg): McpCallLimiter | undefined {
     const maxPerMinute = Math.max(0, Math.trunc(Number(cfg.maxCallsPerMinute) || 0));
@@ -41,7 +42,6 @@ export class McpRuntime implements McpRuntimeHost {
     }
     return limiter;
   }
-
   breakerFor(name: string, cfg: ServerCfg): McpCircuitBreaker {
     let breaker = this.breakers.get(name);
     if (!breaker) {
@@ -53,7 +53,6 @@ export class McpRuntime implements McpRuntimeHost {
     }
     return breaker;
   }
-
   oauthClientFor(name: string, cfg: ServerCfg): McpOAuthClient | undefined {
     if (cfg.auth?.type !== 'oauth') return undefined;
     let client = this.oauthClients.get(name);
@@ -84,7 +83,6 @@ export class McpRuntime implements McpRuntimeHost {
     }
     return client;
   }
-
   private async sampling(params: Record<string, unknown>): Promise<Record<string, unknown>> {
     if (!currentModelScope()) throw new Error('MCP sampling requires an unambiguous active task');
     const gateway = this.ctx.kernel.plugins.resolveService('service:provider-gateway') as ProviderGateway | undefined;
@@ -110,12 +108,10 @@ export class McpRuntime implements McpRuntimeHost {
     }
     return { role: 'assistant', content: { type: 'text', text }, model };
   }
-
   private roots(): { uri: string; name?: string }[] {
     const root = this.ctx.config.get<string>('sandboxRoot', this.ctx.paths.root);
     return [{ uri: pathToFileURL(root).href, name: 'workspace' }];
   }
-
   statusSnapshot(): McpStatusSnapshot {
     return Object.entries(this.servers ?? {}).map(([name, cfg]) => {
       const status = this.statuses.get(name) ?? { state: 'error' as const, tools: 0, error: '未尝试连接' };
@@ -129,7 +125,6 @@ export class McpRuntime implements McpRuntimeHost {
       };
     });
   }
-
   async guarded<T>(name: string, cfg: ServerCfg, fn: () => Promise<T>): Promise<T> {
     const breaker = this.breakerFor(name, cfg);
     const blocked = breaker.allow();
@@ -144,7 +139,6 @@ export class McpRuntime implements McpRuntimeHost {
       throw err;
     }
   }
-
   /** 持久 server 崩溃后的自动拉起：复位熔断、重建/重初始化并刷新工具列表。 */
   private async reconnectServer(name: string, cfg: ServerCfg): Promise<McpConnection | undefined> {
     this.breakerFor(name, cfg).reset();
@@ -156,7 +150,6 @@ export class McpRuntime implements McpRuntimeHost {
       return undefined;
     }
   }
-
   private transitionStatus(name: string, cfg: ServerCfg, prev: ServerStatus | undefined, reconnect: boolean): ServerStatus {
     return {
       ...this.diagnostics.fields(name),
@@ -166,7 +159,6 @@ export class McpRuntime implements McpRuntimeHost {
       tools: 0,
     };
   }
-
   private syncServerTools(
     name: string,
     conn: McpConnection,
@@ -202,7 +194,6 @@ export class McpRuntime implements McpRuntimeHost {
     this.toolUnregisters.set(name, current);
     return { count: tools.length, plan };
   }
-
   async refresh(name: string, cfg: ServerCfg, reconnect = false): Promise<number> {
     const started = Date.now();
     this.diagnostics.beginAttempt(name, reconnect);
@@ -226,6 +217,7 @@ export class McpRuntime implements McpRuntimeHost {
       });
     };
     const exposed = await conn.toolsList();
+    this.lastExposed.set(name, exposed);
     const { count, plan } = this.syncServerTools(name, conn, exposed, cfg);
     const finished = Date.now();
     this.diagnostics.recordConnected(name, started, finished);
@@ -241,7 +233,6 @@ export class McpRuntime implements McpRuntimeHost {
     });
     return count;
   }
-
   async start(): Promise<void> {
     for (const [name, cfg] of Object.entries(this.servers ?? {})) {
       if (!cfg || (cfg.type !== 'stdio' && cfg.type !== 'http')) continue;
@@ -267,7 +258,6 @@ export class McpRuntime implements McpRuntimeHost {
     this.logReady();
     registerServerEndpoint(this.ctx);
   }
-
   cleanupServer(name: string, cfg: ServerCfg, error: unknown): void {
     this.closeConnection(name);
     this.unregisterTools(name);
@@ -286,22 +276,45 @@ export class McpRuntime implements McpRuntimeHost {
       health: this.breakerFor(name, cfg).snapshot(),
     });
   }
-
   entries(server?: string): McpEntry[] {
     const name = String(server ?? '').trim();
     const entry = name ? this.servers?.[name] : undefined;
     if (name) return entry ? [[name, entry]] : [];
     return Object.entries(this.servers ?? {});
   }
-
   oauthEntries(server?: string): McpEntry[] {
     return this.entries(server).filter(([, cfg]) => cfg?.auth?.type === 'oauth');
   }
-
+  /** 工具策略热更新：复用已连接会话与缓存的工具清单重新注册，零网络往返、不重启外部进程。 */
+  reapplyPolicies(name: string, cfg: ServerCfg): { appliedOnline: boolean; states: NonNullable<ServerStatus['toolStates']> } {
+    const exposed = this.lastExposed.get(name) ?? [];
+    const conn = this.connections.get(name);
+    if (conn) this.unregisterTools(name); // 先注销旧注册，确保审批门等闭包参数立即使用新 cfg
+    const plan = conn ? this.syncServerTools(name, conn, exposed, cfg).plan : planMcpTools(name, exposed, cfg);
+    const prev = this.statuses.get(name);
+    const patch = {
+      tools: conn ? plan.enabled.length : (prev?.tools ?? 0),
+      skippedTools: plan.skipped,
+      disabledTools: plan.disabled,
+      toolStates: plan.states,
+    };
+    if (prev) this.statuses.set(name, { ...prev, ...patch, ...(cfg.toolPolicies ? { policies: cfg.toolPolicies } : {}) });
+    return { appliedOnline: !!conn, states: plan.states };
+  }
+  /** 手动立即重连（同时清除自动重连退避历史由调用方负责）。 */
+  async reconnectNow(name: string): Promise<{ ok: boolean; error?: string; tools?: number }> {
+    const cfg = this.servers[name];
+    if (!cfg) return { ok: false, error: `MCP server 不存在: ${name}` };
+    try {
+      return { ok: true, tools: await this.refresh(name, cfg, true) };
+    } catch (err) {
+      this.cleanupServer(name, cfg, err);
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
   connection(name: string): McpConnection | undefined {
     return this.connections.get(name);
   }
-
   closeConnection(name: string): void {
     try {
       this.connections.get(name)?.close();
@@ -310,7 +323,6 @@ export class McpRuntime implements McpRuntimeHost {
     }
     this.connections.delete(name);
   }
-
   unregisterTools(name: string): void {
     for (const unregister of this.toolUnregisters.get(name)?.values() ?? []) {
       try {
@@ -321,22 +333,18 @@ export class McpRuntime implements McpRuntimeHost {
     }
     this.toolUnregisters.delete(name);
   }
-
   setStatus(name: string, status: ServerStatus): void {
     this.statuses.set(name, status);
   }
-
   adminDenied(tctx: ToolContext, action: string): string | null {
     return adminToolDenied(tctx, action);
   }
-
   registryConfig(): { url: string; allowPrivate: boolean } {
     return {
       url: this.ctx.config.get<string>('mcp.registry.url', 'https://registry.modelcontextprotocol.io'),
       allowPrivate: this.ctx.config.get<boolean>('mcp.registry.allowPrivate', false),
     };
   }
-
   private dispose(): void {
     for (const conn of this.connections.values()) {
       try {
@@ -346,13 +354,13 @@ export class McpRuntime implements McpRuntimeHost {
       }
     }
     this.connections.clear();
+    this.lastExposed.clear();
     this.toolUnregisters.clear();
     this.limiters.clear();
     this.breakers.clear();
     this.oauthClients.clear();
     this.diagnostics.clear();
   }
-
   private registerPersona(): void {
     this.ctx.register({
       kind: 'persona',
@@ -372,7 +380,6 @@ export class McpRuntime implements McpRuntimeHost {
       },
     });
   }
-
   private logReady(): void {
     const count = Object.keys(this.servers ?? {}).length;
     this.ctx.logger.info(

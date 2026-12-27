@@ -13,6 +13,7 @@ import AdvancedSection from './settings/AdvancedSection';
 import BackupCenterSection from './backup-center/BackupCenterSection';
 import ContextSection from './settings/ContextSection';
 import SecurityCenterSection from './security-center/SecurityCenterSection';
+import McpAdminSection from './mcp-admin/McpAdminSection';
 import { GeneralTab } from './settings/GeneralTab';
 import MemorySection from './settings/memory/MemorySection';
 import ProvidersTab from './settings/ProvidersTab';
@@ -72,6 +73,9 @@ function SettingsPanels(props: PanelsProps) {
           <PersonaPanel />
           <SettingsRulesSection />
           <SettingsSkillsSection workspace={props.skillsWorkspace} />
+        </TabsContent>
+        <TabsContent value="mcp" className="settings-panel">
+          <McpAdminSection />
         </TabsContent>
         <TabsContent value="security" className="settings-panel">
           <SecurityCenterSection />

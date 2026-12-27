@@ -65,6 +65,7 @@ export interface SkillImportOptions {
   userSkillsDir: string;
   dataDir: string;
   signal: AbortSignal;
+  reviewStaging?: (stagingSkillDir: string) => void;
 }
 
 export interface SkillImportResult {
@@ -99,6 +100,7 @@ export async function importSkillFolder(opts: SkillImportOptions): Promise<Skill
       importLimit('MAHARNESS_SKILL_IMPORT_MAX_FILES', DEFAULT_MAX_FILES),
       importLimit('MAHARNESS_SKILL_IMPORT_MAX_BYTES', DEFAULT_MAX_BYTES),
     );
+    opts.reviewStaging?.(join(staging, name));
     renameSync(join(staging, name), destination);
     return { name, files: stats.files, bytes: stats.bytes };
   } finally {

@@ -5,10 +5,11 @@
  * 也避免 registerSkillRoutes 的单函数行数继续膨胀。
  */
 import type { Express } from 'express';
-import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import type { RouteDeps } from './shared';
 import { importSkillFolder, SkillImportLimitError } from '../skills-import';
+import { createInstallReviewHook, handleSkillReviewError, stageAndPublishLocalSkill } from '../skills-install-review';
 
 type SkillService = { invalidateCache?: () => void } | undefined;
 
@@ -30,8 +31,17 @@ export function registerSkillInstallRoutes(app: Express, deps: RouteDeps, ctx: S
     if (!existsSync(join(src, 'SKILL.md'))) return res.status(404).json({ error: `市场中不存在技能: ${name}` });
     const dest = join(userSkillsDir, name);
     if (existsSync(dest)) return res.status(400).json({ error: `技能已安装: ${name}` });
-    mkdirSync(userSkillsDir, { recursive: true });
-    cpSync(src, dest, { recursive: true });
+    const reviewStaging = createInstallReviewHook({
+      dataDir: kernel.paths.data,
+      kernel,
+      acknowledgeRisk: req.body?.acknowledgeRisk === true,
+    });
+    try {
+      stageAndPublishLocalSkill({ src, name, userSkillsDir, dataDir: kernel.paths.data, reviewStaging });
+    } catch (error) {
+      if (handleSkillReviewError(res, error)) return;
+      return res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+    }
     try {
       ctx.getSkillsService()?.invalidateCache?.();
       await kernel.plugins.reload('skills');
@@ -76,10 +86,16 @@ export function registerSkillImportRoute(app: Express, deps: RouteDeps, ctx: Ski
         userSkillsDir,
         dataDir: kernel.paths.data,
         signal: abort.signal,
+        reviewStaging: createInstallReviewHook({
+          dataDir: kernel.paths.data,
+          kernel,
+          acknowledgeRisk: req.body?.acknowledgeRisk === true,
+        }),
       });
       service.invalidateCache();
       return res.json({ ok: true, ...result });
     } catch (error) {
+      if (handleSkillReviewError(res, error)) return;
       if (abort.signal.aborted) return res.status(499).json({ error: '技能导入已取消' });
       const status = error instanceof SkillImportLimitError ? error.status : 400;
       return res.status(status).json({ error: error instanceof Error ? error.message : String(error) });

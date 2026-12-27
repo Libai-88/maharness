@@ -13,6 +13,7 @@ import { registerHealthRoutes } from './health';
 import { registerProviderRoutes } from './providers';
 import { registerPersonaRoutes } from './personas';
 import { registerSkillRoutes } from './skills';
+import { registerMcpAdminRoutes } from './mcp-admin';
 import { registerEvolveRoutes } from './evolve';
 import { registerRulesRoutes } from './rules';
 import { registerSessionRoutes } from './sessions';
@@ -219,6 +220,7 @@ function registerResourceRoutes(app: Express, deps: RouteDeps, runs: RunService)
   registerCacheAdminRoutes(app, deps); // 缓存降级记忆观测/清除
   registerPersonaRoutes(app, deps); // 人设管理
   registerSkillRoutes(app, deps); // Skills（内置 + 市场）
+  registerMcpAdminRoutes(app, deps); // MCP 管理面板（工具策略/重连/Prompt 工作台）
   registerEvolveRoutes(app, deps); // 技能提案（自进化）
   registerRulesRoutes(app, deps); // 用户规则（全局/项目/策略）
   registerSessionRoutes(app, deps); // 会话 CRUD / 消息 / 批量删除

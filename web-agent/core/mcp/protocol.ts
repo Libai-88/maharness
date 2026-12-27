@@ -60,6 +60,13 @@ export interface ServerCfg {
   resources?: string[];
   /** prompts/get 允许的 prompt 名称；缺省为空表示不允许读取任何 prompt。 */
   prompts?: string[];
+  /** 持久连接异常断开时的自动重连策略（默认 auto=false，显式开启后生效）。 */
+  reconnect?: {
+    auto?: boolean;
+    maxAttempts?: number;
+    backoffMs?: number;
+    maxBackoffMs?: number;
+  };
 }
 
 export interface BearerAuthConfig {

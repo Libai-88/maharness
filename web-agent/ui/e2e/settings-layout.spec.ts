@@ -186,6 +186,13 @@ async function setup(page: Page) {
     else if (path === '/api/security/center') data = security.center;
     else if (path === '/api/security/secrets') data = security.secrets;
     else if (path === '/api/security/audit') data = security.auditPage;
+    else if (path === '/api/mcp/servers') data = { ok: true, servers: [] };
+    else if (path === '/api/mcp/prompt-templates') data = { ok: true, templates: [] };
+    else if (path === '/api/skills/security/policy')
+      data = {
+        ok: true,
+        policy: { blockThreshold: 'critical', ackThreshold: 'high', signatureMode: 'warn', trustedPublishers: [], updatedAt: 1 },
+      };
     else if (path === '/api/maintenance/db') data = backupCenterFixture();
     else if (path === '/api/skills')
       data = { installed: [{ name: 'design-skill', description: '界面设计指南', source: 'user' }], market: [] };
@@ -937,7 +944,7 @@ for (const width of [390, 900, 1440]) {
     await openSettings(page);
     await checkAccessibility(page);
     await page.screenshot({ path: testInfo.outputPath('settings.png') });
-    for (const name of ['模型', '对话与上下文', '记忆', '规则与技能', '权限与审计', '备份与恢复', '高级']) {
+    for (const name of ['模型', '对话与上下文', '记忆', '规则与技能', 'MCP 服务', '权限与审计', '备份与恢复', '高级']) {
       const tab = page.getByRole('tab', { name, exact: true });
       await tab.scrollIntoViewIfNeeded();
       await tab.click();

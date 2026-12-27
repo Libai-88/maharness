@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { SkillRiskDialog } from './skill-security/SkillRiskDialog';
 import { useSkillsCatalog } from '../hooks/use-skills-catalog';
 import SkillProofSection from './skills/SkillProofCard';
 import SkillGuideSheet from './skills/SkillGuideSheet';
@@ -70,7 +71,7 @@ function SkillsBody({ catalog, guide, actions, query, setQuery }: BodyProps) {
       />
       {matchedInstalled === 0 && <SkillsEmpty keyword={keyword} query={query} />}
       {market.length > 0 && <SkillsMarketList market={market} keyword={keyword} busy={actions.busy} onInstall={actions.install} />}
-      <SkillsOnlineMarket busy={actions.busy} onInstall={actions.marketInstall} />
+      <SkillsOnlineMarket busy={actions.busy} onInstall={actions.marketInstall} onPreview={actions.previewOnline} />
     </>
   );
 }
@@ -96,6 +97,7 @@ export default function SkillsView({ workspaceId }: { workspaceId?: string; work
         onReload={guide.reloadGuide}
       />
       <SkillsConfirmDialog confirm={actions.confirm} onClose={actions.closeConfirm} />
+      <SkillRiskDialog state={actions.reviewModal} onClose={() => actions.setReviewModal(null)} />
     </div>
   );
 }

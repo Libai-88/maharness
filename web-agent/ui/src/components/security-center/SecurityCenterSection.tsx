@@ -12,6 +12,7 @@ import McpPermissionCard from './McpPermissionCard';
 import PermissionOverview from './PermissionOverview';
 import PluginsPermissionCard from './PluginsPermissionCard';
 import PolicyAndNetworkCard from './PolicyAndNetworkCard';
+import SkillSecuritySection from '../skill-security/SkillSecuritySection';
 import SecretsCard from './SecretsCard';
 import ToolsPermissionCard from './ToolsPermissionCard';
 
@@ -25,6 +26,7 @@ function CenterBody({ center, onRefresh }: { center: SecurityCenter; onRefresh: 
       <PluginsPermissionCard plugins={center.plugins} />
       <McpPermissionCard mcp={center.mcp} />
       <SecretsCard inventory={center.secrets} onChanged={onRefresh} />
+      <SkillSecuritySection />
       <AuditLogCard stats={center.audit} />
     </>
   );
@@ -51,7 +53,7 @@ export default function SecurityCenterSection() {
   return (
     <div className="settings-advanced flex flex-col gap-5">
       <SettingsHeading
-        index="06"
+        index="07"
         title="权限与审计"
         description="工具、插件、密钥、MCP 与网络/审批策略统一在一屏核对；密钥生命周期与授权审计可追溯、可导出。"
       >

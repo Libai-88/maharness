@@ -1,5 +1,6 @@
 import type { Plugin } from '../../kernel/plugin-api';
 import { McpRuntime } from './runtime';
+import { createMcpAdminService } from './admin-center/mcp-admin-service';
 
 /**
  * core/mcp/index.ts —— MCP 客户端插件入口。
@@ -54,6 +55,11 @@ export default {
   name: 'MCP 客户端',
   version: '0.1.0',
   async onLoad(ctx) {
-    await new McpRuntime(ctx).start();
+    const runtime = new McpRuntime(ctx);
+    await runtime.start();
+    const admin = createMcpAdminService({ config: ctx.config, storage: ctx.storage, runtime });
+    ctx.provide('service:mcp-admin', admin);
+    // ctx.provide 卸载只撤回绑定不会自动调用 value.dispose，显式挂到插件资源作用域确保停用时停掉监督器。
+    ctx.resources?.defer(() => admin.dispose());
   },
 } satisfies Plugin;

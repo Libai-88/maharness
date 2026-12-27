@@ -14,7 +14,10 @@ const GROUPS: { label: string; items: SettingsNavItem[] }[] = [
   },
   {
     label: '扩展',
-    items: [{ key: 'rules', label: '规则与技能' }],
+    items: [
+      { key: 'rules', label: '规则与技能' },
+      { key: 'mcp', label: 'MCP 服务' },
+    ],
   },
   {
     label: '系统',

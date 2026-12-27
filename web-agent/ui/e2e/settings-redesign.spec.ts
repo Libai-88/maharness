@@ -6,7 +6,7 @@ import { securityCenterFixture } from './security-fixture';
 
 const require = createRequire(import.meta.url);
 const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
-const TABS = ['通用', '模型', '对话与上下文', '记忆', '规则与技能', '权限与审计', '备份与恢复', '高级'];
+const TABS = ['通用', '模型', '对话与上下文', '记忆', '规则与技能', 'MCP 服务', '权限与审计', '备份与恢复', '高级'];
 
 const memoryStats = {
   total: 0,
@@ -164,6 +164,13 @@ async function setup(page: Page) {
           modelCalls: 0,
           costUsd: 0,
         },
+      };
+    else if (path === '/api/mcp/servers') data = { ok: true, servers: [] };
+    else if (path === '/api/mcp/prompt-templates') data = { ok: true, templates: [] };
+    else if (path === '/api/skills/security/policy')
+      data = {
+        ok: true,
+        policy: { blockThreshold: 'critical', ackThreshold: 'high', signatureMode: 'warn', trustedPublishers: [], updatedAt: 1 },
       };
     else if (path === '/api/automations') data = { automations: [], occurrences: [] };
     else if (path === '/api/v2/runs') data = [];

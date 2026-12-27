@@ -32,12 +32,9 @@ export interface LockSkillEntry {
   source: string;
   sourceType?: string;
   skillPath: string;
-  /** 技能版本（semver）；用于依赖范围校验。 */
-  version?: string;
-  /** 依赖技能：数组写作 name / name@range，或对象写作 { name: range }。 */
-  requires?: string[] | Record<string, string>;
-  /** SKILL.md 的 sha256（历史唯一锚点；保留，向后兼容） */
-  computedHash?: string;
+  version?: string; // 技能版本（semver），用于依赖范围校验
+  requires?: string[] | Record<string, string>; // 依赖：name / name@range 数组或 { name: range } 对象
+  computedHash?: string; // SKILL.md 的 sha256（向后兼容锚点）
   /**
    * A9-2 逐文件哈希清单（相对技能目录，'/' 分隔）。两种写法都接受：
    *   files: { "SKILL.md": "<sha256hex>", "scripts/x.py": "<sha256hex>" }
@@ -210,6 +207,12 @@ export interface SkillFileHash {
   sha256: string;
 }
 
+type ReviewHook = (dir: string) => void;
+
+function toSyncFailure(name: string, err: unknown): SyncResult {
+  const extra = err && typeof err === 'object' ? (err as { code?: string; details?: unknown }) : {};
+  return { name, ok: false, error: err instanceof Error ? err.message : String(err), code: extra.code, details: extra.details };
+}
 export interface SyncResult {
   name: string;
   ok: boolean;
@@ -219,18 +222,14 @@ export interface SyncResult {
   error?: string;
   hash?: string;
   files?: number;
-  /** 本次是否做了逐文件校验（锁文件给了 files 清单） */
-  manifest?: boolean;
-  /** 逐文件校验通过的文件数 */
-  verifiedFiles?: number;
-  /** 无清单时：落了盘但没有哈希锚点的文件（含 scripts/**），供运维补锁 */
-  unverified?: SkillFileHash[];
-  /** 有清单时：清单外、被拒绝落盘的文件 */
-  skippedUnlisted?: string[];
-  /** 人类可读告警（不阻断安装，但必须让人看见） */
-  warnings?: string[];
-  /** 覆盖安装前保留的旧版本目录 */
-  backup?: string;
+  code?: string;
+  details?: unknown;
+  manifest?: boolean; // 本次是否做了逐文件校验（锁文件给了 files 清单）
+  verifiedFiles?: number; // 逐文件校验通过的文件数
+  unverified?: SkillFileHash[]; // 无清单时：落盘但无哈希锚点的文件
+  skippedUnlisted?: string[]; // 有清单时：清单外、被拒绝落盘的文件
+  warnings?: string[]; // 人类可读告警（不阻断安装）
+  backup?: string; // 覆盖安装前保留的旧版本目录
 }
 
 function run(cmd: string, args: string[], cwd?: string, timeoutMs = 120_000): Promise<{ code: number; stdout: string; stderr: string }> {
@@ -651,7 +650,7 @@ export function installFromSourceTree(
   entry: LockSkillEntry,
   srcSkillDir: string,
   destSkillsDir: string,
-  opts: { force?: boolean; acceptMismatch?: boolean } = {},
+  opts: { force?: boolean; acceptMismatch?: boolean; reviewStaging?: ReviewHook } = {},
 ): SyncResult {
   const safeName = String(name).replace(/[^\w.-]/g, '');
   if (!safeName) return { name, ok: false, error: '技能名不合法' };
@@ -723,7 +722,7 @@ export function installFromSourceTree(
       console.warn(`[skills] ${safeName}: 接受哈希不符的内容（不建议；应把新哈希写回 skills-lock.json）`);
     }
 
-    // 3) 覆盖前保留旧版本快照，再原子换入
+    opts.reviewStaging?.(stagingDir); // 安装前安全审查：抛错即拒绝发布，目标目录不变
     const backup = backupExistingSkill(safeName, destDir, destSkillsDir);
     atomicSwap(stagingDir, destDir, destSkillsDir);
     const files = countFiles(destDir);
@@ -741,7 +740,7 @@ export function installFromSourceTree(
       backup,
     };
   } catch (err) {
-    return { name: safeName, ok: false, error: err instanceof Error ? err.message : String(err) };
+    return toSyncFailure(safeName, err);
   } finally {
     // 临时父目录无论成败都清掉：校验失败绝不留半成品（destDir 也未被动过）
     try {
@@ -757,7 +756,7 @@ export async function installSkill(
   name: string,
   entry: LockSkillEntry,
   destSkillsDir: string,
-  opts: { force?: boolean; gitCmd?: string; srcDir?: string; acceptMismatch?: boolean } = {},
+  opts: { force?: boolean; gitCmd?: string; srcDir?: string; acceptMismatch?: boolean; reviewStaging?: ReviewHook } = {},
 ): Promise<SyncResult> {
   const safeName = String(name).replace(/[^\w.-]/g, '');
   if (!safeName) return { name, ok: false, error: '技能名不合法' };
@@ -791,7 +790,7 @@ export async function installSkill(
     if (!existsSync(srcMd)) return { name: safeName, ok: false, error: `仓库中不存在 ${rel}` };
     return installFromSourceTree(safeName, entry, dirname(srcMd), destSkillsDir, opts);
   } catch (err) {
-    return { name: safeName, ok: false, error: err instanceof Error ? err.message : String(err) };
+    return toSyncFailure(safeName, err);
   } finally {
     if (tmp) {
       try {

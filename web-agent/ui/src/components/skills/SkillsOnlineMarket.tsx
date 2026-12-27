@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Search, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
@@ -8,6 +8,7 @@ import { type MarketSkillItem, skillsMarketApi } from '../../skills-market-api';
 interface Props {
   busy: string | null;
   onInstall: (id: string) => void;
+  onPreview?: (id: string) => void;
 }
 
 interface MarketState {
@@ -51,38 +52,43 @@ function useOnlineMarket() {
   return { ...state, load };
 }
 
-function MarketRow({ skill, busy, onInstall }: { skill: MarketSkillItem; busy: string | null; onInstall: (id: string) => void }) {
+function MarketRow({ skill, busy, onInstall, onPreview }: { skill: MarketSkillItem; busy: string | null } & Omit<Props, 'busy'>) {
   return (
     <li className="skills-market-row">
       <div className="skills-market-copy">
         <h3 className="skills-market-name">{skill.name}</h3>
         <p className="skills-market-desc">{skill.description || skill.id}</p>
       </div>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="skills-install-btn"
-        disabled={busy !== null}
-        onClick={() => onInstall(skill.id)}
-      >
-        {busy === `market:${skill.id}` && <Spinner data-icon="inline-start" aria-hidden="true" />}安装
-      </Button>
+      <div className="flex items-center gap-2">
+        {onPreview ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={busy !== null}
+            aria-label={`安全预检 ${skill.name}`}
+            onClick={() => onPreview(skill.id)}
+          >
+            {busy === `preview:${skill.id}` ? <Spinner data-icon="inline-start" /> : <ShieldCheck className="size-3.5" />}
+            安全预检
+          </Button>
+        ) : null}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="skills-install-btn"
+          disabled={busy !== null}
+          onClick={() => onInstall(skill.id)}
+        >
+          {busy === `market:${skill.id}` && <Spinner data-icon="inline-start" aria-hidden="true" />}安装
+        </Button>
+      </div>
     </li>
   );
 }
 
-function MarketList({ items, busy, onInstall }: { items: MarketSkillItem[] } & Pick<Props, 'busy' | 'onInstall'>) {
-  return (
-    <ul className="skills-market-sheet">
-      {items.map((skill) => (
-        <MarketRow key={skill.id} skill={skill} busy={busy} onInstall={onInstall} />
-      ))}
-    </ul>
-  );
-}
-
-export default function SkillsOnlineMarket({ busy, onInstall }: Props) {
+export default function SkillsOnlineMarket({ busy, onInstall, onPreview }: Props) {
   const [query, setQuery] = useState('');
   const { items, total, page, loading, error, load } = useOnlineMarket();
   return (
@@ -118,7 +124,13 @@ export default function SkillsOnlineMarket({ busy, onInstall }: Props) {
       {error && <p className="skills-market-none">{error}</p>}
       {!error && loading && items.length === 0 && <p className="skills-market-none">正在加载在线技能…</p>}
       {!error && !loading && items.length === 0 && <p className="skills-market-none">没有匹配的在线技能。</p>}
-      {items.length > 0 && <MarketList items={items} busy={busy} onInstall={onInstall} />}
+      {items.length > 0 && (
+        <ul className="skills-market-sheet">
+          {items.map((skill) => (
+            <MarketRow key={skill.id} skill={skill} busy={busy} onInstall={onInstall} onPreview={onPreview} />
+          ))}
+        </ul>
+      )}
       {items.length > 0 && items.length < total && (
         <Button type="button" variant="ghost" size="sm" disabled={loading} onClick={() => void load(query, page + 1)}>
           {loading ? '加载中…' : '加载更多'}

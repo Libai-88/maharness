@@ -8,6 +8,7 @@ import type { Express } from 'express';
 import { join } from 'node:path';
 import type { RouteDeps } from './shared';
 import { installMarketSkill, SkillMarketError, searchMarketSkills } from '../skills-market';
+import { createInstallReviewHook, handleSkillReviewError } from '../skills-install-review';
 
 interface SkillsService {
   invalidateCache?: () => void;
@@ -50,7 +51,13 @@ export function registerSkillMarketRoutes(app: Express, deps: RouteDeps, ctx: Sk
   app.post('/api/skills/market/install', async (req, res) => {
     const id = typeof req.body?.id === 'string' ? req.body.id.trim() : '';
     try {
-      const result = await installMarketSkill(id, userSkillsDir, kernel.paths.data);
+      const result = await installMarketSkill(id, userSkillsDir, kernel.paths.data, fetch, {
+        reviewStaging: createInstallReviewHook({
+          dataDir: kernel.paths.data,
+          kernel,
+          acknowledgeRisk: req.body?.acknowledgeRisk === true,
+        }),
+      });
       ctx.getSkillsService()?.invalidateCache?.();
       try {
         await kernel.plugins.reload('skills');
@@ -59,6 +66,7 @@ export function registerSkillMarketRoutes(app: Express, deps: RouteDeps, ctx: Sk
       }
       res.json({ ok: true, ...result });
     } catch (error) {
+      if (handleSkillReviewError(res, error)) return;
       res.status(statusOf(error)).json({ error: messageOf(error) });
     }
   });

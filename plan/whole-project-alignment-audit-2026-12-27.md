@@ -144,8 +144,8 @@
 | --- | --- | --- | --- | --- |
 | 插件热加载与回滚 | VS Code Extension Host、Obsidian plugins | plugin-loader 快照/回滚/失败隔离、lock/sign/validate、scaffold 模板 | 缺插件资源占用/错误率面板、崩溃重启策略与自动禁用规则展示（P1） | L3- |
 | 插件开发 SDK | VS Code API、Figma plugin API | `kernel/plugin-api.ts`/`plugin-sdk.ts`、`plugin:scaffold`、`plugin:validate`、`plugin:lock`、`self-extend` | 自定义卡片/页面 API 文档与示例仍少；端到端发布/升级演练缺（P1） | L3- |
-| 技能安装/版本/市场 | Anthropic Agent Skills、skills.market | skills sync/lock/sign/snapshot/rollback、skill-eval、skill-train、market 路由与 UI | 安装前静态风险扫描、来源信誉/签名强制策略、依赖冲突诊断不完整（P1） | L3- |
-| MCP 客户端与服务端 | MCP 官方 SDK、OpenHands MCP、Playwright MCP | stdio/http、OAuth、resources、sampling、loopback 回桥、安全测试、MCP 管理 UI；Wave 4.1 工具级启用/审批策略（精确 > `*` > server）、`mcp_status` 策略与连接诊断（attempt/failures/reconnect/耗时）、重连与注册计划测试 | 工具级策略管理面板、prompt 模板管理与自动重连策略配置 UI 缺（P1） | L3 |
+| 技能安装/版本/市场 | Socket.dev / OSV-Scanner / Semgrep、Sigstore policy-controller / cosign、npm arborist、VS Code 扩展信任策略 | skills sync/lock/sign/snapshot/rollback、skill-eval、skill-train；**Wave 5.1** 17 条静态风险规则（critical/high/medium 分级评分）、Ed25519 目录树签名与受信公钥指纹、`off/warn/enforce-trusted` 签名强制门禁、四类依赖冲突诊断（requires/bins/env/tools）、四条安装链路 staging 前原子阻断与 409 确认重试、在线市场预检不落盘、`skill-security` 设置面板（`wave51-skills-security.spec.ts` 8 passed + Playwright 实机闭环） | 静态规则可继续扩充生态样本库（持续项，非 P1/P2 阻断缺口） | L3 |
+| MCP 客户端与服务端 | MCP 官方 Inspector、FastMCP、VS Code MCP 管理 | stdio/http、OAuth、resources、sampling、loopback 回桥、安全测试；Wave 4.1 三级工具策略与 `mcp_status` 诊断；**Wave 5.1** 独立「MCP 服务」设置面板：服务器状态/env 仅键名脱敏展示、工具启用/审批热重载矩阵（在线零重连重注册）、远程 Prompt allowlist + untrusted 标记、Prompt 模板工作台（CRUD/变量渲染/JSON 导入导出三冲突策略/200 配额）、指数退避+jitter 自动重连监督器（熔断上限、auth-required 不拉起、手动复位），15 条 REST 接口与 `wave51-mcp-admin.spec.ts` 7 passed + Playwright 闭环 | 无 P1/P2 残余 | L3 |
 | 黑盒自扩展/任务插件 | OpenHands microagents、OpenAI custom GPTs | `core/self-extend`、task-plugins 安全测试、插件任务工作区/运行隔离 | 扩展失败后的回滚证据链和用户可读诊断还不够产品化（P2） | L3- |
 
 ### 3.5 记忆、规则与知识
@@ -210,6 +210,8 @@
 
 ## 5. 后续（Wave 4.2+）优先级与验收
 
+> **P1/P2 清零总台账**：自 2026-12-28 起，所有未关闭 P1/P2 细项统一按 [P1/P2 清零总台账](p1-p2-closure-backlog-2026-12-28.md)（Wave 5.1–5.10）逐波推进、验收与销项；本节保留各阶段摘要。
+
 ### P0（Wave 4.1 已完成收口，保留验收记录）
 1. **浏览器工具补齐**（已完成 Wave 4.1）：`browser_tabs` / `browser_upload` / `browser_evaluate` / dialog 处理、自动探测浏览器与实机扩展测试（`browser-extended.spec.ts` 2 passed、`browser.spec.ts` 4 passed/1 skipped）。
 2. **框架并发批对抗测试**（已完成 Wave 4.1）：`parallel-adversarial.spec.ts` 7 passed，覆盖混合只读/写/审批、boundary hook 提前拦截、abort 取消、超时、账本顺序、步数预算与并发上限。
@@ -224,7 +226,7 @@
 - 通知渠道（SMTP/Webhook/IM）按本地边界实施，先做 SSRF/凭据/失败降级/告警抑制升级。
 - 成本/缓存/OTel：预算告警、归因导出、采样配置与供应商实测；`core/otel` 生产化。
 - 备份恢复 UI、迁移前自动备份确认、数据目录占用面板（**已完成 Wave 5.0**；租户工作区备份创建/恢复与定时/加密归档留 P2）；插件资源/错误率、崩溃自动重启策略展示。
-- 技能安装前静态风险扫描与来源签名策略；MCP 工具级策略面板与重连诊断。
+- 技能安装前静态风险扫描与来源签名策略（**已完成 Wave 5.1**）；MCP 工具级策略面板与重连诊断（**已完成 Wave 5.1**，另含 Prompt 模板工作台与远程 Prompt allowlist）。
 - 长会话虚拟滚动、视觉回归基线、复杂卡片键盘全链路。
 
 ### P2（打磨与边界声明）

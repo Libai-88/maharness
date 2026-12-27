@@ -199,6 +199,7 @@ function writeSkillTree(
   name: string,
   userSkillsDir: string,
   dataDir: string,
+  reviewStaging?: (stagingSkillDir: string) => void,
 ): { files: number; bytes: number } {
   mkdirSync(userSkillsDir, { recursive: true });
   mkdirSync(dataDir, { recursive: true });
@@ -212,6 +213,7 @@ function writeSkillTree(
       writeFileSync(target, content);
       bytes += content.length;
     }
+    reviewStaging?.(root);
     renameSync(root, join(userSkillsDir, name));
     return { files: contents.size, bytes };
   } finally {
@@ -219,12 +221,14 @@ function writeSkillTree(
   }
 }
 
-export async function installMarketSkill(
-  rawId: string,
-  userSkillsDir: string,
-  dataDir: string,
-  fetchImpl: typeof fetch = fetch,
-): Promise<MarketInstallResult> {
+export interface MarketSkillArchive {
+  id: string;
+  name: string;
+  contents: Map<string, Buffer>;
+}
+
+/** 下载并安全解压 ModelScope 技能包（不写 skills 目录），供安装与安装前预检共用。 */
+export async function downloadMarketSkillArchive(rawId: string, fetchImpl: typeof fetch = fetch): Promise<MarketSkillArchive> {
   const id = String(rawId ?? '').trim();
   if (!MARKET_ID_RE.test(id)) throw new SkillMarketError('技能 ID 格式无效（形如 @作者/技能名）');
   let res: Response;
@@ -245,7 +249,21 @@ export async function installMarketSkill(
     throw new SkillMarketError('技能包不是有效的 zip 文件');
   }
   const contents = await extractZipFiles(zip);
-  const name = skillNameOf(contents, id);
-  assertNotInstalled(userSkillsDir, name);
-  return { name, ...writeSkillTree(contents, name, userSkillsDir, dataDir), source: `modelscope:${id}` };
+  return { id, name: skillNameOf(contents, id), contents };
+}
+
+export async function installMarketSkill(
+  rawId: string,
+  userSkillsDir: string,
+  dataDir: string,
+  fetchImpl: typeof fetch = fetch,
+  opts?: { reviewStaging?: (stagingSkillDir: string) => void },
+): Promise<MarketInstallResult> {
+  const archive = await downloadMarketSkillArchive(rawId, fetchImpl);
+  assertNotInstalled(userSkillsDir, archive.name);
+  return {
+    name: archive.name,
+    ...writeSkillTree(archive.contents, archive.name, userSkillsDir, dataDir, opts?.reviewStaging),
+    source: `modelscope:${archive.id}`,
+  };
 }

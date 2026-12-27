@@ -1,13 +1,15 @@
 /**
  * server/routes/skills.ts —— Skills 管理（发现源/市场安装/GitHub 锁文件同步/用量台账）
  */
-import type { Express } from 'express';
+import type { Express, Request, Response } from 'express';
 import { existsSync, readdirSync, readFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tenantIdOf, type RouteDeps } from './shared';
 import { tenantSandboxPath } from '../tenant-workspace';
 import { registerSkillImportRoute, registerSkillInstallRoutes } from './skills-manage';
 import { registerSkillMarketRoutes } from './skills-market';
+import { registerSkillSecurityRoutes } from './skill-security';
+import { createInstallReviewHook } from '../skills-install-review';
 import { readLockFile, installSkill, validateLockFile } from '../../kernel/skillsSync';
 import { parseFrontMatter, fmString } from '../../kernel/frontmatter';
 import type { SkillSource } from '../host/adapters/skills';
@@ -33,6 +35,51 @@ interface SkillsService {
   readBySource?: (source: SkillSource, name: string, workspace?: string) => string | null;
   usage?: () => Record<string, { indexShown: number; reads: number; bodyTokens: number; lastReadAt?: number }>;
   invalidateCache?: () => void;
+}
+
+async function handleSkillsSync(
+  req: Request,
+  res: Response,
+  deps: RouteDeps,
+  userSkillsDir: string,
+  invalidate: () => void,
+): Promise<void> {
+  const { kernel } = deps;
+  const only = Array.isArray(req.body?.names) ? req.body.names.map(String) : null;
+  const force = !!req.body?.force;
+  const { data, error } = readLockFile(kernel.rootDir);
+  if (error) return void res.status(400).json({ error });
+  if (!data) return void res.status(404).json({ error: '未找到 skills-lock.json' });
+  const validation = validateLockFile(data);
+  if (!validation.ok) {
+    res.status(400).json({ error: `skills-lock 依赖图校验失败: ${validation.errors.join('；')}`, validation });
+    return;
+  }
+  mkdirSync(userSkillsDir, { recursive: true });
+  const reviewStaging = createInstallReviewHook({
+    dataDir: kernel.paths.data,
+    kernel,
+    acknowledgeRisk: req.body?.acknowledgeRisk === true,
+  });
+  const results = [];
+  for (const [name, entry] of Object.entries(data.skills)) {
+    if (!only || only.includes(name)) results.push(await installSkill(name, entry, userSkillsDir, { force, reviewStaging }));
+  }
+  if (results.some((r) => r.installed)) {
+    invalidate();
+    try {
+      await kernel.plugins.reload('skills');
+    } catch {
+      /* 重载失败：下次加载仍会看到新目录 */
+    }
+  }
+  const reviewBlocked = results.find((r) => r.code === 'SKILL_SECURITY_BLOCKED' || r.code === 'SKILL_RISK_ACK_REQUIRED');
+  if (reviewBlocked) {
+    const status = reviewBlocked.code === 'SKILL_RISK_ACK_REQUIRED' ? 409 : 422;
+    res.status(status).json({ ok: false, error: reviewBlocked.error, code: reviewBlocked.code, results, review: reviewBlocked.details });
+    return;
+  }
+  res.json({ ok: results.every((r) => r.ok), results });
 }
 
 export function registerSkillRoutes(app: Express, deps: RouteDeps): void {
@@ -93,39 +140,14 @@ export function registerSkillRoutes(app: Express, deps: RouteDeps): void {
   });
 
   // 按锁文件安装（默认只装缺失项；force=true 覆盖并放行哈希不符）
-  app.post('/api/skills/sync', async (req, res) => {
-    const only = Array.isArray(req.body?.names) ? req.body.names.map(String) : null;
-    const force = !!req.body?.force;
-    const { data, error } = readLockFile(kernel.rootDir);
-    if (error) return res.status(400).json({ error });
-    if (!data) return res.status(404).json({ error: '未找到 skills-lock.json' });
-    const validation = validateLockFile(data);
-    if (!validation.ok) {
-      return res.status(400).json({
-        error: `skills-lock 依赖图校验失败: ${validation.errors.join('；')}`,
-        validation,
-      });
-    }
-    mkdirSync(userSkillsDir, { recursive: true });
-    const results = [];
-    for (const [name, entry] of Object.entries(data.skills)) {
-      if (only && !only.includes(name)) continue;
-      results.push(await installSkill(name, entry, userSkillsDir, { force }));
-    }
-    if (results.some((r) => r.installed)) {
-      getSkillsService()?.invalidateCache?.();
-      try {
-        await kernel.plugins.reload('skills');
-      } catch {
-        /* 重载失败：下次加载仍会看到新目录 */
-      }
-    }
-    res.json({ ok: results.every((r) => r.ok), results });
-  });
+  app.post('/api/skills/sync', (req, res) =>
+    handleSkillsSync(req, res, deps, userSkillsDir, () => getSkillsService()?.invalidateCache?.()),
+  );
 
   app.get('/api/skills/usage', (_req, res) => {
     res.json({ usage: getSkillsService()?.usage?.() ?? {} });
   });
+  registerSkillSecurityRoutes(app, deps);
   registerSkillMarketRoutes(app, deps, { getSkillsService });
 
   app.get('/api/skills/:source/:name/read', (req, res) => {
