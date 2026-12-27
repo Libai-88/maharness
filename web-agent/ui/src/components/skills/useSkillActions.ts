@@ -68,6 +68,36 @@ function syncAction(ack: boolean): Promise<string> {
   return skillsApi.sync().then((result) => syncSummaryText(result.results));
 }
 
+function makeImportFolder(runReviewed: ReturnType<typeof useReviewRunner>['runReviewed'], run: RunFn) {
+  return (path: string) =>
+    runReviewed(
+      'import',
+      '导入',
+      (ack) => skillInstallApi.importFolder(path, ack).then((res) => `已导入 ${res.name || path}`),
+      run,
+      '技能导入成功',
+    );
+}
+
+function makePreviewOnline(run: RunFn, setReviewModal: ReviewModalSetter) {
+  return (id: string) =>
+    void run(`preview:${id}`, async () => {
+      const res = await skillSecurityApi.previewOnline(id);
+      setReviewModal({ title: `安装前安全预检：${id}`, report: res.report, decision: res.decision, mode: 'preview' });
+    });
+}
+
+function makeDecide(run: RunFn, load: () => Promise<void>, onProposalSettled?: (id: string) => void) {
+  return (proposal: SkillProposal, action: 'accept' | 'reject') =>
+    void run(proposal.id, async () => {
+      const result = action === 'accept' ? await evolveApi.accept(proposal.id) : await evolveApi.reject(proposal.id);
+      if (!result.ok) throw new Error(result.error ?? '操作失败');
+      toast.success(action === 'accept' ? `已采纳为技能：${proposal.name}` : '已忽略该提案');
+      onProposalSettled?.(proposal.id);
+      await load();
+    });
+}
+
 export function useSkillActions(
   load: () => Promise<void>,
   onUninstalled: (name: string) => void,
@@ -89,20 +119,9 @@ export function useSkillActions(
     }
   };
 
-  const decide = (proposal: SkillProposal, action: 'accept' | 'reject') =>
-    void run(proposal.id, async () => {
-      const result = action === 'accept' ? await evolveApi.accept(proposal.id) : await evolveApi.reject(proposal.id);
-      if (!result.ok) throw new Error(result.error ?? '操作失败');
-      toast.success(action === 'accept' ? `已采纳为技能：${proposal.name}` : '已忽略该提案');
-      onProposalSettled?.(proposal.id);
-      await load();
-    });
-
-  const previewOnline = (id: string) =>
-    void run(`preview:${id}`, async () => {
-      const res = await skillSecurityApi.previewOnline(id);
-      setReviewModal({ title: `安装前安全预检：${id}`, report: res.report, decision: res.decision, mode: 'preview' });
-    });
+  const decide = makeDecide(run, load, onProposalSettled);
+  const previewOnline = makePreviewOnline(run, setReviewModal);
+  const importFolder = makeImportFolder(runReviewed, run);
 
   const requestUninstall = (skill: SkillInfo) =>
     setConfirm({
@@ -128,14 +147,7 @@ export function useSkillActions(
     marketInstall: (id: string) =>
       runReviewed(`market:${id}`, '安装', (ack) => skillInstallApi.installOnlineMarket(id, ack).then(() => undefined), run, `已安装 ${id}`),
     previewOnline,
-    importFolder: (path: string) =>
-      runReviewed(
-        'import',
-        '导入',
-        (ack) => skillInstallApi.importFolder(path, ack).then((res) => `已导入 ${res.name || path}`),
-        run,
-        '技能导入成功',
-      ),
+    importFolder,
     requestUninstall,
     closeConfirm: () => setConfirm(null),
   };
