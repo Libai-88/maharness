@@ -12,6 +12,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { RunInfo } from '../src/run-api';
 import { setupTaskPage } from './run-fixture';
+import { securityCenterFixture } from './security-fixture';
 
 const require = createRequire(import.meta.url);
 const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
@@ -300,6 +301,9 @@ test.describe('检验单 · 运行详情家族', () => {
 test('权限闸板：读数条、工具与依赖闸位，选中态点亮闸灯', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await setupTaskPage(page);
+  const security = securityCenterFixture();
+  await page.route('**/api/security/center', (route) => route.fulfill({ json: security.center }));
+  await page.route('**/api/security/audit**', (route) => route.fulfill({ json: security.auditPage }));
   let permission = {
     workspace: 'D:/workspace',
     profile: 'standard',
@@ -330,7 +334,7 @@ test('权限闸板：读数条、工具与依赖闸位，选中态点亮闸灯',
     return route.fulfill({ json: permission });
   });
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await page.getByRole('tab', { name: '高级', exact: true }).click();
+  await page.getByRole('tab', { name: '权限与审计', exact: true }).click();
   const board = page.locator('.pd-board');
   await expect(board).toBeVisible();
   await expect(board.locator('.pd-board-kicker')).toHaveText('开发闸板 · 工具闸位');
