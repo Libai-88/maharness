@@ -21,6 +21,8 @@ import RunLedger from './workbench/RunLedger';
 import SystemCheckup from './workbench/SystemCheckup';
 import TodoLedger from './workbench/TodoLedger';
 import WorkbenchHeader from './workbench/WorkbenchHeader';
+import WorkbenchDueReminders from './workbench/WorkbenchDueReminders';
+import WorkbenchBatchTools from './workbench/WorkbenchBatchTools';
 
 interface Props {
   onSession: (id: string) => void;
@@ -143,6 +145,8 @@ export default function WorkbenchView({ onSession, onAutomations, onOpenWorkbenc
           onQuickAdd={focusQuickAdd}
           onChat={onChat}
         />
+        <WorkbenchDueReminders />
+        <WorkbenchBatchTools projects={summary.projects} />
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,0.85fr)]">
           <TodoLedger
             summary={summary}

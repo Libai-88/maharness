@@ -137,7 +137,7 @@
 | 代码智能 | LSP 官方语义（VS Code）、Aider repo map、tree-sitter | tree-sitter repo_map/find_symbol、project_diagnostics；Wave 4.0 definition/references/documentSymbols/hover/diagnostics 共 5 个 LSP 工具；handler 测试通过，符号输出 1-based | 缺 workspaceSymbol/codeAction/rename/callHierarchy；LSP server 配置 UI 与多语言实机矩阵缺；handler 仅 mock LSP 测试（P1） | L3- |
 | 文档/资料/OCR | MarkItDown、LibreOffice、Stirling-PDF、Tesseract | `core/document` 11 文件、`core/present` 10 文件、materials 版本化、PDF/Office 读取与定点修改、OCR 配置 | 批量模板/格式校验报告/复杂 Word 结构明确不支持；OCR 依赖外部引擎且无质量评分（P2，文档已如实声明边界） | L3- |
 | 学术/技能工作流 | ARS、Semantic Scholar/Crossref 生态 | `core/academic`、内置学术技能、DOI 核验/BibTeX、学术回执 | 学术检索深度依赖联网与来源覆盖，离线评测样本有限（P2） | L2+ |
-| Todo/工作台内置工具 | Todoist/Things 工具生态 | `core/todo` + `workbench_*`/`item_*` 复用 `PersonalItems`；Wave 4.0 依赖与阻塞保护 | 依赖继承/项目归档联动/提醒升级未做（P1） | L3- |
+| Todo/工作台内置工具 | Todoist/Things 工具生态 | `core/todo` + `workbench_*`/`item_*` 复用 `PersonalItems`；Wave 4.0 依赖与阻塞保护；**Wave 5.5** 项目归档联动（`archiveProjectCascade` 最新 revision 防冲突+级联依赖收敛）、批量编辑与 `blockedBy` 无环原子提交（`batchEditDependencies`） | 依赖继承跨模板深化（持续打磨，非 P1 阻断） | L3 |
 
 ### 3.4 插件、技能、MCP 与自扩展
 | 子能力 | 开源专精对标 | 现状与证据 | 缺口（P 级） | 评级 |
@@ -166,13 +166,13 @@
 ### 3.7 自动化与治理
 | 子能力 | 开源专精对标 | 现状与证据 | 缺口（P 级） | 评级 |
 | --- | --- | --- | --- | --- |
-| 触发器与调度 | n8n、Dagu、Temporal、Huginn | triggers（manual/once/daily/weekdays/weekly/monthly/file/url）、run history、审批/恢复、旧数据迁移 | 外部通知渠道（SMTP/Webhook/IM）未做；需先做 SSRF/凭据/失败降级（P1） | L3- |
-| 失败重试/告警/幂等 | Temporal retry policy、n8n error workflow、GitHub Actions | 重试/退避/misfire、失败告警聚合、并发排队、幂等键、导入导出、draft 确认（Wave 2/3） | 告警抑制/升级/静默窗口与按错误类型分流仍薄；时区/DST 边界实机覆盖有限（P1） | L3- |
+| 触发器与调度 | n8n、Dagu、Temporal、Huginn | triggers（manual/once/daily/weekdays/weekly/monthly/file/url）、run history、审批/恢复、旧数据迁移；**Wave 5.5** 外部通知中心 `automation-notifications`（SMTP STARTTLS/SSL、Webhook 自定义 header、飞书 HMAC 加签/钉钉/企微机器人，凭据强制 SecretVault 引用零明文落盘，SSRF 默认拦截私网与每次重定向校验，HTTP 200 业务错误码判失败，投递流水与降级重发） | 无 P1 残余（外部渠道凭据与 SSRF/降级已闭环） | L3 |
+| 失败重试/告警/幂等 | Prometheus Alertmanager、Temporal retry policy、n8n error workflow | 重试/退避/misfire、失败告警聚合、并发排队、幂等键、导入导出、draft 确认（Wave 2/3）；**Wave 5.5** Alertmanager 级 `policy.ts`：silence 时间窗静默、active critical 抑制 warning、quietHours 免打扰（非 critical 挂起 `quiet_held` 结束后自动恢复合并）、`groupIntervalMs` 聚合合并、正则/关键字 matchers 按错误类型分流主备渠道、`sendResolved` 与 `escalateAfterMs` 超时升级（联动告警仓储 `escalate`）及 `America/New_York` 春秋 DST 精确边界单测 | 无 P1 残余（远程跨机告警路由属单机边界外） | L3+ |
 
 ### 3.8 工作台 / 个人事项 / UI 体验
 | 子能力 | 开源专精对标 | 现状与证据 | 缺口（P 级） | 评级 |
 | --- | --- | --- | --- | --- |
-| 任务视图与日历 | Obsidian Tasks、Vikunja、AppFlowy、Todoist | React 工作台：列表/看板/四象限/时间轴/月历、搜索、番茄钟、项目、笔记、复盘、导入导出、回收站；依赖 `blockedBy` + 阻塞徽标 + 完成保护 + 归档清理 + JSON 导出/合并导入；Wave 4.1 E2E 8 passed（含键盘阻塞完成/编辑交互与 axe） | 提醒/到点升级、项目归档联动、模板与批量依赖编辑、跨设备同步（非本地范围）未做（P1） | L3- |
+| 任务视图与日历 | Obsidian Tasks、Vikunja、AppFlowy、Todoist | React 工作台：列表/看板/四象限/时间轴/月历、搜索、番茄钟、项目、笔记、复盘、导入导出、回收站；依赖 `blockedBy` + 阻塞徽标 + 完成保护 + 归档清理 + JSON 导出/合并导入；Wave 4.1 E2E 8 passed；**Wave 5.5** 到期提醒条（IANA 时区/DST 精确换算、延后 15/60 分钟 snooze）与折叠批量工具（项目归档联动、模板 CRUD/相对到期/拓扑依赖回填/从现有事项提取、批量 `blockedBy` 与字段编辑） | 跨设备同步（非单机本地范围，明确不做） | L3 |
 | 事项服务/API/旧数据迁移 | Todoist API、Things URL scheme | `items` 版本/revision/幂等/重复/附件/执行结果确认/旧 workbench 迁移/HTTP API/插件服务；Wave 4.1 `dependency-roundtrip.spec.ts` 6 passed 覆盖导入合并/归档清理/项目删除/重复任务/循环收敛 | 归档项目下的依赖展示与提醒联动仍可打磨（P2） | L3- |
 | 全局 UI/UX/无障碍 | Claude/ChatGPT 桌面端、Linear、Raycast | `ui/src` 584 文件，45 单测、43 E2E 规格；响应式 390/768、键盘/快捷键、motion、axe 检查、工作台视觉体系 | 长会话虚拟滚动、复杂卡片键盘全链路、视觉回归基线不齐；本次修复了工作台一处对比度（P1/P2） | L3- |
 | 前端架构与数据层 | Linear 前端分层、TanStack 模式 | plugin-host 隔离、React 插件、typed contracts、query/cache 约定、边界检查 | 大组件拆分与 bundle 分析报告未纳入门禁（P2） | L3- |
@@ -223,7 +223,7 @@
 - 消息级会话分支选择器 / 编辑重发（**已完成 Wave 4.2**）/ 导出图片（含图 ZIP + PNG 分享长图，**已完成 Wave 5.3**）；分支谱系/消息版本切换（**已完成 Wave 5.3**）；CodingSession 人工解决冲突、PR 状态同步与批量管理（**已完成 Wave 5.3**）。
 - 统一权限与审计中心：工具、插件、密钥、MCP、网络/审批策略一屏与审计导出；密钥列表/轮换/吊销 UI（**已完成 Wave 4.3**）；卡片历史筛选中心、按卡片/会话追溯密钥使用、审计保留策略配置 UI（**已完成 Wave 5.4**）。
 - 记忆自动抽取/晋升/遗忘队列与语义冲突检测；本地 embedding 配置与成本预算（**已完成 Wave 4.4**；剩余模型驱动抽取与记忆质量评测基准，P2）。
-- 通知渠道（SMTP/Webhook/IM）按本地边界实施，先做 SSRF/凭据/失败降级/告警抑制升级。
+- 通知渠道（SMTP/Webhook/IM）按本地边界实施：SSRF/凭据 Vault/失败降级、告警抑制升级/静默窗口/免打扰/按错误类型分流与 DST 边界（**已完成 Wave 5.5**）。
 - 成本/缓存/OTel：预算告警、归因导出、采样配置与供应商实测；`core/otel` 生产化。
 - 备份恢复 UI、迁移前自动备份确认、数据目录占用面板（**已完成 Wave 5.0**；租户工作区备份创建/恢复与定时/加密归档留 P2）；插件资源/错误率、崩溃自动重启策略展示。
 - 技能安装前静态风险扫描与来源签名策略（**已完成 Wave 5.1**）；MCP 工具级策略面板与重连诊断（**已完成 Wave 5.1**，另含 Prompt 模板工作台与远程 Prompt allowlist）。

@@ -46,6 +46,8 @@ import { registerWorkbenchRoutes } from './workbench';
 import { registerExperienceRoutes } from './experience';
 import { registerSecurityCenterRoutes } from './security-center';
 import { registerSecurityAuditToolRoutes } from './security-audit-tools';
+import { registerAutomationNotifyRoutes } from './automation-notify';
+import { registerWorkbenchGovernanceRoutes } from './workbench-governance';
 import type { Scheduler } from '../scheduler';
 import { createHostServices } from '../host/container';
 import { getChatRuntime, SseConnectionLimiter, type RouteDeps } from './shared';
@@ -252,6 +254,8 @@ function registerResourceRoutes(app: Express, deps: RouteDeps, runs: RunService)
   registerCodingRoutes(app, deps); // 本地 CodingSession
   registerCodingOpsRoutes(app, deps); // CodingSession 冲突人工解决 / PR 状态同步 / 批量管理
   registerSecurityAuditToolRoutes(app, deps); // 审计保留策略 / Vault 密钥使用追溯
+  registerAutomationNotifyRoutes(app, deps); // 外部通知渠道 / 静默 / 抑制 / 升级路由
+  registerWorkbenchGovernanceRoutes(app, deps); // 工作台提醒升级 / 项目归档联动 / 模板与批量依赖
   registerEventRoutes(app, deps); // 全局事件流（SSE）
   registerCommandRoutes(app, deps); // 斜杠命令
 }

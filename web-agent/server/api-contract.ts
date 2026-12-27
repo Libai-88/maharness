@@ -1,7 +1,6 @@
 /** API-01：公开 HTTP 契约的单一登记入口。响应体保持既有形状，版本通过响应头发布。 */
 export const API_SCHEMA_VERSION = 2 as const;
 export const API_SCHEMA_HEADER = 'X-API-Schema-Version' as const;
-
 export type ApiResponseKind = 'object' | 'array' | 'sse' | 'empty' | 'binary';
 export type ApiJsonSchema = Record<string, unknown>;
 export interface ApiContractEntry {
@@ -11,14 +10,12 @@ export interface ApiContractEntry {
   description: string;
   schema: ApiJsonSchema;
 }
-
 const obj = (method: ApiContractEntry['method'], path: string, description: string): Omit<ApiContractEntry, 'schema'> => ({
   method,
   path,
   response: 'object',
   description,
 });
-
 const API_CONTRACT_ENTRIES: readonly Omit<ApiContractEntry, 'schema'>[] = [
   obj('GET', '/api/items', '个人事项及关联运行'),
   obj('POST', '/api/items', '创建个人事项'),
@@ -122,6 +119,27 @@ const API_CONTRACT_ENTRIES: readonly Omit<ApiContractEntry, 'schema'>[] = [
   obj('GET', '/api/cards/history', '卡片历史中心：类型/状态/关键字/游标筛选与状态计数'),
   obj('POST', '/api/cards/history/expire', '立即将超时的待处理卡片标记为过期'),
   obj('POST', '/api/cards/history/prune', '清理指定天数之前的已完结终态卡片（不删待处理）'),
+  obj('GET', '/api/automations/notify/channels', '外部通知渠道列表（凭据仅存 Vault 引用与 hasSecret）'),
+  obj('POST', '/api/automations/notify/channels', '创建或更新 SMTP/Webhook/IM 通知渠道（凭据写 Vault 不入 JSON）'),
+  obj('DELETE', '/api/automations/notify/channels/:id', '删除外部通知渠道并清理策略引用'),
+  obj('POST', '/api/automations/notify/channels/:id/test', '向指定外部通知渠道发送真实连通测试消息'),
+  obj('GET', '/api/automations/notify/policy', '读取外部通知/路由/抑制/免打扰/升级策略'),
+  obj('PUT', '/api/automations/notify/policy', '保存外部通知与告警升级路由策略'),
+  obj('GET', '/api/automations/notify/silences', '列出静默规则（含 active/pending/expired 状态）'),
+  obj('POST', '/api/automations/notify/silences', '新增 Alertmanager 风格匹配器静默规则'),
+  obj('DELETE', '/api/automations/notify/silences/:id', '删除指定静默规则'),
+  obj('GET', '/api/automations/notify/deliveries', '查询外部投递记录（含重试/降级/静默抑制原因）'),
+  obj('POST', '/api/automations/notify/deliveries/:id/retry', '手动重发降级或失败的投递记录'),
+  obj('POST', '/api/automations/notify/flush', '立即执行一次外部通知重试/免打扰补发/超时升级调度'),
+  obj('GET', '/api/workbench/reminders', '工作台到点/逾期升级提醒列表（支持 IANA 时区与 snooze 过滤）'),
+  obj('POST', '/api/workbench/reminders/snooze', '设置事项稍后提醒（1-1440 分钟）'),
+  obj('POST', '/api/items/projects/:id/archive', '项目归档联动（可批量归档项目事项；有未完成任务且未联动时 409 保护）'),
+  obj('POST', '/api/items/batch', '批量依赖/生命周期编辑（全图无环与阻塞预检后全有或全无写入）'),
+  obj('GET', '/api/workbench/templates', '列出当前租户工作台任务模板'),
+  obj('POST', '/api/workbench/templates', '创建或更新含相对依赖的任务模板'),
+  obj('POST', '/api/workbench/templates/from-items', '从现有事项拓扑提取任务模板（保留内部依赖与相对截止日期）'),
+  obj('DELETE', '/api/workbench/templates/:id', '删除指定任务模板'),
+  obj('POST', '/api/workbench/templates/:id/apply', '实例化任务模板为带依赖与相对截止日期的一组事项'),
   obj('GET', '/api/maintenance/db', '备份恢复中心状态（完整性/schema/备份清单/待恢复/历史/迁移备份/存储占用）'),
   obj('POST', '/api/maintenance/db/backup', '手动创建并校验数据库热备份'),
   {

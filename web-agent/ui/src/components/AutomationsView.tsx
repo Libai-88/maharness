@@ -12,6 +12,7 @@ import {
   type AutomationTemplate,
 } from '../automation-form';
 import AutomationAlertsPanel from './automations/AutomationAlertsPanel';
+import AutomationNotifyPanel from './automations/AutomationNotifyPanel';
 import AutomationDraftPanel from './automations/AutomationDraftPanel';
 import AutomationPortabilityBar from './automations/AutomationPortabilityBar';
 import AutomationSchedule from './automations/AutomationSchedule';
@@ -136,6 +137,7 @@ export default function AutomationsView({ onSession }: { onSession: (id: string)
           onResolve={resolveAlert}
           onSavePolicy={saveAlertPolicy}
         />
+        <AutomationNotifyPanel />
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)] xl:items-start">
           <AutomationSchedule
             automations={ordered}

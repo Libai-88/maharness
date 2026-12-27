@@ -87,7 +87,22 @@ export interface RecordFailureInput {
 
 /** 自动化失败事件聚合成按自动化归并的 incident；重复 finalize 同一 occurrence 不重复计数。 */
 export class AutomationAlertRepository {
+  private listener?: (alert: AutomationAlert, kind: 'firing' | 'resolved' | 'escalated') => void;
+
   constructor(private readonly db: Database.Database) {}
+
+  /** 可选通知钩子（Alertmanager pipeline 挂钩）；监听器异常绝不阻断告警主事务。 */
+  setListener(listener?: (alert: AutomationAlert, kind: 'firing' | 'resolved' | 'escalated') => void): void {
+    this.listener = listener;
+  }
+
+  private emit(alert: AutomationAlert, kind: 'firing' | 'resolved' | 'escalated'): void {
+    try {
+      this.listener?.(alert, kind);
+    } catch {
+      // 外部通知入队失败不影响本地告警与运行结果落库。
+    }
+  }
 
   getPolicy(tenantId: string): AutomationAlertPolicy {
     const row = this.db
@@ -163,16 +178,19 @@ export class AutomationAlertRepository {
   }
 
   recordFailure(input: RecordFailureInput): AutomationAlert {
-    return this.db.transaction(() => {
+    const result = this.db.transaction(() => {
       const message = input.message.trim().slice(0, MAX_MESSAGE_LENGTH) || '自动化运行失败';
       const existingRow = this.db
         .prepare(
           "SELECT * FROM automation_alerts_v1 WHERE tenant_id=? AND automation_id=? AND status != 'resolved' ORDER BY created_at DESC LIMIT 1",
         )
         .get(input.tenantId, input.automationId) as Record<string, unknown> | undefined;
-      if (existingRow) return this.updateExisting(parseAlert(existingRow), input, message);
-      return this.createAlert(input, message);
+      const prevCount = existingRow ? Number(existingRow.occurrence_count) : 0;
+      const alert = existingRow ? this.updateExisting(parseAlert(existingRow), input, message) : this.createAlert(input, message);
+      return { alert, notify: !existingRow || alert.occurrenceCount > prevCount };
     })();
+    if (result.notify) this.emit(result.alert, 'firing');
+    return result.alert;
   }
 
   private updateExisting(existing: AutomationAlert, input: RecordFailureInput, message: string): AutomationAlert {
@@ -269,15 +287,46 @@ export class AutomationAlertRepository {
         "UPDATE automation_alerts_v1 SET status='resolved', resolved_at=?, resolution_note=?, updated_at=? WHERE tenant_id=? AND id=?",
       )
       .run(now, note, now, tenantId, id);
-    return { ...alert, status: 'resolved', resolvedAt: now, resolutionNote: note, updatedAt: now };
+    const updated = { ...alert, status: 'resolved' as const, resolvedAt: now, resolutionNote: note, updatedAt: now };
+    this.emit(updated, 'resolved');
+    return updated;
+  }
+
+  /** 未确认告警超时升级：升为 critical、重新打开待确认状态并触发升级通知事件。 */
+  escalate(tenantId: string, id: string, now: number): AutomationAlert {
+    const alert = this.get(tenantId, id);
+    if (!alert) throw new AutomationError(404, 'AUTOMATION_ALERT_NOT_FOUND', '告警不存在');
+    if (alert.status === 'resolved') return alert;
+    this.db
+      .prepare(
+        "UPDATE automation_alerts_v1 SET status='open', severity='critical', acknowledged_at=NULL, updated_at=? WHERE tenant_id=? AND id=?",
+      )
+      .run(now, tenantId, id);
+    const updated: AutomationAlert = {
+      ...alert,
+      status: 'open',
+      severity: 'critical',
+      acknowledgedAt: undefined,
+      updatedAt: now,
+    };
+    this.emit(updated, 'escalated');
+    return updated;
   }
 
   resolveForAutomation(tenantId: string, automationId: string, now: number, note = '后续运行成功，自动恢复'): number {
+    const affected = (
+      this.db
+        .prepare("SELECT * FROM automation_alerts_v1 WHERE tenant_id=? AND automation_id=? AND status != 'resolved'")
+        .all(tenantId, automationId) as Record<string, unknown>[]
+    ).map(parseAlert);
     const result = this.db
       .prepare(
         "UPDATE automation_alerts_v1 SET status='resolved', resolved_at=?, resolution_note=?, updated_at=? WHERE tenant_id=? AND automation_id=? AND status != 'resolved'",
       )
       .run(now, note.slice(0, 200), now, tenantId, automationId);
+    for (const alert of affected) {
+      this.emit({ ...alert, status: 'resolved', resolvedAt: now, resolutionNote: note.slice(0, 200), updatedAt: now }, 'resolved');
+    }
     return result.changes;
   }
 
