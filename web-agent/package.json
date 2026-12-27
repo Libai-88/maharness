@@ -110,6 +110,8 @@
     },
     "pptxgenjs": {
       "image-size": "2.1.0"
-    }
+    },
+    "semver": "^7.8.6",
+    "unzipper": "^0.12.5"
   }
 }

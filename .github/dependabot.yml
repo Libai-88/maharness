@@ -1,15 +1,15 @@
-# 版本升级 PR 暂以 open-pull-requests-limit: 0 暂停（Dependabot 更新作业会对 exceljs->unzipper 等无修复路径的传递依赖反复失败并向维护者邮箱发错误通知）；
-# 依赖漏洞仍由 Nightly 的生产依赖审计（npm audit --omit=dev）与 Dependabot alerts 监控。修复 unzipper 传递依赖后可将各生态改回 1 按月重开。
+# 依赖漏洞由 Nightly 生产依赖审计（npm audit --omit=dev）与 Dependabot alerts 持续监控；
+# exceljs -> unzipper 已通过 overrides 修复（unzipper 0.12.5），版本升级 PR 以每月分组、
+# 每个生态最多 1 个 PR 重开，避免一次涌入大量 CI 与失败通知。
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /web-agent
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: "18:00"
       timezone: Asia/Shanghai
-    open-pull-requests-limit: 0
+    open-pull-requests-limit: 1
     rebase-strategy: auto
     labels: [dependencies, automated]
     commit-message:
@@ -23,11 +23,10 @@ updates:
   - package-ecosystem: npm
     directory: /web-agent/ui
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: "18:10"
       timezone: Asia/Shanghai
-    open-pull-requests-limit: 0
+    open-pull-requests-limit: 1
     rebase-strategy: auto
     labels: [dependencies, automated]
     commit-message:
@@ -41,11 +40,10 @@ updates:
   - package-ecosystem: npm
     directory: /.release
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: "18:20"
       timezone: Asia/Shanghai
-    open-pull-requests-limit: 0
+    open-pull-requests-limit: 1
     rebase-strategy: auto
     labels: [dependencies, release-tooling]
     commit-message:
@@ -58,11 +56,10 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       time: "18:30"
       timezone: Asia/Shanghai
-    open-pull-requests-limit: 0
+    open-pull-requests-limit: 1
     rebase-strategy: auto
     labels: [dependencies, github-actions]
     commit-message:

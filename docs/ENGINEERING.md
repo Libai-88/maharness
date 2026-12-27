@@ -118,7 +118,7 @@ gh workflow run rollback.yml --repo Libai-88/maharness --ref maharness \
 | 主门禁 | `ci.yml` | push/PR/手动 | 全量测试、质量、契约、E2E、评测；失败阻断合并与发版 |
 | 快速 E2E | `e2e.yml` | push/手动 | 气泡/引用/输入区 9 条冒烟 + 可选 reasoning |
 | 静态安全 | `codeql.yml` | push/PR/每周日 02:23（北京时间）/手动 | `javascript-typescript` + `security-extended`，SARIF 上传 Security 面板 |
-| 依赖升级 | `dependabot.yml` | 暂缓（`open-pull-requests-limit: 0`） | 原计划每周一 18:00 后分组升级 `/web-agent`、`/web-agent/ui`、`/.release` 与 Actions；因 `exceljs -> unzipper` 暂无升级路径导致 Dependabot 更新作业反复失败并发送错误邮件，已临时暂停版本升级 PR；修复传递依赖后改回 `1` 并按月重开 |
+| 依赖升级 | `dependabot.yml` | 每月（18:00 起分批） | 分组升级 `/web-agent`、`/web-agent/ui`、`/.release` 与 Actions；每个生态 `open-pull-requests-limit: 1`。此前因 `exceljs -> unzipper` 无修复路径反复失败已暂停，2026-12-27 通过 overrides 修复三处清单全部 audit=0 后在每月节奏下重开 |
 | 依赖告警 | GitHub Dependabot alerts + Nightly 审计 | 持续 | Dependabot alerts 已开启（automated security updates 当前关闭）；high/critical 漏洞由 Nightly 生产依赖 `npm audit` 阻断并留报告，优先修复 |
 | 定时回归 | `nightly.yml` | 每天 02:17（北京时间）/手动 | 全量单测/质量/评测/E2E；服务端与 UI 生产依赖 `npm audit` high/critical 阻断并留报告；最新 Release 的 SHA256SUMS、RELEASE.json、commit 可追溯性与 SLSA 来源证明校验 |
 | 发布可见性 | README badges + Actions/Releases 页面 | 持续 | CI/E2E/Release/CodeQL/Nightly 状态一眼可见；每次发布有 RELEASE.json 与来源证明 |
@@ -134,7 +134,7 @@ node .release/verify-release.mjs --repo Libai-88/maharness --tag latest --verify
 - 仓库默认分支指向 `maharness`（定时工作流按默认分支识别，确保 CodeQL/Nightly 定时触发）。
 - Workflow 级权限最小化：`ci.yml`/`nightly.yml`/`codeql.yml` 只读内容/安全事件；`release.yml` 需要 `contents: write`、`id-token: write`、`attestations: write`；`rollback.yml` 需要 `contents: write`、`actions: write`。
 - 无需自建 PAT 或外部密钥：发版、回滚、来源证明均使用 `GITHUB_TOKEN` + OIDC。若仓库策略将 Actions 权限限制为只读且阻止工作流申请写权限，需在 Settings -> Actions -> General 将 Workflow permissions 调整为允许读写。
-- Dependabot alerts 与 secret scanning / push protection 保持启用；Dependabot automated security updates 当前为关闭状态（`automated-security-fixes.enabled=false`），版本升级 PR 暂由 `dependabot.yml` 的 `open-pull-requests-limit: 0` 暂停，避免 `exceljs -> unzipper` 等无可用修复路径的依赖引发重复失败通知；恢复前需先处理 `unzipper` 高危传递依赖并运行全量门禁。
+- Dependabot alerts 与 secret scanning / push protection 保持启用；版本升级 PR 按 `dependabot.yml` 每月分组、每生态最多 1 个。2026-12-27 依赖漏洞修复：`web-agent` 用 `overrides` 固定 `unzipper@^0.12.5`（`exceljs` 传递依赖）与 `semver@^7.8.6`；`web-agent/ui` 升级 `vite@^6.4.6`、`vitest@^4.1.12`、`jsdom@^31.3.0`、`dompurify@^3.5.2`、补 `react-is@^19.3.1`，并用 `overrides` 固定 `cross-spawn@^7.1.2`、`minimatch@^11.0.28`、`semver@^7.8.6`；`.release` 的 semantic-release 25 声明但配置未使用的 `@semantic-release/npm` 会引入整棵 npm@11 漏洞树（升级 semantic-release 26/npm@12 需 Node >=26，与 CI/发布 Node 22 不兼容），故以 npm alias override `"@semantic-release/npm": "npm:@semantic-release/error@4.0.0"` 移除该未用插件（配置显式插件列表不含 npm 发布），并固定 `glob@^13.0.7`、`minimatch@^11.0.28`、`postcss-selector-parser@^7.2.1`、`tar@^8.2.2`。三份 lockfile 的 `resolved` 统一规范为 `https://registry.npmjs.org/`，integrity 不变，确保海外 CI `npm ci` 可复现。
 - 本地工具链：`.release/`（Node >= 22.22.2，与 CI 的 Node 22 一致），依赖由 `.release/package-lock.json` 锁定；脚本自检 `node --test .release/*.test.mjs`。
 
 ## 8. 变更本体系时
