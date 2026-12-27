@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { backupCenterFixture } from './backup-fixture';
 import { securityCenterFixture } from './security-fixture';
 
 const require = createRequire(import.meta.url);
@@ -185,6 +186,7 @@ async function setup(page: Page) {
     else if (path === '/api/security/center') data = security.center;
     else if (path === '/api/security/secrets') data = security.secrets;
     else if (path === '/api/security/audit') data = security.auditPage;
+    else if (path === '/api/maintenance/db') data = backupCenterFixture();
     else if (path === '/api/skills')
       data = { installed: [{ name: 'design-skill', description: '界面设计指南', source: 'user' }], market: [] };
     else if (path === '/api/skills/user/design-skill/read') data = { content: '# Design\n\n组件规范' };
@@ -935,7 +937,7 @@ for (const width of [390, 900, 1440]) {
     await openSettings(page);
     await checkAccessibility(page);
     await page.screenshot({ path: testInfo.outputPath('settings.png') });
-    for (const name of ['模型', '对话与上下文', '记忆', '规则与技能', '权限与审计', '高级']) {
+    for (const name of ['模型', '对话与上下文', '记忆', '规则与技能', '权限与审计', '备份与恢复', '高级']) {
       const tab = page.getByRole('tab', { name, exact: true });
       await tab.scrollIntoViewIfNeeded();
       await tab.click();

@@ -40,7 +40,7 @@
 | 缓存、成本与可观测 | Langfuse、LiteLLM、OpenTelemetry | L3 | `server` stats/trace/cache、L1/L2/L3 缓存、成本统计、checkpoint、运行诊断；多组测试与 `trace/stats` UI | 预算阈值告警、按功能域成本归因导出、追踪采样策略配置 UI | Wave 4（P2） |
 | SDK / CLI / Headless | opencode、OpenAI Codex CLI、OpenHands SDK | L3- | typed approvals、`answerUserInput`、CLI 参数与交互审批、协议 fixture 对照、受控 loopback MCP 回桥与 turn 凭据撤销 | 与 ACP 客户端联调的端到端脚本、SDK 事件流订阅示例、离线协议兼容报告 | Wave 3（P1/P2） |
 | 安全、权限与审计 | OpenHands security、本机 least-privilege 实践、Langfuse audit | L3 | local/trusted/remote 模式、读/写角色、mutation token、审批 token、密钥加密、审计表、422 条安全测试；**Wave 4.3** 统一权限与审计中心（工具/插件/MCP/规则/网络/密钥/审计一屏）、审计筛选/分页/CSV+JSON 导出（防公式注入）、SecretVault 轮换/吊销与管理动作审计 | 卡片历史筛选中心、按卡片追溯密钥使用、保留策略配置 UI（P1/P2） | Wave 4.3 已补齐 P1 主体 |
-| 本地持久化与迁移 | SQLite WAL、Litestream 备份思路 | L3 | SQLite + 不可变迁移 SQL + manifest checksum（schema v30）、`db.spec.ts` 升级/分页/迁移测试、复杂度基线 | 一键备份/恢复校验、迁移前自动备份提示、数据目录占用仪表 | Wave 4（P2） |
+| 本地持久化与迁移 | SQLite WAL 运维实践、Litestream/restic 备份校验与恢复前安全快照、Vaultwarden 本地恢复体验 | L3- | SQLite + 不可变迁移 SQL + manifest checksum（schema v30）、`db.spec.ts` 升级/分页/迁移测试；**Wave 5.0** 分类保留策略（auto 7 / manual 10 / pre-restore 5）、人工/安全备份 `.partial` 原子落盘 + SHA-256/`integrity_check`/必需表校验、下载/校验/需 `confirm` 删除（最后一份与 pending 引用保护）、`confirm:true` 暂存恢复 + 下次启动二次校验原子替换与恢复历史/失败隔离、迁移前备份扫描、五类存储占用与 SQLite/WAL/freelist/表体积统计、设置 →「备份与恢复」总览/清单/历史/占用 UI；`maintenance-backup.spec.ts` 7 例、UI 5 例、E2E 1 例 | 租户工作区备份创建/恢复界面、定时计划与加密/异地归档（P2） | Wave 5.0 已补齐 P1 主体 |
 | UI/UX 与无障碍 | shadcn/ui、Radix UI、Motion、LibreChat/LobeChat | L3 | 侧栏 5 入口、渐变/层级设计系统、响应式与布局单测、键盘 `/` 搜索、E2E 全量回归；本轮新增分支/导出/合并/清理入口 | 复杂长会话的虚拟滚动打磨、审批卡键盘可达性专项回归、空态引导补齐 | Wave 3（P2） |
 
 ## 3. Wave 1（本轮已落地）
@@ -148,9 +148,18 @@
 - **测试与全量门禁**：后端新增 `memory-governance.spec.ts` 7 例 + `memory-embedding.spec.ts` 3 例（记忆 5 文件共 24 passed）；UI 新增 `memory-governance-draft.spec.ts` 4 例；`memory-settings.spec.ts` E2E 扩至 **7 passed（23.1s）**（覆盖策略保存、抽取/分析/晋升互链/拒绝、遗忘扫描/保留/遗忘、Embedding 前端校验/连接测试/保存与预算状态）；后端全量 `npm test` **2247 例（2246 passed / 1 skipped / 0 failed）**、`test:security` **422/422**、`check:quality` EXIT=0（complexity 139 / framework 14314 < 14340 / boundaries 7/7 / contracts 1090 行 / coverage 21）；UI 单测 **49 文件 / 221 例**、`ui:typecheck` / `ui:build` 通过。
 - **剩余缺口（P2）**：模型驱动的 LLM 抽取/精炼与记忆质量评测基准、多跳矛盾推理、embedding 密钥接入 SecretVault（当前仅环境变量名）；不改变单机本地边界。
 
+### 4.6.4 Wave 5.0 P1（本地备份恢复与数据运维中心，2026-12-27 续批）
+
+- **对标与边界**：对照 SQLite WAL 运维实践（在线热备/完整性/`user_version` 检查）、Litestream/restic 的备份校验与恢复前安全快照、Vaultwarden/Synology 类本地恢复体验；严格保持单机本地自包含，不引入多主机/云端对象存储/定时守护进程；恢复采用「暂存 + 下次启动生效」，不对运行时 SQLite 连接做原地替换。
+- **后端核心（`server/maintenance/*`、`server/store/sqlite/backup.ts`）**：`backup-names.ts` 定义 `AUTO_BACKUP_KEEP=7`、`MANUAL_BACKUP_KEEP=10`、`SAFETY_BACKUP_KEEP=5`、兼容旧启动备份 `agent-YYYY-MM-DDTHH-MM-SS.db`、新人工/安全备份 `agent-<ISO毫秒>-manual|pre-restore|pre-migration.db`、`allocateBackupPath` 毫秒避冲突与 `backupPath` 路径穿越拒绝；`backup-inspect.ts` 校验文件名/存在性/SHA-256/`integrity_check`/必需表与行数并返回 tables/sessions/messages；`backup-service.ts` 人工/安全备份先写 `.partial` 再原子改名并校验、删除需 `confirm:true` 并拒绝被 pending 引用/最后一份备份；`restore-apply.ts` 暂存 `data/restore-pending.json` 并在 `Store.autoMaintain` 打开 DB 前二次校验（完整性与 sha256/schema）、刷新安全快照、备份复制到临时文件校验后移走旧库并原子换入、清 `-wal/-shm`、写 `data/restore-history.json`（保留 20 条）；非法/失败 pending 隔离为 `restore-pending.failed-<ts>.json` 不阻断启动；`storage-report.ts` 只读汇总 database/backups/tenant-backups/migration-backups/other 五类占用、topEntries 前 8、磁盘容量与 SQLite/WAL/freelist/页大小/表体积；`Store.maintenanceStats` 复用 `databaseStats`。
+- **HTTP 契约与路由（`server/routes/maintenance.ts` + `server/api-contract.ts`）**：`GET /api/maintenance/db` 聚合 schemaVersion/integrity/issues/backups(kind)/pendingRestore/lastRestore/restoreHistory/migrationBackups/backupPolicy/database/storage；新增 `GET /api/maintenance/db/backups/:name/download`、`POST .../:name/verify`、`DELETE .../:name`（body `confirm:true` 或 query）、`POST /api/maintenance/db/restore`（`{name, confirm:true}`）、`POST /api/maintenance/db/restore/cancel`；写操作单飞 busy（并发 409 `MAINTENANCE_BUSY`、closing 503），活跃 run 存在时暂存恢复 409 `ACTIVE_RUNS`，已有 pending 409 `RESTORE_ALREADY_PENDING`，高 schema 409 `BACKUP_SCHEMA_AHEAD`，缺 confirm 400 `CONFIRM_REQUIRED`，未知/损坏 404/422；审计能力 `maintenance.backup.create/delete`、`maintenance.restore.stage/cancel`；`contracts/api.ts` 与生成物同步（`ui/src/generated/contracts.ts` 1223 行）。
+- **设置页 UI（`ui/src/backup-api.ts` 与 `ui/src/components/backup-center/*`）**：设置新增一级分类「备份与恢复」（系统组位于「权限与审计」之后、「高级」之前，原高级编号 07→08）；页面包含健康总览（完整性、schema、策略、issues、pending 恢复 banner 与取消、最近恢复结果）、备份清单（类型筛选/搜索/校验结果/下载/暂存恢复与删除二次确认、无资格禁用与提示、空态与无筛选结果态）、恢复历史与迁移前备份、存储占用（磁盘容量条、五类占用条、顶层排行、SQLite 主库/WAL/页数与 freelist、前 6 表体积条）；动作单飞门闩、迟到响应防污染、Blob 下载 60s 回收、Axios 风格错误提示与 toast。
+- **测试与全量门禁**：后端 `maintenance-backup.spec.ts` **7 passed**；UI 新增 `backup-center-cards.spec.tsx` **5 passed**；E2E 新增 `backup-settings.spec.ts` **1 passed（12.9s）**（含 axe 与 1440 截图、筛选/搜索、校验、暂存确认/banner/禁用/取消、删除确认、立即备份），并同步 `settings-redesign.spec.ts` / `settings-layout.spec.ts` 的 TABS 与 fixtures；后端全量 `npm test` **2254 例（2253 passed / 1 skipped / 0 failed）**、`test:security` **422/422**、`check:quality` EXIT=0（complexity 139 / framework 14314 < 14340 / boundaries 7/7 / contracts 1223 行 / coverage 21）；UI 单测 **50 文件 / 226 例**、`ui:typecheck` / `ui:build` 通过；全量本地 E2E 首轮 303 passed / 2 failed（`workbench-redesign.spec.ts` 周一重复键夹具 bug，修复后定向 **12 passed / 39.7s**，待 CI 全量复核）。
+- **剩余缺口（P2）**：租户工作区备份（`tenant-backups`）目前仅纳入占用统计，未提供界面创建/恢复；定时计划、加密归档与异地副本未纳入；不改单机本地边界。
+
 ### 4.7 下一批（Wave 4.2+ 候选）
 
-- P1：导出图片与分支谱系/消息版本切换、CodingSession 人工冲突解决、卡片历史中心与密钥使用追溯、自动化外部通知、可观测预算告警/OTel、备份恢复 UI、技能安装前风险扫描、MCP 策略管理面板（详情页）、长会话虚拟滚动、浏览器 trace/video 与网络 mock（记忆自动提炼/遗忘与语义冲突已完成 Wave 4.4）。
+- P1：导出图片与分支谱系/消息版本切换、CodingSession 人工冲突解决、卡片历史中心与密钥使用追溯、自动化外部通知、可观测预算告警/OTel、技能安装前风险扫描、MCP 策略管理面板（详情页）、长会话虚拟滚动、浏览器 trace/video 与网络 mock（备份恢复 UI/迁移前备份/占用面板已完成 Wave 5.0；记忆自动提炼/遗忘与语义冲突已完成 Wave 4.4）。
 - P2：kernel 大文件拆分继续只降不升、Windows 长路径/跨卷恢复、视觉回归基线、复杂卡片键盘全链路。
 - 不再使用“已达 L3 不盲目加范围”的旧表述：是否继续加固一律以审计文档逐项缺口和实测证据为准，未过 P0/P1 对照的域不标 L3。
 
@@ -161,7 +170,7 @@
 - **引擎与 ACP**：ACP 端到端联调脚本、按引擎能力配置、失败重试/成本上限。
 - **工作台**：导入导出、月视图、提醒升级、项目归档。
 - **记忆治理**：Wave 4.4 已完成自动抽取/晋升/遗忘队列、语义冲突检测、本地 OpenAI 兼容 embedding 与月度预算/回退；剩余 LLM 抽取与记忆质量评测（P2）。
-- **可观测/备份**：预算告警、成本归因导出、SQLite 一键备份与恢复校验。
+- **可观测/备份**：预算告警、成本归因导出（备份恢复 UI/校验/暂存恢复与占用面板已完成 Wave 5.0；剩余租户工作区备份创建恢复与定时/加密归档）。
 - **持续回归**：以 `whole-project-alignment-audit-2026-12-27.md` 的逐域缺口为准，先关闭 P0/P1 再讨论 L3；每批同样通过全量门禁与 E2E。
 
 ## 6. 验收与门禁（每批通用）

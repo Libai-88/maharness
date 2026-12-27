@@ -1,22 +1,27 @@
-/** server/store/sqlite/backup.ts —— SQLite 启动备份、轮转与损坏恢复（P5.4） */
+/** server/store/sqlite/backup.ts —— SQLite 启动备份、轮转、暂存恢复应用与损坏恢复（P5.4 / Wave 5.0） */
 import Database from 'better-sqlite3';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+  autoBackupName,
+  backupDirOf,
+  backupKind,
+  isBackupName,
+  MANUAL_BACKUP_KEEP,
+  SAFETY_BACKUP_KEEP,
+} from '../../maintenance/backup-names';
+import { applyPendingRestore } from '../../maintenance/restore-apply';
+import { listBackupEntries } from '../../maintenance/backup-inspect';
+import type { MaintenanceBackupKind } from '../../../contracts/api';
 
 /** 启动备份保留份数（data/backups/ 下最多保留多少份） */
 export const BACKUP_KEEP = 7;
-const BACKUP_RE = /^agent-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.db$/;
-const BACKUP_COMPANION_RE = /^agent-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.db-(?:wal|shm)$/;
 const COMPANION_SUFFIXES = ['-wal', '-shm'];
-
-function dataDirOf(dbFile: string): string {
-  return dbFile.slice(0, dbFile.lastIndexOf(process.platform === 'win32' ? '\\' : '/') || undefined) || '.';
-}
 
 function backupNames(backupDir: string): string[] {
   try {
     return readdirSync(backupDir)
-      .filter((file) => BACKUP_RE.test(file))
+      .filter((file) => isBackupName(file))
       .sort();
   } catch {
     return [];
@@ -37,7 +42,7 @@ function backupDatabase(dbFile: string, backupPath: string): void {
   try {
     copyFileSync(dbFile, backupPath);
     // WAL 内容一并复制（journal_mode=WAL 下主文件可能落后于最新提交）
-    for (const suffix of ['-wal', '-shm']) {
+    for (const suffix of COMPANION_SUFFIXES) {
       if (existsSync(dbFile + suffix)) copyFileSync(dbFile + suffix, backupPath + suffix);
       else {
         try {
@@ -60,8 +65,9 @@ function removeBackupFiles(backupDir: string, name: string): void {
 function cleanupOrphanCompanions(backupDir: string): void {
   try {
     for (const file of readdirSync(backupDir)) {
-      if (!BACKUP_COMPANION_RE.test(file)) continue;
+      if (!file.endsWith('-wal') && !file.endsWith('-shm')) continue;
       const backupName = file.replace(/-(?:wal|shm)$/, '');
+      if (!isBackupName(backupName)) continue;
       if (!existsSync(join(backupDir, backupName))) rmSync(join(backupDir, file), { force: true });
     }
   } catch {
@@ -69,13 +75,24 @@ function cleanupOrphanCompanions(backupDir: string): void {
   }
 }
 
+/** 按 kind 分别轮转：启动 auto 遵循 keep（测试/调用可覆盖），manual 与安全快照各自独立配额。 */
 function rotateBackups(backupDir: string, keep: number): void {
   try {
-    const files = backupNames(backupDir);
-    while (files.length > keep) {
-      const oldest = files.shift();
-      if (!oldest) break;
-      removeBackupFiles(backupDir, oldest);
+    const limits: Record<MaintenanceBackupKind, number> = {
+      auto: keep,
+      manual: MANUAL_BACKUP_KEEP,
+      'pre-restore': SAFETY_BACKUP_KEEP,
+      'pre-migration': SAFETY_BACKUP_KEEP,
+    };
+    const names = backupNames(backupDir);
+    const byKind = new Map<MaintenanceBackupKind, string[]>();
+    for (const name of names) {
+      const kind = backupKind(name);
+      byKind.set(kind, [...(byKind.get(kind) ?? []), name]);
+    }
+    for (const [kind, list] of byKind) {
+      const excess = list.length - Math.max(1, limits[kind]);
+      for (const oldest of list.slice(0, Math.max(0, excess))) removeBackupFiles(backupDir, oldest);
     }
     cleanupOrphanCompanions(backupDir);
   } catch {
@@ -95,7 +112,7 @@ function restoreFromBackups(dbFile: string, backupDir: string): boolean {
         /* 损坏文件可能已不可读 */
       }
       copyFileSync(src, dbFile);
-      for (const suffix of ['-wal', '-shm']) {
+      for (const suffix of COMPANION_SUFFIXES) {
         try {
           rmSync(dbFile + suffix, { force: true });
         } catch {
@@ -110,16 +127,19 @@ function restoreFromBackups(dbFile: string, backupDir: string): boolean {
   return false;
 }
 
-/** 数据库自动维护：启动备份（保留最近 N 份）+ 完整性校验 + 损坏自动恢复。 */
+/** 数据库自动维护：应用暂存恢复 → 启动备份（按 kind 轮转）→ 完整性校验 → 损坏自动恢复。 */
 export function autoMaintain(dbFile: string, keep = BACKUP_KEEP): void {
-  const backupDir = join(dataDirOf(dbFile), 'backups');
+  const restored = applyPendingRestore(dbFile);
+  if (restored.applied) console.log(`[store] 已在启动时应用暂存恢复：${restored.backupName}`);
+  else if (restored.reason) console.error(`[store] 暂存恢复未应用：${restored.reason}`);
+  const backupDir = backupDirOf(dbFile);
   if (!existsSync(dbFile)) return;
   try {
     mkdirSync(backupDir, { recursive: true });
   } catch {
     /* 已存在 */
   }
-  backupDatabase(dbFile, join(backupDir, `agent-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.db`));
+  backupDatabase(dbFile, join(backupDir, autoBackupName()));
   rotateBackups(backupDir, keep);
   // 完整性校验：损坏则从最近备份恢复
   try {
@@ -136,15 +156,5 @@ export function autoMaintain(dbFile: string, keep = BACKUP_KEEP): void {
 
 /** 列出 data/backups/ 下现有备份文件（供管理端点展示） */
 export function listBackups(dbFile: string): { name: string; sizeBytes: number; modifiedAt: number }[] {
-  const backupDir = join(dataDirOf(dbFile), 'backups');
-  try {
-    return backupNames(backupDir)
-      .reverse()
-      .map((name) => {
-        const st = statSync(join(backupDir, name));
-        return { name, sizeBytes: st.size, modifiedAt: st.mtimeMs };
-      });
-  } catch {
-    return [];
-  }
+  return listBackupEntries(dbFile).map(({ name, sizeBytes, modifiedAt }) => ({ name, sizeBytes, modifiedAt }));
 }

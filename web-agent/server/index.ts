@@ -595,8 +595,6 @@ async function startServerResources(lifecycle: ServerLifecycle) {
     res.json({ ...page, generatedAt: Date.now() });
   });
 
-  registerMaintenanceRoutes(app, store, kernel.paths.dbFile, lifecycle);
-
   const tracker = new ClientTracker(); // 前端页面存活跟踪（/api/events 连接登记）
   const scheduler = new Scheduler(store, { file: join(kernel.paths.data, 'schedules.json') });
 
@@ -605,6 +603,7 @@ async function startServerResources(lifecycle: ServerLifecycle) {
     console.log(`[approvals] 重启清理 ${recovered.orphaned} 条未决审批；任务由用户手动恢复`);
   }
   const { runs, closeStreams } = registerRoutes(app, kernel, store, tracker, scheduler, lifecycle);
+  registerMaintenanceRoutes(app, store, kernel.paths.dbFile, lifecycle, { activeRuns: () => runs.active.size });
   startLoopbackBridge({ enabled: process.env.MAHARNESS_MCP_LOOPBACK === '1', kernel, store, runs, lifecycle });
   lifecycle.defer(() => scheduler.shutdown());
 

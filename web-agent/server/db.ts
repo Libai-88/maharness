@@ -34,6 +34,7 @@ import {
   openStoreDatabase,
 } from './store/sqlite/bootstrap';
 import { autoMaintain as runAutoMaintain, BACKUP_KEEP as STORE_BACKUP_KEEP, listBackups as readBackups } from './store/sqlite/backup';
+import { databaseStats as readDatabaseStats } from './db-maintenance';
 export { hasEncryptedProviderKeys } from './provider-key-probe';
 
 export class Store {
@@ -148,6 +149,11 @@ export class Store {
   /** 热备份到目标路径（better-sqlite3 backup API：备份过程中页面写入不中断） */
   backupTo(targetFile: string): Promise<void> {
     return this.db.backup(targetFile) as unknown as Promise<void>;
+  }
+
+  /** 备份与数据运维中心使用的库体积/分表统计快照（只读）。 */
+  maintenanceStats(dbFile: string): ReturnType<typeof readDatabaseStats> {
+    return readDatabaseStats(this.db, dbFile);
   }
 
   /** 数据库 schema 当前版本；结构变更必须追加不可变迁移文件并同步 manifest。 */

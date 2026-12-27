@@ -1,11 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { backupCenterFixture } from './backup-fixture';
 import { securityCenterFixture } from './security-fixture';
 
 const require = createRequire(import.meta.url);
 const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
-const TABS = ['通用', '模型', '对话与上下文', '记忆', '规则与技能', '权限与审计', '高级'];
+const TABS = ['通用', '模型', '对话与上下文', '记忆', '规则与技能', '权限与审计', '备份与恢复', '高级'];
 
 const memoryStats = {
   total: 0,
@@ -262,6 +263,7 @@ async function setup(page: Page) {
     else if (path === '/api/security/center') data = security.center;
     else if (path === '/api/security/secrets') data = security.secrets;
     else if (path === '/api/security/audit') data = security.auditPage;
+    else if (path === '/api/maintenance/db') data = backupCenterFixture();
     else if (path === '/api/skills')
       data = { installed: [{ name: 'design-skill', description: '界面设计指南', source: 'user' }], market: [] };
     else if (path === '/api/skills/market/search') data = { ok: true, total: 0, page: 1, pageSize: 20, items: [] };

@@ -257,7 +257,7 @@ const state = {
     lastExport: null,
     lastOpen: today,
     created: 1,
-    pomoLog: { [today]: 2, [weekStart]: 3 },
+    pomoLog: weekStart === today ? { [today]: 2 } : { [today]: 2, [weekStart]: 3 },
     lastChange: Date.now(),
   },
 };

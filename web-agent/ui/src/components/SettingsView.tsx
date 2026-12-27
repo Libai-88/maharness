@@ -10,6 +10,7 @@ import SettingsRulesSection from './SettingsRulesSection';
 import SettingsSkillsSection from './SettingsSkillsSection';
 import { SettingsHeading } from './settings-common';
 import AdvancedSection from './settings/AdvancedSection';
+import BackupCenterSection from './backup-center/BackupCenterSection';
 import ContextSection from './settings/ContextSection';
 import SecurityCenterSection from './security-center/SecurityCenterSection';
 import { GeneralTab } from './settings/GeneralTab';
@@ -74,6 +75,9 @@ function SettingsPanels(props: PanelsProps) {
         </TabsContent>
         <TabsContent value="security" className="settings-panel">
           <SecurityCenterSection />
+        </TabsContent>
+        <TabsContent value="backup" className="settings-panel">
+          <BackupCenterSection />
         </TabsContent>
         <TabsContent value="advanced" className="settings-panel">
           <AdvancedSection

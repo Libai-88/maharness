@@ -20,6 +20,7 @@ const GROUPS: { label: string; items: SettingsNavItem[] }[] = [
     label: '系统',
     items: [
       { key: 'security', label: '权限与审计' },
+      { key: 'backup', label: '备份与恢复' },
       { key: 'advanced', label: '高级' },
     ],
   },

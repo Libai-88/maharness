@@ -182,7 +182,7 @@
 | --- | --- | --- | --- | --- |
 | 上下文缓存 | Anthropic prompt cache、LiteLLM cache | L1/L2/L3 缓存、prefix 稳定、cache ledger/预算/统计接口与 UI | 显式缓存真实供应商命中/Breakpoint 实测有限；缓存失效原因诊断不够细（P1） | L3- |
 | Trace/成本/统计 | Langfuse、OpenTelemetry、Helicone | trace 事件、usage/cost、stats/cache-admin 路由、运行统计页 | `core/otel` 仍薄（1 文件级），预算告警/归属导出/采样配置 UI 缺；OTel 导出未达生产级（P1） | L3- |
-| 存储/迁移/备份 | SQLite WAL 运维实践、Alembic/Prisma migrations | schema v30、不可变迁移校验、`db:verify/upgrade/export/maintain`、租户备份/恢复脚本 | 一键备份/恢复的 UI 入口、迁移前自动备份的可视化确认、数据目录占用面板缺（P1） | L3- |
+| 存储/迁移/备份 | SQLite WAL 运维实践、Litestream/restic 备份校验与恢复前快照、Vaultwarden 本地恢复体验 | schema v30、不可变迁移校验、`db:verify/upgrade/export/maintain`；**Wave 5.0**：备份分类保留策略（启动 auto 7 / 人工 10 / 恢复前安全快照 5）、人工与安全备份 `.partial` 原子落盘 + SHA-256/`integrity_check`/必需表校验、下载/校验/删除（需 `confirm` + 最后一份与 pending 引用保护）、`confirm:true` 暂存恢复 + 下次启动二次校验原子替换（失败隔离不阻断启动、记录历史）、迁移前备份扫描、只读五类存储占用与 SQLite/WAL/freelist/表体积统计；设置 →「备份与恢复」总览/清单/历史/占用 UI | 租户工作区备份的界面创建/恢复未纳入（当前仅统计占用）；多备份定时计划与异地/加密归档未纳入（P2） | L3- |
 
 ### 3.10 安全、认证、SDK、CLI 与评测
 | 子能力 | 开源专精对标 | 现状与证据 | 缺口（P 级） | 评级 |
@@ -223,7 +223,7 @@
 - 记忆自动抽取/晋升/遗忘队列与语义冲突检测；本地 embedding 配置与成本预算（**已完成 Wave 4.4**；剩余模型驱动抽取与记忆质量评测基准，P2）。
 - 通知渠道（SMTP/Webhook/IM）按本地边界实施，先做 SSRF/凭据/失败降级/告警抑制升级。
 - 成本/缓存/OTel：预算告警、归因导出、采样配置与供应商实测；`core/otel` 生产化。
-- 备份恢复 UI、迁移前自动备份确认、数据目录占用面板；插件资源/错误率、崩溃自动重启策略展示。
+- 备份恢复 UI、迁移前自动备份确认、数据目录占用面板（**已完成 Wave 5.0**；租户工作区备份创建/恢复与定时/加密归档留 P2）；插件资源/错误率、崩溃自动重启策略展示。
 - 技能安装前静态风险扫描与来源签名策略；MCP 工具级策略面板与重连诊断。
 - 长会话虚拟滚动、视觉回归基线、复杂卡片键盘全链路。
 
@@ -232,22 +232,25 @@
 - 学术/搜索/文档工具的边界测试与离线质量样本；规则命中审计与精简建议。
 - Windows PowerShell 之外 shell 适配（用户当前 Windows 优先，不阻塞）。
 
-## 6. 验证命令快照（Wave 4.4 收口实测）
+## 6. 验证命令快照（Wave 5.0 收口实测）
 
 ```powershell
 cd D:\DEEPSEEK\maharness\web-agent
 npm test
 npm run test:security
 npm run check:quality
-node --import tsx --test server/tests/memory-admin.spec.ts server/tests/memory-conflicts.spec.ts server/tests/memory-portability.spec.ts server/tests/memory-governance.spec.ts server/tests/memory-embedding.spec.ts
+node --import tsx --test server/tests/maintenance-backup.spec.ts
 npm run ui:typecheck
 npm run ui:build
 npm --prefix ui test -- --run
-npm --prefix ui test -- --run src/tests/memory-governance-draft.spec.ts
-npm run e2e -- e2e/memory-settings.spec.ts
+npm --prefix ui test -- --run src/tests/backup-center-cards.spec.tsx
+cd ui
+.\node_modules\.bin\playwright.cmd test e2e/backup-settings.spec.ts
 ```
 
-- 已通过（Wave 4.4 P1）：后端全量 `npm test` **2247 例（2246 passed / 1 skipped / 0 failed）**；`npm run test:security` **422/422**；`npm run check:quality` EXIT=0（lint / typecheck / boundaries 7/7 / complexity 基线 139 不上调 / framework kernel 14314 < 14340 / contracts 1090 行一致 / coverage 21 项达标）；记忆专项 5 文件 **24 passed**（新增 `memory-governance.spec.ts` 7 例 + `memory-embedding.spec.ts` 3 例）；UI 单测 **49 文件 / 221 例**（新增 `memory-governance-draft.spec.ts` 4 例）；`ui:typecheck` / `ui:build` 成功；`memory-settings.spec.ts` 实机 E2E **7 passed（23.1s）**，含策略保存、候选抽取/冲突分析/晋升互链/拒绝、遗忘队列扫描/保留/遗忘、本地 Embedding 校验/连接测试/保存与预算状态。
+- 已通过（Wave 5.0 P1 本地收口）：后端全量 `npm test` **2254 例（2253 passed / 1 skipped / 0 failed）**；`npm run test:security` **422/422**；`npm run check:quality` EXIT=0（lint / typecheck / boundaries 7/7 / complexity 基线 139 不上调 / framework kernel 14314 < 14340 / contracts 1223 行一致 / coverage 21 项达标）；备份专项 `maintenance-backup.spec.ts` **7 passed**（状态聚合与存储分类、校验/下载/确认删除/最后一份保护、高 schema 备份拒绝、暂存恢复重启生效与历史、活跃任务 409 `ACTIVE_RUNS`、人工备份 10 份轮转、路径穿越/最后一份删除底线）；UI 单测 **50 文件 / 226 例**（新增 `backup-center-cards.spec.tsx` 5 例）；`ui:typecheck` / `ui:build` 成功；`backup-settings.spec.ts` 实机 E2E **1 passed（12.9s）**，覆盖总览/axe/1440 截图、校验、类型筛选、空搜索清除、暂存恢复确认+banner+禁用+取消、删除确认、立即备份。
+- 全量本地 E2E 首轮 **303 passed / 2 failed（10.9m）**：两项失败均在既有 `workbench-redesign.spec.ts`（今日聚焦/复盘），根因是测试夹具 `pomoLog: { [today]: 2, [weekStart]: 3 }` 在周一 `weekStart === today` 时重复键覆盖为 3；修复为 `weekStart === today ? { [today]: 2 } : { [today]: 2, [weekStart]: 3 }` 后定向 `workbench-redesign.spec.ts` **12 passed（39.7s）**，与应用功能无关；推送后 GitHub E2E 复核全量结果。
+- 历史记录（Wave 4.4 P1）：后端全量 `npm test` **2247 例（2246 passed / 1 skipped / 0 failed）**；`npm run test:security` **422/422**；`npm run check:quality` EXIT=0（complexity 139 / framework 14314 < 14340 / boundaries 7/7 / contracts 1090 行 / coverage 21）；记忆专项 5 文件 **24 passed**（`memory-governance.spec.ts` 7 + `memory-embedding.spec.ts` 3）；UI 单测 **49 文件 / 221 例**；`memory-settings.spec.ts` **7 passed（23.1s）**。
 - 历史记录（Wave 4.3 P1）：后端全量 `npm test` **2237 例（2236 passed / 1 skipped / 0 failed）**；`npm run test:security` **422/422**；`npm run check:quality` EXIT=0（lint / typecheck / boundaries 7/7 / complexity 基线 139 不上调 / framework kernel 14314 < 14340 / contracts 一致 / coverage 21 项达标）；定向 `security-center.spec.ts` **9 passed**；UI 单测 **48 文件 / 217 例**（新增 `security-center-cards.spec.tsx` 3）；`ui:typecheck` / `ui:build` 成功；设置页实机 E2E `settings-redesign.spec.ts` + `settings-layout.spec.ts` **41 passed（2.1m）**，含权限与审计页明暗/768/390 可访问性、密钥与审计卡片渲染、权限开关迁移与 axe 检查。
 - 历史记录（Wave 4.2 P1）：后端全量 `npm test` **2228 例（2227 passed / 1 skipped / 0 failed）**；`npm run test:security` **422/422**；`npm run check:quality` EXIT=0（lint / typecheck / boundaries 7/7 / complexity 基线 139 未上调 / framework kernel 14314 < 14340 / contracts 一致 / coverage 21 项达标）；后端定向 `session-branch.spec.ts` **3 passed**；UI 单测 **47 文件 / 214 例**（新增 `message-branch.spec.tsx` 8、`session-branch-export.spec.ts` 2）；`ui:typecheck` / `ui:build` 成功；`e2e/cards-coding.spec.ts` **9 passed（21.0s）**（拆分为 Markdown/JSON 各一次单下载测试，规避 Chromium 同页多文件下载拦截；含消息级分支/编辑重发）。
 - 历史记录（Wave 4.1）：后端全量 2228 例（2227 passed / 1 skipped / 0 failed）、`test:security` 422/422、`check:quality` EXIT=0、定向 8 spec 72 tests、工作台 E2E 8 passed、浏览器实机扩展 2 passed + 既有 4 passed / 1 skipped、UI 单测 45 文件 / 204 例。
@@ -255,6 +258,6 @@ npm run e2e -- e2e/memory-settings.spec.ts
 ## 7. 结论
 
 - Wave 4.0/4.1 已把**框架并行与对抗、内置工具（LSP + 20 个浏览器工具）、MCP 工具级策略与诊断、工作台依赖导入导出与边界清理**做成可测试、可实机验证的增量；同时把“整个项目所有细节对齐”拆成了可核查的逐域清单，并诚实下调了提前 L3。
-- Wave 4.2 P1 已补消息级分支（`through`/`before`）与编辑重发，并修复 Blob 导出与 CI 双份 E2E 报错；Wave 4.3 P1 已补统一权限与审计中心（工具/插件/MCP/规则/网络/密钥/审计一屏、审计筛选/分页/CSV+JSON 导出、SecretVault 轮换/吊销与管理动作审计）；Wave 4.4 P1 已补记忆自动抽取/晋升/遗忘队列与语义冲突检测，以及本地 OpenAI 兼容 embedding 配置、月度 token/成本预算与回退策略（14 端点 + 候选/遗忘/策略/Embedding 设置界面），保持单机本地边界与复杂度基线不增长。
-- 距离“每个功能单拎出来都比别人强”仍保留 P1/P2 缺口，优先是 CodingSession 人工冲突解决、卡片历史中心、OTel/成本告警、备份恢复 UI、技能安装风险扫描、长会话虚拟滚动与视觉回归。
+- Wave 4.2 P1 已补消息级分支（`through`/`before`）与编辑重发，并修复 Blob 导出与 CI 双份 E2E 报错；Wave 4.3 P1 已补统一权限与审计中心（工具/插件/MCP/规则/网络/密钥/审计一屏、审计筛选/分页/CSV+JSON 导出、SecretVault 轮换/吊销与管理动作审计）；Wave 4.4 P1 已补记忆自动抽取/晋升/遗忘队列与语义冲突检测，以及本地 OpenAI 兼容 embedding 配置、月度 token/成本预算与回退策略（14 端点 + 候选/遗忘/策略/Embedding 设置界面）；Wave 5.0 P1 已补本地备份恢复与数据运维中心（分类保留策略、原子人工/安全备份、SHA-256/完整性/必需表校验、确认删除与最后一份/pending/活跃任务保护、`confirm:true` 暂存恢复下次启动二次校验原子替换与历史/失败隔离、迁移前备份扫描、五类存储占用与 SQLite/WAL/freelist/表体积统计，设置 →「备份与恢复」全链路 UI），全部保持单机本地边界与复杂度基线不增长。
+- 距离“每个功能单拎出来都比别人强”仍保留 P1/P2 缺口，优先是 CodingSession 人工冲突解决、卡片历史中心、OTel/成本告警、技能安装风险扫描、插件资源/错误率与崩溃自动重启展示、长会话虚拟滚动与视觉回归；备份域剩余租户工作区备份界面创建/恢复与定时/加密/异地归档（P2）。
 - 后续按第 5 节 P1→P2 顺序推进，每项完成后必须补：专精开源对照、对抗/边界测试、UI/恢复路径、实机验证、文档同步与提交推送。

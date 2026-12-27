@@ -1087,3 +1087,136 @@ export interface MemoryCandidateAnalyzeResponseWire {
 export interface MemoryPolicyResponseWire {
   policy: MemoryGovernancePolicyWire;
 }
+
+export type MaintenanceBackupKind = 'auto' | 'manual' | 'pre-restore' | 'pre-migration';
+
+export interface MaintenanceBackup {
+  name: string;
+  kind: MaintenanceBackupKind;
+  sizeBytes: number;
+  modifiedAt: number;
+}
+
+export interface MaintenancePendingRestore {
+  backupName: string;
+  requestedAt: number;
+  safetyBackup: string;
+  sha256: string;
+  schemaVersion: number;
+}
+
+export interface MaintenanceRestoreHistory {
+  status: 'applied' | 'failed';
+  backupName: string;
+  safetyBackup: string | null;
+  schemaVersion: number | null;
+  sha256: string | null;
+  at: number;
+  reason?: string;
+}
+
+export interface MaintenanceMigrationBackup {
+  name: string;
+  sizeBytes: number;
+  modifiedAt: number;
+  hasConfig: boolean;
+  hasPlugins: boolean;
+}
+
+export interface MaintenanceStorageCategory {
+  key: 'database' | 'backups' | 'tenant-backups' | 'migration-backups' | 'other';
+  bytes: number;
+  files: number;
+}
+
+export interface MaintenanceStorageEntry {
+  name: string;
+  bytes: number;
+  files: number;
+  directory: boolean;
+}
+
+export interface MaintenanceStorageCapacity {
+  status: 'ok' | 'warning' | 'critical' | 'unknown';
+  totalBytes: number | null;
+  freeBytes: number | null;
+  freePercent: number | null;
+  thresholds: { warningFreePercent: number; criticalFreePercent: number };
+}
+
+export interface MaintenanceStorageReport {
+  dataDir: string;
+  totalBytes: number;
+  categories: MaintenanceStorageCategory[];
+  topEntries: MaintenanceStorageEntry[];
+  disk: MaintenanceStorageCapacity;
+}
+
+export interface MaintenanceDatabaseUsage {
+  sizeBytes: number;
+  walBytes: number;
+  pageSize: number;
+  pageCount: number;
+  freelistCount: number;
+  reclaimableBytes: number;
+  tables: { name: string; bytes: number }[];
+}
+
+export interface MaintenanceMigrationSummary {
+  count: number;
+  totalBytes: number;
+  latest: MaintenanceMigrationBackup | null;
+  items: MaintenanceMigrationBackup[];
+}
+
+export interface MaintenanceBackupPolicy {
+  autoKeep: number;
+  manualKeep: number;
+  safetyKeep: number;
+}
+
+export interface MaintenanceDbStatus {
+  schemaVersion: number;
+  latestSchemaVersion: number;
+  integrityOk: boolean;
+  issues: string[];
+  backups: MaintenanceBackup[];
+  pendingRestore: MaintenancePendingRestore | null;
+  lastRestore: MaintenanceRestoreHistory | null;
+  restoreHistory: MaintenanceRestoreHistory[];
+  migrationBackups: MaintenanceMigrationSummary;
+  backupPolicy: MaintenanceBackupPolicy;
+  database: MaintenanceDatabaseUsage;
+  storage: MaintenanceStorageReport;
+}
+
+export interface MaintenanceBackupVerify {
+  ok: boolean;
+  name: string;
+  kind: MaintenanceBackupKind;
+  sizeBytes: number;
+  modifiedAt: number;
+  schemaVersion: number | null;
+  issues: string[];
+  checksum: string | null;
+  tables: number | null;
+  sessions: number | null;
+  messages: number | null;
+}
+
+export interface MaintenanceBackupCreateResponse {
+  ok: boolean;
+  name: string;
+  backup: MaintenanceBackup;
+}
+
+export interface MaintenanceRestoreStageResponse {
+  ok: boolean;
+  pendingRestore: MaintenancePendingRestore;
+  backup: MaintenanceBackup;
+}
+
+export interface MaintenanceRestoreCancelResponse {
+  ok: boolean;
+  canceled: boolean;
+}
