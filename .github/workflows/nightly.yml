@@ -31,7 +31,7 @@ jobs:
           fetch-depth: 0
 
       - name: 配置 Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -103,7 +103,7 @@ jobs:
           ref: maharness
 
       - name: 配置 Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
 
@@ -137,7 +137,7 @@ jobs:
           fetch-depth: 0
 
       - name: 配置 Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
 
