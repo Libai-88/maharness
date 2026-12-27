@@ -62,7 +62,9 @@ function ApprovalMeta({ card }: { card: CardViewWire }) {
 
 function ApprovalOutcome({ card, error }: { card: CardViewWire; error: string }) {
   const prUrl = typeof card.result?.prUrl === 'string' && /^https?:\/\//i.test(card.result.prUrl) ? card.result.prUrl : '';
-  const summary = resultSummary(card.result);
+  const summary = card.status === 'executed' ? resultSummary(card.result) : '';
+  const rawConflicts = card.result?.conflicts;
+  const conflicts = Array.isArray(rawConflicts) ? rawConflicts.filter((item): item is string => typeof item === 'string') : [];
   const message = card.error || error;
   return (
     <>
@@ -78,6 +80,15 @@ function ApprovalOutcome({ card, error }: { card: CardViewWire; error: string })
         </a>
       )}
       {!!message && <p className="mt-1.5 text-[11px] text-destructive">{message}</p>}
+      {conflicts.length > 0 && (
+        <div
+          data-testid={`coding-approval-conflicts-${card.id}`}
+          className="mt-1.5 rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-1.5"
+        >
+          <p className="text-[10.5px] font-medium text-destructive">冲突文件（可调整会话后重新发起合并审批）</p>
+          <p className="mt-0.5 break-all font-mono text-[10px] text-destructive/90">{conflicts.join(', ')}</p>
+        </div>
+      )}
     </>
   );
 }

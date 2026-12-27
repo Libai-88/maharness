@@ -25,7 +25,14 @@ export function roundStatusLabel(status: CodingRoundWire['status']): string {
   if (status === 'running') return '进行中';
   if (status === 'completed') return '已提交';
   if (status === 'no_changes') return '无变更';
+  if (status === 'rolled_back') return '已回滚';
   return '失败';
+}
+
+export function conflictFilesOf(error: unknown): string[] {
+  const detail = (error as { detail?: { details?: { conflicts?: unknown } } } | null)?.detail;
+  const conflicts = detail?.details?.conflicts;
+  return Array.isArray(conflicts) ? conflicts.filter((item): item is string => typeof item === 'string') : [];
 }
 
 export function errorText(error: unknown): string {
@@ -44,5 +51,6 @@ export function roundHint(round: CodingRoundWire): string {
   }
   if (round.status === 'failed') return round.error || '本轮失败';
   if (round.status === 'no_changes') return round.summary || '本轮没有文件变更';
+  if (round.status === 'rolled_back') return '已回滚到本轮之前：本轮及之后的提交已从会话分支撤销';
   return round.summary || round.objective;
 }

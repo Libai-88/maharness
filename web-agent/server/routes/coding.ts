@@ -40,12 +40,24 @@ function actionInputOf(body: Record<string, unknown>): ActionInput {
   };
 }
 
-function registerSessionRoutes(app: Express, ctx: CodingRouteContext): void {
+function registerSessionListRoute(app: Express, ctx: CodingRouteContext): void {
   app.get('/api/coding/sessions', (req, res) => {
     if (!ctx.requireService(res) || !ctx.service) return;
-    res.json({ sessions: ctx.service.listSessions(tenantIdOf(req)) });
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q : '';
+      const rawStatus = typeof req.query.status === 'string' ? req.query.status : 'all';
+      if (rawStatus !== 'all' && rawStatus !== 'active' && rawStatus !== 'merged') {
+        return res.status(400).json({ error: '会话状态筛选只支持 all / active / merged', code: 'INVALID_SESSION_STATUS' });
+      }
+      return res.json({ sessions: ctx.service.listSessions(tenantIdOf(req), { q, status: rawStatus }) });
+    } catch (error) {
+      return ctx.fail(res, error);
+    }
   });
+}
 
+function registerSessionRoutes(app: Express, ctx: CodingRouteContext): void {
+  registerSessionListRoute(app, ctx);
   app.post('/api/coding/sessions', (req, res) => {
     if (!ctx.requireService(res) || !ctx.service || !ctx.requireWrite(req, res)) return;
     try {
@@ -125,6 +137,28 @@ function registerRoundRoutes(app: Express, ctx: CodingRouteContext): void {
       return ctx.fail(res, error);
     }
   });
+
+  app.get('/api/coding/sessions/:id/rounds/:roundId/diff', (req, res) => {
+    if (!ctx.requireService(res) || !ctx.service) return;
+    try {
+      const tenantId = tenantIdOf(req);
+      const session = ctx.service.getSession(tenantId, req.params.id);
+      const diff = ctx.service.getRoundDiff(tenantId, req.params.id, req.params.roundId);
+      return res.json({ session, diff });
+    } catch (error) {
+      return ctx.fail(res, error);
+    }
+  });
+
+  app.post('/api/coding/sessions/:id/rounds/:roundId/rollback', (req, res) => {
+    if (!ctx.requireService(res) || !ctx.service || !ctx.requireWrite(req, res)) return;
+    try {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      return res.json(ctx.service.rollbackRound(tenantIdOf(req), req.params.id, req.params.roundId, body.confirm === true));
+    } catch (error) {
+      return ctx.fail(res, error);
+    }
+  });
 }
 
 function registerActionRoutes(app: Express, ctx: CodingRouteContext): void {
@@ -159,7 +193,11 @@ export function registerCodingRoutes(app: Express, deps: RouteDeps): void {
       return false;
     },
     fail: (res, error) => {
-      if (error instanceof CodingError) return res.status(error.status).json({ error: error.message, code: error.code });
+      if (error instanceof CodingError) {
+        return res
+          .status(error.status)
+          .json({ error: error.message, code: error.code, ...(error.details ? { details: error.details } : {}) });
+      }
       return res.status(500).json({ error: error instanceof Error ? error.message : String(error), code: 'CODING_INTERNAL' });
     },
   };

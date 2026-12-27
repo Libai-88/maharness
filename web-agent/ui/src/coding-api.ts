@@ -6,6 +6,7 @@ import type {
   CodingCleanupResponse,
   CodingDiffResponse,
   CodingRoundResponse,
+  CodingRoundRollbackResponse,
   CodingSessionDetailResponse,
   CodingSessionsResponse,
   CodingSessionWire,
@@ -24,6 +25,11 @@ export interface StartCodingRoundInput {
   timeoutMinutes?: number;
 }
 
+export interface CodingSessionListOptions {
+  q?: string;
+  status?: 'all' | 'active' | 'merged';
+}
+
 export interface CodingActionInput {
   remote?: string;
   tokenRef?: string;
@@ -34,7 +40,14 @@ export interface CodingActionInput {
 }
 
 export const codingApi = {
-  listSessions: () => api<CodingSessionsResponse>('/api/coding/sessions'),
+  listSessions: (options: CodingSessionListOptions = {}) => {
+    const params = new URLSearchParams();
+    const q = options.q?.trim();
+    if (q) params.set('q', q);
+    if (options.status && options.status !== 'all') params.set('status', options.status);
+    const suffix = params.toString();
+    return api<CodingSessionsResponse>(`/api/coding/sessions${suffix ? `?${suffix}` : ''}`);
+  },
   createSession: (input: CreateCodingSessionInput) =>
     api<{ session: CodingSessionWire }>('/api/coding/sessions', {
       method: 'POST',
@@ -56,6 +69,13 @@ export const codingApi = {
     api<CodingRoundResponse>(`/api/coding/sessions/${encodeURIComponent(id)}/rounds/${encodeURIComponent(roundId)}/cancel`, {
       method: 'POST',
       body: JSON.stringify({}),
+    }),
+  getRoundDiff: (id: string, roundId: string) =>
+    api<CodingDiffResponse>(`/api/coding/sessions/${encodeURIComponent(id)}/rounds/${encodeURIComponent(roundId)}/diff`),
+  rollbackRound: (id: string, roundId: string) =>
+    api<CodingRoundRollbackResponse>(`/api/coding/sessions/${encodeURIComponent(id)}/rounds/${encodeURIComponent(roundId)}/rollback`, {
+      method: 'POST',
+      body: JSON.stringify({ confirm: true }),
     }),
   requestAction: (id: string, action: CodingActionWire, input: CodingActionInput = {}) =>
     api<CodingActionResponse>(`/api/coding/sessions/${encodeURIComponent(id)}/actions/${action}`, {

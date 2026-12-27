@@ -1,14 +1,12 @@
 // server/coding/coding-service.ts —— 本地持久 CodingSession：linked worktree、轮次提交、变更审阅与审批动作。
 // 范围仅本机（无多主机/配对/Team Room）；worktree 固定在 maharness 数据目录 data/coding/<id>/worktree。
 import { randomUUID } from 'node:crypto';
-import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Kernel } from '../../kernel';
 import type { Store } from '../db';
 import type { CardsService } from '../cards/cards-service';
 import type { ApprovalCardDecision, CardView } from '../cards/cards-types';
 import type { CodingRoundRow, CodingSessionRow } from '../store/coding-repo';
-import { assessWorkspaceRoot, workspaceRealPath } from '../workspace-path';
 import { CodingError } from './errors';
 import { GitWorkspace } from './git-workspace';
 import { computeChangeState, matchesApprovedState, type ChangeState } from './diff';
@@ -25,6 +23,13 @@ import {
 } from './coding-actions';
 import { cleanupCodingSession } from './coding-cleanup';
 import { prepareCodingActionRequest } from './coding-request';
+import { readRoundDiff, rollbackToBeforeRound } from './coding-round-ops';
+import { resolveCodingWorkspace } from './coding-workspace';
+
+export interface CodingSessionListOptions {
+  q?: string;
+  status?: 'all' | 'active' | 'merged';
+}
 
 export interface StartCodingSessionInput {
   workspaceId?: string;
@@ -60,8 +65,13 @@ export class CodingService {
     if (failed) console.log(`[coding] 重启清理 ${failed} 个未完成轮次`);
   }
 
-  listSessions(tenantId: string): CodingSessionRow[] {
-    return this.store.coding.listSessions(tenantId);
+  listSessions(tenantId: string, opts: CodingSessionListOptions = {}): CodingSessionRow[] {
+    const q = textField(opts.q).slice(0, 200);
+    const status = opts.status ?? 'all';
+    if (status !== 'all' && status !== 'active' && status !== 'merged') {
+      throw new CodingError(400, 'INVALID_SESSION_STATUS', '会话状态筛选只支持 all / active / merged');
+    }
+    return this.store.coding.searchSessions(tenantId, q, status);
   }
 
   getSession(tenantId: string, id: string): CodingSessionRow {
@@ -76,7 +86,7 @@ export class CodingService {
   }
 
   startSession(tenantId: string, input: StartCodingSessionInput): CodingSessionRow {
-    const workspace = this.resolveWorkspace(input);
+    const workspace = resolveCodingWorkspace(this.store, input);
     const repoReal = safeReal(workspace.path);
     assertRepoRoot(repoReal, this.git);
     const requested = textField(input.baseBranch);
@@ -118,23 +128,6 @@ export class CodingService {
       }
       throw error;
     }
-  }
-
-  private resolveWorkspace(input: StartCodingSessionInput): { id?: string; path: string; name: string } {
-    const workspaces = this.store.listWorkspaces();
-    const byId = textField(input.workspaceId);
-    const byPath = textField(input.workspacePath);
-    let match = byId ? workspaces.find((item) => item.id === byId) : undefined;
-    if (!match && byPath) {
-      const real = workspaceRealPath(byPath);
-      match = workspaces.find((item) => workspaceRealPath(item.path) === real);
-    }
-    if (!match) throw new CodingError(400, 'WORKSPACE_NOT_REGISTERED', '请先登记并选择一个已保存的工作区');
-    const real = workspaceRealPath(match.path);
-    const verdict = assessWorkspaceRoot(real);
-    if (!verdict.ok) throw new CodingError(400, 'UNSAFE_WORKSPACE', verdict.message ?? '工作区路径不安全');
-    if (!existsSync(real) || !statSync(real).isDirectory()) throw new CodingError(400, 'WORKSPACE_MISSING', '工作区目录不存在');
-    return { id: match.id, path: real, name: match.name || real };
   }
 
   /** 当前相对 base 的审阅状态（含统一 diff、numstat 与 digest）；已合并会话仍可查看审阅记录。 */
@@ -215,22 +208,13 @@ export class CodingService {
         timeoutMs: minutes * 60_000 + 5_000,
       });
       if (!result.ok) {
-        this.rollbackWorktree(session.worktreePath, round.baseSha);
+        this.git.resetHard(session.worktreePath, round.baseSha);
         return this.failRunningRound(session, round, result.error || `本地引擎执行失败（${result.failure || 'unknown'}）`);
       }
       return this.commitRound(session, round, result.answer?.trim().slice(0, 1000));
     } catch (error) {
-      this.rollbackWorktree(session.worktreePath, round.baseSha);
+      this.git.resetHard(session.worktreePath, round.baseSha);
       return this.failRunningRound(session, round, error instanceof Error ? error.message : String(error));
-    }
-  }
-
-  private rollbackWorktree(worktree: string, baseSha: string): void {
-    try {
-      this.git.run(['-C', worktree, 'reset', '--hard', baseSha]);
-      this.git.run(['-C', worktree, 'clean', '-fd']);
-    } catch {
-      /* best-effort */
     }
   }
 
@@ -301,7 +285,7 @@ export class CodingService {
     if (round.status !== 'running') throw new CodingError(409, 'ROUND_NOT_RUNNING', '该轮次已经结束');
     if (this.roundPromises.has(roundId)) throw new CodingError(409, 'ROUND_ENGINE_RUNNING', '本地引擎仍在执行本轮，无法取消');
     this.git.assertWorktree(session);
-    this.rollbackWorktree(session.worktreePath, round.baseSha);
+    this.git.resetHard(session.worktreePath, round.baseSha);
     const finished = this.store.coding.finishRound(roundId, {
       status: 'failed',
       error: '本轮已放弃',
@@ -311,6 +295,22 @@ export class CodingService {
     this.store.coding.updateSession(id, { headSha: round.baseSha, updatedAt: Date.now() });
     this.emitUpdated(tenantId, id);
     return finished ?? { ...round, status: 'failed', error: '本轮已放弃' };
+  }
+
+  /** 单轮 diff：固定绑定该轮 baseSha..headSha；已回滚轮次仍保留历史查看。 */
+  getRoundDiff(tenantId: string, id: string, roundId: string): ChangeState {
+    return readRoundDiff({ git: this.git, store: this.store }, this.getSession(tenantId, id), roundId);
+  }
+
+  /** 回滚到本轮开始前：仅撤销会话 worktree 分支上的本轮及之后提交，主工作区不受影响。 */
+  rollbackRound(tenantId: string, id: string, roundId: string, confirm: unknown): { round: CodingRoundRow; rolledBack: string[] } {
+    const session = this.requireActive(tenantId, id);
+    return rollbackToBeforeRound(
+      { git: this.git, store: this.store, emit: (tid, sid) => this.emitUpdated(tid, sid) },
+      session,
+      roundId,
+      confirm,
+    );
   }
 
   /** 发起审批卡：push / pr / delete_branch / merge 均绑定当前 headSha + 全量 diff digest + branch。 */

@@ -24,7 +24,7 @@ export interface CodingRoundRow {
   tenantId: string;
   agent: string;
   objective: string;
-  status: 'running' | 'completed' | 'failed' | 'no_changes';
+  status: 'running' | 'completed' | 'failed' | 'no_changes' | 'rolled_back';
   baseSha: string;
   headSha?: string;
   commitSha?: string;
@@ -161,6 +161,27 @@ export class CodingRepository {
     return (this.db.prepare(sql).all(tenantId) as RawSession[]).map(mapSession);
   }
 
+  /** 会话搜索：标题/分支/ID/工作区路径与轮次目标/摘要，按状态过滤，最近更新优先。 */
+  searchSessions(tenantId: string, query: string, status: 'all' | 'active' | 'merged' = 'all'): CodingSessionRow[] {
+    const needle = query.trim().toLowerCase();
+    const baseWhere = "s.tenant_id = ? AND s.status != 'deleted'";
+    const statusClause = status === 'all' ? '' : ' AND s.status = ?';
+    if (!needle) {
+      const sql = `SELECT s.* FROM coding_sessions s WHERE ${baseWhere}${statusClause} ORDER BY s.updated_at DESC LIMIT 100`;
+      const args = status === 'all' ? [tenantId] : [tenantId, status];
+      return (this.db.prepare(sql).all(...args) as RawSession[]).map(mapSession);
+    }
+    const sql = `SELECT DISTINCT s.* FROM coding_sessions s
+      LEFT JOIN coding_rounds r ON r.coding_session_id = s.id
+      WHERE ${baseWhere}${statusClause}
+        AND (instr(lower(s.title), ?) > 0 OR instr(lower(s.branch), ?) > 0 OR instr(lower(s.id), ?) > 0
+          OR instr(lower(s.workspace_path), ?) > 0 OR instr(lower(COALESCE(r.objective, '')), ?) > 0
+          OR instr(lower(COALESCE(r.summary, '')), ?) > 0)
+      ORDER BY s.updated_at DESC LIMIT 100`;
+    const args = [tenantId, ...(status === 'all' ? [] : [status]), needle, needle, needle, needle, needle, needle];
+    return (this.db.prepare(sql).all(...args) as RawSession[]).map(mapSession);
+  }
+
   updateSession(id: string, patch: { title?: string; headSha?: string; status?: CodingSessionRow['status']; updatedAt?: number }): void {
     const entries = Object.entries(patch).filter(([key, value]) => SESSION_PATCH_MAP[key] && value !== undefined);
     if (!entries.length) return;
@@ -242,6 +263,14 @@ export class CodingRepository {
       .prepare("UPDATE coding_rounds SET status = 'failed', error = COALESCE(error, ?), finished_at = ? WHERE status = 'running'")
       .run(reason, now);
     return info.changes;
+  }
+
+  /** 把指定轮次标记为已回滚（保留 headSha/diff 供历史查看）。 */
+  markRoundsRolledBack(ids: string[], now = Date.now()): void {
+    const stmt = this.db.prepare(
+      "UPDATE coding_rounds SET status = 'rolled_back', finished_at = COALESCE(finished_at, ?) WHERE id = ? AND status = 'completed'",
+    );
+    for (const id of ids) stmt.run(now, id);
   }
 
   getRound(id: string): CodingRoundRow | undefined {

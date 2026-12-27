@@ -52,7 +52,7 @@ npm run start:all  # 生产模式：构建前端后单端口启动 → http://lo
 - **AI 用户复盘**：在运行诊断或工作台主动选择已结束运行，由完成任务的同一模型读取精简事实和按需证据，评价能力发现、工具契约、状态反馈、错误恢复、效率与结果可用性。事实、AI 评分和人工校准分开保存；建议经人工采纳后进入体验问题池。
 - **已下线**：AI 劳动组织层与 AI 社会运行层（部门、制度版本、角色调度、组织账本）已于 2026-12 移除——它们偏离了「Agent 的工作环境」这个定位。历史验收记录留在 [AI 社会验收证据](docs/AI-SOCIETY-ACCEPTANCE.md)，仅供追溯；数据库中的 17 张 `organization_*` 表仅作为已发布迁移的兼容层保留，领域代码已无读写者，经审计决定不执行 drop（见 [框架审计](../plan/framework-audit-2026-12.md)）。
 - **对话**：输入消息，Enter 发送。Agent 会自动调用工具（读文件/写文件/列目录）并展示执行过程。会话标题旁「会话操作」菜单可创建分支会话（复制整段对话；后端同时支持按 `messageId` 截断到某条可见消息），或导出 Markdown / JSON 文件。
-- **编码会话**：侧栏独立入口管理本地 linked worktree 编码会话——轮次开始/提交/放弃、diff 审阅、push/PR/合并回基准分支审批卡；合并前绑定并复验 `headSha + digest + targetBaseSha`，冲突自动中止回滚；清理 worktree 与本地分支必须复述分支名，运行中轮次拒绝清理。
+- **编码会话**：侧栏独立入口管理本地 linked worktree 编码会话——轮次开始/提交/放弃、diff 审阅、push/PR/合并回基准分支审批卡；合并前绑定并复验 `headSha + digest + targetBaseSha`，冲突自动中止回滚；清理 worktree 与本地分支必须复述分支名，运行中轮次拒绝清理；支持会话搜索与状态筛选、按轮次查看 diff 与二次确认回滚（重置到轮次 baseSha，主工作区不动，工作树必须干净）、合并前 `merge-tree` 无副作用冲突预检（列出冲突文件并可重试）以及 worktree 被外部删除时的安全 prune/删分支清理。
 - **模型切换**：输入区模型卡切换已配置的 Provider 模型，同时选择思考强度与上下文档位；默认全部自动，只选「模型 + 思考强度 + 上下文」即可开聊。
 - **会话模式**：普通模式自主执行；计划模式允许观察，变更操作等待批准；目标模式展示目标与进度，执行循环与普通模式相同。计划工具按需使用。
 - **计划状态机**：步骤只允许 pending → in_progress/done/blocked、blocked → in_progress、done → 重新打开等合法迁移；`complete_goal` 在仍有未完成步骤时拒绝收尾；重新打开步骤会清除计划完成位。
@@ -229,7 +229,7 @@ export default {
 
 ## 2026 迭代能力
 
-- **本地编码会话、通用卡片、记忆管理与自动化韧性**（2026-12-26~27）：schema v29 持久通用交互卡片、CodingSession 与自动化重试/补跑策略（`retryPolicy`、`misfireGraceMs`、`retrying` 状态、`attempts/nextRetryAt`）；CodingSession v2 补齐合并回基准分支审批（`headSha + diff digest + targetBaseSha` 二次校验、冲突自动 abort）和需复述分支名的 worktree/分支清理；会话分叉与 Markdown/JSON 导出已接入标题栏菜单；设置 → 记忆新增长期记忆与核心记忆块管理面（搜索/筛选/新建/编辑/置顶/撤回/恢复/删除/批量清理，调用量与上限统计），自动化表单新增失败重试与补跑窗口配置。功能成熟度清单与各模块对标开源专精项目的路线图见 [功能成熟度路线图](../plan/feature-maturity-roadmap-2026-12-27.md)，保持单机本地 Agent Harness 边界，不引入多主机/配对/心跳/Team Room。
+- **本地编码会话、通用卡片、记忆管理与自动化韧性**（2026-12-26~27）：schema v29 持久通用交互卡片、CodingSession 与自动化重试/补跑策略（`retryPolicy`、`misfireGraceMs`、`retrying` 状态、`attempts/nextRetryAt`）；CodingSession v2 补齐合并回基准分支审批（`headSha + diff digest + targetBaseSha` 二次校验、冲突自动 abort）和需复述分支名的 worktree/分支清理；**Wave 3 CodingSession 2.1** 新增会话搜索与状态筛选（`?q=&status=`）、按轮次 diff（`GET .../rounds/:roundId/diff`）与二次确认回滚（`POST .../rounds/:roundId/rollback`，`confirm:true`，重置到轮次 baseSha，轮次标记 `rolled_back`）、合并前 `git merge-tree` 冲突预检（409 `MERGE_CONFLICT` + `details.conflicts`，UI 冲突清单与重试）、worktree 外部丢失安全清理（prune + 删除本地分支，拒绝 symlink/junction 逃逸）；会话分叉与 Markdown/JSON 导出已接入标题栏菜单；设置 → 记忆新增长期记忆与核心记忆块管理面（搜索/筛选/新建/编辑/置顶/撤回/恢复/删除/批量清理，调用量与上限统计），自动化表单新增失败重试与补跑窗口配置。功能成熟度清单与各模块对标开源专精项目的路线图见 [功能成熟度路线图](../plan/feature-maturity-roadmap-2026-12-27.md)，保持单机本地 Agent Harness 边界，不引入多主机/配对/心跳/Team Room。
 - **Agent 回归评测**（`npm run eval`）：确定性回放 golden 场景（`evals/cases/`），断言工具序列/最终答案/L1 缓存命中——agent 循环（决策-行动-观测/钩子/缓存）的回归保护，零 API 成本。可用 `npm run eval -- --record <name> <task>` 在真实 provider 下录制新场景。
 - **统一验收回放**（`npm run eval:acceptance`）：读取 `evals/targets.json` 的 Provider/模型目标矩阵，所有目标跑同一任务包与同一套机器断言；报告 schema 3 带任务包指纹和 `comparable` 状态，目标级验收覆盖字段会被拒绝，矩阵不完整即非零退出。目标格式见 `evals/targets.example.json`。
 - **真实模型 live 评测**（`npm run eval:live`）：从 `EVAL_*` 或 `NEWAPI_*` 读取模型配置，按 `evals/live-cases.json` 采样回答，再用 LLM-as-judge 按 rubric 打分；无 key 时明确跳过。它测模型行为，补偿确定回放测不到的泛化与指令遵循。

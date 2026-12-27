@@ -600,7 +600,7 @@ export interface WorkbenchCardsWire {
 // ---------- 本地 CodingSession（持久 worktree + 轮次提交 + 审批外发）----------
 
 export type CodingSessionStatusWire = 'active' | 'deleted' | 'failed' | 'merged';
-export type CodingRoundStatusWire = 'running' | 'completed' | 'failed' | 'no_changes';
+export type CodingRoundStatusWire = 'running' | 'completed' | 'failed' | 'no_changes' | 'rolled_back';
 export type CodingActionWire = 'push' | 'pr' | 'delete_branch' | 'merge';
 
 export interface CodingSessionWire {
@@ -670,6 +670,11 @@ export interface CodingSessionDetailResponse {
 
 export interface CodingRoundResponse {
   round: CodingRoundWire;
+}
+
+export interface CodingRoundRollbackResponse {
+  round: CodingRoundWire;
+  rolledBack: string[];
 }
 
 export interface CodingDiffResponse {

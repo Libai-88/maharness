@@ -5,7 +5,8 @@ import { Spinner } from '@/components/ui/spinner';
 import { cardsApi } from '../../cards-api';
 import { codingApi, type CodingActionInput } from '../../coding-api';
 import type { CodingActionWire, CodingDiffWire, CodingSessionWire } from '../../generated/contracts';
-import { errorText } from './coding-format';
+import { conflictFilesOf, errorText } from './coding-format';
+import CodingMergeConflict from './CodingMergeConflict';
 
 interface Props {
   session: CodingSessionWire;
@@ -71,7 +72,8 @@ function MergeFields({ baseBranch, onBaseBranch }: { baseBranch: string; onBaseB
         </label>
       </div>
       <p className="mt-1.5 text-[10.5px] normal-case text-muted-foreground">
-        主工作区必须已切换到该分支且没有未提交变更；合并冲突会自动中止并回滚，不触碰会话 worktree。
+        主工作区必须已切换到该分支且没有未提交变更；发起前会做无副作用冲突预检并列出冲突文件，执行时冲突会自动中止并回滚，不触碰会话
+        worktree。
       </p>
     </>
   );
@@ -146,10 +148,12 @@ function ActionRequestForm({ action, session, onRequested, onClose }: FormProps)
   const [deleteRemote, setDeleteRemote] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [conflicts, setConflicts] = useState<string[]>([]);
 
   const submit = async () => {
     setBusy(true);
     setError('');
+    setConflicts([]);
     const input: CodingActionInput = {
       ...(action !== 'merge' && remote.trim() ? { remote: remote.trim() } : {}),
       ...(action !== 'merge' && tokenRef.trim() ? { tokenRef: tokenRef.trim() } : {}),
@@ -162,6 +166,7 @@ function ActionRequestForm({ action, session, onRequested, onClose }: FormProps)
       onRequested();
     } catch (reason) {
       setError(errorText(reason));
+      setConflicts(conflictFilesOf(reason));
       setBusy(false);
     }
   };
@@ -180,7 +185,8 @@ function ActionRequestForm({ action, session, onRequested, onClose }: FormProps)
           同时删除远端同名分支（需要密钥）
         </label>
       )}
-      {error && <p className="mt-2 text-[11px] text-destructive">{error}</p>}
+      {conflicts.length > 0 && <CodingMergeConflict conflicts={conflicts} busy={busy} onRetry={() => void submit()} />}
+      {error && !conflicts.length && <p className="mt-2 text-[11px] text-destructive">{error}</p>}
       <RequestButtons busy={busy} onClose={onClose} onSubmit={() => void submit()} />
     </div>
   );

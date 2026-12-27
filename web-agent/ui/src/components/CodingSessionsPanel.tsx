@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { GitBranch, MessageCircle, RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,6 +10,7 @@ import CodingDiffSection from './coding/CodingDiffSection';
 import CodingActionsSection from './coding/CodingActionsSection';
 import CodingApprovalCards from './coding/CodingApprovalCards';
 import CodingCleanupControl from './coding/CodingCleanupControl';
+import CodingSessionFilters, { type CodingSessionStatusFilter } from './coding/CodingSessionFilters';
 import { formatWhen, runningRoundOf, sessionStatusLabel, shortSha } from './coding/coding-format';
 import {
   useCodingCards,
@@ -17,6 +19,7 @@ import {
   useCodingRefresh,
   useCodingRespond,
   useCodingSessions,
+  useDebouncedValue,
 } from './coding/use-coding-data';
 
 interface Props {
@@ -45,19 +48,29 @@ function PanelHeader({ loading, onRefresh }: { loading: boolean; onRefresh: () =
   );
 }
 
-function SessionList({
-  sessions,
-  selectedId,
-  onSelect,
-}: {
+interface SessionListProps {
   sessions: CodingSessionWire[];
   selectedId: string;
+  query: string;
+  status: CodingSessionStatusFilter;
   onSelect: (id: string) => void;
-}) {
+  onQueryChange: (value: string) => void;
+  onStatusChange: (value: CodingSessionStatusFilter) => void;
+}
+
+function SessionList({ sessions, selectedId, query, status, onSelect, onQueryChange, onStatusChange }: SessionListProps) {
+  const filtered = !!query.trim() || status !== 'all';
   return (
     <aside className="rounded-[18px] border border-border/80 bg-card p-2 shadow-[var(--shadow-2xs)]">
       <p className="px-2 py-1.5 text-[10px] font-medium tracking-[0.18em] text-muted-foreground">会话列表 · {sessions.length}</p>
-      {!sessions.length && <p className="px-2 py-3 text-[11px] text-muted-foreground">还没有编码会话，先在上方选择工作区新建一个。</p>}
+      <CodingSessionFilters query={query} status={status} onQueryChange={onQueryChange} onStatusChange={onStatusChange} />
+      {!sessions.length && (
+        <p className="px-2 py-3 text-[11px] text-muted-foreground">
+          {filtered
+            ? `没有匹配${query.trim() ? `「${query.trim()}」` : ''}的编码会话，试试清除搜索或切换状态。`
+            : '还没有编码会话，先在上方选择工作区新建一个。'}
+        </p>
+      )}
       <ul className="flex max-h-[60vh] flex-col gap-1 overflow-auto lg:max-h-[70vh]">
         {sessions.map((session) => {
           const active = session.id === selectedId;
@@ -143,7 +156,10 @@ function DetailPlaceholder({ loading }: { loading: boolean }) {
 export default function CodingSessionsPanel({ currentChatSessionId, onOpenSession }: Props) {
   const { tick, bump } = useCodingRefresh();
   const { workspaces, engines } = useCodingOptions();
-  const { sessions, setSessions, selectedId, setSelectedId, error: listError } = useCodingSessions(tick);
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState<CodingSessionStatusFilter>('all');
+  const debouncedQuery = useDebouncedValue(query.trim(), 200);
+  const { sessions, setSessions, selectedId, setSelectedId, error: listError } = useCodingSessions(tick, debouncedQuery, status);
   const { detail, diff, loading, error: detailError } = useCodingDetail(selectedId, tick);
   const cards = useCodingCards(selectedId, tick);
   const respondCard = useCodingRespond(bump);
@@ -168,7 +184,15 @@ export default function CodingSessionsPanel({ currentChatSessionId, onOpenSessio
         <SessionCreateForm workspaces={workspaces} currentChatSessionId={currentChatSessionId} onCreated={handleCreated} />
         {error && <p className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">{error}</p>}
         <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start">
-          <SessionList sessions={sessions} selectedId={selectedId} onSelect={setSelectedId} />
+          <SessionList
+            sessions={sessions}
+            selectedId={selectedId}
+            query={query}
+            status={status}
+            onSelect={setSelectedId}
+            onQueryChange={setQuery}
+            onStatusChange={setStatus}
+          />
           <div className="flex min-w-0 flex-col gap-4">
             {detail ? (
               <>

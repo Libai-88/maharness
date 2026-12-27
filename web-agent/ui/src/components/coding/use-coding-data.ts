@@ -9,6 +9,15 @@ import type { WorkspaceInfo } from '../../workspace-types';
 import type { CodingDiffWire, CodingSessionDetailResponse, CodingSessionWire, LocalEngineWire } from '../../generated/contracts';
 import { errorText } from './coding-format';
 
+export function useDebouncedValue<T>(value: T, delayMs = 200): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delayMs);
+    return () => clearTimeout(timer);
+  }, [value, delayMs]);
+  return debounced;
+}
+
 export function useCodingRefresh() {
   const [tick, setTick] = useState(0);
   const bump = useCallback(() => setTick((value) => value + 1), []);
@@ -59,7 +68,7 @@ export function useCodingOptions() {
   return { workspaces, engines };
 }
 
-export function useCodingSessions(tick: number) {
+export function useCodingSessions(tick: number, query = '', status: 'all' | 'active' | 'merged' = 'all') {
   const [sessions, setSessions] = useState<CodingSessionWire[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [error, setError] = useState('');
@@ -67,7 +76,11 @@ export function useCodingSessions(tick: number) {
     let alive = true;
     void (async () => {
       try {
-        const response = await codingApi.listSessions();
+        const normalized = query.trim();
+        const response = await codingApi.listSessions({
+          ...(normalized ? { q: normalized } : {}),
+          ...(status !== 'all' ? { status } : {}),
+        });
         if (!alive) return;
         setSessions(response.sessions);
         setSelectedId((previous) => {
@@ -82,7 +95,7 @@ export function useCodingSessions(tick: number) {
     return () => {
       alive = false;
     };
-  }, [tick]);
+  }, [tick, query, status]);
   return { sessions, setSessions, selectedId, setSelectedId, error };
 }
 

@@ -97,6 +97,11 @@ function setupMocks(cards: CardViewWire[] = [approvalCard]) {
   vi.spyOn(codingApi, 'startRound').mockResolvedValue({ round });
   vi.spyOn(codingApi, 'finishRound').mockResolvedValue({ round: { ...round, status: 'completed', commitSha: headSha } });
   vi.spyOn(codingApi, 'cancelRound').mockResolvedValue({ round: { ...round, status: 'failed' } });
+  vi.spyOn(codingApi, 'getRoundDiff').mockResolvedValue({ session, diff });
+  vi.spyOn(codingApi, 'rollbackRound').mockResolvedValue({
+    round: { ...round, status: 'rolled_back' },
+    rolledBack: [round.id],
+  });
   vi.spyOn(codingApi, 'requestAction').mockResolvedValue({ cardId: approvalCard.id, card: approvalCard });
   vi.spyOn(codingApi, 'cleanupSession').mockResolvedValue({ ok: true, session: { ...session, status: 'deleted' } });
   vi.spyOn(cardsApi, 'list').mockResolvedValue({ cards });
@@ -195,5 +200,78 @@ describe('CodingSessionsPanel 编码会话管理', () => {
     await waitFor(() => expect(confirmButton.disabled).toBe(false));
     fireEvent.click(confirmButton);
     await waitFor(() => expect(codingApi.cleanupSession).toHaveBeenCalledWith('cs_1', session.branch));
+  });
+
+  it('侧栏搜索 200ms 防抖并按状态筛选，清除搜索后仅保留状态条件', async () => {
+    await renderPanel();
+    vi.mocked(codingApi.listSessions).mockClear();
+    fireEvent.change(screen.getByLabelText('搜索编码会话'), { target: { value: ' 登录 ' } });
+    expect(codingApi.listSessions).not.toHaveBeenCalledWith({ q: '登录' });
+    await waitFor(() => expect(codingApi.listSessions).toHaveBeenCalledWith({ q: '登录' }));
+    fireEvent.change(screen.getByLabelText('按状态筛选编码会话'), { target: { value: 'merged' } });
+    await waitFor(() => expect(codingApi.listSessions).toHaveBeenCalledWith({ q: '登录', status: 'merged' }));
+    fireEvent.click(screen.getByRole('button', { name: '清除搜索' }));
+    await waitFor(() => expect(codingApi.listSessions).toHaveBeenCalledWith({ status: 'merged' }));
+  });
+
+  it('已完成轮次可查看固定区间 diff，回滚需二次确认后调用后端并刷新', async () => {
+    const completed: CodingRoundWire = {
+      ...round,
+      status: 'completed',
+      headSha,
+      commitSha: headSha,
+      changeId: 'chg_1234567890abcdef',
+      digest: 'd'.repeat(64),
+      filesChanged: 1,
+      finishedAt: now,
+    };
+    vi.mocked(codingApi.getSession).mockResolvedValue({ session, rounds: [completed] });
+    await renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: '查看本轮 diff' }));
+    await waitFor(() => expect(codingApi.getRoundDiff).toHaveBeenCalledWith('cs_1', 'rd_1'));
+    expect(await screen.findByTestId('coding-round-diff-rd_1')).toBeTruthy();
+    expect((await screen.findByTestId('coding-round-diff-text-rd_1')).textContent).toContain('+redirect');
+    fireEvent.click(screen.getByRole('button', { name: '回滚到此轮之前' }));
+    expect(screen.getByTestId('coding-rollback-confirm-rd_1').textContent).toContain('主工作区不受影响');
+    expect(codingApi.rollbackRound).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '确认回滚' }));
+    await waitFor(() => expect(codingApi.rollbackRound).toHaveBeenCalledWith('cs_1', 'rd_1'));
+  });
+
+  it('合并预检冲突会列出冲突文件并提供重新检查重试', async () => {
+    vi.mocked(codingApi.requestAction)
+      .mockRejectedValueOnce(
+        Object.assign(new Error('与基准分支 main 存在合并冲突：src/shared.ts'), {
+          code: 'MERGE_CONFLICT',
+          detail: { details: { conflicts: ['src/shared.ts'] } },
+        }),
+      )
+      .mockResolvedValueOnce({ cardId: approvalCard.id, card: approvalCard });
+    await renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: '合并回基准分支' }));
+    fireEvent.click(await screen.findByRole('button', { name: '生成审批卡' }));
+    const notice = await screen.findByTestId('coding-merge-conflicts');
+    expect(notice.textContent).toContain('src/shared.ts');
+    expect(notice.textContent).toContain('主工作区未被改动');
+    fireEvent.click(screen.getByRole('button', { name: '重新检查冲突并重试' }));
+    await waitFor(() => expect(codingApi.requestAction).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('已生成审批卡，请在下方审批。')).toBeTruthy();
+  });
+
+  it('失败审批卡展示结构化冲突文件，不显示错误的已合并摘要', async () => {
+    const failedCard: CardViewWire = {
+      ...approvalCard,
+      id: 'card_conflict',
+      status: 'failed',
+      title: '合并回 main：修复登录',
+      error: '合并冲突，已中止并回滚主工作区：src/shared.ts',
+      result: { action: 'merge', failure: 'merge_conflict', conflicts: ['src/shared.ts'], mergedSha: '' },
+    };
+    vi.mocked(cardsApi.list).mockResolvedValue({ cards: [failedCard] });
+    await renderPanel();
+    const conflictBox = await screen.findByTestId('coding-approval-conflicts-card_conflict');
+    expect(conflictBox.textContent).toContain('src/shared.ts');
+    const cardItem = screen.getByTestId('coding-approval-card-card_conflict');
+    expect(cardItem.textContent).not.toContain('已合并');
   });
 });

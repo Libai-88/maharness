@@ -32,12 +32,24 @@ export function assertMergeReady(git: GitWorkspace, session: CodingSessionRow, b
   }
 }
 
-/** 审批前解析目标基准分支当前提交，并提前拒绝主工作区不满足合并条件的请求。 */
-export function resolveMergeTarget(git: GitWorkspace, session: CodingSessionRow, baseBranch: string): string {
-  const tip = baseTip(git, session, baseBranch);
-  if (!tip.ok) throw new CodingError(400, 'BASE_BRANCH_MISSING', `基准分支不存在：${baseBranch}`);
-  assertMergeReady(git, session, baseBranch, tip.sha);
-  return tip.sha;
+/**
+ * 不触碰任何工作树的合并预检（git merge-tree --write-tree）。
+ * 返回冲突文件数组；返回 undefined 表示当前 git 不支持/预检失败，此时退回执行阶段的冲突回滚。
+ */
+export function detectMergeConflicts(git: GitWorkspace, session: CodingSessionRow, baseSha: string, headSha: string): string[] | undefined {
+  if (!headSha || baseSha === headSha) return [];
+  const result = git.run(['-C', session.workspacePath, 'merge-tree', '--write-tree', '--name-only', baseSha, headSha], {
+    timeoutMs: 30_000,
+  });
+  if (result.ok) return [];
+  if (result.status !== 1) return undefined;
+  const files: string[] = [];
+  for (const line of result.stdout.split(/\r?\n/).slice(1)) {
+    const trimmed = line.trim();
+    if (!trimmed) break;
+    files.push(trimmed);
+  }
+  return files;
 }
 
 function mergeMessageOf(session: CodingSessionRow): string {
@@ -48,6 +60,22 @@ function mergeMessageOf(session: CodingSessionRow): string {
 function conflictFiles(git: GitWorkspace, workspacePath: string): string[] {
   const result = git.run(['-C', workspacePath, 'diff', '--name-only', '--diff-filter=U']);
   return result.ok ? result.stdout.split(/\r?\n/).filter(Boolean) : [];
+}
+
+/** 审批前解析目标基准分支当前提交、检查主工作区条件并做无副作用冲突预检。 */
+export function resolveMergeTarget(git: GitWorkspace, session: CodingSessionRow, baseBranch: string): string {
+  const tip = baseTip(git, session, baseBranch);
+  if (!tip.ok) throw new CodingError(400, 'BASE_BRANCH_MISSING', `基准分支不存在：${baseBranch}`);
+  assertMergeReady(git, session, baseBranch, tip.sha);
+  const conflicts = detectMergeConflicts(git, session, tip.sha, session.headSha);
+  if (conflicts && conflicts.length) {
+    throw new CodingError(409, 'MERGE_CONFLICT', `与基准分支 ${baseBranch} 存在合并冲突：${conflicts.join(', ')}`, {
+      baseBranch,
+      targetBaseSha: tip.sha,
+      conflicts,
+    });
+  }
+  return tip.sha;
 }
 
 export function executeMerge(deps: ActionDeps, session: CodingSessionRow, payload: ActionPayload, state: ChangeState): ActionResult {
@@ -63,10 +91,19 @@ export function executeMerge(deps: ActionDeps, session: CodingSessionRow, payloa
       const conflicts = conflictFiles(deps.git, session.workspacePath);
       deps.git.run(['-C', session.workspacePath, 'merge', '--abort'], { timeoutMs: 30_000 });
       const detail = (merged.stderr || merged.stdout || '').trim().slice(0, 500);
+      const resultBase = { action: 'merge' as const, baseBranch, branch: payload.branch, conflicts };
       if (conflicts.length) {
-        return { status: 'failed', error: `合并冲突，已中止并回滚主工作区：${conflicts.join(', ').slice(0, 400)}` };
+        return {
+          status: 'failed',
+          result: { ...resultBase, failure: 'merge_conflict' },
+          error: `合并冲突，已中止并回滚主工作区：${conflicts.join(', ').slice(0, 400)}`,
+        };
       }
-      return { status: 'failed', error: `git merge 失败，已尝试回滚主工作区：${detail || '未知错误'}` };
+      return {
+        status: 'failed',
+        result: { ...resultBase, failure: 'merge_failed' },
+        error: `git merge 失败，已尝试回滚主工作区：${detail || '未知错误'}`,
+      };
     }
     const mergedSha = deps.git.headSha(session.workspacePath);
     deps.store.coding.updateSession(session.id, { status: 'merged', updatedAt: Date.now() });

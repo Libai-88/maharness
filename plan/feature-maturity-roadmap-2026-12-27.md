@@ -23,7 +23,7 @@
 | 功能域 | 专精对标（开源项目/系统） | 当前等级 | 现有证据（代码/测试） | 主要缺口 | 波次 |
 |---|---|---|---|---|---|
 | 聊天会话与导出 | OpenHands、opencode、LibreChat、ChatGPT/Claude Code 会话模型 | L3- | `server/routes/sessions.ts`（列表/分页/搜索/改名/归档/置顶/批量删除/checkpoint）；`ui` 侧栏与消息分页；**Wave 1 新增** `session-branch.ts` 分叉与 Markdown/JSON 导出、`SessionBranchMenu`、单测 + E2E | 消息级分叉 UI 与分支谱系视图、编辑后重发、导出保留图片、会话合并/搬迁 | Wave 3 |
-| 编码会话 CodingSession | Vibe Kanban、OpenHands、Conductor、Claude Code worktree | L3- | `server/coding/*` 持久 linked worktree、轮次提交、diff/digest；**Wave 1 新增** merge 审批（绑定 headSha/digest/targetBaseSha）、冲突自动中止回滚、`merged` 状态、复述分支名清理 worktree/分支；`CodingSessionsPanel` UI；3 个新后端测试 + 既有 7 个 coding 测试 + E2E | 按轮次 diff/单轮回滚、冲突解决 UI、worktree 丢失恢复、会话搜索/批量管理、PR 状态同步 | Wave 2（前两项 P1，其余 P2） |
+| 编码会话 CodingSession | Vibe Kanban、OpenHands、Conductor、Claude Code worktree | L3 | `server/coding/*` 持久 linked worktree、轮次提交、diff/digest；**Wave 1** merge 审批（绑定 headSha/digest/targetBaseSha）、冲突自动中止回滚、`merged` 状态、复述分支名清理 worktree/分支；**Wave 3 2.1 新增** 按轮次 diff 与二次确认回滚（`rolled_back` 状态、必须重置到轮次 baseSha 且工作树干净）、`git merge-tree` 无副作用冲突预检并返回冲突文件（`MERGE_CONFLICT` + `details.conflicts`）、worktree 外部丢失时安全 prune/删分支清理（拒绝 symlink/junction 逃逸）、会话搜索与状态筛选；`CodingSessionsPanel` UI 搜索/筛选、轮次 diff/回滚确认、冲突文件清单与重试按钮；后端 15 例定向 + 新增 1 条 E2E。 | 手动冲突解决编辑流、会话批量管理、PR 状态同步 | 已做 2.1；余项 P2 |
 | 通用交互卡片与密钥库 | OpenHands confirmation mode、Open WebUI tools approval、Vaultwarden 类本机密钥生命周期 | L3- | `core/chat/card-*`、`server/cards/*`、`SecretVault` 本机加密、question/secret/approval 卡片、卡片 token/幂等/过期、聊天与工作台提醒；E2E `cards-coding.spec.ts` | 卡片历史中心/按会话筛选、密钥列表与轮换/撤销 UI、卡片过期清理策略、审批审计导出 | Wave 3 |
 | 记忆 Memory | Mem0、Letta（MemGPT）、Zep | L3- | `core/memory/*` 支持 facts/blocks/向量/打分/隐私与 Agent 工具 `remember_fact` / `recall_facts` / `forget_fact`；**Wave 2 新增** `MemoryAdminService` + `server/routes/memory.ts`（列表搜索/筛选/新建/编辑/置顶/撤回/恢复/删除/批量清理/核心块 CRUD + 容量与权限校验）与设置页 `MemorySection`（统计条、长期记忆卡、核心块卡、确认弹窗）；`memory-admin.spec.ts` 6 例 + `memory-settings.spec.ts` 3 例 | 记忆导入导出、冲突合并 UI、长期记忆自动提炼策略 | Wave 3 |
 | 自动化 Automations | n8n、Huginn、Temporal（本地轻量替代 Dagu） | L3- | `server/automations.ts`、`automation-delivery/*`、`automation-schedule.ts`、`scheduler.ts` 基础触发/投递/风险提示；**Wave 2 新增** schema v29 可配置 `retryPolicy`（含首次 1–5 次、等待 0–1h、退避倍率 1–10）与 `misfireGraceMs`（0–7 天）、`retrying` 状态与 `attempts/nextRetryAt`、`tickRetries` 自动重试/投递终态回调、工具 schema 3.1.0；`AutomationDraftPanel`「失败与补跑」区与履历重试展示；`automation-resilience.spec.ts` 5 例 + `automations-view.spec.ts` 11 例 | 失败告警聚合、并发/幂等键可配置、自动化导入导出 | Wave 3 |
@@ -69,11 +69,21 @@
 - 工具/UI：`automation_create` / `automation_update` 工具 schema 3.1.0 暴露 `retryPolicy` 与 `misfireGraceMs`；`AutomationDraftPanel` 新增「04 失败与补跑」区（最大尝试次数、首次等待秒数、退避倍率、补跑窗口），`AutomationRow` 显示策略摘要，执行履历显示「等待重试」、第 N 次尝试、下次重试时间与失败原因。
 - 测试：`server/tests/automation-resilience.spec.ts` 5 例（默认值/非法参数/更新重确认、指数退避完整时钟推进与上限、暂停中断重试、补跑窗口 0/自定义/超窗、工具 schema）；`ui/e2e/automations-view.spec.ts` 11 例（新增策略字段创建/回填/保存断言、等待重试履历）。
 
-### 4.3 下一批（Wave 3 P1 候选）
-- CodingSession 2.1：按轮次 diff/回滚、合并冲突显式提示与重试、worktree 外部丢失时安全清理、会话搜索；对标 Vibe Kanban/Conductor。
-- 记忆与自动化继续打磨：记忆导入导出/冲突合并 UI/自动提炼策略；自动化失败告警聚合、并发与幂等键配置、导入导出。
+### 4.3 Wave 3 P1：CodingSession 2.1（本轮已落地，2026-12-27；对标 Vibe Kanban / Conductor）
+- 范围边界：仍是单机本地 Agent Harness，只补本地编码会话闭环；不引入多主机、配对、心跳、Team Room。
+- 按轮次 diff：`GET /api/coding/sessions/:id/rounds/:roundId/diff` 只对 `completed/rolled_back` 且存在 `headSha` 且与 baseSha 不同的轮次返回 `computeRoundChangeState(baseSha, headSha)`（`ROUND_NO_DIFF` 400、`CODING_ROUND_NOT_FOUND` 404、`ROUND_COMMIT_MISSING` 404）；前端每轮按需展开 `CodingRoundDiff`，显示 base/head/文件数/changeId、文件列表与统一 diff。
+- 单轮回滚：`POST /api/coding/sessions/:id/rounds/:roundId/rollback` 必须 `confirm === true`（400 `CONFIRM_REQUIRED`）；校验运行中轮次 409 `ROUND_RUNNING`、仅 completed 可回滚 409 `ROUND_NOT_ROLLBACKABLE`、worktree 干净 409 `WORKTREE_DIRTY`、目标/当前提交在历史中 409 `ROUND_NOT_IN_HISTORY`；执行 `git reset --hard round.baseSha` + `git clean -fd`，把最新到目标之间 completed 轮次标记 `rolled_back`，更新会话 `headSha` 并广播 `coding.updated`；主工作区不动。UI 二次确认面板说明“撤销本轮及之后、主工作区不受影响、工作树必须干净”，成功后行状态显示「已回滚」。
+- 合并冲突预检：`resolveMergeTarget` 在 `assertMergeReady` 后调用 `git merge-tree --write-tree --name-only baseSha headSha`；有冲突时直接抛 409 `MERGE_CONFLICT`，响应 `details: { baseBranch, targetBaseSha, conflicts }`，不生成审批卡、不改主工作区；`executeMerge` 执行阶段冲突仍 `merge --abort` 回滚并返回结构化 `result: { action:'merge', baseBranch, branch, conflicts, failure:'merge_conflict' }`。UI 表单显示冲突文件清单与「重新检查冲突并重试」，失败审批卡展示冲突文件且不再误显示「已合并」。
+- 外部丢失 worktree 安全清理：`DELETE /api/coding/sessions/:id` 路径严格限定 `codingRoot/<id>/worktree` 且拒绝 symlink/junction 逃逸（`WORKTREE_SYMLINK_ESCAPE`）；worktree 目录已被外部删除时走 `recoverMissingWorktree`（原仓库存在则 `git worktree prune` + `git branch -D`，再清理 context 目录），否则正常强制移除；清理说明文案同步提示该行为。
+- 会话搜索与状态筛选：`GET /api/coding/sessions?q=&status=all|active|merged`（排除 deleted；对 title/branch/id/workspace_path/轮次 objective/summary 做不区分大小写子串匹配；非法 status 400 `INVALID_SESSION_STATUS`；按 `updated_at` 倒序 LIMIT 100）；UI 搜索框 200ms 防抖、状态下拉、清除按钮与过滤态空文案。
+- 契约/测试：`contracts/api.ts` 增 `rolled_back` 与 `CodingRoundRollbackResponse` 并重生成 `ui/src/generated/{contracts,ui}.ts`；新增 `server/tests/coding-v21.spec.ts` 5 例（轮次 diff/回滚、搜索筛选、worktree 丢失与 symlink 拒绝、真实 HTTP 路由含 400/404/409 `details.conflicts`），更新 `coding-merge.spec.ts`；UI 单测新增 4 例（`coding-panel.spec.tsx` 10 例），E2E `cards-coding.spec.ts` 新增 1 条覆盖搜索/筛选/清除、轮次 diff/回滚确认、冲突提示与改回 main 重试。
+- 门禁：后端全量 2189 例（2187 passed / 2 skipped / 0 failed）、`test:security` 422/422、`check:quality` EXIT=0（复杂度基线 139 未上调）、UI 单测 45 文件 / 204 例、`ui:typecheck` / `ui:build` 通过、全量 Playwright E2E **291 passed（8.3m）**；schema 保持 v29 无迁移。
 
-## 5. Wave 3 / Wave 4（P1/P2 储备）
+### 4.4 下一批（Wave 3 续批候选）
+- 记忆与自动化继续打磨：记忆导入导出/冲突合并 UI/自动提炼策略；自动化失败告警聚合、并发与幂等键配置、导入导出。
+- 会话体验、卡片与密钥中心等待选 P1/P2 见第 5 节。
+
+## 5. Wave 3 续批 / Wave 4（P1/P2 储备）
 
 - **会话体验**：消息级分支 UI（后端已支持 `messageId`）、分支谱系、编辑后重发、导出保留图片。
 - **卡片与密钥中心**：审批/密钥历史检索、密钥轮换/撤销、审计导出。

@@ -12,6 +12,7 @@ interface MockState {
   chatCards: Record<string, unknown>[];
   codingCards: Record<string, unknown>[];
   sessions: Record<string, unknown>[];
+  rounds: Record<string, unknown>[];
   requests: RecordedRequest[];
   cardsById: Map<string, Record<string, unknown>>;
 }
@@ -20,15 +21,35 @@ const now = Date.now();
 const baseSha = 'a'.repeat(40);
 const headSha = 'b'.repeat(40);
 
-function baseCodingSession(title = '修复登录') {
+function baseCodingRound() {
   return {
-    id: 'cs_1',
+    id: 'rd_1',
+    codingSessionId: 'cs_1',
+    tenantId: 'default',
+    agent: 'host',
+    objective: '实现登录重定向',
+    status: 'completed',
+    baseSha,
+    headSha,
+    commitSha: headSha,
+    changeId: 'chg_1234567890abcdef',
+    digest: 'd'.repeat(64),
+    summary: '完成登录重定向',
+    filesChanged: 1,
+    createdAt: now,
+    finishedAt: now + 1000,
+  };
+}
+
+function baseCodingSession(title = '修复登录', id = 'cs_1') {
+  return {
+    id,
     tenantId: 'default',
     workspaceId: 'ws1',
     workspacePath: 'D:/repo',
     title,
-    branch: 'maharness/coding-cs_1',
-    worktreePath: 'D:/data/coding/cs_1/worktree',
+    branch: `maharness/coding-${id}`,
+    worktreePath: `D:/data/coding/${id}/worktree`,
     baseBranch: 'main',
     baseSha,
     headSha,
@@ -100,7 +121,8 @@ function makeState(): MockState {
   const state: MockState = {
     chatCards: [questionCard, secretCard],
     codingCards: [approvalCard],
-    sessions: [baseCodingSession()],
+    sessions: [baseCodingSession(), { ...baseCodingSession('清理缓存', 'cs_2'), status: 'merged' }],
+    rounds: [baseCodingRound()],
     requests: [],
     cardsById: new Map([
       ['card_q1', questionCard],
@@ -116,7 +138,8 @@ function handleCodingApi(
   method: string,
   body: Record<string, unknown>,
   state: MockState,
-): { handled: boolean; data?: unknown } {
+  search: URLSearchParams,
+): { handled: boolean; status?: number; data?: unknown } {
   if (path === '/api/workspaces' && method === 'GET')
     return { handled: true, data: [{ id: 'ws1', path: 'D:/repo', name: '示例仓库', current: true }] };
   if (path === '/api/local-engines' && method === 'GET') {
@@ -147,7 +170,17 @@ function handleCodingApi(
     };
   }
   if (path === '/api/coding/sessions' && method === 'GET') {
-    return { handled: true, data: { sessions: state.sessions.filter((session) => session.status !== 'deleted') } };
+    const q = (search.get('q') ?? '').trim().toLowerCase();
+    const status = search.get('status') ?? 'all';
+    const sessions = state.sessions
+      .filter((session) => session.status !== 'deleted')
+      .filter((session) => status === 'all' || session.status === status)
+      .filter((session) => {
+        if (!q) return true;
+        const haystack = [session.title, session.branch, session.id, session.workspacePath].map((value) => String(value).toLowerCase());
+        return haystack.some((value) => value.includes(q));
+      });
+    return { handled: true, data: { sessions } };
   }
   if (path === '/api/coding/sessions' && method === 'POST') {
     const created = { ...baseCodingSession(String(body.title || 'E2E 新任务')), id: 'cs_2', branch: 'maharness/coding-cs_2' };
@@ -162,7 +195,21 @@ function handleCodingApi(
   }
   if (detail && method === 'GET') {
     const session = state.sessions.find((item) => item.id === detail[1]) ?? baseCodingSession();
-    return { handled: true, data: { session, rounds: [] } };
+    const rounds = detail[1] === 'cs_1' ? state.rounds : [];
+    return { handled: true, data: { session, rounds } };
+  }
+  const roundDiffMatch = /^\/api\/coding\/sessions\/([^/]+)\/rounds\/([^/]+)\/diff$/.exec(path);
+  if (roundDiffMatch && method === 'GET') {
+    const session = state.sessions.find((item) => item.id === roundDiffMatch[1]) ?? baseCodingSession();
+    return { handled: true, data: { session, diff: baseCodingDiff(session) } };
+  }
+  const rollbackMatch = /^\/api\/coding\/sessions\/([^/]+)\/rounds\/([^/]+)\/rollback$/.exec(path);
+  if (rollbackMatch && method === 'POST') {
+    const round = state.rounds.find((item) => item.id === rollbackMatch[2]);
+    if (!round) return { handled: true, status: 404, data: { error: '编码轮次不存在', code: 'CODING_ROUND_NOT_FOUND' } };
+    if (body.confirm !== true) return { handled: true, status: 400, data: { error: '请确认回滚', code: 'CONFIRM_REQUIRED' } };
+    round.status = 'rolled_back';
+    return { handled: true, data: { round, rolledBack: [round.id] } };
   }
   const diffMatch = /^\/api\/coding\/sessions\/([^/]+)\/diff$/.exec(path);
   if (diffMatch && method === 'GET') {
@@ -171,6 +218,17 @@ function handleCodingApi(
   }
   const actionMatch = /^\/api\/coding\/sessions\/([^/]+)\/actions\/([^/]+)$/.exec(path);
   if (actionMatch && method === 'POST') {
+    if (actionMatch[2] === 'merge' && body.baseBranch === 'conflict') {
+      return {
+        handled: true,
+        status: 409,
+        data: {
+          error: '与基准分支 conflict 存在合并冲突：src/shared.ts',
+          code: 'MERGE_CONFLICT',
+          details: { baseBranch: 'conflict', conflicts: ['src/shared.ts'] },
+        },
+      };
+    }
     const label = actionMatch[2] === 'merge' ? '合并回基准分支' : '创建 Pull Request';
     const card = {
       ...(state.codingCards[0] ?? {}),
@@ -445,8 +503,8 @@ async function setup(page: Page) {
       });
     }
     if (method !== 'GET') state.requests.push({ path, method, body, headers: request.headers() });
-    const coding = handleCodingApi(path, method, body, state);
-    if (coding.handled) return route.fulfill({ json: coding.data ?? {} });
+    const coding = handleCodingApi(path, method, body, state, new URL(url).searchParams);
+    if (coding.handled) return route.fulfill({ status: coding.status ?? 200, json: coding.data ?? {} });
     const cards = handleCardsApi(url, method, body, state);
     if (cards.handled) return route.fulfill({ json: cards.data ?? {} });
     const app = handleAppApi(path, method, state);
@@ -576,4 +634,47 @@ test('编码会话 v2：合并回基准分支生成审批卡，清理 worktree �
   await expect
     .poll(() => state.requests.find((item) => item.path === '/api/coding/sessions/cs_1' && item.method === 'DELETE'))
     .toMatchObject({ body: { confirmBranch: 'maharness/coding-cs_1' } });
+});
+
+test('编码会话 2.1：搜索筛选、单轮 diff/回滚确认、合并冲突提示与重试', async ({ page }) => {
+  const state = await setup(page);
+  await page.locator('.ms-nav-item').filter({ hasText: '编码会话' }).click();
+  await expect(page.getByTestId('coding-session-cs_1')).toBeVisible();
+  await expect(page.getByTestId('coding-session-cs_2')).toBeVisible();
+
+  await page.getByLabel('搜索编码会话').fill('清理');
+  await expect(page.getByTestId('coding-session-cs_1')).toHaveCount(0);
+  await expect(page.getByTestId('coding-session-cs_2')).toBeVisible();
+  await page.getByLabel('按状态筛选编码会话').selectOption('active');
+  await expect(page.getByText(/没有匹配「清理」的编码会话/)).toBeVisible();
+  await page.getByLabel('按状态筛选编码会话').selectOption('all');
+  await page.getByRole('button', { name: '清除搜索' }).click();
+  await expect(page.getByTestId('coding-session-cs_1')).toBeVisible();
+  await page.getByTestId('coding-session-cs_1').click();
+  await expect(page.getByRole('heading', { name: '修复登录' })).toBeVisible();
+
+  await expect(page.getByTestId('coding-round-rd_1')).toBeVisible();
+  await page.getByRole('button', { name: '查看本轮 diff' }).click();
+  await expect(page.getByTestId('coding-round-diff-rd_1')).toBeVisible();
+  await expect(page.getByTestId('coding-round-diff-text-rd_1')).toContainText('+redirect');
+  await page.getByRole('button', { name: '回滚到此轮之前' }).click();
+  await expect(page.getByTestId('coding-rollback-confirm-rd_1')).toContainText('主工作区不受影响');
+  await page.getByRole('button', { name: '确认回滚' }).click();
+  await expect
+    .poll(() => state.requests.find((item) => item.path === '/api/coding/sessions/cs_1/rounds/rd_1/rollback'))
+    .toMatchObject({ method: 'POST', body: { confirm: true } });
+  await expect(page.getByTestId('coding-round-rd_1')).toContainText('已回滚');
+
+  await page.getByRole('button', { name: '合并回基准分支' }).click();
+  await page.getByLabel('合并基准分支').fill('conflict');
+  await page.getByRole('button', { name: '生成审批卡' }).click();
+  await expect(page.getByTestId('coding-merge-conflicts')).toBeVisible();
+  await expect(page.getByTestId('coding-merge-conflicts')).toContainText('src/shared.ts');
+  await expect(page.getByTestId('coding-merge-conflicts')).toContainText('主工作区未被改动');
+  await page.getByLabel('合并基准分支').fill('main');
+  await page.getByRole('button', { name: '重新检查冲突并重试' }).click();
+  await expect
+    .poll(() => state.requests.filter((item) => item.path === '/api/coding/sessions/cs_1/actions/merge').at(-1))
+    .toMatchObject({ body: { baseBranch: 'main' } });
+  await expect(page.getByText('已生成审批卡，请在下方审批。')).toBeVisible();
 });

@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { CodingError } from './errors';
+import { removeCodingWorktree } from './git-worktree-remove';
 
 export interface GitResult {
   ok: boolean;
@@ -132,6 +133,14 @@ export class GitWorkspace {
 
   headSha(repoOrWorktree: string): string {
     return this.runOrThrow(['-C', repoOrWorktree, 'rev-parse', 'HEAD'], {}, '读取 HEAD 失败').trim();
+  }
+
+  /** 强制回退 worktree 到指定提交并清理未跟踪文件（best-effort，返回是否成功）。 */
+  resetHard(worktree: string, sha: string): boolean {
+    const reset = this.run(['-C', worktree, 'reset', '--hard', sha]);
+    if (!reset.ok) return false;
+    this.run(['-C', worktree, 'clean', '-fd']);
+    return true;
   }
 
   currentBranch(repo: string): string | undefined {
@@ -326,28 +335,9 @@ export class GitWorkspace {
     return this.headSha(worktree);
   }
 
-  /** 安全检查后强制移除 worktree 与本地分支。 */
+  /** 安全检查后强制移除 worktree 与本地分支；worktree 被外部完整删除时走安全清理恢复。 */
   removeWorktree(session: WorktreeIdentity): void {
-    this.assertWorktree(session);
-    const repoReal = safeRealpath(session.workspacePath);
-    const rootReal = safeRealpath(this.codingRoot);
-    const contextDir = join(rootReal, session.id);
-    const removed = this.run(['-C', repoReal, 'worktree', 'remove', '--force', session.worktreePath], { timeoutMs: 60_000 });
-    if (!removed.ok) {
-      // 工作树可能已被外部移动：仍清理属于自己的 contextDir，并 prune 登记。
-      try {
-        if (existsSync(contextDir)) rmSync(contextDir, { recursive: true, force: true });
-      } catch {
-        /* best-effort */
-      }
-      this.run(['-C', repoReal, 'worktree', 'prune']);
-    }
-    this.run(['-C', repoReal, 'branch', '-D', session.branch]);
-    try {
-      if (existsSync(contextDir)) rmSync(contextDir, { recursive: true, force: true });
-    } catch {
-      /* best-effort */
-    }
+    removeCodingWorktree(this, this.codingRoot, session);
   }
 
   /** 仅测试/诊断用：读取符号链接目标（不跟随）。 */

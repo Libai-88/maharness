@@ -12,6 +12,8 @@ import { Store } from '../db';
 import { CardsService } from '../cards/cards-service';
 import { CodingService } from '../coding/coding-service';
 import { CodingError } from '../coding/errors';
+import { executeMerge } from '../coding/coding-merge';
+import { GitWorkspace } from '../coding/git-workspace';
 
 function runGit(args: string[], cwd?: string) {
   const env = {
@@ -157,7 +159,7 @@ test('merge 安全边界：主工作区脏/分支不符提前拒绝；基准移�
   }
 });
 
-test('merge 冲突：中止合并并回滚主工作区，保留会话可重试；清理会话拒绝运行中轮次', async () => {
+test('merge 冲突：发起前预检显式返回冲突文件；执行阶段兜底中止合并并回滚主工作区，保留会话可重试', async () => {
   const ctx = createEnv();
   try {
     const session = sessionWithChange(ctx, 'shared.txt', 'from session\n');
@@ -165,11 +167,41 @@ test('merge 冲突：中止合并并回滚主工作区，保留会话可重试�
     runGit(['add', '-A'], ctx.repo);
     runGit(['commit', '-m', 'main edit'], ctx.repo);
     const mainHead = runGit(['rev-parse', 'HEAD'], ctx.repo);
-    const pending = ctx.coding.requestAction('default', session.id, 'merge', {});
-    ctx.cards.respond('default', pending.cardId, { approved: true, idempotencyKey: 'merge-conflict' });
-    const done = await ctx.coding.waitAction(pending.cardId);
-    assert.equal(done?.status, 'failed');
-    assert.match(done?.error ?? '', /合并冲突.*shared\.txt/);
+    assert.throws(
+      () => ctx.coding.requestAction('default', session.id, 'merge', {}),
+      (error: unknown) => {
+        if (!(error instanceof CodingError) || error.code !== 'MERGE_CONFLICT') return false;
+        const conflicts = error.details?.conflicts;
+        return Array.isArray(conflicts) && conflicts.includes('shared.txt');
+      },
+    );
+    assert.equal(runGit(['rev-parse', 'HEAD'], ctx.repo), mainHead, '预检不得触碰主分支');
+    assert.equal(runGit(['status', '--porcelain'], ctx.repo), '', '预检不得弄脏主工作区');
+
+    // 执行阶段兜底（例如基准在审批后竞争更新或旧 git 不支持 merge-tree）：结构化冲突结果 + 中止回滚。
+    const state = ctx.coding.getDiff('default', session.id);
+    const git = new GitWorkspace(join(ctx.root, 'data', 'coding'), join(ctx.root, 'data', 'coding', '.nohooks'));
+    const outcome = executeMerge(
+      { git, store: ctx.store, vault: ctx.cards.getVault(), fetchImpl: fetch },
+      session,
+      {
+        action: 'merge',
+        tenantId: 'default',
+        codingSessionId: session.id,
+        branch: session.branch,
+        headSha: state.headSha,
+        digest: state.digest,
+        baseBranch: 'main',
+        targetBaseSha: mainHead,
+        remote: 'origin',
+        tokenRef: 'github.token',
+      },
+      state,
+    );
+    assert.equal(outcome.status, 'failed');
+    assert.match(outcome.error ?? '', /合并冲突.*shared\.txt/);
+    assert.equal(outcome.result?.failure, 'merge_conflict');
+    assert.deepEqual(outcome.result?.conflicts, ['shared.txt']);
     assert.equal(runGit(['rev-parse', 'HEAD'], ctx.repo), mainHead, '冲突后主分支头不得变化');
     assert.equal(runGit(['status', '--porcelain'], ctx.repo), '', '冲突后主工作区应恢复干净');
     const mergeHead = spawnSync('git', ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { cwd: ctx.repo });

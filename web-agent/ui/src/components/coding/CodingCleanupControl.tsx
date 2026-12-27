@@ -62,7 +62,8 @@ function CleanupHeader({ hasRunningRound, busy, onToggle }: { hasRunningRound: b
       <div>
         <p className="text-xs font-semibold">清理会话</p>
         <p className="mt-0.5 text-[11px] text-muted-foreground">
-          删除 linked worktree 与本地分支；未推送提交会丢失，清理后会话记录标记为已清理。
+          删除 linked worktree 与本地分支；未推送提交会丢失，清理后会话记录标记为已清理。若 worktree 已被外部删除，会安全 prune
+          登记并删除本地分支。
         </p>
       </div>
       <Button type="button" variant="outline" size="sm" disabled={hasRunningRound || busy} onClick={onToggle}>
