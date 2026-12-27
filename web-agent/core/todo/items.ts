@@ -13,6 +13,7 @@ import {
   hasUnknownBlocker,
   normalizeBlockedByField,
 } from './dependency';
+import { cleanupArchivedItem, cleanupSavedTasks, snapshotTasks } from './dependency-maintenance';
 import { fail, ItemError, isItemError } from './errors';
 import { createFingerprint } from './fingerprint';
 
@@ -212,6 +213,7 @@ export class PersonalItems {
           new Set(rawTasks.map((task) => task.id)).size !== rawTasks.length
         )
           fail('INVALID_WORKBENCH', '事项需要唯一 ID 和非空标题');
+        const snapshots = snapshotTasks(current.data.tasks);
         const next = normalize(input);
         for (const kind of ['tasks', 'notes', 'projects'] as const) next[kind] = next[kind].filter((item) => !item._s) as never;
         const merged = importing ? mergeState(current.data, next) : next;
@@ -243,6 +245,8 @@ export class PersonalItems {
               revision: (Number(old.revision) || 1) + 1,
               updatedAt: Date.now(),
             });
+        // 删除/归档/取消任务后清理其它任务的前置引用；归档项目里的任务不自动完成。
+        cleanupSavedTasks(merged.tasks, snapshots, Date.now());
         this.write(db, tenant, merged, revision + 1);
       })(),
     );
@@ -481,6 +485,7 @@ export class PersonalItems {
         updatedAt: Date.now(),
       } as PersonalItem;
       if (item.lifecycle === 'archived') item.status = 'cancel';
+      else if (item.status === 'cancel') item.lifecycle = 'archived';
       else if (old.lifecycle === 'archived') item.status = String(patch.status ?? 'todo');
       this.validate(item, state);
       this.validateDependencyGraph(state, item);
@@ -488,6 +493,9 @@ export class PersonalItems {
       if (completionIsBlocked(item, old, state.tasks, id)) fail('ITEM_BLOCKED', '存在未完成的前置任务，无法完成', 409);
       item.doneAt = item.done ? Date.now() : null;
       state.tasks[index] = item;
+      if (item.lifecycle === 'archived' || item.status === 'cancel') {
+        cleanupArchivedItem(state.tasks, item.id, snapshotTasks(state.tasks), Date.now());
+      }
       if (item.done && !old.done && item.repeat && item.due)
         state.tasks.push({
           ...item,

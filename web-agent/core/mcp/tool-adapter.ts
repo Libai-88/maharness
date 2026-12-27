@@ -7,7 +7,8 @@ import type { LLMMessage, ToolContext, ToolDef } from '../../kernel/plugin-api';
 import type { McpCallLimiter } from './limits';
 import type { McpCircuitBreaker } from './health';
 import type { McpCallResult, McpConnection, McpToolDef, ServerCfg } from './protocol';
-import { assessApprovalGate } from './security';
+import type { McpToolState } from './tool-policy';
+import { assessApprovalGate, resolveMcpToolPolicy } from './security';
 
 /** 工具名净化：MCP 工具名可能含 . : 等字符 → 统一为 [a-z0-9_-] 的合法函数名 */
 export function sanitize(s: string): string {
@@ -81,6 +82,50 @@ export function filterMcpToolsByAllowlist(tools: McpToolDef[], allowlist?: strin
   if (!Array.isArray(allowlist) || allowlist.length === 0) return tools;
   const allowed = new Set(allowlist.map((name) => String(name).trim()).filter(Boolean));
   return tools.filter((tool) => allowed.has(tool.name));
+}
+
+/** 结合 allowlist、工具级策略与名称冲突生成最终注册计划；结果直接供 mcp_status 展示。 */
+export function planMcpTools(
+  serverName: string,
+  exposed: McpToolDef[],
+  cfg: ServerCfg,
+): { enabled: McpToolDef[]; states: McpToolState[]; skipped: number; disabled: number } {
+  const allow =
+    Array.isArray(cfg.tools) && cfg.tools.length > 0 ? new Set(cfg.tools.map((name) => String(name).trim()).filter(Boolean)) : undefined;
+  const seen = new Set<string>();
+  const enabled: McpToolDef[] = [];
+  const states: McpToolState[] = [];
+  let disabled = 0;
+  for (const mt of exposed) {
+    const exposedName = `mcp_${sanitize(serverName)}_${sanitize(mt.name)}`;
+    const policy = resolveMcpToolPolicy(cfg, mt.name);
+    let on = policy.enabled;
+    let reason = policy.reason;
+    let source = policy.policySource;
+    if (allow && !allow.has(mt.name)) {
+      on = false;
+      reason = '未在 tools allowlist 中';
+      source = 'server';
+    } else if (seen.has(exposedName)) {
+      on = false;
+      reason = `暴露名称冲突：${exposedName}`;
+    }
+    if (on) {
+      seen.add(exposedName);
+      enabled.push(mt);
+    } else {
+      disabled += 1;
+    }
+    states.push({
+      name: mt.name,
+      exposedName,
+      enabled: on,
+      approval: policy.approval,
+      policySource: source,
+      ...(reason ? { reason } : {}),
+    });
+  }
+  return { enabled, states, skipped: exposed.length - enabled.length, disabled };
 }
 
 /** 把 MCP tool annotations 映射为内核工具契约；未声明时保持保守默认。 */
@@ -217,8 +262,13 @@ export function wrapMcpTool(
   reconnect?: () => Promise<McpConnection | undefined>,
 ): ToolDef {
   const toolName = `mcp_${sanitize(serverName)}_${sanitize(mt.name)}`;
-  const gate = assessApprovalGate(cfg, `${serverName}/${mt.name}`);
+  const policy = resolveMcpToolPolicy(cfg, mt.name);
+  const gate = assessApprovalGate(cfg, `${serverName}/${mt.name}`, policy);
   const metadata = mcpToolMetadata(mt);
+  const policyNote =
+    policy.policySource === 'server'
+      ? ''
+      : `；工具策略=${policy.policySource === 'tool' ? mt.name : '*'}，审批=${gate.approval ? '开' : '关'}${policy.reason ? `（${policy.reason}）` : ''}`;
   const base: ToolDef = {
     version: '2.0.0',
     permissions: ['network'],
@@ -233,8 +283,8 @@ export function wrapMcpTool(
     approval: gate.approval,
     costHint: 'medium',
     limits: gate.approval
-      ? '外部 MCP 工具：每次调用都需用户审批'
-      : '外部 MCP 工具：配置已显式关闭审批（approval:false），调用无需确认——仅对可信 server 使用',
+      ? `外部 MCP 工具：每次调用都需用户审批${policyNote}`
+      : `外部 MCP 工具：审批已关闭（${policy.policySource === 'server' ? 'server 配置 approval:false' : `工具策略 ${policyNote}`}），调用无需确认——仅对可信工具使用`,
     handler: createMcpToolHandler(serverName, mt, conn, limiter, breaker, reconnect),
   };
   return base;

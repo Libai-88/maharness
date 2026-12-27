@@ -7,6 +7,8 @@
 import { isIP } from 'node:net';
 import { lookup } from 'node:dns/promises';
 import { isPrivateAddress } from './sdk';
+import type { McpToolPolicy } from './tool-policy';
+import { approvalGateReason, resolveMcpToolPolicy } from './tool-policy';
 import type { ServerCfg } from './protocol';
 
 /**
@@ -105,15 +107,20 @@ export function buildHttpHeaders(
  * 逃生口：cfg.approval === false（严格 false，缺失/true 都需要审批）。
  * 导出仅为可测性。
  */
+export { resolveMcpToolPolicy };
+
 export function assessApprovalGate(
-  cfg: Pick<ServerCfg, 'approval'>,
+  cfg: Pick<ServerCfg, 'approval' | 'toolPolicies'>,
   toolName = '',
+  policy?: Pick<McpToolPolicy, 'approval' | 'reason'>,
 ): { approval: boolean; needsApproval: boolean; reason: string } {
-  const approval = cfg.approval !== false;
+  const resolved = policy
+    ? { approval: typeof policy.approval === 'boolean' ? policy.approval : cfg.approval !== false }
+    : resolveMcpToolPolicy(cfg, toolName.split('/').pop() ?? '');
   return {
-    approval,
-    needsApproval: approval,
-    reason: approval ? `MCP 外部工具${toolName ? `「${toolName}」` : ''}默认需用户审批（外部 server 的代码/数据不受本内核约束）` : '',
+    approval: resolved.approval,
+    needsApproval: resolved.approval,
+    reason: approvalGateReason(resolved.approval, policy?.reason, toolName),
   };
 }
 

@@ -31,8 +31,16 @@ export function hasDependencyCycle(tasks: Task[]): boolean {
 /** 清理悬空/自引用/超限/环依赖；对导入或合并数据做确定性收敛，避免阻塞关系污染工作台。 */
 export function normalizeDependencies(tasks: Task[]): void {
   const ids = new Set(tasks.map((task) => task.id));
+  // 归档/取消任务已不在活跃视图，不应继续作为其它任务的前置引用；导入与合并时一并清理。
+  const inactive = new Set(
+    tasks
+      .filter((task) => task.status === 'cancel' || (task as Task & { lifecycle?: string }).lifecycle === 'archived')
+      .map((task) => task.id),
+  );
   for (const task of tasks) {
-    task.blockedBy = [...new Set(blockedByValue(task.blockedBy))].filter((id) => ids.has(id) && id !== task.id).slice(0, 8);
+    task.blockedBy = [...new Set(blockedByValue(task.blockedBy))]
+      .filter((id) => ids.has(id) && id !== task.id && !inactive.has(id))
+      .slice(0, 8);
   }
   const byId = new Map(tasks.map((task) => [task.id, task]));
   for (const task of tasks) {

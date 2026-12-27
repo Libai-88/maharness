@@ -7,11 +7,10 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import browserPlugin, { assertBrowserUrl, startBrowserProxy } from '../index';
+import { discoverBrowserExecutable } from '../page';
 
-const FULL_CHROME = 'D:\\DEEPSEEK\\pw-browsers\\chromium-1248\\chrome-win64\\chrome.exe';
-const CHROME =
-  process.env.MAHARNESS_TEST_BROWSER ??
-  'D:\\DEEPSEEK\\pw-browsers\\chromium_headless_shell-1248\\chrome-headless-shell-win64\\chrome-headless-shell.exe';
+const FULL_CHROME = process.env.MAHARNESS_TEST_FULL_BROWSER ?? '';
+const CHROME = process.env.MAHARNESS_TEST_BROWSER ?? discoverBrowserExecutable() ?? '';
 
 describe('浏览器 URL 边界', () => {
   it('拒绝非 http/https 与私网地址', async () => {
@@ -175,8 +174,8 @@ describe('浏览器插件', () => {
 
   it('下载与网络观测（完整 Chromium）', {
     skip:
-      !existsSync(FULL_CHROME) || process.env.MAHARNESS_TEST_DOWNLOAD !== '1'
-        ? '需要完整 Chromium 且设置 MAHARNESS_TEST_DOWNLOAD=1'
+      !FULL_CHROME || !existsSync(FULL_CHROME) || process.env.MAHARNESS_TEST_DOWNLOAD !== '1'
+        ? '需要完整 Chromium（设 MAHARNESS_TEST_FULL_BROWSER）且设置 MAHARNESS_TEST_DOWNLOAD=1'
         : false,
   }, async () => {
     const server = createServer((req, res) => {

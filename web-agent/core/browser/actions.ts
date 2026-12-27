@@ -238,6 +238,7 @@ export function registerBrowserClose(ctx: PluginContext, deps: BrowserDeps): voi
         if (!session) return { ok: true, data: { closed: false, note: '当前会话没有打开的浏览器' } };
         deps.sessions.delete(key);
         await session.context.close().catch(() => undefined);
+        await session.browser?.close().catch(() => undefined);
         return { ok: true, data: { closed: true } };
       },
     },

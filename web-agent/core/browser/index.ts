@@ -9,9 +9,10 @@ import type { Plugin, PluginContext, ToolContext } from '../../kernel/plugin-api
 import { resolveToolPath } from '../tools-fs/sdk';
 const DEFAULT_MAX_CHARS = 8_000;
 const MAX_CHARS = 40_000;
-import { MAX_NETWORK_ENTRIES, openBrowserPage, type BrowserSession } from './page';
+import { discoverBrowserExecutable, MAX_NETWORK_ENTRIES, openBrowserPage, type BrowserSession } from './page';
 import { registerBrowserActions, registerBrowserClose } from './actions';
 import { registerBrowserConsole } from './console-tool';
+import { registerBrowserExtended } from './extended';
 function privateIpv4(ip: string): boolean {
   const parts = ip.split('.').map(Number);
   if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
@@ -199,6 +200,7 @@ export interface BrowserDeps {
   sessionKey: (tctx: ToolContext) => string;
   allowPrivate: boolean;
   maxChars: number;
+  assertUrl: (raw: string, allowPrivate: boolean) => Promise<URL>;
 }
 function registerBrowserOpen(ctx: PluginContext, deps: BrowserDeps): void {
   ctx.register({
@@ -559,7 +561,8 @@ export default {
       ctx.logger.info('浏览器插件未启用（config.json 设 browser.enabled=true 后重载）');
       return;
     }
-    const executablePath = ctx.config.get<string>('browser.executablePath', process.env.MAHARNESS_BROWSER_PATH ?? '') || undefined;
+    const configured = ctx.config.get<string>('browser.executablePath', process.env.MAHARNESS_BROWSER_PATH ?? '') || undefined;
+    const executablePath = configured || discoverBrowserExecutable({ extraRoots: [join(ctx.paths.root, '..', 'pw-browsers')] });
     const headless = ctx.config.get<boolean>('browser.headless', true);
     const allowPrivate = ctx.config.get<boolean>('browser.allowPrivate', false);
     const persistent = ctx.config.get<boolean>('browser.persistent', true);
@@ -583,7 +586,7 @@ export default {
         },
         tctx,
       );
-    const deps: BrowserDeps = { sessions, getPage, sessionKey, allowPrivate, maxChars };
+    const deps: BrowserDeps = { sessions, getPage, sessionKey, allowPrivate, maxChars, assertUrl: assertBrowserUrl };
     ctx.effect<void>(
       () => undefined,
       () => () => {
@@ -604,7 +607,8 @@ export default {
         priority: 6,
         content: [
           '浏览器使用规则：',
-          '需要交互或读取渲染结果时用 browser_open + browser_snapshot；等待动态内容用 browser_wait_for，排查报错用 browser_console；交互动作由审批边界拦截。',
+          '需要交互或读取渲染结果时用 browser_open + browser_snapshot；等待动态内容用 browser_wait_for，排查报错用 browser_console；多标签用 browser_tabs，对话框用 browser_dialog；交互动作由审批边界拦截。',
+          'browser_upload 与 browser_evaluate 属于高风险外发/执行能力，必须经用户审批；evaluate 禁止读取本地文件，upload 仅允许沙箱内非敏感文件。',
           '默认禁止私网地址；任务结束用 browser_close 释放会话。',
         ].join('\n'),
       },
@@ -618,11 +622,11 @@ export default {
     registerBrowserType(ctx, deps);
     registerBrowserPress(ctx, deps);
     registerBrowserActions(ctx, deps);
-    registerBrowserConsole(ctx, deps);
+    registerBrowserExtended(ctx, deps);
     registerBrowserClose(ctx, deps);
     registerBrowserScreenshot(ctx, deps);
     ctx.logger.info(
-      `浏览器就绪：open / snapshot / click / type / press / hover / select / wait / back / forward / reload / console / network / download / screenshot / close（headless=${headless}）`,
+      `浏览器就绪：open / snapshot / tabs / upload / evaluate / dialog / click / type / press / hover / select / wait / back / forward / reload / console / network / download / screenshot / close（headless=${headless}${executablePath ? `，browser=${basename(executablePath)}` : ''}）`,
     );
   },
 } satisfies Plugin;

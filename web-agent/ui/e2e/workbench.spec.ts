@@ -180,3 +180,75 @@ for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: testInfo.outputPath(`${theme}.png`) });
   });
 }
+
+test('键盘完成阻塞任务、Enter 打开编辑器与 Escape 关闭', async ({ page }) => {
+  const saved = await setup(page, { data: blockedState });
+  await page.getByRole('button', { name: '任务', exact: true }).click();
+  const blockerRow = page.getByTestId('workbench-task').filter({ hasText: '准备素材' });
+  const dependentRow = page.getByTestId('workbench-task').filter({ hasText: '整理依赖' });
+  const blockedCheck = dependentRow.getByRole('checkbox', { name: '已阻塞 整理依赖' });
+  await expect(blockedCheck).toBeDisabled();
+  await blockedCheck.focus();
+  await page.keyboard.press('Space');
+  await expect(blockedCheck).not.toBeChecked();
+  const titleButton = dependentRow.getByRole('button', { name: '整理依赖', exact: true });
+  await titleButton.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('checkbox', { name: '准备素材' })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const blockerCheck = blockerRow.getByRole('checkbox', { name: '完成 准备素材' });
+  await blockerCheck.focus();
+  await page.keyboard.press('Space');
+  await expect.poll(() => saved().tasks.find((task) => task.id === 'task-blocker')?.done).toBe(true);
+  await expect(dependentRow).toHaveAttribute('data-blocked', 'false');
+  const enabledCheck = dependentRow.getByRole('checkbox', { name: '完成 整理依赖' });
+  await expect(enabledCheck).toBeEnabled();
+  await enabledCheck.focus();
+  await page.keyboard.press('Space');
+  await expect.poll(() => saved().tasks.find((task) => task.id === 'task-dependent')?.done).toBe(true);
+  await checkAccessibility(page);
+});
+
+test('JSON 导出保留 blockedBy，导入合并后依赖仍生效', async ({ page }) => {
+  const saved = await setup(page, { data: blockedState });
+  await page.getByRole('button', { name: '数据与备份', exact: true }).click();
+  await page.evaluate(() => {
+    const store = window as unknown as { __wbExports?: string[] };
+    store.__wbExports = [];
+    const original = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (blob: Blob) => {
+      void blob.text().then((text) => store.__wbExports?.push(text));
+      return original(blob);
+    };
+  });
+  await page.getByRole('button', { name: '导出 JSON' }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __wbExports?: string[] }).__wbExports?.length ?? 0))
+    .toBeGreaterThan(0);
+  const exported = JSON.parse(await page.evaluate(() => (window as unknown as { __wbExports?: string[] }).__wbExports?.[0] ?? '{}')) as {
+    tasks: { id: string; blockedBy?: string[] }[];
+  };
+  expect(exported.tasks.find((task) => task.id === 'task-dependent')?.blockedBy).toEqual(['task-blocker']);
+  const incoming = {
+    ...structuredClone(blockedState),
+    tasks: [
+      ...structuredClone(blockedState.tasks),
+      { ...structuredClone(blockedState.tasks[1]), id: 'task-imported', title: '导入依赖任务', blockedBy: ['task-blocker'], updatedAt: 99 },
+    ],
+  };
+  await page.locator('#workbench-import').setInputFiles({
+    name: 'workbench-backup.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(incoming)),
+  });
+  await expect(page.locator('[data-sonner-toast]')).toContainText('导入完成');
+  await expect.poll(() => saved().tasks.some((task) => task.id === 'task-imported' && task.blockedBy?.[0] === 'task-blocker')).toBe(true);
+  await page.getByRole('button', { name: '任务', exact: true }).click();
+  const importedRow = page.getByTestId('workbench-task').filter({ hasText: '导入依赖任务' });
+  await expect(importedRow).toHaveAttribute('data-blocked', 'true');
+  await expect(importedRow.getByTestId('workbench-blocked-badge')).toContainText('阻塞 · 等 1');
+  await checkAccessibility(page);
+});

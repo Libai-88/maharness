@@ -5,6 +5,7 @@
  * 连接实现、工具适配与运行时都从这里取类型，避免反向依赖 index.ts。
  */
 import type { McpHealthSnapshot } from './health';
+import type { McpToolPolicy, McpToolState } from './tool-policy';
 import type { OAuthAuthConfig } from './oauth';
 
 /**
@@ -41,6 +42,11 @@ export interface ServerCfg {
   maxConcurrentCalls?: number;
   /** 可选：只注册这些远程工具名；缺省 = 注册 server 暴露的全部工具。 */
   tools?: string[];
+  /**
+   * 按远程工具名覆盖策略：enabled=false 不注册；approval 覆盖 server 级审批门。
+   * 键为远程工具原始名，支持 `*` 作为其余工具默认值；精确工具名优先于 `*`。
+   */
+  toolPolicies?: Record<string, McpToolPolicy>;
   /** 单 server 熔断：连续失败达到阈值后冷却，冷却结束只放行一个探测请求。 */
   circuitBreaker?: {
     failureThreshold?: number;
@@ -129,11 +135,25 @@ export interface McpConnection {
 }
 
 export interface ServerStatus {
-  state: 'connected' | 'error' | 'auth-required';
+  state: 'connecting' | 'reconnecting' | 'connected' | 'error' | 'auth-required';
   tools: number;
   skippedTools?: number;
+  /** 被工具级策略或 allowlist 禁用的工具数（并入 skippedTools 计数便于兼容）。 */
+  disabledTools?: number;
   error?: string;
   health?: McpHealthSnapshot;
+  /** 最近一次工具清单及策略判定；连接失败后仍可由 policies 看到静态配置。 */
+  toolStates?: McpToolState[];
+  policies?: Record<string, McpToolPolicy>;
+  /** 连接诊断：尝试次数、耗时、最近失败/成功与自动重连记录。 */
+  attempt?: number;
+  consecutiveFailures?: number;
+  reconnectAttempts?: number;
+  lastAttemptAt?: number;
+  connectedAt?: number;
+  lastErrorAt?: number;
+  lastReconnectAt?: number;
+  lastDurationMs?: number;
 }
 
 /** pending 条目携带超时 timer：settle 即 clearTimeout（不再让 timer 滞留到触发时刻） */

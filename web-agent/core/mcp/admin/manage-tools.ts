@@ -136,9 +136,9 @@ async function oauthComplete(host: McpRuntimeHost, args: { server?: string; code
   try {
     await client.complete(code, args.state);
     const count = await host.refresh(name, cfg, true);
-    host.setStatus(name, { state: 'connected', tools: count, health: host.breakerFor(name, cfg).snapshot() });
     return { ok: true, data: { server: name, tools: count, auth: client.status() } };
   } catch (err) {
+    host.cleanupServer(name, cfg, err);
     const message = err instanceof Error ? err.message : String(err);
     return { ok: false, error: `MCP OAuth 完成失败 [${name}]: ${message}` };
   }

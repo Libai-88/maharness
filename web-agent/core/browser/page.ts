@@ -1,10 +1,12 @@
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { homedir } from 'node:os';
 import type { Browser, BrowserContext, Page } from 'playwright-core';
 import type { ToolContext } from '../../kernel/plugin-api';
 
 export const MAX_NETWORK_ENTRIES = 200;
 export const MAX_CONSOLE_ENTRIES = 200;
+export const MAX_DIALOG_ENTRIES = 50;
 
 export interface NetworkEntry {
   url: string;
@@ -21,12 +23,27 @@ export interface ConsoleEntry {
   location?: string;
 }
 
+export interface DialogEntry {
+  type: string;
+  message: string;
+  action: 'accepted' | 'dismissed';
+  at: number;
+  promptText?: string;
+}
+
+export interface DialogPolicy {
+  action: 'dismiss' | 'accept';
+  promptText?: string;
+}
+
 export interface BrowserSession {
   context: BrowserContext;
   browser?: Browser;
   page: Page;
   network: NetworkEntry[];
   console: ConsoleEntry[];
+  dialogs: DialogEntry[];
+  dialogPolicy: DialogPolicy;
 }
 
 export interface BrowserPageConfig {
@@ -41,7 +58,18 @@ export interface BrowserPageConfig {
   assertUrl: (url: string, allowPrivate: boolean) => Promise<URL>;
 }
 
-function attachPageObservers(target: Page, network: NetworkEntry[], consoleEntries: ConsoleEntry[]): void {
+const OBSERVED_PAGES = new WeakSet<Page>();
+
+/** 给页面挂上网络/控制台/对话框观测；同一个 Page 只挂一次，新标签页共享会话缓冲。 */
+export function attachPageObservers(
+  target: Page,
+  network: NetworkEntry[],
+  consoleEntries: ConsoleEntry[],
+  dialogs: DialogEntry[],
+  dialogPolicy: () => DialogPolicy,
+): void {
+  if (OBSERVED_PAGES.has(target)) return;
+  OBSERVED_PAGES.add(target);
   target.on('response', (response) => {
     network.push({
       url: response.url(),
@@ -67,6 +95,112 @@ function attachPageObservers(target: Page, network: NetworkEntry[], consoleEntri
     consoleEntries.push({ type: 'pageerror', text: String(error.message ?? error).slice(0, 4_000), at: Date.now() });
     if (consoleEntries.length > MAX_CONSOLE_ENTRIES) consoleEntries.splice(0, consoleEntries.length - MAX_CONSOLE_ENTRIES);
   });
+  target.on('dialog', (dialog) => {
+    const policy = dialogPolicy();
+    const promptText = policy.action === 'accept' ? policy.promptText : undefined;
+    dialogs.push({
+      type: dialog.type(),
+      message: dialog.message().slice(0, 2_000),
+      action: policy.action === 'accept' ? 'accepted' : 'dismissed',
+      at: Date.now(),
+      ...(promptText ? { promptText } : {}),
+    });
+    if (dialogs.length > MAX_DIALOG_ENTRIES) dialogs.splice(0, dialogs.length - MAX_DIALOG_ENTRIES);
+    const handled = policy.action === 'accept' ? dialog.accept(promptText) : dialog.dismiss();
+    void handled.catch(() => undefined);
+  });
+}
+
+function scanBrowserRoot(root: string, preferFull: boolean): string | undefined {
+  if (!root || !existsSync(root)) return undefined;
+  let entries: string[];
+  try {
+    entries = readdirSync(root).sort().reverse();
+  } catch {
+    return undefined;
+  }
+  const dirs = entries.filter((name) => /^chromium/i.test(name));
+  if (!preferFull) dirs.sort((a, b) => Number(b.includes('headless')) - Number(a.includes('headless')));
+  else dirs.sort((a, b) => Number(a.includes('headless')) - Number(b.includes('headless')));
+  for (const dir of dirs) {
+    for (const candidate of [
+      join(root, dir, 'chrome-win64', 'chrome.exe'),
+      join(root, dir, 'chrome-win', 'chrome.exe'),
+      join(root, dir, 'chrome-headless-shell-win64', 'chrome-headless-shell.exe'),
+      join(root, dir, 'chrome-linux', 'chrome'),
+      join(root, dir, 'chrome-linux64', 'chrome'),
+      join(root, dir, 'chrome-headless-shell-linux64', 'chrome-headless-shell'),
+      join(root, dir, 'chrome-mac', 'Chromium.app', 'Contents', 'MacOS', 'Chromium'),
+    ]) {
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return undefined;
+}
+
+function explicitBrowserPath(): string | undefined {
+  const explicit = [process.env.MAHARNESS_BROWSER_PATH, process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH].filter(
+    (value): value is string => !!value && existsSync(value),
+  );
+  return explicit[0];
+}
+
+function browserCacheRoots(extraRoots: string[]): string[] {
+  const local = process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local');
+  const cwd = process.cwd();
+  return [
+    ...extraRoots,
+    process.env.MAHARNESS_BROWSER_DIR,
+    process.env.PLAYWRIGHT_BROWSERS_PATH,
+    process.platform === 'win32' ? join(local, 'ms-playwright') : '',
+    join(homedir(), '.cache', 'ms-playwright'),
+    join(cwd, '..', 'pw-browsers'),
+    join(cwd, '..', '..', 'pw-browsers'),
+    join(cwd, 'pw-browsers'),
+  ].filter((value): value is string => !!value);
+}
+
+function wellKnownBrowsers(): string[] {
+  return [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ];
+}
+
+function findBrowserInPath(): string | undefined {
+  const names = process.platform === 'win32' ? ['chrome.exe', 'msedge.exe'] : ['google-chrome', 'chromium', 'chromium-browser'];
+  for (const dir of (process.env.PATH ?? '').split(process.platform === 'win32' ? ';' : ':')) {
+    for (const name of names) {
+      const candidate = join(dir, name);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * 自动探测本机可用的 Chromium：显式配置/环境变量 → Playwright 缓存 → 项目同级 pw-browsers → 系统浏览器。
+ * 不绑定固定版本目录，浏览器升级或换机器后仍能直接启动。
+ */
+export function discoverBrowserExecutable(opts: { preferFull?: boolean; extraRoots?: string[] } = {}): string | undefined {
+  const explicit = explicitBrowserPath();
+  if (explicit) return explicit;
+  const preferFull = opts.preferFull === true;
+  for (const root of browserCacheRoots(opts.extraRoots ?? [])) {
+    const found = scanBrowserRoot(root, preferFull);
+    if (found) return found;
+  }
+  if (preferFull) {
+    const system = wellKnownBrowsers().find((candidate) => existsSync(candidate));
+    if (system) return system;
+  }
+  return findBrowserInPath();
 }
 
 export async function openBrowserPage(config: BrowserPageConfig, tctx: ToolContext): Promise<Page> {
@@ -80,19 +214,30 @@ export async function openBrowserPage(config: BrowserPageConfig, tctx: ToolConte
   const { chromium } = await import('playwright-core');
   const profileDir = join(config.dataDir, 'browser-profiles', key.replace(/[^a-zA-Z0-9_-]/g, '_'));
   mkdirSync(profileDir, { recursive: true });
+  const executablePath = config.executablePath || discoverBrowserExecutable();
   let browser: Browser | undefined;
   let context: BrowserContext;
-  if (config.persistent) {
-    context = await chromium.launchPersistentContext(profileDir, {
-      headless: config.headless,
-      executablePath: config.executablePath,
-      acceptDownloads: true,
-      viewport: { width: 1280, height: 800 },
-      ...proxyOptions,
-    });
-  } else {
-    browser = await chromium.launch({ headless: config.headless, executablePath: config.executablePath, ...proxyOptions });
-    context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 800 } });
+  try {
+    if (config.persistent) {
+      context = await chromium.launchPersistentContext(profileDir, {
+        headless: config.headless,
+        executablePath,
+        acceptDownloads: true,
+        viewport: { width: 1280, height: 800 },
+        ...proxyOptions,
+      });
+    } else {
+      browser = await chromium.launch({ headless: config.headless, executablePath, ...proxyOptions });
+      context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 800 } });
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/Executable doesn't exist|Failed to launch/i.test(message) && !executablePath) {
+      throw new Error(
+        '未找到可用的 Chromium/Chrome/Edge。请安装浏览器，或在 config.json 设置 browser.executablePath（也可设 MAHARNESS_BROWSER_PATH）。',
+      );
+    }
+    throw err;
   }
   const page = context.pages()[0] ?? (await context.newPage());
   if (!config.allowPrivate) {
@@ -109,8 +254,12 @@ export async function openBrowserPage(config: BrowserPageConfig, tctx: ToolConte
   }
   const network: NetworkEntry[] = [];
   const consoleEntries: ConsoleEntry[] = [];
-  attachPageObservers(page, network, consoleEntries);
-  context.on('page', (next) => attachPageObservers(next, network, consoleEntries));
-  config.sessions.set(key, { context, browser, page, network, console: consoleEntries });
+  const dialogs: DialogEntry[] = [];
+  const dialogPolicy: DialogPolicy = { action: 'dismiss' };
+  const session: BrowserSession = { context, browser, page, network, console: consoleEntries, dialogs, dialogPolicy };
+  const observe = (target: Page) => attachPageObservers(target, network, consoleEntries, dialogs, () => session.dialogPolicy);
+  observe(page);
+  context.on('page', observe);
+  config.sessions.set(key, session);
   return page;
 }

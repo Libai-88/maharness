@@ -19,16 +19,21 @@ function registerStatusTool(ctx: McpAdminContext, host: McpRuntimeHost): void {
       risk: 'low',
       costHint: 'low',
       sideEffect: 'read',
-      output: '{servers: [{name, state, tools, error}]}',
+      output:
+        '{servers: [{name, state, tools, skippedTools?, disabledTools?, error?, toolStates?, policies?, attempt?, consecutiveFailures?, reconnectAttempts?, lastErrorAt?, connectedAt?, lastDurationMs?, health?}]}',
       outputSchema: {
         type: 'object',
         required: ['count', 'servers'],
         properties: { count: { type: 'integer' }, servers: { type: 'array' } },
       },
-      description: '查看已配置的 MCP server 连接状态与工具数量（mcp_* 前缀的工具来自 MCP server）。',
-      parameters: { type: 'object', properties: {} },
-      async handler() {
-        const list = host.statusSnapshot();
+      description: '查看已配置的 MCP server 连接诊断（状态/最近错误/尝试与重连次数/耗时/熔断）和工具级启用/审批策略结果。',
+      parameters: {
+        type: 'object',
+        properties: { server: { type: 'string', description: '可选：只看指定 server' } },
+      },
+      async handler(args: { server?: string }) {
+        const target = String(args?.server ?? '').trim();
+        const list = host.statusSnapshot().filter((item) => !target || item.name === target);
         return { ok: true, data: { count: list.length, servers: list } };
       },
     },

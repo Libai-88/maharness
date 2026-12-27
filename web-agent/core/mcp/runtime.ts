@@ -3,6 +3,7 @@ import type { PluginContext, ToolContext } from '../../kernel/plugin-api';
 import { registerManageTools } from './admin/manage-tools';
 import { registerReadTools } from './admin/read-tools';
 import { McpCircuitBreaker } from './health';
+import { McpDiagnostics } from './diagnostics';
 import { HttpConnection } from './http-connection';
 import { McpCallLimiter } from './limits';
 import { McpOAuthClient, OAuthLoginRequiredError, type OAuthTokenData, type OAuthTokenStore } from './oauth';
@@ -12,7 +13,7 @@ import { adminToolDenied, callModel, currentModelScope, type ProviderGateway } f
 import { assertSafeMcpUrl } from './security';
 import { registerServerEndpoint } from './server-endpoint';
 import { StdioConnection } from './stdio-connection';
-import { filterMcpToolsByAllowlist, normalizeSamplingParams, sanitize, wrapMcpTool } from './tool-adapter';
+import { planMcpTools, normalizeSamplingParams, sanitize, wrapMcpTool } from './tool-adapter';
 
 /** MCP 插件的运行时状态与生命周期；`index.ts` 只负责把 onLoad 委托给这里。 */
 export class McpRuntime implements McpRuntimeHost {
@@ -23,6 +24,7 @@ export class McpRuntime implements McpRuntimeHost {
   private readonly limiters = new Map<string, McpCallLimiter>();
   private readonly breakers = new Map<string, McpCircuitBreaker>();
   private readonly oauthClients = new Map<string, McpOAuthClient>();
+  private readonly diagnostics = new McpDiagnostics();
 
   constructor(private readonly ctx: PluginContext) {
     this.servers = ctx.config.get<Record<string, ServerCfg>>('mcp.servers', {});
@@ -115,13 +117,17 @@ export class McpRuntime implements McpRuntimeHost {
   }
 
   statusSnapshot(): McpStatusSnapshot {
-    return Object.entries(this.servers ?? {}).map(([name, cfg]) => ({
-      name,
-      type: cfg?.type ?? 'unknown',
-      ...(this.statuses.get(name) ?? { state: 'error', tools: 0, error: '未尝试连接' }),
-      ...(cfg ? { health: this.breakerFor(name, cfg).snapshot() } : {}),
-      ...(cfg?.auth?.type === 'oauth' && this.oauthClientFor(name, cfg) ? { auth: this.oauthClientFor(name, cfg)?.status() } : {}),
-    }));
+    return Object.entries(this.servers ?? {}).map(([name, cfg]) => {
+      const status = this.statuses.get(name) ?? { state: 'error' as const, tools: 0, error: '未尝试连接' };
+      return {
+        name,
+        type: cfg?.type ?? 'unknown',
+        ...status,
+        ...(cfg?.toolPolicies ? { policies: cfg.toolPolicies } : {}),
+        ...(cfg ? { health: this.breakerFor(name, cfg).snapshot() } : {}),
+        ...(cfg?.auth?.type === 'oauth' && this.oauthClientFor(name, cfg) ? { auth: this.oauthClientFor(name, cfg)?.status() } : {}),
+      };
+    });
   }
 
   async guarded<T>(name: string, cfg: ServerCfg, fn: () => Promise<T>): Promise<T> {
@@ -151,24 +157,24 @@ export class McpRuntime implements McpRuntimeHost {
     }
   }
 
-  async refresh(name: string, cfg: ServerCfg, reconnect = false): Promise<number> {
-    if (reconnect) this.breakerFor(name, cfg).reset();
-    let conn = reconnect ? this.connections.get(name) : undefined;
-    if (!conn) {
-      conn = cfg.type === 'stdio' ? new StdioConnection(name, cfg) : new HttpConnection(name, cfg, this.oauthClientFor(name, cfg));
-    }
-    this.connections.set(name, conn);
-    conn.samplingHandler = (params) => this.sampling(params);
-    conn.rootsProvider = () => this.roots();
-    if (reconnect || !conn.initialized) await conn.initialize();
-    conn.onListChanged = () => {
-      void this.refresh(name, cfg, false).catch((error) => {
-        console.warn(`[mcp:${name}] 列表变更刷新失败: ${error instanceof Error ? error.message : String(error)}`);
-      });
+  private transitionStatus(name: string, cfg: ServerCfg, prev: ServerStatus | undefined, reconnect: boolean): ServerStatus {
+    return {
+      ...this.diagnostics.fields(name),
+      ...(cfg.toolPolicies ? { policies: cfg.toolPolicies } : {}),
+      ...(prev?.toolStates ? { toolStates: prev.toolStates } : {}),
+      state: reconnect ? 'reconnecting' : 'connecting',
+      tools: 0,
     };
-    const exposed = await conn.toolsList();
-    const tools = filterMcpToolsByAllowlist(exposed, cfg.tools);
-    const skippedTools = Math.max(0, exposed.length - tools.length);
+  }
+
+  private syncServerTools(
+    name: string,
+    conn: McpConnection,
+    exposed: Parameters<typeof planMcpTools>[1],
+    cfg: ServerCfg,
+  ): { count: number; plan: ReturnType<typeof planMcpTools> } {
+    const plan = planMcpTools(name, exposed, cfg);
+    const tools = plan.enabled;
     const current = this.toolUnregisters.get(name) ?? new Map<string, () => void>();
     const next = new Set(tools.map((mt) => `mcp_${sanitize(name)}_${sanitize(mt.name)}`));
     for (const [toolName, unregister] of current) {
@@ -194,13 +200,46 @@ export class McpRuntime implements McpRuntimeHost {
       );
     }
     this.toolUnregisters.set(name, current);
+    return { count: tools.length, plan };
+  }
+
+  async refresh(name: string, cfg: ServerCfg, reconnect = false): Promise<number> {
+    const started = Date.now();
+    this.diagnostics.beginAttempt(name, reconnect);
+    if (reconnect) this.breakerFor(name, cfg).reset();
+    const prev = this.statuses.get(name);
+    if (reconnect || prev?.state !== 'connected') {
+      this.statuses.set(name, this.transitionStatus(name, cfg, prev, reconnect));
+    }
+    let conn = reconnect ? this.connections.get(name) : undefined;
+    if (!conn) {
+      conn = cfg.type === 'stdio' ? new StdioConnection(name, cfg) : new HttpConnection(name, cfg, this.oauthClientFor(name, cfg));
+    }
+    this.connections.set(name, conn);
+    conn.samplingHandler = (params) => this.sampling(params);
+    conn.rootsProvider = () => this.roots();
+    if (reconnect || !conn.initialized) await conn.initialize();
+    conn.onListChanged = () => {
+      void this.refresh(name, cfg, false).catch((error) => {
+        this.cleanupServer(name, cfg, error);
+        console.warn(`[mcp:${name}] 列表变更刷新失败: ${error instanceof Error ? error.message : String(error)}`);
+      });
+    };
+    const exposed = await conn.toolsList();
+    const { count, plan } = this.syncServerTools(name, conn, exposed, cfg);
+    const finished = Date.now();
+    this.diagnostics.recordConnected(name, started, finished);
     this.statuses.set(name, {
       state: 'connected',
-      tools: tools.length,
-      skippedTools,
+      tools: count,
+      skippedTools: plan.skipped,
+      disabledTools: plan.disabled,
+      toolStates: plan.states,
+      ...(cfg.toolPolicies ? { policies: cfg.toolPolicies } : {}),
+      ...this.diagnostics.fields(name),
       health: this.breakerFor(name, cfg).snapshot(),
     });
-    return tools.length;
+    return count;
   }
 
   async start(): Promise<void> {
@@ -234,11 +273,16 @@ export class McpRuntime implements McpRuntimeHost {
     this.unregisterTools(name);
     const authRequired = error instanceof OAuthLoginRequiredError;
     if (!authRequired) this.breakerFor(name, cfg).failure(error);
+    this.diagnostics.recordFailure(name);
     const message = error instanceof Error ? error.message : String(error);
     this.statuses.set(name, {
       state: authRequired ? 'auth-required' : 'error',
       tools: 0,
+      skippedTools: 0,
+      disabledTools: 0,
       error: authRequired ? '需要 OAuth 登录：调用 mcp_oauth_login 获取授权链接' : message,
+      ...(cfg.toolPolicies ? { policies: cfg.toolPolicies } : {}),
+      ...this.diagnostics.fields(name),
       health: this.breakerFor(name, cfg).snapshot(),
     });
   }
@@ -306,6 +350,7 @@ export class McpRuntime implements McpRuntimeHost {
     this.limiters.clear();
     this.breakers.clear();
     this.oauthClients.clear();
+    this.diagnostics.clear();
   }
 
   private registerPersona(): void {
