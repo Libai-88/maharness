@@ -900,3 +900,192 @@ export interface MemoryConflictResolveResponseWire {
   retiredId?: string;
   stats: MemoryStatsWire;
 }
+
+export type MemoryCandidateStatusWire = 'pending' | 'promoted' | 'rejected' | 'duplicate' | 'expired';
+export type MemoryCandidateKindWire = 'preference' | 'constraint' | 'decision' | 'identity' | 'fact' | 'lesson' | 'other';
+
+export interface MemoryCandidateConflictWire {
+  factId: string;
+  score: number;
+  reason: 'negation' | 'antonym' | 'value_mismatch';
+}
+
+export interface MemoryCandidateOriginWire {
+  sessionId?: string;
+  runId?: string;
+  messageId?: string;
+  excerpt?: string;
+}
+
+export interface MemoryCandidateWire {
+  id: string;
+  tenantId: string;
+  text: string;
+  normalizedKey: string;
+  kind: MemoryCandidateKindWire;
+  source: MemorySourceWire;
+  confidence: number;
+  score: number;
+  status: MemoryCandidateStatusWire;
+  statusReason?: string;
+  createdAt: number;
+  updatedAt: number;
+  lastSeenAt: number;
+  seenCount: number;
+  origin: MemoryCandidateOriginWire;
+  originFingerprints: string[];
+  promotedFactId?: string;
+  duplicateOf?: string;
+  conflictsWith: MemoryCandidateConflictWire[];
+}
+
+export interface MemoryCandidateStatsWire {
+  total: number;
+  pending: number;
+  promoted: number;
+  rejected: number;
+  duplicate: number;
+  expired: number;
+  conflicts: number;
+}
+
+export interface MemoryCandidateListWire {
+  candidates: MemoryCandidateWire[];
+  total: number;
+  stats: MemoryCandidateStatsWire;
+}
+
+export interface MemoryExtractResultWire {
+  created: MemoryCandidateWire[];
+  updated: MemoryCandidateWire[];
+  skipped: { reason: string; excerpt?: string }[];
+  promoted: MemoryPromotionResultWire[];
+  counts: { created: number; updated: number; skipped: number; promoted: number; conflicts: number };
+}
+
+export interface MemoryPromotionResultWire {
+  outcome: 'promoted' | 'duplicate' | 'conflict';
+  candidate: MemoryCandidateWire;
+  factId?: string;
+  conflicts: MemoryCandidateConflictWire[];
+}
+
+export interface MemoryGovernancePolicyWire {
+  autoExtract: boolean;
+  autoPromote: boolean;
+  promoteThreshold: number;
+  dedupeThreshold: number;
+  conflictThreshold: number;
+  staleDays: number;
+  lowConfidence: number;
+  candidateTtlDays: number;
+}
+
+export type ForgetQueueReasonWire = 'stale' | 'low_confidence' | 'expired';
+export type ForgetQueueStatusWire = 'pending' | 'kept' | 'forgotten';
+
+export interface MemoryForgetItemWire {
+  id: string;
+  tenantId: string;
+  factId: string;
+  factText: string;
+  reason: ForgetQueueReasonWire;
+  score: number;
+  status: ForgetQueueStatusWire;
+  createdAt: number;
+  updatedAt: number;
+  reviewAt: number;
+  forgottenAt?: number;
+  keptAt?: number;
+}
+
+export interface MemoryForgetQueueListWire {
+  items: MemoryForgetItemWire[];
+  total: number;
+  stats: { pending: number; kept: number; forgotten: number };
+}
+
+export interface MemoryForgetScanResponseWire {
+  items: MemoryForgetItemWire[];
+  total: number;
+  stats: { pending: number; kept: number; forgotten: number };
+  created: number;
+  updated: number;
+}
+
+export interface MemoryForgetKeepResponseWire {
+  item: MemoryForgetItemWire;
+  queue: MemoryForgetQueueListWire;
+}
+
+export interface MemoryForgetActionResponseWire {
+  item: MemoryForgetItemWire;
+  fact: MemoryFactWire;
+  queue: MemoryForgetQueueListWire;
+  stats: MemoryStatsWire;
+}
+
+export interface MemoryEmbeddingUsageWire {
+  period: string;
+  tokens: number;
+  calls: number;
+  failures: number;
+  budgetDenied: number;
+  estimatedCostUsd: number;
+  lastError?: string;
+  updatedAt: number;
+}
+
+export interface MemoryEmbeddingBudgetWire {
+  tokensUsed: number;
+  tokensLimit: number;
+  tokensRemaining: number;
+  costUsed: number;
+  costLimit: number;
+  costRemaining: number;
+  usedPercent: number;
+}
+
+export interface MemoryEmbeddingViewWire {
+  enabled: boolean;
+  baseUrl: string;
+  model: string;
+  apiKeyEnv: string;
+  timeoutMs: number;
+  dimensions: number;
+  batchSize: number;
+  maxTokensPerMonth: number;
+  maxCostPerMonthUsd: number;
+  pricePerMillionTokens: number;
+  source: 'settings' | 'service' | 'none';
+  serviceModel?: string;
+  status: 'disabled' | 'unconfigured' | 'ok' | 'near_limit' | 'exceeded';
+  usage: MemoryEmbeddingUsageWire;
+  budget: MemoryEmbeddingBudgetWire;
+}
+
+export interface MemoryEmbeddingTestResultWire {
+  ok: boolean;
+  latencyMs: number;
+  dimensions?: number;
+  model: string;
+  error?: string;
+}
+
+export interface MemoryGovernanceOverviewWire {
+  candidates: { items: MemoryCandidateWire[]; total: number; stats: MemoryCandidateStatsWire };
+  forget: MemoryForgetQueueListWire;
+  embedding: MemoryEmbeddingViewWire;
+  policy: MemoryGovernancePolicyWire;
+  totals: { pendingCandidates: number; pendingForget: number; conflicts: number };
+}
+
+export interface MemoryCandidateAnalyzeResponseWire {
+  analyzed: number;
+  conflicts: number;
+  candidates: MemoryCandidateWire[];
+}
+
+export interface MemoryPolicyResponseWire {
+  policy: MemoryGovernancePolicyWire;
+}

@@ -29,6 +29,8 @@ const {
   viewFact,
 } = h;
 import { buildFact, type MemoryFact } from './schema';
+import { MemoryGovernanceService } from './governance';
+import { detectSemanticConflicts } from './semantic-conflicts';
 import {
   applyConflictResolution,
   listMemoryConflicts,
@@ -43,10 +45,14 @@ import { MAX_BLOCKS_PER_TENANT, MAX_FACTS_PER_TENANT, type MemoryBlock, type Mem
 
 /** 面向用户管理面的长期记忆服务；Agent 工具继续复用同一 runtime，读写同一份持久状态。 */
 export class MemoryAdminService {
+  readonly governance: MemoryGovernanceService;
+
   constructor(
     private readonly runtime: MemoryRuntime,
     private readonly now: () => number = Date.now,
-  ) {}
+  ) {
+    this.governance = new MemoryGovernanceService(runtime, now);
+  }
 
   list(tenantIdInput: string, query: MemoryListQuery = {}): MemoryListResult {
     const tenantId = emptyTenantGuard(tenantIdInput);
@@ -71,11 +77,21 @@ export class MemoryAdminService {
   async create(tenantIdInput: string, input: MemoryFactCreateInput): Promise<MemoryFactView> {
     const tenantId = emptyTenantGuard(tenantIdInput);
     const parsed = parseFactCreate(input, this.now());
-    const vector = await this.tryEmbed(parsed.text);
+    const vector = await this.tryEmbed(tenantId, parsed.text);
     return this.runtime.transaction(() => {
       this.assertFactQuota(tenantId);
-      const conflictsWith = validateConflicts(this.runtime, tenantId, parsed.conflictsWith);
-      const fact = buildFact(randomUUID(), parsed.text, this.now(), {
+      const now = this.now();
+      const semantic = detectSemanticConflicts(
+        parsed.text,
+        vector,
+        this.runtime.facts.filter((fact) => fact.tenantId === tenantId),
+        this.runtime.vectors,
+        this.runtime.policy.conflictThreshold,
+        now,
+      ).map((conflict) => conflict.factId);
+      const requested = [...new Set([...parsed.conflictsWith, ...semantic])];
+      const conflictsWith = validateConflicts(this.runtime, tenantId, requested);
+      const fact = buildFact(randomUUID(), parsed.text, now, {
         source: parsed.source,
         confidence: parsed.confidence,
         ...(parsed.expiresAt === null || parsed.expiresAt === undefined ? {} : { expiresAt: parsed.expiresAt }),
@@ -96,7 +112,7 @@ export class MemoryAdminService {
     const now = this.now();
     const next = parsePatch(patch, now);
     if (!next.hasChange) return viewFact(this.requireFact(tenantId, id), now);
-    if (next.text !== undefined) next.vector = await this.tryEmbed(next.text);
+    if (next.text !== undefined) next.vector = await this.tryEmbed(tenantId, next.text);
     return this.runtime.transaction(() => {
       const fact = this.requireFact(tenantId, id);
       const conflicts = next.conflictsWith ? validateConflicts(this.runtime, tenantId, next.conflictsWith, fact.id) : undefined;
@@ -213,7 +229,7 @@ export class MemoryAdminService {
     const tenantId = emptyTenantGuard(tenantIdInput);
     const parsed = parseMemoryImport(bundleInput, this.now());
     const preliminary = buildImportPlan(this.runtime, tenantId, parsed, options ?? {}, this.now());
-    const vectors = preliminary.quota.exceeded ? new Map<string, number[]>() : await this.embedImportTexts(preliminary);
+    const vectors = preliminary.quota.exceeded ? new Map<string, number[]>() : await this.embedImportTexts(preliminary, tenantId);
     return this.runtime.transaction(() => {
       const now = this.now();
       const plan = buildImportPlan(this.runtime, tenantId, parsed, options ?? {}, now);
@@ -230,12 +246,12 @@ export class MemoryAdminService {
   async resolveConflict(tenantIdInput: string, input: unknown): Promise<ConflictResolveResult & { stats: MemoryStats }> {
     const tenantId = emptyTenantGuard(tenantIdInput);
     const parsed = parseConflictResolveInput(input);
-    const vector = parsed.action === 'merge' && parsed.text ? await this.tryEmbed(parsed.text) : undefined;
+    const vector = parsed.action === 'merge' && parsed.text ? await this.tryEmbed(tenantId, parsed.text) : undefined;
     const result = this.runtime.transaction(() => applyConflictResolution(this.runtime, tenantId, parsed, vector, this.now()));
     return { ...result, stats: this.stats(tenantId) };
   }
 
-  private async embedImportTexts(plan: MemoryImportPlan): Promise<Map<string, number[]>> {
+  private async embedImportTexts(plan: MemoryImportPlan, tenantId: string): Promise<Map<string, number[]>> {
     const texts: string[] = [];
     for (const item of plan.items) {
       if (item.type !== 'fact') continue;
@@ -247,7 +263,7 @@ export class MemoryAdminService {
     const vectors = new Map<string, number[]>();
     for (let offset = 0; offset < texts.length; offset += 4) {
       const chunk = texts.slice(offset, offset + 4);
-      const results = await Promise.all(chunk.map((text) => this.tryEmbed(text)));
+      const results = await Promise.all(chunk.map((text) => this.tryEmbed(tenantId, text)));
       chunk.forEach((text, index) => {
         const value = results[index];
         if (value) vectors.set(text, value);
@@ -290,16 +306,11 @@ export class MemoryAdminService {
     return Object.keys(this.runtime.blocks).filter((key) => key.startsWith(prefix)).length;
   }
 
-  private async tryEmbed(text: string): Promise<number[] | undefined> {
-    const embedding = this.runtime.embedding();
-    if (!embedding) return undefined;
-    try {
-      const vector = await embedding.embed(text.slice(0, 500));
-      return Array.isArray(vector) && vector.length > 0 && vector.every((value) => typeof value === 'number' && Number.isFinite(value))
-        ? vector
-        : undefined;
-    } catch {
-      return undefined;
-    }
+  private async tryEmbed(tenantId: string, text: string): Promise<number[] | undefined> {
+    if (!this.runtime.embedding()) return undefined;
+    const vector = await this.runtime.embedText(tenantId, text.slice(0, 500));
+    return Array.isArray(vector) && vector.length > 0 && vector.every((value) => typeof value === 'number' && Number.isFinite(value))
+      ? vector
+      : undefined;
   }
 }

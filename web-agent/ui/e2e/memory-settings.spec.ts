@@ -16,6 +16,43 @@ interface FactFixture {
   tenantId: string;
 }
 
+interface CandidateFixture {
+  id: string;
+  tenantId: string;
+  text: string;
+  normalizedKey: string;
+  kind: 'preference' | 'constraint' | 'decision' | 'identity' | 'fact' | 'lesson' | 'other';
+  source: 'user' | 'agent' | 'import';
+  confidence: number;
+  score: number;
+  status: 'pending' | 'promoted' | 'rejected' | 'duplicate' | 'expired';
+  statusReason?: string;
+  createdAt: number;
+  updatedAt: number;
+  lastSeenAt: number;
+  seenCount: number;
+  origin: { sessionId?: string; excerpt?: string };
+  originFingerprints: string[];
+  promotedFactId?: string;
+  duplicateOf?: string;
+  conflictsWith: { factId: string; score: number; reason: 'negation' | 'antonym' | 'value_mismatch' }[];
+}
+
+interface ForgetFixture {
+  id: string;
+  tenantId: string;
+  factId: string;
+  factText: string;
+  reason: 'stale' | 'low_confidence' | 'expired';
+  score: number;
+  status: 'pending' | 'kept' | 'forgotten';
+  createdAt: number;
+  updatedAt: number;
+  reviewAt: number;
+  forgottenAt?: number;
+  keptAt?: number;
+}
+
 function factStatus(fact: FactFixture, now = Date.now()): 'active' | 'expired' | 'revoked' {
   if (fact.revokedAt) return 'revoked';
   if (fact.expiresAt !== undefined && fact.expiresAt <= now) return 'expired';
@@ -26,9 +63,12 @@ function view(fact: FactFixture, now = Date.now()) {
   return { ...fact, status: factStatus(fact, now) };
 }
 
-async function setupMemoryPage(page: Page, options: { conflicts?: boolean } = {}) {
+async function setupMemoryPage(page: Page, options: { conflicts?: boolean; governance?: boolean } = {}) {
   const now = Date.now();
   let seq = 0;
+  let candidateSeq = 0;
+  let forgetSeq = 0;
+  let factRank = 0;
   let conflicts: { id: string; aId: string; bId: string }[] = [];
   let facts: FactFixture[] = [
     {
@@ -124,6 +164,176 @@ async function setupMemoryPage(page: Page, options: { conflicts?: boolean } = {}
     ];
   }
   let blocks = [{ name: 'user-preferences', content: '回复中文，结论先行', ts: now - 300_000 }];
+  const policy = {
+    autoExtract: true,
+    autoPromote: false,
+    promoteThreshold: 0.88,
+    dedupeThreshold: 0.88,
+    conflictThreshold: 0.72,
+    staleDays: 90,
+    lowConfidence: 0.5,
+    candidateTtlDays: 30,
+  };
+  let candidates: CandidateFixture[] = options.governance
+    ? [
+        {
+          id: 'cand-1',
+          tenantId: 'local',
+          text: '记住：周报默认周五下午发送',
+          normalizedKey: '周报默认周五下午发送',
+          kind: 'decision',
+          source: 'user',
+          confidence: 0.92,
+          score: 0.95,
+          status: 'pending',
+          createdAt: now - 5000,
+          updatedAt: now - 5000,
+          lastSeenAt: now - 5000,
+          seenCount: 1,
+          origin: { sessionId: 'sess-1', excerpt: '记住：周报默认周五下午发送' },
+          originFingerprints: ['fp-cand-1'],
+          conflictsWith: [{ factId: 'f1', score: 0.78, reason: 'negation' }],
+        },
+        {
+          id: 'cand-2',
+          tenantId: 'local',
+          text: '我喜欢喝咖啡',
+          normalizedKey: '我喜欢喝咖啡',
+          kind: 'preference',
+          source: 'user',
+          confidence: 0.86,
+          score: 0.88,
+          status: 'pending',
+          createdAt: now - 6000,
+          updatedAt: now - 6000,
+          lastSeenAt: now - 6000,
+          seenCount: 2,
+          origin: { excerpt: '我平时喜欢喝咖啡' },
+          originFingerprints: ['fp-cand-2'],
+          conflictsWith: [],
+        },
+        {
+          id: 'cand-3',
+          tenantId: 'local',
+          text: '不稳定的旧候选',
+          normalizedKey: '不稳定的旧候选',
+          kind: 'fact',
+          source: 'agent',
+          confidence: 0.7,
+          score: 0.7,
+          status: 'rejected',
+          statusReason: '手动拒绝：不够稳定',
+          createdAt: now - 7000,
+          updatedAt: now - 7000,
+          lastSeenAt: now - 7000,
+          seenCount: 1,
+          origin: { excerpt: '不稳定的旧候选' },
+          originFingerprints: ['fp-cand-3'],
+          conflictsWith: [],
+        },
+      ]
+    : [];
+  let forgetQueue: ForgetFixture[] = options.governance
+    ? [
+        {
+          id: 'forget-1',
+          tenantId: 'local',
+          factId: 'f3',
+          factText: '过期的旧偏好',
+          reason: 'expired',
+          score: 1,
+          status: 'pending',
+          createdAt: now - 4000,
+          updatedAt: now - 4000,
+          reviewAt: now - 1000,
+        },
+        {
+          id: 'forget-2',
+          tenantId: 'local',
+          factId: 'f1',
+          factText: '实验记录默认结论先行',
+          reason: 'stale',
+          score: 0.62,
+          status: 'pending',
+          createdAt: now - 3000,
+          updatedAt: now - 3000,
+          reviewAt: now - 1000,
+        },
+      ]
+    : [];
+  const embeddingConfig = {
+    enabled: false,
+    baseUrl: '',
+    model: '',
+    apiKeyEnv: 'EMBEDDING_API_KEY',
+    timeoutMs: 30000,
+    dimensions: 0,
+    batchSize: 4,
+    maxTokensPerMonth: 1000000,
+    maxCostPerMonthUsd: 0,
+    pricePerMillionTokens: 0,
+  };
+  const embeddingUsage = {
+    period: '2026-12',
+    tokens: 0,
+    calls: 0,
+    failures: 0,
+    budgetDenied: 0,
+    estimatedCostUsd: 0,
+    updatedAt: now,
+  };
+  const candidateStats = () => ({
+    total: candidates.length,
+    pending: candidates.filter((item) => item.status === 'pending').length,
+    promoted: candidates.filter((item) => item.status === 'promoted').length,
+    rejected: candidates.filter((item) => item.status === 'rejected').length,
+    duplicate: candidates.filter((item) => item.status === 'duplicate').length,
+    expired: candidates.filter((item) => item.status === 'expired').length,
+    conflicts: candidates.filter((item) => item.status === 'pending' && item.conflictsWith.length > 0).length,
+  });
+  const forgetStats = () => ({
+    pending: forgetQueue.filter((item) => item.status === 'pending').length,
+    kept: forgetQueue.filter((item) => item.status === 'kept').length,
+    forgotten: forgetQueue.filter((item) => item.status === 'forgotten').length,
+  });
+  const forgetPayload = () => ({ items: forgetQueue, total: forgetQueue.length, stats: forgetStats() });
+  const embeddingPayload = () => {
+    const source = embeddingConfig.enabled && embeddingConfig.baseUrl && embeddingConfig.model ? 'settings' : 'none';
+    const tokensLimit = embeddingConfig.maxTokensPerMonth;
+    const costLimit = embeddingConfig.maxCostPerMonthUsd;
+    const tokenPercent = tokensLimit > 0 ? (embeddingUsage.tokens / tokensLimit) * 100 : 0;
+    const costPercent = costLimit > 0 ? (embeddingUsage.estimatedCostUsd / costLimit) * 100 : 0;
+    const usedPercent = Math.round(Math.max(tokenPercent, costPercent) * 10) / 10;
+    const exceeded =
+      (tokensLimit > 0 && embeddingUsage.tokens >= tokensLimit) || (costLimit > 0 && embeddingUsage.estimatedCostUsd >= costLimit - 1e-9);
+    const status = source === 'none' ? 'disabled' : exceeded ? 'exceeded' : usedPercent >= 80 ? 'near_limit' : 'ok';
+    return {
+      ...embeddingConfig,
+      source,
+      status,
+      usage: { ...embeddingUsage },
+      budget: {
+        tokensUsed: embeddingUsage.tokens,
+        tokensLimit,
+        tokensRemaining: tokensLimit > 0 ? Math.max(0, tokensLimit - embeddingUsage.tokens) : 0,
+        costUsed: embeddingUsage.estimatedCostUsd,
+        costLimit,
+        costRemaining: costLimit > 0 ? Math.max(0, costLimit - embeddingUsage.estimatedCostUsd) : 0,
+        usedPercent,
+      },
+    };
+  };
+  const governancePayload = () => ({
+    candidates: { items: candidates, total: candidates.length, stats: candidateStats() },
+    forget: forgetPayload(),
+    embedding: embeddingPayload(),
+    policy: { ...policy },
+    totals: {
+      pendingCandidates: candidateStats().pending,
+      pendingForget: forgetStats().pending,
+      conflicts: candidateStats().conflicts,
+    },
+  });
   const conflictPayload = () => {
     const items = conflicts
       .map((conflict) => {
@@ -181,6 +391,258 @@ async function setupMemoryPage(page: Page, options: { conflicts?: boolean } = {}
     if (path === '/api/memory' && method === 'GET') return route.fulfill({ json: listResponse(url) });
     if (path === '/api/memory/blocks' && method === 'GET') return route.fulfill({ json: { blocks, stats: stats() } });
     if (path === '/api/memory/conflicts' && method === 'GET') return route.fulfill({ json: conflictPayload() });
+    if (path === '/api/memory/governance' && method === 'GET') return route.fulfill({ json: governancePayload() });
+    if (path === '/api/memory/candidates' && method === 'GET') {
+      const status = url.searchParams.get('status') ?? 'all';
+      const listed = candidates.filter((item) => status === 'all' || item.status === status);
+      return route.fulfill({ json: { candidates: listed, total: listed.length, stats: candidateStats() } });
+    }
+    if (path === '/api/memory/extract' && method === 'POST') {
+      const lines = String(body.text ?? '')
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const created: CandidateFixture[] = [];
+      const skipped: { reason: string; excerpt?: string }[] = [];
+      for (const line of lines) {
+        if (line.length < 4) {
+          skipped.push({ reason: 'too_short', excerpt: line });
+          continue;
+        }
+        if (candidates.some((item) => item.text === line && item.status !== 'rejected')) {
+          skipped.push({ reason: 'duplicate', excerpt: line });
+          continue;
+        }
+        const ts = Date.now();
+        const item: CandidateFixture = {
+          id: `cand-new-${++candidateSeq}`,
+          tenantId: 'local',
+          text: line,
+          normalizedKey: line,
+          kind: line.includes('不要') ? 'constraint' : 'preference',
+          source: 'user',
+          confidence: 0.92,
+          score: 0.94,
+          status: 'pending',
+          createdAt: ts,
+          updatedAt: ts,
+          lastSeenAt: ts,
+          seenCount: 1,
+          origin: { excerpt: line },
+          originFingerprints: [`fp-new-${candidateSeq}`],
+          conflictsWith: [],
+        };
+        candidates = [item, ...candidates];
+        created.push(item);
+      }
+      const pending = candidates.filter((item) => item.status === 'pending');
+      return route.fulfill({
+        json: {
+          created,
+          updated: [],
+          skipped,
+          promoted: [],
+          counts: {
+            created: created.length,
+            updated: 0,
+            skipped: skipped.length,
+            promoted: 0,
+            conflicts: pending.filter((item) => item.conflictsWith.length > 0).length,
+          },
+        },
+      });
+    }
+    if (path === '/api/memory/candidates/analyze' && method === 'POST') {
+      const pending = candidates.filter((item) => item.status === 'pending');
+      return route.fulfill({
+        json: { analyzed: pending.length, conflicts: pending.filter((item) => item.conflictsWith.length > 0).length, candidates: pending },
+      });
+    }
+    const candidateAction = /^\/api\/memory\/candidates\/([^/]+)\/(promote|reject)$/.exec(path);
+    if (candidateAction && method === 'POST') {
+      const id = decodeURIComponent(candidateAction[1] ?? '');
+      const action = candidateAction[2];
+      const candidate = candidates.find((item) => item.id === id);
+      if (!candidate) return route.fulfill({ status: 404, json: { error: '记忆候选不存在' } });
+      if (candidate.status !== 'pending') return route.fulfill({ status: 409, json: { error: '该候选已处理，请刷新列表' } });
+      const ts = Date.now();
+      if (action === 'reject') {
+        candidate.status = 'rejected';
+        candidate.statusReason = typeof body.reason === 'string' && body.reason ? `手动拒绝：${body.reason}` : '手动拒绝';
+        candidate.updatedAt = ts;
+        return route.fulfill({ json: { candidate, stats: candidateStats() } });
+      }
+      const existing = facts.find((fact) => fact.text === candidate.text && !fact.revokedAt);
+      if (existing) {
+        candidate.status = 'duplicate';
+        candidate.duplicateOf = existing.id;
+        candidate.promotedFactId = existing.id;
+        candidate.updatedAt = ts;
+        return route.fulfill({ json: { outcome: 'duplicate', candidate, factId: existing.id, conflicts: [] } });
+      }
+      const createdFact: FactFixture = {
+        id: `f-rank-${++factRank}`,
+        text: candidate.text,
+        ts,
+        source: 'user',
+        confidence: candidate.confidence,
+        conflictsWith: [],
+        pinned: false,
+        tenantId: 'local',
+      };
+      const linked: CandidateFixture['conflictsWith'] = candidate.conflictsWith.map((item) => ({ ...item }));
+      for (const conflict of candidate.conflictsWith) {
+        const target = facts.find((fact) => fact.id === conflict.factId);
+        if (!target) continue;
+        createdFact.conflictsWith.push(target.id);
+        target.conflictsWith = [...target.conflictsWith, createdFact.id];
+        conflicts = [...conflicts, { id: `conf-live-${target.id}-${createdFact.id}`, aId: target.id, bId: createdFact.id }];
+      }
+      facts = [createdFact, ...facts];
+      candidate.status = 'promoted';
+      candidate.promotedFactId = createdFact.id;
+      candidate.updatedAt = ts;
+      return route.fulfill({ json: { outcome: 'promoted', candidate, factId: createdFact.id, conflicts: linked } });
+    }
+    if (path === '/api/memory/forget-queue' && method === 'GET') return route.fulfill({ json: forgetPayload() });
+    if (path === '/api/memory/forget-queue/scan' && method === 'POST') {
+      const staleDays = typeof body.staleDays === 'number' ? body.staleDays : policy.staleDays;
+      const lowConfidence = typeof body.lowConfidence === 'number' ? body.lowConfidence : policy.lowConfidence;
+      const includeExpired = body.includeExpired !== false;
+      let created = 0;
+      let updated = 0;
+      const ts = Date.now();
+      for (const fact of facts) {
+        if (fact.pinned) continue;
+        let reason: ForgetFixture['reason'] | undefined;
+        let score = 0;
+        if (fact.expiresAt !== undefined && fact.expiresAt <= ts) {
+          if (includeExpired) {
+            reason = 'expired';
+            score = 1;
+          }
+        } else if (!fact.revokedAt) {
+          if (fact.confidence < lowConfidence) {
+            reason = 'low_confidence';
+            score = 0.7;
+          } else if ((ts - fact.ts) / 86_400_000 >= staleDays) {
+            reason = 'stale';
+            score = 0.5;
+          }
+        }
+        if (!reason) continue;
+        const existing = forgetQueue.find((item) => item.factId === fact.id);
+        if (existing) {
+          if (existing.status === 'pending') {
+            existing.reason = reason;
+            existing.score = score;
+            existing.factText = fact.text;
+            existing.updatedAt = ts;
+            updated += 1;
+          } else if (existing.status === 'kept' && existing.reviewAt > ts) {
+            continue;
+          } else if (existing.status === 'forgotten' && fact.revokedAt) {
+            continue;
+          } else {
+            existing.status = 'pending';
+            existing.reason = reason;
+            existing.score = score;
+            existing.factText = fact.text;
+            existing.updatedAt = ts;
+            existing.reviewAt = ts;
+            delete existing.keptAt;
+            delete existing.forgottenAt;
+            updated += 1;
+          }
+        } else {
+          forgetQueue = [
+            {
+              id: `forget-new-${++forgetSeq}`,
+              tenantId: 'local',
+              factId: fact.id,
+              factText: fact.text,
+              reason,
+              score,
+              status: 'pending',
+              createdAt: ts,
+              updatedAt: ts,
+              reviewAt: ts,
+            },
+            ...forgetQueue,
+          ];
+          created += 1;
+        }
+      }
+      return route.fulfill({ json: { ...forgetPayload(), created, updated } });
+    }
+    const forgetAction = /^\/api\/memory\/forget-queue\/([^/]+)\/(keep|forget)$/.exec(path);
+    if (forgetAction && method === 'POST') {
+      const id = decodeURIComponent(forgetAction[1] ?? '');
+      const action = forgetAction[2];
+      const item = forgetQueue.find((entry) => entry.id === id);
+      if (!item) return route.fulfill({ status: 404, json: { error: '遗忘队列项不存在' } });
+      if (item.status !== 'pending') return route.fulfill({ status: 409, json: { error: '该项已处理，请刷新队列' } });
+      const ts = Date.now();
+      if (action === 'keep') {
+        const snoozeDays = typeof body.snoozeDays === 'number' ? body.snoozeDays : 30;
+        item.status = 'kept';
+        item.keptAt = ts;
+        item.updatedAt = ts;
+        item.reviewAt = ts + snoozeDays * 86_400_000;
+        return route.fulfill({ json: { item, queue: forgetPayload() } });
+      }
+      const fact = facts.find((entry) => entry.id === item.factId);
+      if (!fact) return route.fulfill({ status: 404, json: { error: '对应长期记忆不存在' } });
+      item.status = 'forgotten';
+      item.forgottenAt = ts;
+      item.updatedAt = ts;
+      fact.revokedAt = ts;
+      for (const entry of facts) entry.conflictsWith = entry.conflictsWith.filter((other) => other !== fact.id);
+      conflicts = conflicts.filter((entry) => entry.aId !== fact.id && entry.bId !== fact.id);
+      return route.fulfill({ json: { item, fact: view(fact), queue: forgetPayload(), stats: stats() } });
+    }
+    if (path === '/api/memory/governance/policy' && method === 'PATCH') {
+      if (typeof body.autoExtract === 'boolean') policy.autoExtract = body.autoExtract;
+      if (typeof body.autoPromote === 'boolean') policy.autoPromote = body.autoPromote;
+      for (const key of [
+        'promoteThreshold',
+        'dedupeThreshold',
+        'conflictThreshold',
+        'lowConfidence',
+        'staleDays',
+        'candidateTtlDays',
+      ] as const) {
+        if (typeof body[key] === 'number') policy[key] = body[key];
+      }
+      return route.fulfill({ json: { policy: { ...policy } } });
+    }
+    if (path === '/api/memory/embedding' && method === 'GET') return route.fulfill({ json: embeddingPayload() });
+    if (path === '/api/memory/embedding' && method === 'PATCH') {
+      if (typeof body.enabled === 'boolean') embeddingConfig.enabled = body.enabled;
+      if (typeof body.baseUrl === 'string') embeddingConfig.baseUrl = body.baseUrl;
+      if (typeof body.model === 'string') embeddingConfig.model = body.model;
+      if (typeof body.apiKeyEnv === 'string') embeddingConfig.apiKeyEnv = body.apiKeyEnv;
+      for (const key of [
+        'timeoutMs',
+        'dimensions',
+        'batchSize',
+        'maxTokensPerMonth',
+        'maxCostPerMonthUsd',
+        'pricePerMillionTokens',
+      ] as const) {
+        if (typeof body[key] === 'number') embeddingConfig[key] = body[key];
+      }
+      return route.fulfill({ json: embeddingPayload() });
+    }
+    if (path === '/api/memory/embedding/test' && method === 'POST') {
+      if (typeof body.baseUrl !== 'string' || !body.baseUrl || typeof body.model !== 'string' || !body.model) {
+        return route.fulfill({ json: { ok: false, latencyMs: 1, model: String(body.model ?? ''), error: '缺少服务地址或模型名' } });
+      }
+      if (!body.baseUrl.startsWith('http://') && !body.baseUrl.startsWith('https://')) {
+        return route.fulfill({ json: { ok: false, latencyMs: 1, model: body.model, error: 'Embedding 服务地址只支持 http 或 https' } });
+      }
+      return route.fulfill({ json: { ok: true, latencyMs: 12, dimensions: 768, model: body.model } });
+    }
     if (path === '/api/memory/export' && method === 'GET') {
       const format = url.searchParams.get('format') === 'markdown' ? 'markdown' : 'json';
       const exported = {
@@ -758,4 +1220,142 @@ test('保存失败时保留表单并展示后端错误', async ({ page }) => {
   await expect(page.getByText('记忆内容看起来包含凭据或私钥，已拒绝保存')).toBeVisible();
   await expect(page.getByTestId('memory-fact-form')).toBeVisible();
   await expect(form.getByLabel('记忆内容')).toHaveValue('请保存这个凭据 sk-test-secret');
+});
+
+test('记忆治理：策略保存、候选抽取/分析/晋升/拒绝与冲突互链', async ({ page }) => {
+  const { mutations } = await setupMemoryPage(page, { governance: true });
+  await openMemory(page);
+
+  const governance = page.getByTestId('memory-governance-card');
+  await expect(governance).toBeVisible();
+  const summary = page.getByTestId('memory-governance-summary');
+  await expect(summary).toContainText('条 · 待审候选');
+  await expect(summary).toContainText('未启用');
+
+  const autoPromote = page.getByRole('switch', { name: '自动晋升' });
+  await expect(autoPromote).not.toBeChecked();
+  await autoPromote.click();
+  await expect(autoPromote).toBeChecked();
+  await page.getByLabel('自动晋升阈值（0–1）').fill('0.9');
+  await governance.getByRole('button', { name: '保存治理策略' }).click();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: '记忆治理策略已保存' })).toBeVisible();
+  await expect
+    .poll(() => mutations.find((item) => item.path === '/api/memory/governance/policy')?.body)
+    .toMatchObject({ autoPromote: true, promoteThreshold: 0.9 });
+
+  const candidatesCard = page.getByTestId('memory-candidates-card');
+  const cand1 = page.getByTestId('memory-candidate-cand-1');
+  await expect(cand1).toContainText('记住：周报默认周五下午发送');
+  await expect(cand1).toContainText('待确认语义冲突');
+  await expect(cand1).toContainText('实验记录默认结论先行');
+  await expect(cand1).toContainText('否定矛盾');
+  await expect(page.getByTestId('memory-candidate-cand-3')).toHaveCount(0);
+
+  await candidatesCard.getByRole('button', { name: '从文本抽取' }).click();
+  const extractForm = page.getByTestId('memory-extract-form');
+  await extractForm.getByLabel('待抽取文本（每行一条用户消息）').fill('记住：以后周报都用英文模板');
+  await extractForm.getByRole('button', { name: '抽取候选' }).click();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: '抽取完成：新增 1 条' })).toBeVisible();
+  await expect(extractForm).toHaveCount(0);
+  await expect(page.getByTestId('memory-candidate-cand-new-1')).toContainText('以后周报都用英文模板');
+
+  await candidatesCard.getByRole('button', { name: '分析冲突' }).click();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: '已分析 3 条待审候选，1 条存在语义冲突' })).toBeVisible();
+
+  const newRow = page.getByTestId('memory-candidate-cand-new-1');
+  await newRow.getByRole('button', { name: '晋升', exact: true }).click();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: '已晋升为长期记忆' })).toBeVisible();
+  await expect(page.getByTestId('memory-candidate-cand-new-1')).toHaveCount(0);
+  await expect(page.getByTestId('memory-facts-card')).toContainText('以后周报都用英文模板');
+
+  await page.getByTestId('memory-candidate-cand-1').getByRole('button', { name: '晋升', exact: true }).click();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: '已晋升为长期记忆，并标记 1 处潜在冲突' })).toBeVisible();
+  await expect(page.getByTestId('memory-candidate-cand-1')).toHaveCount(0);
+  const conflictsCard = page.getByTestId('memory-conflicts-card');
+  await expect(conflictsCard).toContainText('待解决的记忆冲突 · 1 组');
+  await expect(conflictsCard).toContainText('记住：周报默认周五下午发送');
+
+  await page.getByTestId('memory-candidate-cand-2').getByRole('button', { name: '拒绝', exact: true }).click();
+  await page.getByLabel('拒绝原因（可选）').fill('重复偏好');
+  await page.getByRole('button', { name: '确认拒绝' }).click();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: '已拒绝该候选记忆' })).toBeVisible();
+  await expect(page.getByTestId('memory-candidate-cand-2')).toHaveCount(0);
+  await page.getByRole('combobox', { name: '候选状态筛选' }).click();
+  await page.getByRole('option', { name: '已拒绝' }).click();
+  const rejected = page.getByTestId('memory-candidate-cand-2');
+  await expect(rejected).toBeVisible();
+  await expect(rejected).toContainText('手动拒绝：重复偏好');
+
+  expect(mutations.find((item) => item.path === '/api/memory/extract')?.body).toMatchObject({
+    text: '记住：以后周报都用英文模板',
+    autoPromote: false,
+  });
+  expect(mutations.some((item) => item.path === '/api/memory/candidates/cand-new-1/promote')).toBe(true);
+  expect(mutations.some((item) => item.path === '/api/memory/candidates/cand-1/promote')).toBe(true);
+  expect(mutations.find((item) => item.path === '/api/memory/candidates/cand-2/reject')?.body).toMatchObject({ reason: '重复偏好' });
+});
+
+test('记忆治理：遗忘队列保留/遗忘、本地 Embedding 配置校验与连接测试', async ({ page }) => {
+  const { mutations } = await setupMemoryPage(page, { governance: true });
+  await openMemory(page);
+
+  const forgetCard = page.getByTestId('memory-forget-card');
+  await expect(forgetCard).toContainText('2 项待确认');
+  const expired = page.getByTestId('memory-forget-forget-1');
+  await expect(expired).toContainText('过期的旧偏好');
+  await expect(expired).toContainText('已过期');
+  await forgetCard.getByLabel('陈旧天数（1–3650）').fill('0');
+  await forgetCard.getByRole('button', { name: '扫描可遗忘项' }).click();
+  await expect(forgetCard.getByRole('alert')).toContainText('陈旧天数需为 1 到 3650 的整数');
+  await forgetCard.getByLabel('陈旧天数（1–3650）').fill('30');
+  await forgetCard.getByRole('button', { name: '扫描可遗忘项' }).click();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: '扫描完成：新增 0 项，更新 1 项' })).toBeVisible();
+
+  await page.getByTestId('memory-forget-forget-1').getByRole('button', { name: '保留 30 天' }).click();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: '已保留该记忆，30 天后再次复审' })).toBeVisible();
+  await expect(page.getByTestId('memory-forget-forget-1')).toHaveCount(0);
+  await forgetCard.getByRole('combobox', { name: '遗忘队列筛选' }).click();
+  await page.getByRole('option', { name: '全部' }).click();
+  await expect(page.getByTestId('memory-forget-forget-1')).toContainText('已保留');
+
+  const stale = page.getByTestId('memory-forget-forget-2');
+  await expect(stale).toContainText('实验记录默认结论先行');
+  await stale.getByRole('button', { name: '遗忘并撤回' }).click();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: '已遗忘并撤回该记忆，可在长期记忆列表中恢复' })).toBeVisible();
+  await expect(page.getByTestId('memory-forget-forget-2')).toHaveAttribute('data-status', 'forgotten');
+  await expect(page.getByTestId('memory-fact-f1')).toHaveAttribute('data-status', 'revoked');
+
+  const embeddingCard = page.getByTestId('memory-embedding-card');
+  await expect(embeddingCard).toBeVisible();
+  const status = page.getByTestId('memory-embedding-status');
+  await expect(status).toContainText('未启用');
+  await expect(status).toContainText('来源：未配置');
+
+  await embeddingCard.getByRole('switch', { name: '启用本地 Embedding' }).click();
+  await embeddingCard.getByRole('button', { name: '保存 Embedding 配置' }).click();
+  await expect(embeddingCard.getByRole('alert')).toContainText('启用前需要填写 Embedding 服务地址与模型名');
+  await embeddingCard.getByLabel('Base URL（OpenAI 兼容 /embeddings 根地址）').fill('ftp://127.0.0.1:11434');
+  await embeddingCard.getByRole('button', { name: '测试连接' }).click();
+  await expect(embeddingCard.getByRole('alert')).toContainText('Embedding 服务地址只支持 http 或 https');
+  await embeddingCard.getByLabel('Base URL（OpenAI 兼容 /embeddings 根地址）').fill('http://127.0.0.1:11434/v1/');
+  await embeddingCard.getByLabel('Embedding 模型名').fill('nomic-embed-text');
+  await embeddingCard.getByRole('button', { name: '测试连接' }).click();
+  await expect(page.getByTestId('memory-embedding-test-result')).toContainText('连接成功：nomic-embed-text · 768 维 · 12 ms');
+  await embeddingCard.getByRole('button', { name: '保存 Embedding 配置' }).click();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: '本地 Embedding 配置已保存' })).toBeVisible();
+  await expect(status).toContainText('正常');
+  await expect(status).toContainText('来源：本页设置');
+  await expect(page.getByTestId('memory-embedding-test-result')).toHaveCount(0);
+
+  expect(mutations.find((item) => item.path === '/api/memory/forget-queue/scan')?.body).toMatchObject({
+    staleDays: 30,
+    includeExpired: true,
+  });
+  expect(mutations.find((item) => item.path === '/api/memory/forget-queue/forget-1/keep')?.body).toMatchObject({ snoozeDays: 30 });
+  expect(mutations.some((item) => item.path === '/api/memory/forget-queue/forget-2/forget')).toBe(true);
+  expect(mutations.find((item) => item.path === '/api/memory/embedding' && item.method === 'PATCH')?.body).toMatchObject({
+    enabled: true,
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    model: 'nomic-embed-text',
+  });
 });

@@ -2,17 +2,35 @@ import { isUserMessage } from './sdk';
 import type { PluginContext } from '../../kernel/plugin-api';
 import type { AgentHookCtx } from '../chat/agent';
 import { isFactActive } from './schema';
+import type { MemoryGovernanceService } from './governance';
 import type { MemoryRuntime } from './runtime';
 import { memoryScore } from './scoring';
 
 const LESSON_COUNT = 3;
 
-export function registerMemoryHooks(ctx: PluginContext, runtime: MemoryRuntime): void {
+export function registerMemoryHooks(ctx: PluginContext, runtime: MemoryRuntime, governance?: MemoryGovernanceService): void {
   registerLessonHook(ctx, runtime);
   registerQueryVectorHook(ctx, runtime);
   registerContextProvider(ctx, runtime);
   registerFailureHook(ctx, runtime);
   registerMemoryPersona(ctx);
+  if (governance) registerExtractionHook(ctx, governance);
+}
+
+function registerExtractionHook(ctx: PluginContext, governance: MemoryGovernanceService): void {
+  ctx.on('agent.after_llm', (e) => {
+    const h = e.data as AgentHookCtx;
+    if (!h || !Array.isArray(h.history)) return;
+    const messages = h.history as unknown as { role?: string; content?: string; id?: string; context?: { source?: string } }[];
+    void governance
+      .extractFromHook(h.tenantId ?? 'default', messages, {
+        ...(h.sessionId ? { sessionId: h.sessionId } : {}),
+        ...(h.runId ? { runId: h.runId } : {}),
+      })
+      .catch(() => {
+        /* 自动抽取失败不影响本轮对话 */
+      });
+  });
 }
 
 function registerLessonHook(ctx: PluginContext, runtime: MemoryRuntime): void {
@@ -39,19 +57,14 @@ function registerLessonHook(ctx: PluginContext, runtime: MemoryRuntime): void {
 function registerQueryVectorHook(ctx: PluginContext, runtime: MemoryRuntime): void {
   ctx.on('agent.before_llm', async (e) => {
     const h = e.data as AgentHookCtx;
-    const embedding = runtime.embedding();
-    if (!embedding || !Array.isArray(h.history)) return;
+    if (!runtime.embedding() || !Array.isArray(h.history)) return;
     const lastUser = [...h.history].reverse().find((m) => m.role === 'user' && m.content && !String(m.content).startsWith('【'));
     if (!lastUser?.content) return;
     const task = String(lastUser.content).slice(0, 500);
     const previous = h.scratchpad.memoryQuery as { text: string; vector: number[] } | undefined;
     if (previous?.text === task) return;
-    try {
-      const vector = await embedding.embed(task);
-      if (vector.length) h.scratchpad.memoryQuery = { text: task, vector };
-    } catch {
-      /* embedding 失败 → content provider 自动回退 bigram */
-    }
+    const vector = await runtime.embedText(h.tenantId ?? 'default', task);
+    if (vector?.length) h.scratchpad.memoryQuery = { text: task, vector };
   });
 }
 

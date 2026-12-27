@@ -2,8 +2,19 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { PluginContext } from '../../kernel/plugin-api';
+import { MemoryRuntimeError } from './errors';
+import { EMBEDDING_DEFAULTS, normalizeEmbeddingConfig, normalizeUsageMap } from './embedding-config';
+import type { EmbeddingService } from './embedding-service';
+import type { MemoryEmbeddingConfig, MemoryEmbeddingUsage, MemoryEmbeddingView } from './embedding-types';
+import type { MemoryForgetItem } from './forget-types';
+import type { MemoryCandidate, MemoryGovernancePolicy } from './governance-types';
+import { DEFAULT_POLICY, normalizePolicy, sanitizeCandidates, sanitizeForgetQueue } from './governance-store';
 import { buildFact, normalizeFact, type MemoryFact, type MemoryFactInput } from './schema';
 import { inspectMemoryText } from './privacy';
+import { createEmbeddingRuntime, type EmbeddingRuntime } from './runtime-embedding';
+
+export { MemoryRuntimeError } from './errors';
+export type { EmbeddingService } from './embedding-service';
 
 const MAX_FACTS = 500;
 export const MAX_FACTS_PER_TENANT = 200;
@@ -12,17 +23,6 @@ export const BLOCK_NAME_MAX = 32;
 export const BLOCK_CONTENT_MAX = 1000;
 export const MAX_BLOCKS_PER_TENANT = 32;
 
-export class MemoryRuntimeError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'MemoryRuntimeError';
-  }
-}
-
 export type Fact = MemoryFact;
 
 export interface MemoryBlock {
@@ -30,22 +30,30 @@ export interface MemoryBlock {
   ts: number;
 }
 
-export interface EmbeddingService {
-  model: string;
-  embed(text: string): Promise<number[]>;
-}
-
 interface MemoryData {
   facts: Fact[];
   blocks: Record<string, MemoryBlock>;
-  vectors?: Record<string, number[]>;
+  vectors: Record<string, number[]>;
+  candidates: MemoryCandidate[];
+  forgetQueue: MemoryForgetItem[];
+  embeddingConfig: MemoryEmbeddingConfig;
+  embeddingUsage: Record<string, MemoryEmbeddingUsage>;
+  policy: MemoryGovernancePolicy;
 }
 
 export interface MemoryRuntime {
   facts: Fact[];
   blocks: Record<string, MemoryBlock>;
   vectors: Record<string, number[]>;
+  candidates: MemoryCandidate[];
+  forgetQueue: MemoryForgetItem[];
+  embeddingConfig: MemoryEmbeddingConfig;
+  embeddingUsage: Record<string, MemoryEmbeddingUsage>;
+  policy: MemoryGovernancePolicy;
   embedding(): EmbeddingService | undefined;
+  embedText(tenantId: string, text: string): Promise<number[] | undefined>;
+  setEmbeddingConfig(next: MemoryEmbeddingConfig): void;
+  embeddingView(tenantId: string, now?: number): MemoryEmbeddingView;
   persist(): void;
   /** 同步事务：任何一步失败都会恢复内存快照，持久化失败抛 MemoryRuntimeError。 */
   transaction<T>(mutate: () => T): T;
@@ -87,13 +95,37 @@ function sanitizeFacts(raw: Partial<MemoryData>): Fact[] {
     .map((fact) => normalizeFact(fact));
 }
 
+function emptyData(): MemoryData {
+  return {
+    facts: [],
+    blocks: {},
+    vectors: {},
+    candidates: [],
+    forgetQueue: [],
+    embeddingConfig: { ...EMBEDDING_DEFAULTS },
+    embeddingUsage: {},
+    policy: { ...DEFAULT_POLICY },
+  };
+}
+
 function loadMemory(memoryFile: string): MemoryData {
+  const fallback = emptyData();
   try {
-    if (!existsSync(memoryFile)) return { facts: [], blocks: {}, vectors: {} };
+    if (!existsSync(memoryFile)) return fallback;
     const raw = JSON.parse(readFileSync(memoryFile, 'utf-8')) as Partial<MemoryData>;
-    return { facts: sanitizeFacts(raw), blocks: sanitizeBlocks(raw), vectors: sanitizeVectors(raw) };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fallback;
+    return {
+      facts: sanitizeFacts(raw),
+      blocks: sanitizeBlocks(raw),
+      vectors: sanitizeVectors(raw),
+      candidates: sanitizeCandidates(raw.candidates),
+      forgetQueue: sanitizeForgetQueue(raw.forgetQueue),
+      embeddingConfig: normalizeEmbeddingConfig(raw.embeddingConfig),
+      embeddingUsage: normalizeUsageMap(raw.embeddingUsage, Date.now()),
+      policy: normalizePolicy(raw.policy),
+    };
   } catch {
-    return { facts: [], blocks: {}, vectors: {} };
+    return fallback;
   }
 }
 
@@ -134,7 +166,7 @@ function evictFacts(facts: Fact[], vectors: Record<string, number[]>, keep: numb
 function createRemember(
   facts: Fact[],
   vectors: Record<string, number[]>,
-  getEmbedding: () => EmbeddingService | undefined,
+  embed: (tenantId: string, text: string) => Promise<number[] | undefined>,
   persist: () => void,
 ): MemoryRuntime['remember'] {
   return async (text, input = {}) => {
@@ -149,15 +181,8 @@ function createRemember(
     facts.push(f);
     evictFacts(facts, vectors, MAX_FACTS_PER_TENANT, f.tenantId);
     evictFacts(facts, vectors, MAX_FACTS);
-    const embedding = getEmbedding();
-    if (embedding) {
-      try {
-        const vector = await embedding.embed(normalized.slice(0, 500));
-        if (vector.length) vectors[f.id] = vector;
-      } catch {
-        /* embedding 不可用 → 保留 bigram 路径 */
-      }
-    }
+    const vector = await embed(f.tenantId, normalized);
+    if (vector?.length) vectors[f.id] = vector;
     persist();
     return f;
   };
@@ -167,43 +192,65 @@ interface MemorySnapshot {
   facts: Fact[];
   blocks: Record<string, MemoryBlock>;
   vectors: Record<string, number[]>;
+  candidates: MemoryCandidate[];
+  forgetQueue: MemoryForgetItem[];
+  embeddingConfig: MemoryEmbeddingConfig;
+  embeddingUsage: Record<string, MemoryEmbeddingUsage>;
+  policy: MemoryGovernancePolicy;
 }
 
-function snapshotMemory(facts: Fact[], blocks: Record<string, MemoryBlock>, vectors: Record<string, number[]>): MemorySnapshot {
+function cloneCandidate(item: MemoryCandidate): MemoryCandidate {
   return {
-    facts: facts.map((fact) => ({ ...fact, conflictsWith: [...fact.conflictsWith] })),
-    blocks: Object.fromEntries(Object.entries(blocks).map(([key, block]) => [key, { ...block }])),
-    vectors: Object.fromEntries(Object.entries(vectors).map(([key, vector]) => [key, [...vector]])),
+    ...item,
+    origin: { ...item.origin },
+    originFingerprints: [...item.originFingerprints],
+    conflictsWith: item.conflictsWith.map((conflict) => ({ ...conflict })),
   };
 }
 
-function restoreMemory(facts: Fact[], blocks: Record<string, MemoryBlock>, vectors: Record<string, number[]>, snap: MemorySnapshot): void {
-  facts.splice(0, facts.length, ...snap.facts);
-  for (const key of Object.keys(blocks)) delete blocks[key];
-  Object.assign(blocks, snap.blocks);
-  for (const key of Object.keys(vectors)) delete vectors[key];
-  Object.assign(vectors, snap.vectors);
+function snapshotMemory(data: MemoryData): MemorySnapshot {
+  return {
+    facts: data.facts.map((fact) => ({ ...fact, conflictsWith: [...fact.conflictsWith] })),
+    blocks: Object.fromEntries(Object.entries(data.blocks).map(([key, block]) => [key, { ...block }])),
+    vectors: Object.fromEntries(Object.entries(data.vectors).map(([key, vector]) => [key, [...vector]])),
+    candidates: data.candidates.map(cloneCandidate),
+    forgetQueue: data.forgetQueue.map((item) => ({ ...item })),
+    embeddingConfig: { ...data.embeddingConfig },
+    embeddingUsage: Object.fromEntries(Object.entries(data.embeddingUsage).map(([key, used]) => [key, { ...used }])),
+    policy: { ...data.policy },
+  };
 }
 
-function createTransaction(
-  memoryFile: string,
-  facts: Fact[],
-  blocks: Record<string, MemoryBlock>,
-  vectors: Record<string, number[]>,
-): MemoryRuntime['transaction'] {
+function replaceRecord<T>(target: Record<string, T>, source: Record<string, T>, clone: (value: T) => T): void {
+  for (const key of Object.keys(target)) delete target[key];
+  for (const [key, value] of Object.entries(source)) target[key] = clone(value);
+}
+
+function restoreMemory(data: MemoryData, snap: MemorySnapshot): void {
+  data.facts.splice(0, data.facts.length, ...snap.facts);
+  replaceRecord(data.blocks, snap.blocks, (block) => ({ ...block }));
+  replaceRecord(data.vectors, snap.vectors, (vector) => [...vector]);
+  data.candidates.splice(0, data.candidates.length, ...snap.candidates);
+  data.forgetQueue.splice(0, data.forgetQueue.length, ...snap.forgetQueue);
+  Object.assign(data.embeddingConfig, snap.embeddingConfig);
+  replaceRecord(data.embeddingUsage, snap.embeddingUsage, (used) => ({ ...used }));
+  Object.assign(data.policy, snap.policy);
+}
+
+function createTransaction(memoryFile: string, data: MemoryData): MemoryRuntime['transaction'] {
   return <T>(mutate: () => T): T => {
-    const snap = snapshotMemory(facts, blocks, vectors);
+    const snap = snapshotMemory(data);
     let result: T;
     try {
       result = mutate();
     } catch (error) {
-      restoreMemory(facts, blocks, vectors, snap);
+      restoreMemory(data, snap);
       throw error;
     }
     try {
-      saveMemoryStrict(memoryFile, { facts, blocks, vectors });
+      saveMemoryStrict(memoryFile, data);
     } catch {
-      restoreMemory(facts, blocks, vectors, snap);
+      restoreMemory(data, snap);
       throw new MemoryRuntimeError(500, 'MEMORY_PERSIST_FAILED', '保存长期记忆失败，请检查数据目录权限或磁盘空间');
     }
     return result;
@@ -212,35 +259,40 @@ function createTransaction(
 
 export function createMemoryRuntime(ctx: PluginContext): MemoryRuntime {
   const memoryFile = join(ctx.paths.data, 'memory.json');
-  const { facts, blocks, vectors: initialVectors } = loadMemory(memoryFile);
-  const vectors = initialVectors ?? {};
-  let embedding: EmbeddingService | undefined;
-  ctx.inject('service:embedding', (value) => {
-    embedding = value as EmbeddingService | undefined;
-  });
-
-  const persist = () => saveMemory(memoryFile, { facts, blocks, vectors });
-  const transaction = createTransaction(memoryFile, facts, blocks, vectors);
+  const data = loadMemory(memoryFile);
+  const persist = () => saveMemory(memoryFile, data);
+  const embeddings: EmbeddingRuntime = createEmbeddingRuntime(data.embeddingConfig, data.embeddingUsage);
+  ctx.inject('service:embedding', (value) => embeddings.setInjected(value as EmbeddingService | undefined));
+  const transaction = createTransaction(memoryFile, data);
   const blockKey = (tenantId: string, name: string): string => `${tenantId}\0${name}`;
   const setBlock = (tenantId: string, name: string, content: string): MemoryBlock => {
-    blocks[blockKey(tenantId, name)] = { content, ts: Date.now() };
+    data.blocks[blockKey(tenantId, name)] = { content, ts: Date.now() };
     persist();
-    return blocks[blockKey(tenantId, name)] as MemoryBlock;
+    return data.blocks[blockKey(tenantId, name)] as MemoryBlock;
   };
   const deleteBlock = (tenantId: string, name: string): boolean => {
     const key = blockKey(tenantId, name);
-    if (!(key in blocks)) return false;
-    delete blocks[key];
+    if (!(key in data.blocks)) return false;
+    delete data.blocks[key];
     persist();
     return true;
   };
-  const remember = createRemember(facts, vectors, () => embedding, persist);
+  const embedText = (tenantId: string, text: string) => embeddings.embedText(tenantId, text, persist);
+  const remember = createRemember(data.facts, data.vectors, embedText, persist);
 
   return {
-    facts,
-    blocks,
-    vectors,
-    embedding: () => embedding,
+    facts: data.facts,
+    blocks: data.blocks,
+    vectors: data.vectors,
+    candidates: data.candidates,
+    forgetQueue: data.forgetQueue,
+    embeddingConfig: data.embeddingConfig,
+    embeddingUsage: data.embeddingUsage,
+    policy: data.policy,
+    embedding: () => embeddings.active(),
+    embedText,
+    setEmbeddingConfig: (next) => embeddings.setConfig(next),
+    embeddingView: (tenantId, now = Date.now()) => embeddings.view(tenantId, now),
     persist,
     transaction,
     blockKey,

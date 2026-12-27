@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from 'express';
 import { registerMemoryPortabilityRoutes } from './memory-portability-routes';
+import { registerMemoryGovernanceRoutes } from './memory-governance-routes';
 import { tenantIdOf, type RouteDeps } from './shared';
 import {
   MemoryRuntimeError,
@@ -11,7 +12,7 @@ import {
   type MemoryListQuery,
 } from '../host/adapters/memory';
 
-interface MemoryRouteContext {
+export interface MemoryRouteContext {
   service: MemoryAdminService | undefined;
   requireService: (res: Response) => boolean;
   requireWrite: (req: Request, res: Response) => boolean;
@@ -166,4 +167,5 @@ export function registerMemoryRoutes(app: Express, deps: RouteDeps): void {
   registerFactStateRoutes(app, ctx);
   registerBlockRoutes(app, ctx);
   registerMemoryPortabilityRoutes(app, ctx);
+  registerMemoryGovernanceRoutes(app, ctx);
 }

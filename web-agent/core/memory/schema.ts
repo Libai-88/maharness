@@ -11,6 +11,9 @@ export interface MemoryFact {
   conflictsWith: string[];
   /** 置顶事实在召回评分中始终优先，且不会在容量淘汰时先被清掉。 */
   pinned: boolean;
+  /** 候选晋升命中已有记忆时的证据强化计数与最近确认时间。 */
+  reinforceCount?: number;
+  lastConfirmedAt?: number;
   /** 记忆所属租户；旧数据缺省为 default。 */
   tenantId: string;
 }
@@ -36,6 +39,10 @@ export function normalizeFact(raw: Partial<MemoryFact> & { id: string; text: str
     ...(Number.isFinite(raw.revokedAt) ? { revokedAt: raw.revokedAt } : {}),
     conflictsWith: Array.isArray(raw.conflictsWith) ? raw.conflictsWith.filter((id): id is string => typeof id === 'string') : [],
     pinned: raw.pinned === true,
+    ...(Number.isFinite(raw.reinforceCount) && Number(raw.reinforceCount) > 0
+      ? { reinforceCount: Math.trunc(Number(raw.reinforceCount)) }
+      : {}),
+    ...(Number.isFinite(raw.lastConfirmedAt) ? { lastConfirmedAt: raw.lastConfirmedAt } : {}),
     tenantId: typeof raw.tenantId === 'string' && raw.tenantId.trim() ? raw.tenantId.trim() : 'default',
   };
 }

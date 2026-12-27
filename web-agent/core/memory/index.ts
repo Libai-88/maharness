@@ -7,6 +7,7 @@ import { MemoryAdminService } from './admin';
 import { createMemoryRuntime } from './runtime';
 import { registerMemoryHooks } from './hooks';
 import { registerMemoryTools } from './tools';
+import type { MemoryGovernanceService } from './governance';
 
 export { cosineSimilarity, memoryScore } from './scoring';
 export type {
@@ -23,18 +24,46 @@ export type {
   MemoryStats,
 } from './admin-types';
 
+export type {
+  MemoryCandidate,
+  MemoryCandidateConflict,
+  MemoryCandidateKind,
+  MemoryCandidateListResult,
+  MemoryCandidateQuery,
+  MemoryCandidateStats,
+  MemoryCandidateStatus,
+  MemoryExtractInput,
+  MemoryExtractResult,
+  MemoryGovernanceOverview,
+  MemoryGovernancePolicy,
+  MemoryPromotionResult,
+} from './governance-types';
+export type {
+  MemoryEmbeddingBudgetView,
+  MemoryEmbeddingConfig,
+  MemoryEmbeddingUsage,
+  MemoryEmbeddingView,
+} from './embedding-types';
+export type {
+  ForgetQueueListResult,
+  ForgetQueueReason,
+  ForgetQueueStatus,
+  MemoryForgetItem,
+} from './forget-types';
+export type { MemoryGovernanceService };
+
 export default {
   id: 'memory',
   name: '长期记忆',
-  version: '0.2.0',
+  version: '0.3.0',
   onLoad(ctx) {
     const runtime = createMemoryRuntime(ctx);
     const admin = new MemoryAdminService(runtime);
     ctx.register({ kind: 'service', service: { id: 'memory', instance: admin } });
-    registerMemoryHooks(ctx, runtime);
+    registerMemoryHooks(ctx, runtime, admin.governance);
     registerMemoryTools(ctx, runtime);
     ctx.logger.info(
-      `工具就绪: remember_fact / recall_facts / forget_fact + set/list/delete_memory_block（facts ${runtime.facts.length} 条 · blocks ${Object.keys(runtime.blocks).length} 个，分层记忆已启用）`,
+      `工具就绪: remember_fact / recall_facts / forget_fact + set/list/delete_memory_block（facts ${runtime.facts.length} 条 · blocks ${Object.keys(runtime.blocks).length} 个，记忆治理/候选抽取/遗忘队列已启用）`,
     );
   },
 } satisfies Plugin;
