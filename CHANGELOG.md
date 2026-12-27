@@ -1,5 +1,16 @@
 # 更新日志
 
+## [0.5.0](https://github.com/Libai-88/maharness/compare/v0.4.0...v0.5.0) (2026-12-27)
+
+### Added
+
+* **memory:** 补齐记忆自动抽取、遗忘队列、语义冲突与本地 embedding 治理 ([8b4dd14](https://github.com/Libai-88/maharness/commit/8b4dd14c328e280b36888ce4b321054995b95110))
+
+### Fixed
+
+* **security:** 修复三处依赖清单已知漏洞并清零 npm audit ([b7595f3](https://github.com/Libai-88/maharness/commit/b7595f3652f9c218ddcbc83737ee127453a54420))
+* **ui:** 修复 UI 锁文件 canvas 冲突与记忆治理草稿测试类型 ([3772f90](https://github.com/Libai-88/maharness/commit/3772f90dff9a8e584cc96d82671119afc035c6fc))
+
 ## [0.4.0](https://github.com/Libai-88/maharness/compare/v0.3.0...v0.4.0) (2026-12-27)
 
 ### Added
