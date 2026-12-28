@@ -1,5 +1,13 @@
 # 更新日志
 
+## [0.12.0](https://github.com/Libai-88/maharness/compare/v0.11.0...v0.12.0) (2026-12-28)
+
+### Added
+
+* **harness:** 模型限流/子代理成本/内核与备份等 Wave 5.10 收尾 ([a968f7d](https://github.com/Libai-88/maharness/commit/a968f7d6293e90010b5f6e39faecb20d36a18a14))
+* **memory:** LLM 抽取精炼、质量评测基准、多跳冲突与 Embedding 密钥入 Vault (Wave 5.9) ([e4f169a](https://github.com/Libai-88/maharness/commit/e4f169a9bf542e32069b01bccb0e35ca3c6ab876))
+* **ui:** 长会话虚拟滚动、卡片键盘全链路与视觉/bundle 门禁 (Wave 5.8) ([a1b0e28](https://github.com/Libai-88/maharness/commit/a1b0e28f5266f5a4554bdf432fa7678c3f9236ed))
+
 ## [0.11.0](https://github.com/Libai-88/maharness/compare/v0.10.0...v0.11.0) (2026-12-28)
 
 ### Added
