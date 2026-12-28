@@ -52,6 +52,7 @@ function StatusLine({ status }: { status?: LocalEngineStatusWire }) {
 function EngineBadges({ engine }: { engine: LocalEngineWire }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
+      <Badge variant="outline">{engine.protocol === 'acp' ? 'ACP v1' : 'JSONL'}</Badge>
       <Badge variant={engine.enabled ? 'secondary' : 'outline'}>{engine.enabled ? '已启用' : '已停用'}</Badge>
       {engine.allowWrite && <Badge variant="outline">写模式 · 审批</Badge>}
       {engine.sessionResume && <Badge variant="outline">连续会话</Badge>}

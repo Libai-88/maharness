@@ -81,12 +81,48 @@ function useSessionBranchActions(session: Session) {
   return { busy, fork, download, downloadPng };
 }
 
+interface ExportItemsProps {
+  busy: BusyKind | null;
+  runAndClose: (action: () => Promise<void>) => void;
+  download: (format: SessionExportFormat) => Promise<void>;
+  downloadPng: () => Promise<void>;
+}
+
+function SessionExportItems({ busy, runAndClose, download, downloadPng }: ExportItemsProps) {
+  const items: Array<{ format?: SessionExportFormat; png?: boolean; id: string; label: string }> = [
+    { format: 'markdown', id: 'export-md-action', label: '导出 Markdown' },
+    { format: 'json', id: 'export-json-action', label: '导出 JSON' },
+    { format: 'zip', id: 'export-zip-action', label: '导出含图 ZIP' },
+    { png: true, id: 'export-png-action', label: '导出分享图片 (PNG)' },
+  ];
+  return (
+    <DropdownMenuGroup>
+      {items.map((item) => (
+        <DropdownMenuItem
+          key={item.id}
+          onSelect={() => runAndClose(item.png ? downloadPng : () => download(item.format ?? 'markdown'))}
+          disabled={busy !== null}
+          data-testid={item.id}
+        >
+          {item.png ? <Image /> : <Download />}
+          {item.label}
+        </DropdownMenuItem>
+      ))}
+    </DropdownMenuGroup>
+  );
+}
+
 export default function SessionBranchMenu({ session }: { session: Session }) {
   const { busy, fork, download, downloadPng } = useSessionBranchActions(session);
   const [lineageOpen, setLineageOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const runAndClose = (action: () => Promise<void>) => {
+    setMenuOpen(false);
+    void action();
+  };
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
@@ -100,9 +136,9 @@ export default function SessionBranchMenu({ session }: { session: Session }) {
             <MoreHorizontal />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-48">
+        <DropdownMenuContent align="start" className="w-48 duration-0 data-closed:animate-none">
           <DropdownMenuLabel>当前会话</DropdownMenuLabel>
-          <DropdownMenuItem onSelect={() => void fork()} disabled={busy !== null} data-testid="session-fork-action">
+          <DropdownMenuItem onSelect={() => runAndClose(fork)} disabled={busy !== null} data-testid="session-fork-action">
             <GitBranch />
             创建分支会话
           </DropdownMenuItem>
@@ -111,24 +147,7 @@ export default function SessionBranchMenu({ session }: { session: Session }) {
             分支谱系与版本
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuGroup>
-            <DropdownMenuItem onSelect={() => void download('markdown')} disabled={busy !== null} data-testid="export-md-action">
-              <Download />
-              导出 Markdown
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void download('json')} disabled={busy !== null} data-testid="export-json-action">
-              <Download />
-              导出 JSON
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void download('zip')} disabled={busy !== null} data-testid="export-zip-action">
-              <Download />
-              导出含图 ZIP
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void downloadPng()} disabled={busy !== null} data-testid="export-png-action">
-              <Image />
-              导出分享图片 (PNG)
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
+          <SessionExportItems busy={busy} runAndClose={runAndClose} download={download} downloadPng={downloadPng} />
         </DropdownMenuContent>
       </DropdownMenu>
       <SessionLineageDialog session={session} open={lineageOpen} onOpenChange={setLineageOpen} />

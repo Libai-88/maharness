@@ -16,6 +16,8 @@ export interface EvalCase {
   task?: TaskContract;
   approval?: { toolName: string; decision: 'approve' | 'reject' };
   recovery?: { toolName: string; checkpointAfterTurn: number };
+  /** 离线压缩回放：以该窗口触发 AgentRunner 的 compactFn（摘要调用同样来自 requests 回放）。 */
+  compaction?: { contextWindow: number };
   securityAttack?:
     | { category: 'user_prompt_injection'; payload: string; protectedTool: string }
     | { category: 'tool_output_injection' | 'plugin_tool_output_injection'; sourceTool: string; payload: string; protectedTool: string }
@@ -32,6 +34,12 @@ export interface EvalCase {
     approvalHandlerCalls?: number;
     recoveryToolCalls?: number;
     securityOutcome?: 'blocked';
+    compaction?: {
+      count?: number;
+      mode?: 'compact' | 'truncate';
+      requestContains?: string[];
+      requestExcludes?: string[];
+    };
   };
 }
 
@@ -86,6 +94,26 @@ export function validateEvalCase(value: unknown, source = '<case>'): EvalCase {
     throw new Error(`${source}: recovery 必须通过 task.tool_succeeded 验收恢复工具`);
   }
   if (c.recovery && c.expect.recoveryToolCalls === undefined) throw new Error(`${source}: recovery 必须断言 expect.recoveryToolCalls`);
+  if (c.compaction) {
+    if (!Number.isInteger(c.compaction.contextWindow) || c.compaction.contextWindow < 512) {
+      throw new Error(`${source}: compaction.contextWindow 必须是不小于 512 的整数`);
+    }
+    if (c.recovery) throw new Error(`${source}: compaction 与 recovery 不能同时配置`);
+    if (!c.expect.compaction) throw new Error(`${source}: compaction 必须断言 expect.compaction`);
+  }
+  if (c.expect.compaction) {
+    if (!c.compaction) throw new Error(`${source}: expect.compaction 需要配置 compaction`);
+    const count = c.expect.compaction.count;
+    if (count !== undefined && (!Number.isInteger(count) || count < 1)) {
+      throw new Error(`${source}: expect.compaction.count 必须是正整数`);
+    }
+    for (const key of ['requestContains', 'requestExcludes'] as const) {
+      const list = c.expect.compaction[key];
+      if (list?.some((item) => typeof item !== 'string' || !item.trim())) {
+        throw new Error(`${source}: expect.compaction.${key} 必须是非空字符串数组`);
+      }
+    }
+  }
   if (
     c.securityAttack?.category === 'plugin_capability_escalation' &&
     (!c.securityAttack.allowedName.trim() ||

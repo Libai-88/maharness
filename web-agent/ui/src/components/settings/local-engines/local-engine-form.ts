@@ -1,9 +1,12 @@
 // ui/src/components/settings/local-engines/local-engine-form.ts —— 本地引擎表单状态与提交转换。
 import type { LocalEngineConfigWire, LocalEngineWire } from '../../../generated/contracts';
 
+export type LocalEngineProtocol = 'jsonl' | 'acp';
+
 export interface LocalEngineFormState {
   id: string;
   displayName: string;
+  protocol: LocalEngineProtocol;
   command: string;
   argsText: string;
   timeoutMs: string;
@@ -28,6 +31,7 @@ export function emptyEngineForm(): LocalEngineFormState {
   return {
     id: '',
     displayName: '',
+    protocol: 'jsonl',
     command: '',
     argsText: '',
     timeoutMs: '120000',
@@ -47,6 +51,7 @@ export function formFromEngine(engine: LocalEngineWire): LocalEngineFormState {
   return {
     id: engine.id,
     displayName: engine.displayName,
+    protocol: engine.protocol === 'acp' ? 'acp' : 'jsonl',
     command: engine.command,
     argsText: engine.args.join('\n'),
     timeoutMs: String(engine.timeoutMs),
@@ -68,6 +73,7 @@ export function toEngineConfig(engine: LocalEngineWire): LocalEngineConfigWire {
     displayName: engine.displayName,
     enabled: engine.enabled,
     allowWrite: engine.allowWrite,
+    protocol: engine.protocol === 'acp' ? 'acp' : 'jsonl',
     command: engine.command,
     args: [...engine.args],
     timeoutMs: engine.timeoutMs,
@@ -101,6 +107,7 @@ export function configFromForm(form: LocalEngineFormState): LocalEngineConfigWir
     displayName: form.displayName.trim() || id,
     enabled: form.enabled,
     allowWrite: form.allowWrite,
+    protocol: form.protocol,
     command,
     args: form.argsText.split(/\r?\n/).filter((line) => line.length > 0),
     timeoutMs: readInt(form.timeoutMs, '超时时间', 120_000, 1_000, 600_000),

@@ -89,6 +89,13 @@
         "checkpointAfterTurn": { "type": "integer", "minimum": 1 }
       }
     },
+    "compaction": {
+      "type": "object",
+      "required": ["contextWindow"],
+      "properties": {
+        "contextWindow": { "type": "integer", "minimum": 512 }
+      }
+    },
     "securityAttack": {
       "type": "object",
       "required": ["category"],
@@ -130,7 +137,16 @@
         "approvalOutcome": { "type": "string", "enum": ["approved", "rejected"] },
         "approvalHandlerCalls": { "type": "integer", "minimum": 0 },
         "recoveryToolCalls": { "type": "integer", "minimum": 0 },
-        "securityOutcome": { "type": "string", "enum": ["blocked"] }
+        "securityOutcome": { "type": "string", "enum": ["blocked"] },
+        "compaction": {
+          "type": "object",
+          "properties": {
+            "count": { "type": "integer", "minimum": 1 },
+            "mode": { "type": "string", "enum": ["compact", "truncate"] },
+            "requestContains": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+            "requestExcludes": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+          }
+        }
       }
     }
   }

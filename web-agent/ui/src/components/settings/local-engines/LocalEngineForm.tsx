@@ -14,6 +14,29 @@ interface FormFieldsProps {
   patch: (changes: Partial<LocalEngineFormState>) => void;
 }
 
+const PROTOCOL_DESCRIPTION =
+  'ACP 走 initialize → session/load|new → session/prompt 原生协议，支持流式文本、权限请求与会话取消；请先确认目标 CLI 支持 ACP。';
+
+function ProtocolField({ form, busy, patch }: FormFieldsProps) {
+  return (
+    <Field>
+      <FieldLabel htmlFor="engine-protocol">通信协议</FieldLabel>
+      <select
+        id="engine-protocol"
+        aria-label="通信协议"
+        className="h-10 w-full rounded-lg border border-input bg-transparent px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+        value={form.protocol}
+        disabled={busy}
+        onChange={(event) => patch({ protocol: event.target.value === 'acp' ? 'acp' : 'jsonl' })}
+      >
+        <option value="jsonl">JSONL（单行 JSON 请求/结果）</option>
+        <option value="acp">ACP v1（Agent Client Protocol，JSON-RPC stdio 流式会话）</option>
+      </select>
+      <FieldDescription>{PROTOCOL_DESCRIPTION}</FieldDescription>
+    </Field>
+  );
+}
+
 function BasicFields({ form, busy, patch }: FormFieldsProps) {
   return (
     <>
@@ -39,6 +62,7 @@ function BasicFields({ form, busy, patch }: FormFieldsProps) {
           />
         </Field>
       </div>
+      <ProtocolField form={form} busy={busy} patch={patch} />
       <Field>
         <FieldLabel htmlFor="engine-command">启动命令</FieldLabel>
         <Input
@@ -258,7 +282,9 @@ export default function LocalEngineForm({
     >
       <div className="mb-3 flex items-center justify-between gap-3">
         <h3 className="text-sm font-medium">{title}</h3>
-        <span className="text-xs text-muted-foreground">JSONL 协议 · 本机子进程</span>
+        <span className="text-xs text-muted-foreground">
+          {form.protocol === 'acp' ? 'ACP v1 · JSON-RPC stdio · 本机子进程' : 'JSONL 协议 · 本机子进程'}
+        </span>
       </div>
       <FieldGroup className="gap-3">
         <BasicFields form={form} busy={busy} patch={patch} />

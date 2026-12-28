@@ -207,4 +207,55 @@ describe('compactBeforeCall：透传压缩请求上下文', () => {
       promptCacheLineage: 'lineage-1',
     });
   });
+
+  it('历史本身未超预算但叠加工具面后超限时仍执行压缩，不因无效预算直接抛容量错误', async () => {
+    let summaryCalls = 0;
+    const provider: ProviderDef = {
+      id: 'deepseek',
+      label: 'DeepSeek',
+      defaultModel: 'm',
+      priceSource: 'configured',
+      prices: { in: 1, out: 2 },
+      models: [
+        {
+          modelId: 'm',
+          contextWindow: 400,
+          maxOutput: 100,
+          vision: false,
+          tools: true,
+          reasoning: false,
+          priceIn: 1,
+          priceOut: 2,
+          enabled: true,
+          source: 'manual',
+        },
+      ],
+      async *chat() {
+        summaryCalls++;
+        yield { type: 'delta', text: `${SUMMARY_MARK}压缩摘要` };
+        yield { type: 'done' };
+      },
+    };
+    const opts = {
+      runId: 'run-tool-overflow',
+      compactFn: async (history: LLMMessage[], maxTokens?: number) =>
+        (await compactHistory(history, maxTokens ?? 0, { provider, model: 'm' })).messages,
+    } as unknown as RunOptions;
+    const history = [{ role: 'system', content: RUNTIME_PROMPT } as LLMMessage, ...longDialog(6)];
+    const compacted = await compactBeforeCall({
+      opts,
+      provider,
+      model: 'm',
+      history,
+      systemPrompt: RUNTIME_PROMPT,
+      toolDefs: [],
+      schemas: [{ name: 'heavy_tool', description: 'x '.repeat(500), parameters: { type: 'object' } }],
+      meter: { input: 0, output: 0, cost: 0 },
+      contextWindow: 400,
+      turn: 0,
+    });
+    assert.equal(compacted, true);
+    assert.equal(summaryCalls, 1);
+    assert.ok(history.length < 7, '压缩后历史应缩短');
+  });
 });

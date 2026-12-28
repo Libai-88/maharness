@@ -1,62 +1,17 @@
 // core/subagent/external/process-adapter.ts —— 单机 CLI 引擎适配器（JSONL 协议 + 本地并发治理）。
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { LocalEngineScheduler, EngineQueueError, type EngineLease } from './local-engine-scheduler';
+import { boundedAppend, sanitizedEnv, terminate } from './local-engine-process';
+import { failedEngineResult, parseEngineUsage } from './local-engine-result';
 import { classifyNonzeroExit, clampEngineInt, resolveLocalExecutable } from './local-engine-utils';
 import type {
   EngineAdapter,
   EngineProbeResult,
   EngineRuntimeStatus,
   ExternalAgentConfig,
-  ExternalAgentFailure,
   ExternalAgentResult,
   ExternalAgentRunRequest,
-  ExternalAgentUsage,
 } from './types';
-
-const MAX_OUTPUT = 256 * 1024;
-const ENV_KEYS = ['PATH', 'Path', 'PATHEXT', 'SystemRoot', 'COMSPEC', 'TEMP', 'TMP', 'HOME', 'USERPROFILE', 'LANG', 'LC_ALL'];
-
-function sanitizedEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const key of ENV_KEYS) {
-    if (process.env[key] !== undefined) env[key] = process.env[key];
-  }
-  return env;
-}
-
-function terminate(child: ChildProcess): void {
-  if (!child.pid) return;
-  if (process.platform === 'win32') {
-    spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-    return;
-  }
-  try {
-    process.kill(-child.pid, 'SIGKILL');
-  } catch {
-    child.kill('SIGKILL');
-  }
-}
-
-function boundedAppend(current: string, chunk: Buffer): string {
-  if (current.length >= MAX_OUTPUT) return current;
-  return (current + chunk.toString('utf8')).slice(0, MAX_OUTPUT);
-}
-
-function parseUsage(value: unknown): { usage?: ExternalAgentUsage; costStatus: 'reported' | 'unknown' } {
-  if (!value || typeof value !== 'object') return { costStatus: 'unknown' };
-  const raw = value as Record<string, unknown>;
-  const pick = (key: string) => (typeof raw[key] === 'number' && Number.isFinite(raw[key]) ? (raw[key] as number) : undefined);
-  const inputTokens = pick('inputTokens');
-  const outputTokens = pick('outputTokens');
-  const costUsd = pick('costUsd');
-  if (inputTokens === undefined && outputTokens === undefined && costUsd === undefined) return { costStatus: 'unknown' };
-  const usage: ExternalAgentUsage = {
-    ...(inputTokens !== undefined ? { inputTokens } : {}),
-    ...(outputTokens !== undefined ? { outputTokens } : {}),
-  };
-  if (costUsd === undefined) return { usage, costStatus: 'unknown' };
-  return { usage: { ...usage, costUsd }, costStatus: 'reported' };
-}
 
 function parseLastJsonLine(stdout: string): Record<string, unknown> | undefined {
   const lines = stdout
@@ -74,33 +29,12 @@ function parseLastJsonLine(stdout: string): Record<string, unknown> | undefined 
   return undefined;
 }
 
-interface FailureExtra {
-  exitCode?: number | null;
-  cancelled?: boolean;
-  queueWaitMs?: number;
-  retryAfterMs?: number;
-}
-
-function failedResult(failure: ExternalAgentFailure, error: string, durationMs: number, extra: FailureExtra = {}): ExternalAgentResult {
-  return {
-    ok: false,
-    failure,
-    error,
-    costStatus: 'unknown',
-    durationMs,
-    cancelled: extra.cancelled ?? false,
-    ...(extra.exitCode !== undefined ? { exitCode: extra.exitCode } : {}),
-    ...(extra.queueWaitMs !== undefined ? { queueWaitMs: extra.queueWaitMs } : {}),
-    ...(extra.retryAfterMs !== undefined ? { retryAfterMs: extra.retryAfterMs } : {}),
-  };
-}
-
 function closeResult(code: number | null, stdout: string, stderr: string, started: number, queueWaitMs: number): ExternalAgentResult {
   const durationMs = Date.now() - started;
   if (code !== 0) {
     const classified = classifyNonzeroExit(stdout, stderr);
     const detail = stderr ? `: ${stderr.trim().slice(0, 200)}` : '';
-    return failedResult(classified.failure, `外部代理退出码 ${code}${detail}`, durationMs, {
+    return failedEngineResult(classified.failure, `外部代理退出码 ${code}${detail}`, durationMs, {
       exitCode: code,
       queueWaitMs,
       ...(classified.retryAfterMs !== undefined ? { retryAfterMs: classified.retryAfterMs } : {}),
@@ -108,9 +42,9 @@ function closeResult(code: number | null, stdout: string, stderr: string, starte
   }
   const parsed = parseLastJsonLine(stdout);
   if (!parsed || typeof parsed.answer !== 'string') {
-    return failedResult('invalid_output', '外部代理未返回合法 JSON 结果', durationMs, { exitCode: code, queueWaitMs });
+    return failedEngineResult('invalid_output', '外部代理未返回合法 JSON 结果', durationMs, { exitCode: code, queueWaitMs });
   }
-  const { usage, costStatus } = parseUsage(parsed.usage);
+  const { usage, costStatus } = parseEngineUsage(parsed.usage, { deriveTotalTokens: false });
   return {
     ok: true,
     answer: parsed.answer,
@@ -211,12 +145,12 @@ export class JsonlExternalAgentAdapter implements EngineAdapter {
       }
       if (result.failure !== 'nonzero_exit' || request.signal?.aborted) return last;
     }
-    return last ?? failedResult('spawn_error', '外部代理未执行', 0);
+    return last ?? failedEngineResult('spawn_error', '外部代理未执行', 0);
   }
 
   private runAttempt(request: ExternalAgentRunRequest): Promise<ExternalAgentResult> {
     const started = Date.now();
-    if (!request.objective.trim()) return Promise.resolve(failedResult('invalid_output', '目标不能为空', 0));
+    if (!request.objective.trim()) return Promise.resolve(failedEngineResult('invalid_output', '目标不能为空', 0));
     const controller = new AbortController();
     let timedOut = false;
     const onExternalAbort = () => controller.abort();
@@ -246,11 +180,11 @@ export class JsonlExternalAgentAdapter implements EngineAdapter {
     try {
       lease = await this.scheduler.acquire(signal);
     } catch (error) {
-      if (isTimedOut()) return failedResult('timeout', '外部代理执行超时', Date.now() - started);
+      if (isTimedOut()) return failedEngineResult('timeout', '外部代理执行超时', Date.now() - started);
       if (error instanceof EngineQueueError && error.code === 'engine_busy') {
-        return failedResult('engine_busy', error.message, Date.now() - started);
+        return failedEngineResult('engine_busy', error.message, Date.now() - started);
       }
-      return failedResult('cancelled', '外部代理已取消', Date.now() - started, { cancelled: true });
+      return failedEngineResult('cancelled', '外部代理已取消', Date.now() - started, { cancelled: true });
     }
     const settle = (result: ExternalAgentResult) => {
       this.scheduler.recordResult(result);
@@ -260,9 +194,12 @@ export class JsonlExternalAgentAdapter implements EngineAdapter {
       return result;
     };
     try {
-      if (isTimedOut()) return settle(failedResult('timeout', '外部代理执行超时', Date.now() - started, { queueWaitMs: lease.waitedMs }));
+      if (isTimedOut())
+        return settle(failedEngineResult('timeout', '外部代理执行超时', Date.now() - started, { queueWaitMs: lease.waitedMs }));
       if (signal.aborted) {
-        return settle(failedResult('cancelled', '外部代理已取消', Date.now() - started, { cancelled: true, queueWaitMs: lease.waitedMs }));
+        return settle(
+          failedEngineResult('cancelled', '外部代理已取消', Date.now() - started, { cancelled: true, queueWaitMs: lease.waitedMs }),
+        );
       }
       const sessionId = this.sessionResume ? this.sessionIds.get(request.workspace) : undefined;
       const result = await this.spawnAndWait({
@@ -303,12 +240,12 @@ export class JsonlExternalAgentAdapter implements EngineAdapter {
         const timedOut = isTimedOut();
         finish(
           timedOut
-            ? failedResult('timeout', '外部代理执行超时', Date.now() - started, { queueWaitMs })
-            : failedResult('cancelled', '外部代理已取消', Date.now() - started, { cancelled: true, queueWaitMs }),
+            ? failedEngineResult('timeout', '外部代理执行超时', Date.now() - started, { queueWaitMs })
+            : failedEngineResult('cancelled', '外部代理已取消', Date.now() - started, { cancelled: true, queueWaitMs }),
         );
       };
       signal.addEventListener('abort', onAbort, { once: true });
-      child.on('error', (error) => finish(failedResult('spawn_error', error.message, Date.now() - started, { queueWaitMs })));
+      child.on('error', (error) => finish(failedEngineResult('spawn_error', error.message, Date.now() - started, { queueWaitMs })));
       child.stdout?.on('data', (chunk: Buffer) => {
         stdout = boundedAppend(stdout, chunk);
       });

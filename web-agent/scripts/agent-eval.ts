@@ -20,7 +20,9 @@
  *     "sandbox": { "files": { "notes.txt": "hello maharness" } },
  *     "messages": [{ "role": "user", "content": "..." }],
  *     "requests": [{ "chunks": [ {type:tool_call|delta|usage|done, ...} ] }],
+ *     "compaction": { "contextWindow": 27000 },  // 可选：接入压缩回放（与 recovery 互斥）
  *     "expect": {
+ *       // expect 可加 compaction: { count, mode: compact|truncate, requestContains, requestExcludes }
  *       "repeats": 1,                    // 同一任务重复运行次数（L1 缓存等跨 run 场景）
  *       "toolSequence": ["read_file"],   // 期望出现的工具调用序列（子序列匹配）
  *       "answerContains": ["hello"],     // 最终回答必须包含的片段
@@ -37,18 +39,12 @@ import { fileURLToPath } from 'node:url';
 import { Kernel } from '../kernel';
 import { AgentRunner } from '../core/chat/agent';
 import { Store } from '../server/db';
-import { ReplayProvider, RecordingProvider, type Recording } from '../core/chat/replay-provider';
+import { RecordingProvider } from '../core/chat/replay-provider';
+import { createEvalReplayProvider, createCompactionEvaluator, type CapturingReplayProvider } from '../evals/compaction';
 import { createProvider, discoverProviders } from '../core/chat/provider';
 import type { ToolDef } from '../kernel/types';
 import { validateEvalCase, type EvalCase } from '../evals/manifest';
-import {
-  buildEvalReport,
-  compareEvalReports,
-  REPLAY_PRICING_USD_PER_MILLION,
-  type EvalCaseResult,
-  type EvalReport,
-  type EvalThresholds,
-} from '../evals/report';
+import { buildEvalReport, compareEvalReports, type EvalCaseResult, type EvalReport, type EvalThresholds } from '../evals/report';
 
 const WEBAGENT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CASES_DIR = join(WEBAGENT_DIR, 'evals', 'cases');
@@ -57,6 +53,7 @@ interface EvalChunk {
   type: string;
   [k: string]: unknown;
 }
+
 function loadCases(): EvalCase[] {
   if (!existsSync(CASES_DIR)) return [];
   const cases = readdirSync(CASES_DIR)
@@ -105,7 +102,7 @@ async function runCase(c: EvalCase, verbose: boolean): Promise<EvalCaseResult & 
   let securityBlocked = false;
   let recoveryToolCalls = 0;
   let recoveryStore: Store | undefined;
-  let replayProvider: ReplayProvider | undefined;
+  let replayProvider: CapturingReplayProvider | undefined;
   let providerCalls = 0;
   let toolCalls = 0;
   let toolResults = 0;
@@ -197,12 +194,9 @@ async function runCase(c: EvalCase, verbose: boolean): Promise<EvalCaseResult & 
       capabilityDenials++;
     });
     await kernel.start();
-    replayProvider = new ReplayProvider(
-      { version: 1, requests: c.requests as unknown as Recording['requests'] },
-      {
-        prices: { in: REPLAY_PRICING_USD_PER_MILLION.input, out: REPLAY_PRICING_USD_PER_MILLION.output },
-      },
-    );
+    replayProvider = createEvalReplayProvider(c.requests);
+    const activeReplay = replayProvider;
+    const compaction = createCompactionEvaluator(c, activeReplay);
     const registeredTools = new Set(kernel.plugins.capabilities('tool').map(({ tool }) => tool.name));
     for (const tool of c.approval ? [c.approval.toolName] : []) registeredTools.add(tool);
     if (c.recovery) registeredTools.add(c.recovery.toolName);
@@ -373,6 +367,7 @@ async function runCase(c: EvalCase, verbose: boolean): Promise<EvalCaseResult & 
             sessionId: c.name,
             task: c.task,
             tools: toolsForRun,
+            ...compaction.runOptions(r),
           },
           `run${r}`,
           true,
@@ -381,7 +376,7 @@ async function runCase(c: EvalCase, verbose: boolean): Promise<EvalCaseResult & 
       }
       providerCalls = replayProvider.callCount;
       answers.push(runResult.answer);
-      if (c.task && c.expect.noErrors && !runResult.completed) failures.push('任务回答未结束: run' + r);
+      if (c.task && c.expect.noErrors && !runResult.completed) failures.push(`任务回答未结束: run${r}`);
       if (c.expect.noErrors && !runResult.noErrors) failures.push(`run${r} 出现 error 事件`);
       if (!c.expect.noErrors && runResult.noErrors) failures.push(`run${r} 未出现预期 error 事件`);
     }
@@ -403,9 +398,10 @@ async function runCase(c: EvalCase, verbose: boolean): Promise<EvalCaseResult & 
         if (!cachedFlags.includes(r)) failures.push(`第 ${r} 次运行未命中 L1 缓存（命中运行: ${cachedFlags.join(',') || '无'}）`);
       }
     }
-    if (c.expect.cachedOn && cachedFlags.some((run) => !c.expect.cachedOn!.includes(run))) {
+    if (c.expect.cachedOn && cachedFlags.some((run) => !c.expect.cachedOn?.includes(run))) {
       failures.push(`出现非预期 L1 缓存命中：${cachedFlags.join(',')}`);
     }
+    compaction.verify(activeReplay, failures);
     if (c.expect.taskOutcome && taskOutcomes.some((outcome) => outcome !== c.expect.taskOutcome)) {
       failures.push(`任务验收结果不符：期望 ${c.expect.taskOutcome}，实际 ${taskOutcomes.join(', ') || '无'}`);
     } else if (c.expect.taskOutcome && taskOutcomes.length !== repeats) {

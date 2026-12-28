@@ -80,6 +80,8 @@ export interface RunTool {
   name: string;
   status: string;
   argsSummary: string;
+  startedAt?: number;
+  finishedAt?: number | null;
   version?: string;
   sideEffect?: 'none' | 'read' | 'write' | 'external' | 'irreversible';
   sideEffectOutcome?: 'none' | 'not_started' | 'applied' | 'unknown';

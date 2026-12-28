@@ -537,6 +537,8 @@ export interface LocalEngineConfigWire {
   displayName: string;
   enabled: boolean;
   allowWrite: boolean;
+  /** 通信协议（默认 jsonl；acp 为 Agent Client Protocol v1）。 */
+  protocol?: 'jsonl' | 'acp';
   command: string;
   args: string[];
   timeoutMs: number;

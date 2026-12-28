@@ -63,15 +63,33 @@ function parseArgs(value: unknown, id: string): string[] {
   });
 }
 
+function requireEngineId(item: Record<string, unknown>, position: string, seen: Set<string>): string {
+  const id = typeof item.id === 'string' ? item.id.trim() : '';
+  if (!id || id.length > 64 || !ENGINE_ID_PATTERN.test(id)) throw new Error(`${position}的 id 不合法（字母数字开头，可含 . _ -）`);
+  if (seen.has(id)) throw new Error(`本地引擎 id 重复：${id}`);
+  return id;
+}
+
+function requireEngineCommand(item: Record<string, unknown>, id: string): string {
+  const command = typeof item.command === 'string' ? item.command.trim() : '';
+  if (!command || command.length > 512 || /[\r\n\0]/.test(command)) throw new Error(`引擎 ${id} 的启动命令不合法`);
+  return command;
+}
+
+function parseEngineProtocol(item: Record<string, unknown>, id: string): LocalEngineConfigWire['protocol'] {
+  if (item.protocol !== undefined && item.protocol !== 'jsonl' && item.protocol !== 'acp') {
+    throw new Error(`引擎 ${id} 的 protocol 仅支持 jsonl 或 acp`);
+  }
+  return item.protocol === 'acp' ? 'acp' : 'jsonl';
+}
+
 function parseEngineConfig(value: unknown, index: number, seen: Set<string>): LocalEngineConfigWire {
   const position = `第 ${index + 1} 项`;
   if (!value || typeof value !== 'object') throw new Error(`${position}必须是对象`);
   const item = value as Record<string, unknown>;
-  const id = typeof item.id === 'string' ? item.id.trim() : '';
-  if (!id || id.length > 64 || !ENGINE_ID_PATTERN.test(id)) throw new Error(`${position}的 id 不合法（字母数字开头，可含 . _ -）`);
-  if (seen.has(id)) throw new Error(`本地引擎 id 重复：${id}`);
-  const command = typeof item.command === 'string' ? item.command.trim() : '';
-  if (!command || command.length > 512 || /[\r\n\0]/.test(command)) throw new Error(`引擎 ${id} 的启动命令不合法`);
+  const id = requireEngineId(item, position, seen);
+  const command = requireEngineCommand(item, id);
+  const protocol = parseEngineProtocol(item, id);
   const rawName = typeof item.displayName === 'string' ? item.displayName.trim() : '';
   seen.add(id);
   return {
@@ -79,6 +97,7 @@ function parseEngineConfig(value: unknown, index: number, seen: Set<string>): Lo
     displayName: (rawName || id).slice(0, 80),
     enabled: item.enabled === true,
     allowWrite: item.allowWrite === true,
+    protocol,
     command,
     args: parseArgs(item.args, id),
     timeoutMs: boundedInt(item.timeoutMs, `${id}.timeoutMs`, 120_000, 1_000, 600_000),
@@ -120,6 +139,7 @@ function toWireEngine(engine: LocalEngineRuntimeSnapshotLike['engines'][number])
     displayName: engine.displayName,
     enabled: engine.enabled,
     allowWrite: engine.allowWrite,
+    protocol: engine.protocol ?? 'jsonl',
     command: engine.command,
     args: [...engine.args],
     timeoutMs: engine.timeoutMs,

@@ -1,4 +1,4 @@
-import { verificationLabel, toolStatusLabel } from '../run-status';
+import { verificationLabel } from '../run-status';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
@@ -21,6 +21,7 @@ import ExperienceReviewPanel from './ExperienceReviewPanel';
 import RunFileChanges from './RunFileChanges';
 import RunBillingCache from './RunBillingCache';
 import RunInspectorSummary from './RunInspectorSummary';
+import RunToolJournal from './RunToolJournal';
 import './run-sheet/run-sheet-theme.css';
 const purposeLabels: Record<string, string> = {
   agent: '主循环',
@@ -348,31 +349,7 @@ export default function RunDiagnostics({ run, onInspect }: { run: RunInfo; onIns
           </section>
           <section aria-label="工具执行记录" className="flex flex-col gap-2">
             <h3 className="font-medium">工具执行</h3>
-            {detail.tools.map((tool) => (
-              <div key={tool.id} className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline">{toolStatusLabel(tool.status)}</Badge>
-                <span className="text-sm">
-                  {tool.name}
-                  {tool.version ? ` · v${tool.version}` : ''}
-                </span>
-                <Button size="sm" variant="ghost" disabled={reading || tool.status === 'started'} onClick={() => void readResult(tool.id)}>
-                  读取完整结果
-                </Button>
-                <p className="w-full break-all text-xs text-muted-foreground">{tool.argsSummary}</p>
-                {tool.sideEffect && (
-                  <p className="w-full break-all text-xs text-muted-foreground">
-                    声明副作用：{tool.sideEffect} · 结果：{tool.sideEffectOutcome ?? '未记录'}
-                  </p>
-                )}
-                {tool.failure && (
-                  <p className="w-full break-all text-xs text-muted-foreground">
-                    错误码：{tool.failure.code} · 副作用：
-                    {{ not_started: '未开始', applied: '已发生', unknown: '未知' }[tool.failure.outcome]} ·{' '}
-                    {tool.failure.retryable ? '可按策略重试' : '不可自动重试'}
-                  </p>
-                )}
-              </div>
-            ))}
+            <RunToolJournal key={run.id} runId={run.id} tools={detail.tools} />
           </section>
           {result && (
             <section aria-label="完整工具结果" className="flex flex-col gap-2">

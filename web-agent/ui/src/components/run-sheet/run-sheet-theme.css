@@ -366,7 +366,7 @@
   line-height: 1.55;
   color: var(--rd-ink-2);
 }
-.rd-sheet[data-testid="run-diagnostics"] section[aria-label="工具执行记录"] > div,
+.rd-sheet[data-testid="run-diagnostics"] .rd-tool-item,
 .rd-sheet[data-testid="run-diagnostics"] section[aria-label="任务插件"] > div {
   padding: 8px 9px;
   border: 1px solid var(--rd-line);

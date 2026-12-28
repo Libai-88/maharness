@@ -2,6 +2,8 @@
 // 这里只描述本机 CLI 引擎的输入输出与可观测面；不涉及远程主机、配对或团队协调。
 
 export type ExternalAgentMode = 'read' | 'review' | 'write';
+/** 本地引擎通信协议：jsonl（旧版单行 JSON）或 acp（Agent Client Protocol v1，JSON-RPC over stdio）。 */
+export type ExternalAgentProtocol = 'jsonl' | 'acp';
 
 export interface ExternalAgentUsage {
   inputTokens?: number;
@@ -52,7 +54,7 @@ export interface ExternalAgentResult {
 export interface ExternalAgentAdapter {
   id: string;
   displayName: string;
-  protocol: 'jsonl';
+  protocol: ExternalAgentProtocol;
   timeoutMs: number;
   allowWrite: boolean;
   run(req: ExternalAgentRunRequest): Promise<ExternalAgentResult>;
@@ -63,6 +65,8 @@ export interface ExternalAgentConfig {
   displayName?: string;
   enabled?: boolean;
   allowWrite?: boolean;
+  /** 通信协议，默认 jsonl；acp 走 Agent Client Protocol v1 JSON-RPC stdio。 */
+  protocol?: ExternalAgentProtocol;
   command: string;
   args?: string[];
   timeoutMs?: number;

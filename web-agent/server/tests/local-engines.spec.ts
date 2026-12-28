@@ -125,6 +125,7 @@ describe('本地外部引擎 API', () => {
     assert.equal(persisted[0].id, 'claude');
     assert.equal(persisted[0].sessionResume, true);
     assert.equal(persisted[0].maxConcurrency, 3);
+    assert.equal(persisted[0].protocol, 'jsonl');
     const stale = await invoke(handlers, 'PUT /api/local-engines', { revision: 'r1', engines: [] });
     assert.equal(stale.status, 409);
     assert.equal((stale.result as { revision: string }).revision, 'r2');
@@ -136,6 +137,20 @@ describe('本地外部引擎 API', () => {
     state.failureCode = 'concurrent_write';
     const conflict = await invoke(handlers, 'PUT /api/local-engines', { revision: 'r2', engines: [] });
     assert.equal(conflict.status, 409);
+  });
+
+  test('PUT 持久化 ACP 协议配置并在 GET 中回读', async () => {
+    const { handlers, values } = setup();
+    const saved = await invoke(handlers, 'PUT /api/local-engines', {
+      revision: 'r1',
+      engines: [{ ...engineInput, id: 'acp-agent', protocol: 'acp' }],
+    });
+    assert.equal(saved.status, 200);
+    const persisted = values.get('externalAgents') as Record<string, unknown>[];
+    assert.equal(persisted[0].protocol, 'acp');
+    const listed = await invoke(handlers, 'GET /api/local-engines');
+    const body = listed.result as { engines: { id: string; protocol?: string }[] };
+    assert.equal(body.engines[0].protocol, 'acp');
   });
 
   test('PUT 拒绝重复 id、非法命令与非法数值，不写配置', async () => {
@@ -153,6 +168,11 @@ describe('本地外部引擎 API', () => {
     assert.equal(badNumber.status, 400);
     const notArray = await invoke(handlers, 'PUT /api/local-engines', { engines: {} });
     assert.equal(notArray.status, 400);
+    const badProtocol = await invoke(handlers, 'PUT /api/local-engines', {
+      engines: [{ ...engineInput, protocol: 'grpc' }],
+    });
+    assert.equal(badProtocol.status, 400);
+    assert.match((badProtocol.result as { error: string }).error, /protocol 仅支持 jsonl 或 acp/);
     assert.equal(writes.length, 0);
   });
 

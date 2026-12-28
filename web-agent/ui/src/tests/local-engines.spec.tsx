@@ -103,6 +103,7 @@ describe('LocalEnginesSection 本地引擎设置', () => {
       args: ['--json', '--fast'],
       enabled: true,
       allowWrite: false,
+      protocol: 'jsonl',
       sessionResume: false,
       maxConcurrency: 4,
       maxQueue: 8,
@@ -112,6 +113,33 @@ describe('LocalEnginesSection 本地引擎设置', () => {
     });
     await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
     expect(await screen.findByText('Helper')).toBeTruthy();
+  });
+
+  it('新增引擎可选择 ACP v1 协议保存并展示协议徽标', async () => {
+    const get = vi
+      .spyOn(localEnginesApi, 'get')
+      .mockResolvedValueOnce(emptyResponse)
+      .mockResolvedValueOnce({
+        ...emptyResponse,
+        revision: 'r2',
+        engines: [{ ...engine, id: 'acp-agent', displayName: 'ACP Agent', protocol: 'acp', command: 'acp-cli' }],
+      });
+    const save = vi.spyOn(localEnginesApi, 'save').mockResolvedValue({ ok: true, revision: 'r2' });
+    render(<LocalEnginesSection />);
+    expect(await screen.findByText(/还没有配置本地引擎/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '新增引擎' }));
+    expect((screen.getByLabelText('通信协议') as HTMLSelectElement).value).toBe('jsonl');
+    fireEvent.change(screen.getByLabelText('引擎标识'), { target: { value: 'acp-agent' } });
+    fireEvent.change(screen.getByLabelText('显示名称'), { target: { value: 'ACP Agent' } });
+    fireEvent.change(screen.getByLabelText('通信协议'), { target: { value: 'acp' } });
+    expect(screen.getByText(/ACP v1 · JSON-RPC stdio/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('启动命令'), { target: { value: 'acp-cli' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存引擎' }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    const [, engines] = save.mock.calls[0];
+    expect(engines[0]).toMatchObject({ id: 'acp-agent', protocol: 'acp', command: 'acp-cli' });
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('ACP v1')).toBeTruthy();
   });
 
   it('删除引擎需要确认后保存剩余列表', async () => {

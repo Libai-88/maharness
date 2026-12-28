@@ -1,8 +1,7 @@
 // core/subagent/external/local-engine-runtime.ts —— 本地引擎清单与实例复用。
 // 配置变化时只为变化的引擎重建适配器，未变化的实例保留调度状态与最近会话。
-import type { JsonlExternalAgentAdapter } from './process-adapter';
 import { createExternalAgentAdapter, normalizeExternalAgentConfigs, type NormalizedExternalAgentConfig } from './registry';
-import type { EngineProbeResult, EngineRuntimeStatus, ExternalAgentResult, ExternalAgentRunRequest } from './types';
+import type { EngineAdapter, EngineProbeResult, EngineRuntimeStatus, ExternalAgentResult, ExternalAgentRunRequest } from './types';
 
 export interface LocalEngineDescription extends NormalizedExternalAgentConfig {
   status?: EngineRuntimeStatus;
@@ -18,7 +17,7 @@ export interface LocalEngineRuntimeSnapshot {
 export class LocalEngineRuntime {
   private configs: NormalizedExternalAgentConfig[] = [];
   private errors: string[] = [];
-  private readonly instances = new Map<string, { signature: string; adapter: JsonlExternalAgentAdapter }>();
+  private readonly instances = new Map<string, { signature: string; adapter: EngineAdapter }>();
 
   applyConfig(raw: unknown): LocalEngineRuntimeSnapshot {
     const normalized = normalizeExternalAgentConfigs(raw);
@@ -39,8 +38,8 @@ export class LocalEngineRuntime {
     return this.snapshot();
   }
 
-  adapters(): JsonlExternalAgentAdapter[] {
-    const result: JsonlExternalAgentAdapter[] = [];
+  adapters(): EngineAdapter[] {
+    const result: EngineAdapter[] = [];
     for (const config of this.configs) {
       if (!config.enabled) continue;
       const instance = this.instances.get(config.id);

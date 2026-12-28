@@ -36,9 +36,13 @@ export async function compactBeforeCall(input: ContextBudgetInput): Promise<bool
   const compactAt = modelPolicy ? contextWindow : inputBudget;
   let compacted = false;
   if (countMessageTokens(history, provider.tokenizer) + toolTokens + ephemeralTokens > compactAt && opts.compactFn) {
+    // compactHistory 把传入预算的 85% 作为历史上限（15% 留给摘要输出）。这里按
+    // 「压缩后总占用（历史 + 工具面 + 临时上下文）必须回到 compactAt 内」反推预算，
+    // 避免工具面把总量顶超时 compactHistory 却判定无需压缩、随后抛容量错误的死路。
+    const historyBudget = Math.max(0, compactAt - toolTokens - ephemeralTokens);
     const result = await opts.compactFn(
       history,
-      Math.max(0, contextWindow - Math.ceil(toolTokens / 0.85)),
+      Math.max(1, Math.floor(historyBudget / 0.85)),
       opts.signal,
       (usage) => {
         meter.input += usage.input;
