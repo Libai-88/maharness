@@ -88,4 +88,5 @@ LeiBox 全站 catalog 共 120 个组件；逐项核查 `detailPath` 授权字段
 - 首笔功能提交：`11d331ff feat(ui): 接入 LeiBox thinking-orb 状态球让会话交互连续丝滑`（GitHub API 直连受限，经 Git Data API 按原 tree/commit SHA 校验后更新远端 ref，远端 SHA 与本地一致）。
 - 竞态修复提交：`fix(ui): 计划编辑器在 SSE 同内容重放时保留草稿与取消确认`；修复后本地复验：UI Vitest **63 files / 290 tests 全 pass**、bundle 门禁入口 **576.40/636.50 KB gzip（90.6%）**、全量 Playwright **325 passed（11.2m）**；lint 0 error、typecheck、复杂度基线零上调。
 - 截图证据（本地保留）：`D:\Temp\leibox-final\{status-orb-searching.png,status-orb-reduced-motion.png,header-22-6x.png,msg-trace-6x.png}`。
-- 远端 CI/E2E/CodeQL/Release 与自动发版结果在最终确认后回填。
+- 远端复核（最终）：`c4fbaf90` 的 CI **`52317181278` success**、E2E **`52317181214` success**（含全量 Playwright 回归）、CodeQL **`52317181150` success**；Release **`52320567641` success**，semantic-release 自动发版 **`v0.14.0`**（release commit `ab4e79bf`，含版本号/CHANGELOG 同步）。首次功能提交 `11d331ff` 的 E2E `52310233487` 与 CodeQL `52310233580` 也均 success，其 CI `52310233452` 的唯一失败已由 `c4fbaf90` 修复并被最终全绿替代。
+- 最终状态：本地与远端 `maharness` 均在 `ab4e79bf`，工作区干净。
