@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.10.0](https://github.com/Libai-88/maharness/compare/v0.9.0...v0.10.0) (2026-12-28)
+
+### Added
+
+* **search,plan,mcp:** search quality/rate-limit/cache/verify, compaction fact preservation, editable goal plans and parallel MCP read-only tools ([ec15549](https://github.com/Libai-88/maharness/commit/ec155496f521708af631cd7192047e288a81dc71))
+
 ## [0.9.0](https://github.com/Libai-88/maharness/compare/v0.8.0...v0.9.0) (2026-12-27)
 
 ### Added
