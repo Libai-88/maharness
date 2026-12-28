@@ -159,6 +159,7 @@ export default function AppView(props: Props) {
                   activity={activity}
                   streamStatus={streamStatus}
                   groupMemberCount={groupMembers.length}
+                  awaitingUser={approvals.length > 0}
                   outlineSlotRef={setOutlineSlot}
                 />
               ) : (

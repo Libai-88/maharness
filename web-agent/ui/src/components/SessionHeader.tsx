@@ -5,9 +5,9 @@
  * 不该占用 AppView 主函数的行数与圈复杂度。
  */
 import SessionBranchMenu from './SessionBranchMenu';
+import SessionStatusOrb from './SessionStatusOrb';
 import type { Session } from '../types';
 import { AGENT_NAME, sys } from '../voice';
-import { cn } from '@/lib/utils';
 
 export default function SessionHeader({
   session,
@@ -17,6 +17,7 @@ export default function SessionHeader({
   activity,
   streamStatus,
   groupMemberCount,
+  awaitingUser,
   outlineSlotRef,
 }: {
   session?: Session | null;
@@ -26,6 +27,7 @@ export default function SessionHeader({
   activity: string | null;
   streamStatus: string | null;
   groupMemberCount: number;
+  awaitingUser?: boolean;
   outlineSlotRef?: (node: HTMLDivElement | null) => void;
 }) {
   const title = session?.title;
@@ -37,8 +39,11 @@ export default function SessionHeader({
         {session && <SessionBranchMenu session={session} />}
         <div ref={outlineSlotRef} className="flex shrink-0 items-center" />
       </div>
-      <div className="chat-session-meta mt-1 flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-muted-foreground">
-        <span className={cn('size-1.5 shrink-0 rounded-full', liveState === 'down' ? 'bg-destructive' : 'bg-[var(--brand-secondary)]')} />
+      <div
+        className="chat-session-meta mt-1 flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-muted-foreground"
+        data-live={liveState}
+      >
+        <SessionStatusOrb liveState={liveState} streaming={streaming} activity={activity} awaitingUser={awaitingUser} />
         <span className="chat-session-status shrink-0 truncate" data-testid="connection-status" data-state={liveState}>
           {liveState === 'down'
             ? sys.offline

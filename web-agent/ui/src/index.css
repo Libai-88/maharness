@@ -423,3 +423,16 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* 会话状态球（LeiBox thinking-orb · MIT）：跟随主题色，离线时降为警示色并淡出。 */
+.chat-session-orb,
+.chat-trace-orb {
+  --dissolve-foreground: var(--brand-secondary);
+  --dissolve-success: var(--brand-secondary);
+  --dissolve-danger: var(--destructive);
+  transition: opacity var(--motion-fast);
+}
+.chat-session-meta[data-live="down"] .chat-session-orb {
+  --dissolve-foreground: var(--destructive);
+  opacity: 0.65;
+}

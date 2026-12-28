@@ -28,6 +28,7 @@ import {
   TraceTitle,
 } from '@/components/ui/trace';
 import ActivitySummaryBar from './ActivitySummary';
+import AgentStatusOrb from './AgentStatusOrb';
 
 function ToolDetails({ tool, output, failed }: { tool: ToolStep; output: string; failed: boolean }) {
   return (
@@ -350,7 +351,13 @@ export function ActivityLog({
       {!expanded && streaming && latest && (
         <Trace className="chat-process-latest mt-1">
           <TraceLine status={latest.status === 'error' ? 'error' : 'running'}>
-            <TraceIcon>{latest.status === 'error' ? <IconWarn /> : <Spinner />}</TraceIcon>
+            <TraceIcon className="size-[18px]">
+              {latest.status === 'error' ? (
+                <IconWarn />
+              ) : (
+                <AgentStatusOrb state="thinking" size={18} dots={96} dotSize={0.9} className="chat-trace-orb" />
+              )}
+            </TraceIcon>
             <TraceTitle title={latest.title}>{latest.title}</TraceTitle>
           </TraceLine>
         </Trace>

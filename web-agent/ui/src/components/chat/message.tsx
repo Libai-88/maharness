@@ -10,7 +10,6 @@ import { Alert, AlertAction, AlertTitle } from '@/components/ui/alert';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Message, MessageContent, MessageFooter, MessageHeader } from '@/components/ui/message';
 import { Button } from '@/components/ui/button';
-import { Spinner } from '@/components/ui/spinner';
 import {
   Trace,
   TraceCollapsible,
@@ -23,6 +22,7 @@ import {
 } from '@/components/ui/trace';
 import { cn } from '@/lib/utils';
 import { ActivityLog } from './ActivityLog';
+import AgentStatusOrb from './AgentStatusOrb';
 import AssistantAvatar from './AssistantAvatar';
 import { MessageImages } from './MessageImages';
 import { MessageMenu } from './message-menu';
@@ -243,8 +243,8 @@ export const AssistantRun = memo(function AssistantRun({
         ) : status && !hasTraceActivity ? (
           <Trace role="status">
             <TraceLine status="running">
-              <TraceIcon>
-                <Spinner />
+              <TraceIcon className="size-[18px]">
+                <AgentStatusOrb state="thinking" size={18} dots={96} dotSize={0.9} className="chat-trace-orb" />
               </TraceIcon>
               <TraceTitle>{status.text}</TraceTitle>
             </TraceLine>
