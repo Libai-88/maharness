@@ -192,5 +192,6 @@
 - 实测门禁与残留项：
   - 全员门禁（第三轮）：`release-tests`、`npm-test`（**2370 tests / 2369 pass / 1 skipped / 0 fail**）、`security`（**422/422**，含威胁模型与边界）、`threat-model`、`boundaries`（7/7）、`complexity`、`framework`、`contracts`、`coverage`、`doc-facts`、`plugin-hello`、`plugin-workbench`、`typecheck`、`lint`、`ui-typecheck`、`ui-vitest`（**61 files / 277 tests**）、`selftest`、`eval-ci`、`build`、`bundle-budget` 全部 exit 0；修复设置页兜底后 `lint`/`typecheck`/`ui-typecheck` 复跑 exit 0，设置页定向 E2E 41 passed，全量 Playwright 复跑 **323 passed（10.6m）**（`D:\Temp\w510-e2e-final.log`）。
   - 真实 magpie 网关缓存冒烟两次均 `feedback:'reported', input:2040, cacheRead:0, cacheWrite:0`，不能宣称缓存命中实测通过，保留为待真实验证的残余项。
-  - 显式残留（后续批次必须补）：原生 ACP live session 协议适配器（目前只有 JSONL fake-agent 续聊/取消/成本上限与能力矩阵/UI）；压缩场景离线回放尚未接入 `eval:ci`；tool journal 多维筛选/详情展开；`smoke:cache` 真实供应商缓存命中未拿到；远端 CI/Release 复核待推送后补录。
+  - 显式残留（后续批次必须补）：原生 ACP live session 协议适配器（目前只有 JSONL fake-agent 续聊/取消/成本上限与能力矩阵/UI）；压缩场景离线回放尚未接入 `eval:ci`；tool journal 多维筛选/详情展开；`smoke:cache` 真实供应商缓存命中未拿到。
+  - **远端 CI 与自动发版复核（已确认）**：推送 `a968f7d6` 后 GitHub CI run `52254624284` **success**、CodeQL `52254624125` **success**、独立 E2E `52254624133` **success**、Release run `52257398900` **success**，自动发布 tag **`v0.12.0`**（release commit `3c5c7533 chore(release): 0.12.0 [skip ci]`）。
 
