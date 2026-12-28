@@ -43,7 +43,8 @@ function filterCommands(input: string, commands: CommandInfo[]): CommandInfo[] {
 
 export function useChatComposer({ onSend, onStop, streaming, sessionKey, pendingInference, activeRunId, onQueueSupplement }: Options) {
   const [input, setInput] = useState('');
-  const { materials, setMaterials, addMaterial, uploadFiles, uploading } = useComposerUpload(sessionKey, setInput);
+  const { materials, setMaterials, addMaterial, uploadFiles, uploading, uploads, runUpload, scheduleTileRemoval, removeUpload } =
+    useComposerUpload(sessionKey, setInput);
   const { images, addImages, removeImage, resetImages } = useComposerImages(sessionKey);
   const { queueMode, queueing, queuedNotice, enqueue } = useQueueSupplement({ streaming, activeRunId, onQueueSupplement });
   const [inferenceAcceptance, setInferenceAcceptance] = useState('');
@@ -199,7 +200,6 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
     },
     [applyCommand, cmdIdx, cmdOpen, emojiOpen, input, inputHist, matched, onStop, streaming, submit],
   );
-
   const text = input.trim();
   const canSubmit = queueMode
     ? !!text && !text.startsWith('/') && !queueing && !uploading && materials.length + images.length === 0
@@ -215,6 +215,10 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
     addMaterial,
     uploadFiles,
     uploading,
+    uploads,
+    runUpload,
+    scheduleTileRemoval,
+    removeUpload,
     images,
     addImages,
     removeImage,

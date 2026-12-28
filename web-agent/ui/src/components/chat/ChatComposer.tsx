@@ -7,7 +7,7 @@ import ComposerQuoteBar from './ComposerQuoteBar';
 import ComposerTray from './ComposerTray';
 import QueueHint from './QueueHint';
 import ShortcutHints from './ShortcutHints';
-import { useId, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useId, useState, type ReactNode } from 'react';
 import { money } from '../../voice';
 import { Coins as IconCoin, Blocks as IconPlugin, ArrowUp as IconSend, Settings2 as IconSettings } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -22,6 +22,16 @@ import StopRunMenu from './StopRunMenu';
 import type { RunInfo } from '../../run-api';
 
 const EMOJI = ['😊', '😂', '🥳', '👍', '🙏', '🤝', '🎉', '🔥', '💪', '🤔', '😴', '✅', '❤️', '🐑', '✨', '📌', '☕', '🌙', '👋', '🫡'];
+const ComposerRunBeam = lazy(() => import('./ComposerRunBeam'));
+
+function ComposerRunOverlay({ active }: { active: boolean }) {
+  if (!active) return null;
+  return (
+    <Suspense fallback={null}>
+      <ComposerRunBeam />
+    </Suspense>
+  );
+}
 
 function SendGlyph({ streaming }: { streaming: boolean }) {
   return (
@@ -119,7 +129,7 @@ export default function ChatComposer({
               }}
             >
               <AttachmentControls composer={composer} />
-              <InputGroup className="surface-sheet chat-composer-card rounded-2xl border-border/70">
+              <InputGroup className="surface-sheet chat-composer-card relative rounded-2xl border-border/70">
                 <InputGroupTextarea
                   ref={composer.inputRef}
                   value={composer.input}
@@ -223,6 +233,7 @@ export default function ChatComposer({
                     {streaming && <StopRunMenu run={run} onChanged={onRunChanged} onStop={onStop} />}
                   </div>
                 </InputGroupAddon>
+                <ComposerRunOverlay active={streaming} />
               </InputGroup>
             </form>
           </PopoverAnchor>

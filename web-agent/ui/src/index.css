@@ -436,3 +436,39 @@
   --dissolve-foreground: var(--destructive);
   opacity: 0.65;
 }
+
+/* 聊天附件上传瓦片（LeiBox upload-tile · MIT）：粒子进度遵循主题变量，窄屏横向滚动不撑破输入区。 */
+.chat-upload-tray {
+  --dissolve-surface-2: var(--muted);
+  --dissolve-foreground: var(--foreground);
+  --dissolve-muted: var(--muted-foreground);
+  --dissolve-border: var(--border);
+  --dissolve-primary: var(--brand-secondary);
+  --dissolve-primary-foreground: var(--brand-on-primary);
+  --dissolve-danger: var(--destructive);
+  --dissolve-accent: var(--ring);
+  max-width: 100%;
+  min-width: 0;
+}
+.chat-upload-tray .dissolve-upload-row {
+  padding: 0 2px;
+  scrollbar-width: thin;
+}
+.chat-upload-tray .dissolve-upload-face {
+  background: var(--card);
+}
+
+/* 运行态流光描边（LeiBox border-beam · MIT）：只在 streaming 时叠在输入卡片底边，完全让出指针事件。 */
+.chat-run-beam {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  border-radius: 19px;
+}
+.chat-run-beam-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}

@@ -22,6 +22,7 @@
     "@json-render/react": "0.24.0",
     "@shadcn/react": "^0.3.1",
     "@tailwindcss/vite": "^4.3.5",
+    "border-beam": "1.4.1",
     "class-variance-authority": "^0.7.1",
     "cmdk": "^1.1.1",
     "cn": "^0.5.2",

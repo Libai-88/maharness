@@ -18,6 +18,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Spinner } from '@/components/ui/spinner';
 const MaterialViewer = lazy(() => import('../MaterialViewer'));
+const loadUploadTray = () => import('./ComposerUploadTray');
+const ComposerUploadTray = lazy(loadUploadTray);
 
 /** 工作区文件选择器：面包屑路径 + 目录下钻 + 点文件即登记为附件。 */
 function WorkspacePicker({ disabled, onPick, session }: { disabled: boolean; onPick: (material: Material) => void; session?: string }) {
@@ -236,7 +238,10 @@ export default function AttachmentControls({ composer }: { composer: ChatCompose
           size="sm"
           className="rounded-full"
           disabled={composer.uploading || full}
-          onClick={() => upload.current?.click()}
+          onClick={() => {
+            void loadUploadTray();
+            upload.current?.click();
+          }}
         >
           {composer.uploading ? <Spinner /> : <Paperclip className="text-muted-foreground" />}
           添加文件
@@ -252,6 +257,11 @@ export default function AttachmentControls({ composer }: { composer: ChatCompose
           可拖入或粘贴图片 · 图片 ≤3 MB/最多 {MAX_COMPOSER_IMAGES} 张 · 文件 ≤20 MB/最多 10 个
         </span>
       </div>
+      {composer.uploads.length > 0 && (
+        <Suspense fallback={null}>
+          <ComposerUploadTray composer={composer} />
+        </Suspense>
+      )}
       <ComposerImageDrafts composer={composer} />
       {composer.materials.length > 0 && (
         <div className="flex flex-wrap gap-1.5">

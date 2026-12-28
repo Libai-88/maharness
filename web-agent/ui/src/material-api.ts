@@ -74,6 +74,69 @@ export const materialApi = {
     );
     return response.json() as Promise<Material>;
   },
+  /**
+   * 带真实字节进度的附件上传：XHR 的 upload.progress 驱动粒子上传瓦片，AbortSignal 取消请求。
+   * 普通上传仍走 fetch；这里只给需要进度/取消的交互式附件托盘使用。
+   */
+  uploadWithProgress(
+    file: File,
+    session: string | undefined,
+    onProgress: (progress: number) => void,
+    signal?: AbortSignal,
+  ): Promise<Material> {
+    if (file.size > 20 * 1024 * 1024) return Promise.reject(new Error('单文件不能超过 20 MB'));
+    return new Promise<Material>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new DOMException('上传已取消', 'AbortError'));
+        return;
+      }
+      const xhr = new XMLHttpRequest();
+      const url = `/api/materials/import?name=${encodeURIComponent(file.name)}${session ? `&session=${encodeURIComponent(session)}` : ''}`;
+      const failFromResponse = () => {
+        let message = `文件请求失败（${xhr.status}）`;
+        try {
+          const data = JSON.parse(xhr.responseText || '{}') as { error?: string };
+          if (data.error) message = data.error;
+        } catch {
+          // 非 JSON 错误页保留状态码兜底提示
+        }
+        reject(new Error(message));
+      };
+      const onAbort = () => {
+        xhr.abort();
+        reject(new DOMException('上传已取消', 'AbortError'));
+      };
+      xhr.open('POST', url);
+      for (const [key, value] of Object.entries(authHeaders('POST'))) xhr.setRequestHeader(key, value);
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) onProgress(Math.min(1, event.loaded / event.total));
+      };
+      xhr.onload = () => {
+        signal?.removeEventListener('abort', onAbort);
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            onProgress(1);
+            resolve(JSON.parse(xhr.responseText) as Material);
+          } catch {
+            reject(new Error('文件请求响应解析失败'));
+          }
+          return;
+        }
+        failFromResponse();
+      };
+      xhr.onerror = () => {
+        signal?.removeEventListener('abort', onAbort);
+        reject(new Error('文件请求失败'));
+      };
+      xhr.onabort = () => {
+        signal?.removeEventListener('abort', onAbort);
+        reject(new DOMException('上传已取消', 'AbortError'));
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      xhr.send(file);
+    });
+  },
   preview: (material: MaterialRef, offset = 0, block?: string) =>
     api<DocumentContent>(
       `/api/materials/${encodeURIComponent(material.id)}/preview?version=${encodeURIComponent(material.version)}&offset=${offset}${block ? `&block=${encodeURIComponent(block)}` : ''}`,
