@@ -82,6 +82,19 @@ describe('Wave 5.6 计划编辑器', () => {
     expect(toast.success).toHaveBeenCalled();
   });
 
+  it('SSE 重放同内容计划时保留编辑草稿与取消确认，不重置交互状态', async () => {
+    const view = openEditor();
+    const title = screen.getByLabelText('步骤 2 标题') as HTMLInputElement;
+    fireEvent.change(title, { target: { value: '未保存草稿' } });
+    fireEvent.click(screen.getByTestId('plan-cancel-btn'));
+    fireEvent.change(screen.getByLabelText('取消原因'), { target: { value: '需求变更' } });
+    const replay = { ...basePlan, steps: basePlan.steps.map((s) => ({ ...s })) };
+    view.rerender(<PlanEditorPanel plan={replay} sessionId="sess-1" />);
+    expect((screen.getByLabelText('步骤 2 标题') as HTMLInputElement).value).toBe('未保存草稿');
+    expect((screen.getByLabelText('取消原因') as HTMLInputElement).value).toBe('需求变更');
+    expect(screen.getByTestId('plan-cancel-confirm')).toBeTruthy();
+  });
+
   it('步骤可上移/下移且已完成步骤禁止删除', () => {
     openEditor();
     const removeDone = screen.getByLabelText('删除步骤 1') as HTMLButtonElement;

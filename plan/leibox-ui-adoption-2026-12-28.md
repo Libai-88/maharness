@@ -76,6 +76,16 @@ LeiBox 全站 catalog 共 120 个组件；逐项核查 `detailPath` 授权字段
   - 全量 Playwright **325 passed（11.1m）**（含新增 `status-orb.spec.ts` 2 例）、生产依赖安装与 server 入口启动检查通过；工作区最终干净。
   - 收尾修正：补上 `ActivityLog.tsx` 折叠摘要状态球的 `chat-trace-orb` 变量类，并格式化修复后重新通过 lint 与后续门禁。
 
-## 5. 收尾记录
+## 5. 远端 CI 首跑抓出的通用竞态与修复
 
-（待提交推送与全量门禁后回填 commit、门禁结果、远端 CI 与截图证据路径。）
+- 首推 `11d331ff` 后远端 E2E `52310233487` 与 CodeQL `52310233580` success；CI `52310233452` 的 Playwright 回归 **324 passed / 1 failed**，失败用例为既有 `e2e/wave56-alignment.spec.ts:112`（计划编辑器取消二次确认按钮在等待 45s 后仍找不到）。
+- 根因不是状态球本身，而是既有 `PlanEditorPanel` 的 `usePlanDraft` 在 `useEffect` 中以 `plan.steps` 数组引用为依赖；SSE `/api/events` 重放同内容 `plan.updated` 时会传入新数组引用，效果重置 `confirmCancel=false` 并用服务端副本覆盖未保存草稿，导致 CI 负载下取消确认表单在点击「取消计划」后被下一秒重放的 SSE 事件重置消失。
+- 修复：新增 `planSignature(plan)`（objective/updatedAt/revision/status/steps 内容摘要）配合 `useRef` 比对，仅当计划真实内容变化时才同步草稿与重置取消确认；同内容 SSE 重放保留草稿、取消原因与二次确认状态。补充回归单测「SSE 重放同内容计划时保留编辑草稿与取消确认」。
+- 验证：`wave56-alignment.spec.tsx` **7 passed**；`e2e/wave56-alignment.spec.ts --repeat-each=5` **5 passed（23.1s）**；全量 UI/包体/Playwright 验证结果见下方收尾记录。
+
+## 6. 收尾记录
+
+- 首笔功能提交：`11d331ff feat(ui): 接入 LeiBox thinking-orb 状态球让会话交互连续丝滑`（GitHub API 直连受限，经 Git Data API 按原 tree/commit SHA 校验后更新远端 ref，远端 SHA 与本地一致）。
+- 竞态修复提交：`fix(ui): 计划编辑器在 SSE 同内容重放时保留草稿与取消确认`；修复后本地复验：UI Vitest **63 files / 290 tests 全 pass**、bundle 门禁入口 **576.40/636.50 KB gzip（90.6%）**、全量 Playwright **325 passed（11.2m）**；lint 0 error、typecheck、复杂度基线零上调。
+- 截图证据（本地保留）：`D:\Temp\leibox-final\{status-orb-searching.png,status-orb-reduced-motion.png,header-22-6x.png,msg-trace-6x.png}`。
+- 远端 CI/E2E/CodeQL/Release 与自动发版结果在最终确认后回填。

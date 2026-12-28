@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -59,15 +59,29 @@ function moveStepIn(steps: EditableStep[], index: number, dir: -1 | 1): Editable
   return next;
 }
 
+function planSignature(plan: PlanState): string {
+  return JSON.stringify({
+    objective: plan.objective,
+    updatedAt: plan.updatedAt ?? 0,
+    revision: plan.revision ?? 0,
+    status: plan.status ?? '',
+    steps: (plan.steps ?? []).map((s) => [s.id ?? '', s.title, s.status, s.note ?? '']),
+  });
+}
+
 function usePlanDraft(plan: PlanState): PlanDraft {
   const [objective, setObjective] = useState(() => plan.objective);
   const [steps, setSteps] = useState<EditableStep[]>(() => toDraft(plan).steps);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const syncedSignature = useRef(planSignature(plan));
   useEffect(() => {
+    const nextSignature = planSignature(plan);
+    if (nextSignature === syncedSignature.current) return;
+    syncedSignature.current = nextSignature;
     setObjective(plan.objective);
     setSteps(toDraft(plan).steps);
     setConfirmCancel(false);
-  }, [plan.objective, plan.updatedAt, plan.revision, plan.steps]);
+  }, [plan]);
   const patchStep = (index: number, patch: Partial<EditableStep>) =>
     setSteps((prev) => prev.map((s, i) => (i === index ? { ...s, ...patch } : s)));
   const moveStep = (index: number, dir: -1 | 1) => setSteps((prev) => moveStepIn(prev, index, dir));
