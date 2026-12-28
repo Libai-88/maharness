@@ -6,8 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import browserPlugin from '../index';
 import { discoverBrowserExecutable } from '../page';
+import { discoverPlaywrightFfmpeg } from '../video-ffmpeg';
 
 const CHROME = process.env.MAHARNESS_TEST_BROWSER ?? discoverBrowserExecutable() ?? '';
+const HAS_FFMPEG = !!discoverPlaywrightFfmpeg();
 
 async function startOrigin(): Promise<{ server: Server; base: string }> {
   const server = createServer((_req, res) => {
@@ -138,7 +140,29 @@ describe('浏览器证据工具：network mock / trace / video', {
     }
   });
 
-  it('browser_video 保存 webm 证据并重开空白页，未开启录制时明确报错', async () => {
+  it('未安装 Playwright ffmpeg 时开启录制给出明确错误而不挂起', async () => {
+    const { server, base } = await startOrigin();
+    const root = mkdtempSync(join(tmpdir(), 'mh-browser-noffmpeg-'));
+    const prev = process.env.PLAYWRIGHT_BROWSERS_PATH;
+    process.env.PLAYWRIGHT_BROWSERS_PATH = root;
+    const { tools, cleanup } = loadBrowser(root, [['browser.recordVideo', true]]);
+    const ctx = { sessionId: 'evidence-noffmpeg', turn: 0, sandboxRoot: root, cache: {}, trace: {} };
+    try {
+      const opened = await tools.get('browser_open').handler({ url: `${base}/` }, ctx);
+      assert.equal(opened.ok, false);
+      assert.match(String(opened.error), /ffmpeg/);
+    } finally {
+      if (prev === undefined) delete process.env.PLAYWRIGHT_BROWSERS_PATH;
+      else process.env.PLAYWRIGHT_BROWSERS_PATH = prev;
+      cleanup();
+      rmSync(root, { recursive: true, force: true });
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('browser_video 保存 webm 证据并重开空白页，未开启录制时明确报错', {
+    skip: HAS_FFMPEG ? false : '未安装 Playwright ffmpeg，跳过视频录制端到端',
+  }, async () => {
     const { server, base } = await startOrigin();
     const dataDir = mkdtempSync(join(tmpdir(), 'mh-browser-video-'));
     const noRecordDir = mkdtempSync(join(tmpdir(), 'mh-browser-novideo-'));

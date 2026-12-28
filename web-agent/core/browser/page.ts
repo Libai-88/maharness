@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import type { Browser, BrowserContext, Page } from 'playwright-core';
 import type { ToolContext } from '../../kernel/plugin-api';
 import type { BrowserMockRule } from './mock-types';
+import { discoverPlaywrightFfmpeg } from './video-ffmpeg';
 
 export const MAX_NETWORK_ENTRIES = 200;
 export const MAX_CONSOLE_ENTRIES = 200;
@@ -263,6 +264,11 @@ export async function openBrowserPage(config: BrowserPageConfig, tctx: ToolConte
   const safeKey = key.replace(/[^a-zA-Z0-9_-]/g, '_');
   const profileDir = join(config.dataDir, 'browser-profiles', safeKey);
   mkdirSync(profileDir, { recursive: true });
+  if (config.recordVideo && !discoverPlaywrightFfmpeg()) {
+    throw new Error(
+      '视频录制不可用：未找到 Playwright 自带 ffmpeg。请运行 `npx playwright install ffmpeg`，或在 config.json 关闭 browser.recordVideo。',
+    );
+  }
   const videoDir = join(config.dataDir, 'browser-evidence', safeKey, 'videos');
   if (config.recordVideo) mkdirSync(videoDir, { recursive: true });
   const videoOptions = config.recordVideo ? { recordVideo: { dir: videoDir, size: { width: 1280, height: 800 } } } : {};
