@@ -15,7 +15,7 @@
   },
   "permissions": {
     "capabilities": {
-      "tool": ["create_plan", "update_plan_progress", "complete_goal"],
+      "tool": ["create_plan", "update_plan_progress", "complete_goal", "replan_goal", "cancel_plan"],
       "persona": ["goal-plan-rules"],
       "role": ["planner"],
       "api": ["plan"]

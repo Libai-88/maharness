@@ -4,6 +4,8 @@ import type { ServerCfg } from './protocol';
 export interface McpToolPolicy {
   enabled?: boolean;
   approval?: boolean;
+  /** 是否允许参与只读并行批次：false 强制退回串行；true 仅在只读、非破坏且免审批时生效 */
+  parallel?: boolean;
   reason?: string;
 }
 
@@ -12,8 +14,20 @@ export interface McpToolState {
   exposedName: string;
   enabled: boolean;
   approval: boolean;
+  readOnly?: boolean;
+  parallelSafe?: boolean;
   policySource: 'tool' | 'wildcard' | 'server';
   reason?: string;
+}
+
+/** 解析只读并行策略开关（不改动 resolveMcpToolPolicy 返回 shape，兼容既有 deepEqual 契约） */
+export function resolveMcpParallelPolicy(cfg: Pick<ServerCfg, 'parallelReadOnly' | 'toolPolicies'>, toolName: string): boolean {
+  const policies = cfg.toolPolicies ?? {};
+  const exact = Object.hasOwn(policies, toolName) ? policies[toolName] : undefined;
+  const wildcard = Object.hasOwn(policies, '*') ? policies['*'] : undefined;
+  const override = exact?.parallel ?? wildcard?.parallel;
+  if (override === false) return false;
+  return cfg.parallelReadOnly !== false;
 }
 
 export interface ResolvedMcpToolPolicy {

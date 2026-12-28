@@ -422,19 +422,14 @@ export interface CheckpointInfo {
   historyMessages: number;
   createdAt: number;
 }
-export type StepStatus = 'pending' | 'in_progress' | 'done' | 'blocked';
+export type StepStatus = 'pending' | 'in_progress' | 'done' | 'blocked' | 'cancelled';
 export interface PlanState {
   objective: string;
-  steps: { title: string; status: StepStatus; note?: string }[];
-  workItems?: Array<{
-    id: string;
-    objective: string;
-    expectedArtifacts: string[];
-    acceptance: string[];
-    dependsOn: string[];
-    evidenceRefs: string[];
-    estimatedTokens: number;
-  }>;
+  steps: { id?: string; title: string; status: StepStatus; note?: string; blockedReason?: string }[];
+  revision?: number;
+  status?: 'active' | 'completed' | 'cancelled';
+  updatedAt?: number;
+  workItems?: Array<Record<string, unknown>>;
   current: number;
   completed: boolean;
   createdAt: number;

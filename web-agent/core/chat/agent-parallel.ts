@@ -5,6 +5,7 @@ import type { ToolCallOutcome } from './agent-tool-preflight';
 /** 可安全并行的只读工具：无审批判定、无嵌套调用、无动态副作用分类。 */
 export function isParallelReadDef(tool: ToolDef): boolean {
   if (tool.sideEffect !== 'read') return false;
+  if ((tool as { parallelSafe?: boolean }).parallelSafe === false) return false;
   if (tool.classifySideEffect || tool.assessApproval || tool.approval || tool.risk === 'high') return false;
   if (tool.invokesTools || tool.delegates) return false;
   return !['manage_tools', 'ask_user', 'request_secret'].includes(tool.name);

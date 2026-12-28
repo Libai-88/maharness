@@ -15,7 +15,7 @@
   },
   "permissions": {
     "capabilities": {
-      "tool": ["web_search", "web_fetch", "web_crawl"],
+      "tool": ["web_search", "web_fetch", "web_crawl", "research_verify"],
       "persona": ["search-rules"]
     }
   },

@@ -4,7 +4,7 @@
 import { Agent, ProxyAgent, fetch as undiciFetch, type Response as UndiciResponse } from 'undici';
 import { isIP } from 'node:net';
 import { lookup as dnsLookup } from 'node:dns/promises';
-import type { Plugin, ToolContext } from '../../kernel/plugin-api';
+import type { Plugin } from '../../kernel/plugin-api';
 import { isPrivateAddress, stripBrackets } from '../../kernel/core-sdk/content';
 
 const SEARCH_TTL = 10 * 60_000;
@@ -489,6 +489,9 @@ function stripTags(s: string): string {
     .trim();
 }
 
+import { registerSearchTools } from './register';
+import type { SearchToolDeps } from './tools';
+
 // ---------- 插件 ----------
 
 export default {
@@ -497,12 +500,10 @@ export default {
   version: '0.1.0',
   onLoad(ctx) {
     // v3.1 env 依赖声明：.env 变更（TAVILY_API_KEY / SEARCH_PROXY）→ reloadChanged 重载本插件
-    // （dispatcher 已惰性化，即使不重载请求也会拿到新值；声明使「改动即生效」的心智模型一致）
     ctx.watchEnv('TAVILY_API_KEY');
     ctx.watchEnv('SEARXNG_BASE_URL');
     ctx.watchEnv('SEARCH_PROXY');
 
-    // L2 人设：约束 LLM 正确使用搜索
     ctx.register({
       kind: 'persona',
       persona: {
@@ -513,273 +514,31 @@ export default {
         content: [
           '联网搜索规则：',
           '引用外部信息时标注来源，不编造链接或内容；单个页面用 web_fetch，多篇资料用 web_crawl。',
-          'web_fetch / web_crawl 拒绝内网地址与 file:// 协议。',
+          '对时效性或争议性事实命题可用 research_verify 做多源交叉核验（区分支持/反驳/中立与独立域名共识度）。',
+          'web_search / web_fetch / web_crawl 均支持 cache_mode（default|refresh|only）与 cache_ttl；web_fetch / web_crawl 拒绝内网地址与 file:// 协议。',
         ].join('\n'),
       },
     });
-    ctx.register({
-      kind: 'tool',
-      tool: {
-        version: '2.0.0',
-        permissions: ['workspace.read'],
-        name: 'web_search',
-        usage: 'web_search {"query":"关键词","max_results":5}',
-        risk: 'low',
-        costHint: 'medium',
-        sideEffect: 'read',
-        contentTrust: 'untrusted',
-        limits: '外部搜索服务；结果可能不完整',
-        output: '{source, count, results: [{title, url, snippet}]}',
-        outputSchema: {
-          type: 'object',
-          required: ['query', 'source', 'count', 'results'],
-          properties: { query: { type: 'string' }, source: { type: 'string' }, count: { type: 'integer' }, results: { type: 'array' } },
-        },
-        description: '联网搜索（SearXNG / Tavily / DuckDuckGo）：返回结果列表（标题、URL、摘要）。适合查询时事、外部信息、文档资料等。',
-        parameters: {
-          type: 'object',
-          properties: {
-            query: { type: 'string', description: '搜索关键词（准确、简洁）' },
-            max_results: { type: 'number', description: '返回条数（1-10，默认 5）' },
-          },
-          required: ['query'],
-        },
-        async handler(args: { query?: string; max_results?: number }, tctx: ToolContext) {
-          const query = String(args.query ?? '').trim();
-          if (!query) return { ok: false, error: '缺少 query 参数' };
-          const max = Math.min(Math.max(Math.trunc(Number(args.max_results) || 5), 1), 10);
-          const source = resolveSearchProvider();
 
-          // L2 缓存：同查询 30 分钟内命中（TTL 由内核管理）；v2 命名空间：结果格式变更时旧缓存失效
-          const key = tctx.cache.makeKey(['web_search', 'v2', query.toLowerCase(), String(max)], { tenantId: tctx.tenantId });
-          const hit = tctx.cache.l2Get(key);
-          if (hit.hit) {
-            tctx.trace
-              .startStep({ traceId: tctx.traceId ?? '', turn: tctx.turn, type: 'cache_hit', name: 'L2', cacheLayer: 'L2', cacheKey: key })
-              .finish({
-                outputSummary: hit.meta
-                  ? `web_search 缓存命中（剩余 ${Math.ceil(hit.meta.ttlRemainingMs / 60_000)} 分钟，第 ${hit.meta.hits} 次）`
-                  : '搜索结果缓存命中',
-              });
-            return { ok: true, data: hit.value };
-          }
-
-          try {
-            const rawResults =
-              source === 'searxng'
-                ? await searchSearxng(query, max)
-                : source === 'tavily'
-                  ? await searchTavily(query, max)
-                  : await searchDdg(query, max);
-            const results = rerankSearchResults(query, dedupeSearchResults(rawResults));
-            const data = { query, source, count: results.length, results };
-            tctx.cache.l2Set(key, data, SEARCH_TTL, tctx.tenantId);
-            return { ok: true, data };
-          } catch (err) {
-            const reason = err instanceof Error ? err.message : String(err);
-            return {
-              ok: false,
-              error: `${source === 'searxng' ? 'SearXNG' : source === 'tavily' ? 'Tavily' : 'DuckDuckGo'} 搜索失败（${reason}）。可稍后重试；可配置 SEARXNG_BASE_URL / TAVILY_API_KEY 或 SEARCH_PROXY。`,
-            };
-          }
-        },
+    const deps: SearchToolDeps = {
+      runSearch: async (query, max) => {
+        const source = resolveSearchProvider();
+        if (source === 'searxng') return searchSearxng(query, max);
+        if (source === 'tavily') return searchTavily(query, max);
+        return searchDdg(query, max);
       },
-    });
-    ctx.register({
-      kind: 'tool',
-      tool: {
-        version: '2.0.0',
-        permissions: ['workspace.read'],
-        name: 'web_fetch',
-        usage: 'web_fetch {"url":"https://example.com"}',
-        risk: 'medium',
-        costHint: 'medium',
-        timeoutMs: 60_000,
-        sideEffect: 'read',
-        contentTrust: 'untrusted',
-        limits: '仅 http/https；单页 ≤5MB；正文默认截断 8000 字符；拒绝内网地址（SSRF）',
-        output: '{url, title, contentType, text, totalChars, truncated}',
-        outputSchema: {
-          type: 'object',
-          required: ['url', 'contentType', 'text', 'totalChars', 'truncated'],
-          properties: {
-            url: { type: 'string' },
-            finalUrl: { type: 'string' },
-            contentType: { type: 'string' },
-            title: { type: 'string' },
-            text: { type: 'string' },
-            totalChars: { type: 'integer' },
-            truncated: { type: 'boolean' },
-            redirected: { type: 'integer' },
-          },
-        },
-        description:
-          '抓取指定 URL 的正文（HTML 自动转纯文本或轻量 Markdown，保留标题/链接/列表/代码块）。用于读文档、issue、博客正文——web_search 只给摘要，需要全文时用本工具。',
-        parameters: {
-          type: 'object',
-          properties: {
-            url: { type: 'string', description: '完整 URL（http/https）' },
-            format: { type: 'string', description: 'text（默认）| markdown | html（原样，谨慎）' },
-            maxChars: { type: 'number', description: '返回正文上限（默认 8000，最大 40000）' },
-          },
-          required: ['url'],
-        },
-        async handler(args: { url?: string; format?: string; maxChars?: number }, tctx: ToolContext) {
-          const raw = String(args.url ?? '').trim();
-          if (!raw) return { ok: false, error: '缺少 url 参数' };
-          const mode = (args.format === 'markdown' ? 'markdown' : args.format === 'html' ? 'html' : 'text') as 'text' | 'markdown' | 'html';
-          const maxChars = Math.min(40_000, Math.max(500, Math.floor(Number(args.maxChars) || 8000)));
-          const key = tctx.cache.makeKey(['web_fetch', 'v1', raw.toLowerCase(), mode, String(maxChars)], { tenantId: tctx.tenantId });
-          const hit = tctx.cache.l2Get(key);
-          if (hit.hit) {
-            tctx.trace
-              .startStep({ traceId: tctx.traceId ?? '', turn: tctx.turn, type: 'cache_hit', name: 'L2', cacheLayer: 'L2', cacheKey: key })
-              .finish({
-                outputSummary: hit.meta
-                  ? `web_fetch 缓存命中（剩余 ${Math.ceil(hit.meta.ttlRemainingMs / 60_000)} 分钟，第 ${hit.meta.hits} 次）`
-                  : '网页抓取缓存命中',
-              });
-            return { ok: true, data: hit.value };
-          }
-          try {
-            const doc = await fetchDoc(raw, tctx.signal);
-            const isHtml = doc.contentType.includes('html') || (mode !== 'html' && /^\s*</.test(doc.body));
-            const text = mode === 'html' ? doc.body : isHtml ? htmlToText(doc.body, mode as 'text' | 'markdown') : doc.body;
-            const title = isHtml && mode !== 'html' ? extractTitle(doc.body) : undefined;
-            const data = {
-              url: raw,
-              finalUrl: doc.finalUrl,
-              contentType: doc.contentType,
-              title,
-              text: text.slice(0, maxChars),
-              totalChars: text.length,
-              truncated: text.length > maxChars,
-              redirected: doc.redirected || undefined,
-            };
-            tctx.cache.l2Set(key, data, SEARCH_TTL, tctx.tenantId);
-            return {
-              ok: true,
-              data,
-              evidence: [{ kind: 'url', label: title || doc.finalUrl, ref: doc.finalUrl }],
-            };
-          } catch (err) {
-            return { ok: false, error: `抓取失败：${err instanceof Error ? err.message : String(err)}` };
-          }
-        },
-      },
-    });
-    ctx.register({
-      kind: 'tool',
-      tool: {
-        version: '2.0.0',
-        permissions: ['workspace.read'],
-        name: 'web_crawl',
-        risk: 'medium',
-        costHint: 'medium',
-        timeoutMs: 120_000,
-        sideEffect: 'read',
-        contentTrust: 'untrusted',
-        limits: '1-5 个 http/https URL；每页 ≤5MB；单次总正文 ≤32000 字符；默认 3 并发；拒绝内网地址',
-        output:
-          '{count, failed, totalChars, pages: [{url, finalUrl, title, text, totalChars, truncated, error?}], citations: [{index, title, url}]}',
-        outputSchema: {
-          type: 'object',
-          required: ['count', 'failed', 'totalChars', 'pages', 'citations'],
-          properties: {
-            count: { type: 'integer' },
-            failed: { type: 'integer' },
-            totalChars: { type: 'integer' },
-            pages: { type: 'array' },
-            citations: { type: 'array' },
-          },
-        },
-        description: '并发抓取多个网页并统一清洗为正文，用于一次收集多篇资料、对比来源和建立引用。单页精读仍用 web_fetch。',
-        parameters: {
-          type: 'object',
-          properties: {
-            urls: {
-              type: 'array',
-              items: { type: 'string' },
-              minItems: 1,
-              maxItems: 5,
-              description: '要抓取的 http/https URL（1-5 个）',
-            },
-            maxChars: { type: 'integer', minimum: 500, maximum: 12000, description: '单页正文上限（默认 6000；总预算会进一步均分）' },
-            format: { type: 'string', enum: ['text', 'markdown'], description: '正文格式，默认 markdown' },
-          },
-          required: ['urls'],
-        },
-        async handler(args: { urls?: string[]; maxChars?: number; format?: string }, tctx: ToolContext) {
-          const urls = [...new Set((Array.isArray(args.urls) ? args.urls : []).map((url) => String(url).trim()).filter(Boolean))];
-          if (!urls.length) return { ok: false, error: '缺少 urls' };
-          if (urls.length > 5) return { ok: false, error: `最多抓取 5 个 URL（收到 ${urls.length}）` };
-          const mode = args.format === 'text' ? 'text' : 'markdown';
-          const requested = Math.min(12_000, Math.max(500, Math.floor(Number(args.maxChars) || 6_000)));
-          const perPage = Math.min(requested, Math.floor(32_000 / urls.length));
-          const pages: {
-            url: string;
-            finalUrl?: string;
-            title?: string;
-            text?: string;
-            totalChars?: number;
-            truncated?: boolean;
-            error?: string;
-          }[] = new Array(urls.length);
-          let next = 0;
-          const worker = async (): Promise<void> => {
-            for (;;) {
-              const index = next++;
-              if (index >= urls.length) return;
-              const raw = urls[index];
-              if (raw === undefined) return;
-              const key = tctx.cache.makeKey(['web_crawl', 'v1', raw.toLowerCase(), mode, String(perPage)], { tenantId: tctx.tenantId });
-              const hit = tctx.cache.l2Get(key);
-              if (hit.hit) {
-                pages[index] = hit.value as (typeof pages)[number];
-                continue;
-              }
-              try {
-                const doc = await fetchDoc(raw, tctx.signal);
-                const isHtml = doc.contentType.includes('html') || /^\s*</.test(doc.body);
-                const text = isHtml ? htmlToText(doc.body, mode) : doc.body;
-                const page = {
-                  url: raw,
-                  finalUrl: doc.finalUrl,
-                  title: isHtml ? extractTitle(doc.body) : undefined,
-                  text: text.slice(0, perPage),
-                  totalChars: text.length,
-                  truncated: text.length > perPage,
-                };
-                pages[index] = page;
-                tctx.cache.l2Set(key, page, SEARCH_TTL, tctx.tenantId);
-              } catch (err) {
-                pages[index] = { url: raw, error: err instanceof Error ? err.message : String(err) };
-              }
-            }
-          };
-          await Promise.all(Array.from({ length: Math.min(3, urls.length) }, () => worker()));
-          const completed = pages.filter((page) => !page.error);
-          if (!completed.length) {
-            return { ok: false, error: `全部页面抓取失败：${pages.map((page) => `${page.url}: ${page.error}`).join('；')}` };
-          }
-          return {
-            ok: true,
-            data: {
-              count: completed.length,
-              failed: pages.length - completed.length,
-              totalChars: completed.reduce((sum, page) => sum + (page.totalChars ?? 0), 0),
-              pages,
-              citations: completed.map((page, index) => ({ index: index + 1, title: page.title, url: page.finalUrl ?? page.url })),
-            },
-          };
-        },
-      },
-    });
+      searchProvider: () => resolveSearchProvider(),
+      fetchDoc,
+      htmlToText,
+      extractTitle,
+      defaultTtlMs: SEARCH_TTL,
+    };
+    registerSearchTools(ctx, deps);
 
     ctx.logger.info(
       process.env.TAVILY_API_KEY
-        ? '工具就绪: web_search（Tavily）+ web_fetch + web_crawl'
-        : '工具就绪: web_search（DuckDuckGo 降级，配置 TAVILY_API_KEY 可升级）+ web_fetch + web_crawl',
+        ? '工具就绪: web_search（Tavily）+ web_fetch + web_crawl + research_verify'
+        : '工具就绪: web_search（DuckDuckGo/SearXNG）+ web_fetch + web_crawl + research_verify',
     );
   },
 } satisfies Plugin;

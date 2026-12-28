@@ -124,6 +124,11 @@ test('模型选择与表情保持草稿，只有发送按钮提交', async ({ pa
   await page.getByTestId('emoji-btn').click();
   const panel = page.getByTestId('emoji-panel');
   await expect(panel).toBeVisible();
+  // 等 Radix 弹层入场动画全部结束再点表情：否则高负载下会因「元素不稳定」偶发超时（Nightly 已复现）
+  await panel.evaluate(async (el) => {
+    const running = el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => undefined));
+    await Promise.race([Promise.all(running), new Promise((resolve) => setTimeout(resolve, 1000))]);
+  });
   await panel.locator('button').first().click();
   expect(requests).toHaveLength(0);
   await page.keyboard.press('Escape');

@@ -9,6 +9,8 @@ import { existsSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { Plugin, ToolContext } from '../../kernel/plugin-api';
 import { canTransition, loadPlans, savePlans, MAX_PLANS, type PlanState, type PlanWorkItem, type StepStatus } from './store';
+import { ensurePlanIds, MAX_PLAN_STEPS } from './edit';
+import { createPlanRouter, PLAN_API_RESPONSES, registerPlanExtraTools } from './plan-api';
 
 export type { PlanState, PlanWorkItem, StepStatus } from './store';
 
@@ -75,8 +77,9 @@ function getPlan(key: string): PlanState | undefined {
 
 /** 写入并执行 LRU 淘汰 */
 function putPlan(key: string, p: PlanState): void {
+  const next = ensurePlanIds(p);
   plans.delete(key);
-  plans.set(key, p);
+  plans.set(key, next);
   if (plans.size > MAX_PLANS) {
     const oldest = plans.keys().next().value; // Map 首键 = 最久未触
     if (oldest !== undefined) plans.delete(oldest);
@@ -161,11 +164,11 @@ export default {
           type: 'object',
           properties: {
             objective: { type: 'string', description: '目标描述' },
-            steps: { type: 'array', items: { type: 'string' }, description: '步骤标题列表（3-10 步）' },
+            steps: { type: 'array', items: { type: 'string' }, description: `步骤标题列表（最多 ${MAX_PLAN_STEPS} 步）` },
             workItems: {
               type: 'array',
               minItems: 1,
-              maxItems: 10,
+              maxItems: MAX_PLAN_STEPS,
               items: {
                 type: 'object',
                 required: ['id', 'objective', 'expectedArtifacts', 'acceptance'],
@@ -209,17 +212,20 @@ export default {
           if (!objective || (!steps.length && !workItems.length))
             return { ok: false, error: '需要 objective 与至少一个 steps 或 workItems' };
           const titles = steps.length ? steps : workItems.map((item) => item.objective);
-          if (titles.length > 10) return { ok: false, error: '计划最多 10 项' };
+          if (titles.length > MAX_PLAN_STEPS) return { ok: false, error: `计划最多 ${MAX_PLAN_STEPS} 项` };
           const ids = new Set(workItems.map((item) => item.id));
           if (ids.size !== workItems.length || workItems.some((item) => item.dependsOn.some((id) => !ids.has(id))))
             return { ok: false, error: 'workItems 的 id 必须唯一，依赖必须引用已有工作项' };
           const key = sessionKey(tctx);
           putPlan(key, {
             objective,
-            steps: titles.map((title) => ({ title, status: 'pending' as StepStatus })),
+            steps: titles.map((title, i) => ({ id: `s${i + 1}`, title, status: 'pending' as StepStatus })),
             ...(workItems.length ? { workItems } : {}),
             current: 0,
             completed: false,
+            revision: 0,
+            status: 'active' as const,
+            updatedBy: 'agent' as const,
             createdAt: Date.now(),
             updatedAt: Date.now(),
           });
@@ -266,6 +272,7 @@ export default {
           const key = sessionKey(tctx);
           const p = getPlan(key);
           if (!p) return { ok: false, error: '还没有计划，请先 create_plan' };
+          if (p.status === 'cancelled') return { ok: false, error: '计划已取消，请先用编辑接口恢复为进行中计划' };
           const idx = Number(args.stepIndex);
           const st = p.steps[idx];
           if (!st) return { ok: false, error: `步骤不存在: ${idx}` };
@@ -287,6 +294,8 @@ export default {
             p.current = next >= 0 ? next : p.steps.length - 1;
           }
           p.updatedAt = Date.now();
+          p.revision = (p.revision ?? 0) + 1;
+          p.updatedBy = 'agent';
           putPlan(key, p); // 就地变更后刷新 LRU 近期性
           notify(key);
           return { ok: true, data: { step: idx + 1, title: st.title, status, current: p.current } };
@@ -319,9 +328,12 @@ export default {
           const key = sessionKey(tctx);
           const p = getPlan(key);
           if (!p) return { ok: false, error: '还没有计划' };
+          if (p.status === 'cancelled') return { ok: false, error: '计划已取消，不能标记完成' };
           const error = completionError(p, tctx);
           if (error) return { ok: false, error };
           p.completed = true;
+          p.status = 'completed';
+          p.revision = (p.revision ?? 0) + 1;
           p.updatedAt = Date.now();
           if (args.summary) (p.steps[p.steps.length - 1] as { note?: string }).note = String(args.summary);
           putPlan(key, p);
@@ -331,35 +343,19 @@ export default {
       },
     });
 
-    // ---- 计划查询端点：GET /api/plugins/goal-plan/plan?sessionId=xxx ----
-    // 为什么必须有：计划只活在内存 Map 里、只经 plan.updated 事件推送——刷新页面后
-    // 计划卡要等下一次事件（可能整场对话都不再发生）才回来，而 todo 插件是有板子可查的。
-    // 计划是插件自己的状态，读取端点也就该由插件自己挂（与 todo 的 board 能力同构）。
+    // 计划治理 API：GET/PUT plan、POST plan/reorder、POST plan/cancel（乐观锁 revision 防并发覆盖）
     ctx.register({
       kind: 'api',
       api: {
         mount: 'plan',
-        responses: {
-          'GET /plan': { type: 'object', required: ['plan'], properties: { plan: { type: ['object', 'null'] } } },
-        },
-        router: (async (
-          req: { method?: string; path?: string; query?: Record<string, unknown>; tenantId?: string },
-          res: {
-            json: (v: unknown) => void;
-            status: (n: number) => { json: (v: unknown) => void };
-          },
-        ) => {
-          const raw = (req.path ?? '/').replace(/\/+$/, '') || '/';
-          if (req.method && req.method !== 'GET') return res.status(405).json({ error: '仅支持 GET' });
-          if (raw !== '/' && raw !== '/plan') return res.status(404).json({ error: '未知路径' });
-          const sessionId = String(req.query?.sessionId ?? '').trim();
-          if (!sessionId) return res.json({ plan: null });
-          const key = `${req.tenantId ?? 'default'}\u0000${sessionId}`;
-          res.json({ plan: getPlan(key) ?? null });
-        }) as never,
+        responses: PLAN_API_RESPONSES,
+        router: createPlanRouter({ getPlan, putPlan, notify }) as never,
       },
     });
+    registerPlanExtraTools(ctx, { getPlan, putPlan, notify, sessionKey });
 
-    ctx.logger.info('工具就绪: create_plan / update_plan_progress / complete_goal（查询端点 /api/plugins/goal-plan/plan?sessionId=）');
+    ctx.logger.info(
+      '工具就绪: create_plan / update_plan_progress / complete_goal / replan_goal / cancel_plan（查询端点 /api/plugins/goal-plan/plan?sessionId=）',
+    );
   },
 } satisfies Plugin;

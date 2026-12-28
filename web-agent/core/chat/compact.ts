@@ -23,6 +23,7 @@ import { allocateTokenBudget, countMessageTokens, estimateTokens } from '../../k
 import { sanitizeToolHistory } from './policy';
 import { ContextCapacityError } from '../../kernel/core-sdk/runtime';
 import { summarizeForCompaction } from './compact-summary';
+import { buildFactAnchorBlock, enforceFactPreservation } from './compact-facts';
 
 export { SUMMARY_MARK } from './compact-summary';
 
@@ -54,6 +55,7 @@ export interface CompactResult {
   droppedMessages: number; // 截断丢弃的消息数
   compactedMessages: number; // 被压缩进摘要的消息数
   estimatedTokens: number;
+  factRetention?: { total: number; patched: number; rate: number };
 }
 
 /** 切分上下文时不得把 assistant tool_call 与 tool 回执拆到两侧。 */
@@ -158,16 +160,16 @@ export async function compactHistory(history: LLMMessage[], maxTokens: number, o
     const summaryInput = summaryIdx >= 0 ? [history[summaryIdx], ...compressible] : compressible;
     const summary = await summarizeForCompaction(history, cut, compressible, summaryInput, summaryIdx >= 0, opts);
     if (summary) {
-      // 摘要锚点/头部 system 之前的内容原样保留（不能丢运行时提示词）。
-      // 注意：prefixEnd 不能写成「summaryIdx > 0 ? summaryIdx : 0」——无锚点时那样会让
-      // 头部 system 落在 prefix 之外被压掉，必须取 compressibleFrom 作为下界。
       const prefixEnd = summaryIdx >= 0 ? summaryIdx : compressibleFrom;
       const prefix = history.slice(0, prefixEnd);
+      const summaryTokens = estimateTokens(summary);
+      const patchBudget = Math.max(0, Math.floor((contextBudget - count(kept) - count(prefix) - summaryTokens - 12) * 1.5));
+      const factReport = enforceFactPreservation(summary, summaryInput, { maxPatchChars: patchBudget });
       const messages: LLMMessage[] = [
         ...prefix,
         {
           role: 'user',
-          content: summary,
+          content: factReport.text,
           context: {
             id: `summary:${randomUUID()}`,
             source: 'history-summary',
@@ -185,7 +187,6 @@ export async function compactHistory(history: LLMMessage[], maxTokens: number, o
       }
       if (count(messages) > contextBudget) return truncate(history, contextBudget, total, opts.provider?.tokenizer);
       const compactedTokens = count(compressible);
-      const summaryTokens = estimateTokens(summary);
       opts.trace?.startStep({ traceId: opts.traceId ?? '', turn: opts.turn ?? 0, type: 'system', name: '上下文压缩' }).finish({
         inputSummary: `history[${compressibleFrom}..${cut - 1}] · ${compressible.length} 条早期消息`,
         outputSummary: `来源 history[${compressibleFrom}..${cut - 1}]；LLM 摘要压缩 ${compressible.length} 条早期消息（${compactedTokens} → ${summaryTokens} tokens，省 ${compactedTokens - summaryTokens}）`,
@@ -198,9 +199,9 @@ export async function compactHistory(history: LLMMessage[], maxTokens: number, o
         droppedMessages: 0,
         compactedMessages: compressible.length,
         estimatedTokens: count(messages),
+        factRetention: { total: factReport.factsTotal, patched: factReport.factsPatched, rate: factReport.rateAfter },
       };
     }
-    // 摘要失败（调用异常/输出不符）→ 降级截断
   }
 
   return sanitizeCompactResult(truncate(history, contextBudget, total, opts.provider?.tokenizer));
@@ -221,7 +222,7 @@ function truncate(history: LLMMessage[], maxTokens: number, total: number, token
   if (requiredTokens > maxTokens) throw new ContextCapacityError(requiredTokens, maxTokens);
   const selected = new Set(required);
   let acc = requiredTokens;
-  const noticeReserve = Math.min(120, Math.max(0, maxTokens - requiredTokens));
+  const noticeReserve = Math.min(800, Math.max(120, (maxTokens * 0.06) | 0));
   let cut = history.length;
   for (let i = history.length - 1; i >= 0; i--) {
     if (required.has(i)) {
@@ -242,11 +243,14 @@ function truncate(history: LLMMessage[], maxTokens: number, total: number, token
   const dropped = history.length - kept.length;
   if (dropped === 0)
     return sanitizeCompactResult({ messages: history, mode: 'none', droppedMessages: 0, compactedMessages: 0, estimatedTokens: total });
-
+  const anchor = buildFactAnchorBlock(
+    history.filter((_, i) => !selected.has(i)),
+    Math.min(1200, noticeReserve * 3),
+  );
   const messages: LLMMessage[] = [
     {
       role: 'user',
-      content: `【上下文管理】${dropped} 条历史消息因容量限制省略；原始记录可按来源检索。`,
+      content: `【上下文管理】${dropped} 条历史消息因容量限制省略；原始记录可按来源检索。${anchor}`,
       context: { id: 'history-omitted', source: 'history', scope: 'history', trust: 'reference', retention: 'ephemeral' },
     },
     ...kept,

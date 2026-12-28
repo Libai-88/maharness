@@ -32,6 +32,7 @@ export interface McpServerAdminItem {
   envKeys: string[];
   headerKeys: string[];
   approval: boolean;
+  parallelReadOnly?: boolean;
   prompts: string[];
   toolsAllowlist?: string[];
   toolPolicies: Record<string, McpToolPolicy>;
@@ -78,6 +79,10 @@ function sanitizeToolPolicyEntry(entry: unknown): McpToolPolicy {
   if (r.approval !== undefined) {
     if (typeof r.approval !== 'boolean') throw fail('INVALID_MCP_POLICY', 'approval 必须是布尔值');
     out.approval = r.approval;
+  }
+  if (r.parallel !== undefined) {
+    if (typeof r.parallel !== 'boolean') throw fail('INVALID_MCP_POLICY', 'parallel 必须是布尔值');
+    out.parallel = r.parallel;
   }
   if (r.reason !== undefined) out.reason = String(r.reason).trim().slice(0, 160);
   return out;
@@ -129,6 +134,7 @@ function toItem(runtime: McpAdminRuntimeLike, supervisor: McpAutoReconnectSuperv
     envKeys: Object.keys(cfg.env ?? {}),
     headerKeys: Object.keys(cfg.headers ?? {}),
     approval: cfg.approval !== false,
+    ...(cfg.parallelReadOnly !== undefined ? { parallelReadOnly: cfg.parallelReadOnly } : {}),
     prompts: Array.isArray(cfg.prompts) ? [...cfg.prompts] : [],
     ...(cfg.tools ? { toolsAllowlist: [...cfg.tools] } : {}),
     toolPolicies: { ...policies },
@@ -143,7 +149,7 @@ function toItem(runtime: McpAdminRuntimeLike, supervisor: McpAutoReconnectSuperv
 
 function applyToolPolicyMutation(
   cfg: ServerCfg,
-  input: { tool?: unknown; enabled?: unknown; approval?: unknown; reason?: unknown; clear?: unknown },
+  input: { tool?: unknown; enabled?: unknown; approval?: unknown; parallel?: unknown; reason?: unknown; clear?: unknown },
 ): ServerCfg {
   const tool = String(input?.tool ?? '*').trim() || '*';
   if (tool.length > 120 || /[\r\n]/.test(tool)) throw fail('INVALID_MCP_POLICY', '工具名不合法');
@@ -153,11 +159,18 @@ function applyToolPolicyMutation(
   return { ...cfg, toolPolicies: policies };
 }
 
-function applyServerPolicyMutation(cfg: ServerCfg, input: { approval?: unknown; prompts?: unknown; reconnect?: unknown }): ServerCfg {
+function applyServerPolicyMutation(
+  cfg: ServerCfg,
+  input: { approval?: unknown; parallelReadOnly?: unknown; prompts?: unknown; reconnect?: unknown },
+): ServerCfg {
   const next: ServerCfg = { ...cfg };
   if (input?.approval !== undefined) {
     if (typeof input.approval !== 'boolean') throw fail('INVALID_MCP_CONFIG', 'approval 必须是布尔值');
     next.approval = input.approval;
+  }
+  if (input?.parallelReadOnly !== undefined) {
+    if (typeof input.parallelReadOnly !== 'boolean') throw fail('INVALID_MCP_CONFIG', 'parallelReadOnly 必须是布尔值');
+    next.parallelReadOnly = input.parallelReadOnly;
   }
   if (input?.prompts !== undefined) next.prompts = cleanPromptsList(input.prompts);
   if (input?.reconnect !== undefined) next.reconnect = normalizeReconnectConfig(input.reconnect);
@@ -176,10 +189,16 @@ function buildServerOps(deps: ServiceDeps, supervisor: McpAutoReconnectSuperviso
     listServers: (): McpServerAdminItem[] =>
       Object.entries(runtime.servers ?? {}).map(([name, cfg]) => toItem(runtime, supervisor, name, cfg)),
     getServer: (name: string): McpServerAdminItem => itemOf(name),
-    setToolPolicy: (name: string, input: { tool?: unknown; enabled?: unknown; approval?: unknown; reason?: unknown; clear?: unknown }) =>
-      updateServer(name, applyToolPolicyMutation(requireServer(runtime, name), input), true),
-    updateServerPolicy: (name: string, input: { approval?: unknown; prompts?: unknown; reconnect?: unknown }) =>
-      updateServer(name, applyServerPolicyMutation(requireServer(runtime, name), input), input?.approval !== undefined),
+    setToolPolicy: (
+      name: string,
+      input: { tool?: unknown; enabled?: unknown; approval?: unknown; parallel?: unknown; reason?: unknown; clear?: unknown },
+    ) => updateServer(name, applyToolPolicyMutation(requireServer(runtime, name), input), true),
+    updateServerPolicy: (name: string, input: { approval?: unknown; parallelReadOnly?: unknown; prompts?: unknown; reconnect?: unknown }) =>
+      updateServer(
+        name,
+        applyServerPolicyMutation(requireServer(runtime, name), input),
+        input?.approval !== undefined || input?.parallelReadOnly !== undefined,
+      ),
     reconnectNow: async (name: string) => {
       itemOf(name);
       supervisor.resetServer(name);

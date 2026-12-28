@@ -169,7 +169,7 @@ export class HttpConnection implements McpConnection {
   }
 
   async toolsCall(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<McpCallResult> {
-    const r = (await this.post({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name, arguments: args } }, signal)) as {
+    const r = (await this.post({ jsonrpc: '2.0', id: this.nextId++, method: 'tools/call', params: { name, arguments: args } }, signal)) as {
       result?: { content?: { type?: string; text?: string }[]; isError?: boolean };
       error?: { message?: string };
     };

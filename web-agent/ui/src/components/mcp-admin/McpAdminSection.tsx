@@ -93,7 +93,7 @@ function ToolMatrixCard({
   run: RunFn;
   replaceServer: (s: McpServerAdminItem) => void;
 }) {
-  const applyPolicy = (tool: string, payload: { enabled?: boolean; approval?: boolean; clear?: boolean }) => {
+  const applyPolicy = (tool: string, payload: { enabled?: boolean; approval?: boolean; parallel?: boolean; clear?: boolean }) => {
     if (!selected) return;
     const name = selected.name;
     void run(`tool:${name}:${tool}`, async () => {

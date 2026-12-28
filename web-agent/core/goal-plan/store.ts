@@ -1,7 +1,15 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-export type StepStatus = 'pending' | 'in_progress' | 'done' | 'blocked';
+export type StepStatus = 'pending' | 'in_progress' | 'done' | 'blocked' | 'cancelled';
+export interface PlanStep {
+  id?: string;
+  title: string;
+  status: StepStatus;
+  note?: string;
+  blockedReason?: string;
+  updatedAt?: number;
+}
 export interface PlanWorkItem {
   id: string;
   objective: string;
@@ -12,73 +20,95 @@ export interface PlanWorkItem {
   estimatedTokens: number;
 }
 
+export type PlanLifecycleStatus = 'active' | 'completed' | 'cancelled';
+
 export interface PlanState {
   objective: string;
-  steps: { title: string; status: StepStatus; note?: string; blockedReason?: string; updatedAt?: number }[];
+  steps: PlanStep[];
   workItems?: PlanWorkItem[];
   current: number;
   completed: boolean;
   createdAt: number;
   updatedAt?: number;
+  revision?: number;
+  status?: PlanLifecycleStatus;
+  cancelledAt?: number;
+  updatedBy?: 'agent' | 'user';
+  lastEditReason?: string;
 }
 
 export const MAX_PLANS = 50;
 
-const STATUSES = new Set<StepStatus>(['pending', 'in_progress', 'done', 'blocked']);
+const STATUSES = new Set<StepStatus>(['pending', 'in_progress', 'done', 'blocked', 'cancelled']);
+
+function normalizeStep(value: unknown, index: number): PlanStep | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const item = value as Record<string, unknown>;
+  if (typeof item.title !== 'string' || !STATUSES.has(item.status as StepStatus)) return null;
+  return {
+    id: typeof item.id === 'string' && item.id ? item.id : `s${index + 1}`,
+    title: item.title,
+    status: item.status as StepStatus,
+    ...(typeof item.note === 'string' ? { note: item.note } : {}),
+    ...(typeof item.blockedReason === 'string' ? { blockedReason: item.blockedReason } : {}),
+    ...(Number.isFinite(item.updatedAt) ? { updatedAt: Number(item.updatedAt) } : {}),
+  };
+}
+
+function normalizeWorkItem(value: unknown): PlanWorkItem | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const item = value as Record<string, unknown>;
+  if (typeof item.id !== 'string' || typeof item.objective !== 'string') return null;
+  const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((entry): entry is string => typeof entry === 'string') : []);
+  return {
+    id: item.id,
+    objective: item.objective,
+    expectedArtifacts: strings(item.expectedArtifacts),
+    acceptance: strings(item.acceptance),
+    dependsOn: strings(item.dependsOn),
+    evidenceRefs: strings(item.evidenceRefs),
+    estimatedTokens: Number.isFinite(item.estimatedTokens) ? Math.max(0, Math.trunc(Number(item.estimatedTokens))) : 0,
+  };
+}
+
+function normalizeLifecycle(raw: Record<string, unknown>): PlanLifecycleStatus {
+  if (raw.status === 'cancelled') return 'cancelled';
+  if (raw.status === 'completed' || raw.completed === true) return 'completed';
+  return 'active';
+}
+
+function optionalPlanMeta(raw: Record<string, unknown>): Partial<PlanState> {
+  return {
+    ...(Number.isFinite(raw.updatedAt) ? { updatedAt: Number(raw.updatedAt) } : {}),
+    ...(Number.isFinite(raw.cancelledAt) ? { cancelledAt: Number(raw.cancelledAt) } : {}),
+    ...(raw.updatedBy === 'user' || raw.updatedBy === 'agent' ? { updatedBy: raw.updatedBy } : {}),
+    ...(typeof raw.lastEditReason === 'string' ? { lastEditReason: raw.lastEditReason } : {}),
+  };
+}
 
 function normalizePlan(value: unknown): PlanState | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const raw = value as Record<string, unknown>;
   if (typeof raw.objective !== 'string' || !Array.isArray(raw.steps)) return null;
-  const steps = raw.steps.flatMap((step) => {
-    if (!step || typeof step !== 'object' || Array.isArray(step)) return [];
-    const item = step as Record<string, unknown>;
-    if (typeof item.title !== 'string' || !STATUSES.has(item.status as StepStatus)) return [];
-    return [
-      {
-        title: item.title,
-        status: item.status as StepStatus,
-        ...(typeof item.note === 'string' ? { note: item.note } : {}),
-        ...(typeof item.blockedReason === 'string' ? { blockedReason: item.blockedReason } : {}),
-        ...(Number.isFinite(item.updatedAt) ? { updatedAt: Number(item.updatedAt) } : {}),
-      },
-    ];
-  });
-  const workItems = Array.isArray(raw.workItems)
-    ? raw.workItems.flatMap((value) => {
-        if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
-        const item = value as Record<string, unknown>;
-        if (typeof item.id !== 'string' || typeof item.objective !== 'string') return [];
-        return [
-          {
-            id: item.id,
-            objective: item.objective,
-            expectedArtifacts: Array.isArray(item.expectedArtifacts)
-              ? item.expectedArtifacts.filter((entry): entry is string => typeof entry === 'string')
-              : [],
-            acceptance: Array.isArray(item.acceptance) ? item.acceptance.filter((entry): entry is string => typeof entry === 'string') : [],
-            dependsOn: Array.isArray(item.dependsOn) ? item.dependsOn.filter((entry): entry is string => typeof entry === 'string') : [],
-            evidenceRefs: Array.isArray(item.evidenceRefs)
-              ? item.evidenceRefs.filter((entry): entry is string => typeof entry === 'string')
-              : [],
-            estimatedTokens: Number.isFinite(item.estimatedTokens) ? Math.max(0, Math.trunc(Number(item.estimatedTokens))) : 0,
-          },
-        ];
-      })
-    : [];
-  if (steps.length === 0 && raw.steps.length > 0) return null;
+  const steps = raw.steps.map((entry, i) => normalizeStep(entry, i));
+  const validSteps = steps.filter((s): s is PlanStep => s !== null);
+  if (validSteps.length === 0 && raw.steps.length > 0) return null;
+  const workItems = Array.isArray(raw.workItems) ? raw.workItems.map(normalizeWorkItem).filter((w): w is PlanWorkItem => w !== null) : [];
+  const lifecycle = normalizeLifecycle(raw);
   return {
     objective: raw.objective,
-    steps,
+    steps: validSteps,
     ...(workItems.length ? { workItems } : {}),
     current: Number.isFinite(raw.current) ? Math.max(0, Math.trunc(Number(raw.current))) : 0,
     completed: raw.completed === true,
     createdAt: Number.isFinite(raw.createdAt) ? Number(raw.createdAt) : Date.now(),
-    ...(Number.isFinite(raw.updatedAt) ? { updatedAt: Number(raw.updatedAt) } : {}),
+    revision: Number.isFinite(raw.revision) ? Math.max(0, Math.trunc(Number(raw.revision))) : 0,
+    status: lifecycle,
+    ...optionalPlanMeta(raw),
   };
 }
 
-/** 步骤级状态机：只允许有意义的迁移；done 可重新打开，但会清除计划完成位。 */
+/** 步骤级状态机：只允许有意义的迁移；done/cancelled 可重新打开，但会清除计划完成位。 */
 export function canTransition(from: StepStatus, to: StepStatus): boolean {
   if (from === to) return true;
   switch (from) {
@@ -90,6 +120,8 @@ export function canTransition(from: StepStatus, to: StepStatus): boolean {
       return to === 'pending' || to === 'in_progress';
     case 'done':
       return to === 'pending' || to === 'in_progress';
+    case 'cancelled':
+      return to === 'pending';
     default:
       return false;
   }

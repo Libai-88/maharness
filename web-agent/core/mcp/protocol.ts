@@ -40,6 +40,8 @@ export interface ServerCfg {
   maxCallsPerMinute?: number;
   /** 单 server 最大并发工具调用数；0/缺省 = 不限制。 */
   maxConcurrentCalls?: number;
+  /** 是否允许只读且免审批的 MCP 工具参与并行调用批次（默认 true） */
+  parallelReadOnly?: boolean;
   /** 可选：只注册这些远程工具名；缺省 = 注册 server 暴露的全部工具。 */
   tools?: string[];
   /**

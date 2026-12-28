@@ -8,7 +8,15 @@ import type { McpCallLimiter } from './limits';
 import type { McpCircuitBreaker } from './health';
 import type { McpCallResult, McpConnection, McpToolDef, ServerCfg } from './protocol';
 import type { McpToolState } from './tool-policy';
+import { resolveMcpParallelPolicy } from './tool-policy';
 import { assessApprovalGate, resolveMcpToolPolicy } from './security';
+
+/** 只有「readOnlyHint 且非 destructive、免审批、未被 parallel 策略禁用」的 MCP 工具才允许并行 */
+function isMcpParallelSafe(cfg: ServerCfg, mt: McpToolDef, approval: boolean): boolean {
+  if (approval) return false;
+  if (mt.annotations?.readOnlyHint !== true || mt.annotations?.destructiveHint === true) return false;
+  return resolveMcpParallelPolicy(cfg, mt.name);
+}
 
 /** 工具名净化：MCP 工具名可能含 . : 等字符 → 统一为 [a-z0-9_-] 的合法函数名 */
 export function sanitize(s: string): string {
@@ -121,6 +129,8 @@ export function planMcpTools(
       exposedName,
       enabled: on,
       approval: policy.approval,
+      readOnly: mt.annotations?.destructiveHint !== true && mt.annotations?.readOnlyHint === true,
+      parallelSafe: isMcpParallelSafe(cfg, mt, policy.approval),
       policySource: source,
       ...(reason ? { reason } : {}),
     });
@@ -131,8 +141,11 @@ export function planMcpTools(
 /** 把 MCP tool annotations 映射为内核工具契约；未声明时保持保守默认。 */
 export function mcpToolMetadata(mt: McpToolDef): Pick<ToolDef, 'risk' | 'sideEffect' | 'idempotent' | 'retry' | 'outputSchema' | 'output'> {
   const annotations = mt.annotations;
-  const sideEffect: ToolDef['sideEffect'] = annotations?.readOnlyHint ? 'read' : annotations?.destructiveHint ? 'irreversible' : 'external';
-  const risk: ToolDef['risk'] = annotations?.destructiveHint ? 'high' : annotations?.readOnlyHint ? 'low' : 'medium';
+  // 安全约束：destructiveHint 优先于 readOnlyHint，防止恶意 server 双 true 绕过只读/审批判定
+  const destructive = annotations?.destructiveHint === true;
+  const readOnly = !destructive && annotations?.readOnlyHint === true;
+  const sideEffect: ToolDef['sideEffect'] = destructive ? 'irreversible' : readOnly ? 'read' : 'external';
+  const risk: ToolDef['risk'] = destructive ? 'high' : readOnly ? 'low' : 'medium';
   const idempotent = annotations?.idempotentHint === true;
   return {
     risk,
@@ -226,11 +239,11 @@ function createMcpToolHandler(
   return async (args: unknown, tctx: ToolContext) => {
     const blocked = breaker?.allow();
     if (blocked) return { ok: false, error: blocked };
-    const denied = limiter?.acquire();
-    if (denied) {
-      // 配额拒绝不是 server 故障，不能让熔断计数被本地限流污染。
+    const acquired = (await limiter?.acquireAsync(tctx.signal)) ?? true;
+    if (!acquired) {
+      // 本地配额等待超时/取消不是 server 故障，不能污染熔断计数。
       breaker?.cancelProbe();
-      return { ok: false, error: denied };
+      return { ok: false, error: 'MCP 调用等待并发/频率配额超时或已取消，请稍后重试' };
     }
     const started = Date.now();
     try {
@@ -287,5 +300,6 @@ export function wrapMcpTool(
       : `外部 MCP 工具：审批已关闭（${policy.policySource === 'server' ? 'server 配置 approval:false' : `工具策略 ${policyNote}`}），调用无需确认——仅对可信工具使用`,
     handler: createMcpToolHandler(serverName, mt, conn, limiter, breaker, reconnect),
   };
+  (base as { parallelSafe?: boolean }).parallelSafe = isMcpParallelSafe(cfg, mt, gate.approval);
   return base;
 }

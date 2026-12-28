@@ -13,6 +13,8 @@ export interface McpToolState {
   exposedName: string;
   enabled: boolean;
   approval: boolean;
+  readOnly?: boolean;
+  parallelSafe?: boolean;
   policySource?: string;
   reason?: string;
 }
@@ -20,6 +22,7 @@ export interface McpToolState {
 export interface McpToolPolicy {
   enabled?: boolean;
   approval?: boolean;
+  parallel?: boolean;
   reason?: string;
 }
 
@@ -32,6 +35,7 @@ export interface McpServerAdminItem {
   envKeys: string[];
   headerKeys: string[];
   approval: boolean;
+  parallelReadOnly?: boolean;
   prompts: string[];
   toolsAllowlist?: string[];
   toolPolicies: Record<string, McpToolPolicy>;
@@ -86,10 +90,12 @@ const post = <T>(path: string, body: unknown = {}) => api<T>(path, { method: 'PO
 
 export const mcpAdminApi = {
   listServers: () => api<{ servers: McpServerAdminItem[] }>('/api/mcp/servers'),
-  setToolPolicy: (name: string, input: { tool: string; enabled?: boolean; approval?: boolean; clear?: boolean }) =>
+  setToolPolicy: (name: string, input: { tool: string; enabled?: boolean; approval?: boolean; parallel?: boolean; clear?: boolean }) =>
     post<{ server: McpServerAdminItem }>(`${serverPath(name)}/tool-policy`, input),
-  updateServerPolicy: (name: string, input: { approval?: boolean; prompts?: string[]; reconnect?: Partial<McpReconnectConfig> }) =>
-    post<{ server: McpServerAdminItem }>(`${serverPath(name)}/policy`, input),
+  updateServerPolicy: (
+    name: string,
+    input: { approval?: boolean; parallelReadOnly?: boolean; prompts?: string[]; reconnect?: Partial<McpReconnectConfig> },
+  ) => post<{ server: McpServerAdminItem }>(`${serverPath(name)}/policy`, input),
   reconnect: (name: string) => post<{ ok: boolean; error?: string; server: McpServerAdminItem }>(`${serverPath(name)}/reconnect`),
   resetRetry: (name: string) => post<{ server: McpServerAdminItem }>(`${serverPath(name)}/reset-retry`),
   listPrompts: (name: string) => api<{ prompts: McpPromptDef[]; error?: string }>(`${serverPath(name)}/prompts`),

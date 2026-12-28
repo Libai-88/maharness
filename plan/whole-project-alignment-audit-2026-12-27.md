@@ -121,9 +121,9 @@
 ### 3.2 Agent 循环、规划与上下文
 | 子能力 | 开源专精对标 | 现状与证据 | 缺口（P 级） | 评级 |
 | --- | --- | --- | --- | --- |
-| 主循环与工具批处理 | OpenHands CodeActAgent、OpenCode、Claude Code | `core/chat` 58 文件；只读工具安全并行（上限 4）+ 写串行 + 顺序回填；Wave 4.1 新增 7 例对抗测试（审批/钩子/取消/超时/账本/步数预算/并发上限） | 只读判定保守，MCP 只读工具默认不并行（P1） | L3 |
-| 计划与目标模式 | Claude Code plan/todo、aider architect | `goal-plan`、todo 工具、run sheet / plan 展示与恢复 | 计划可视化与人工编辑回写仍偏薄；复杂多步计划的重排/取消测试不足（P1） | L2+ |
-| 上下文压缩与预算 | Claude Code compaction、Cursor rules | prefix 缓存、compaction、token/budget 统计、diagnostics、规则映射 | 压缩前后关键事实不丢失的回归样本有限；长上下文 stress 仍靠 live eval（P1） | L3- |
+| 主循环与工具批处理 | OpenHands CodeActAgent、OpenCode、Claude Code | `core/chat` 58 文件；只读工具安全并行（上限 4）+ 写串行 + 顺序回填；Wave 4.1 新增 7 例对抗测试（审批/钩子/取消/超时/账本/步数预算/并发上限）；**Wave 5.6** MCP 只读并行：`destructiveHint` 优先于 `readOnlyHint` 安全判定、`parallel`/`parallelReadOnly` 白名单热更新、`McpCallLimiter.acquireAsync` 排队限流、`toolsCall` 自增 `nextId` 修复并发串包、`parallelSafe===false` 阻止并行 | 无 P1 残余（MCP 只读并行已闭环） | L3+ |
+| 计划与目标模式 | Claude Code plan/todo、aider architect | `goal-plan`、todo 工具、run sheet / plan 展示与恢复；**Wave 5.6** 稳定 step id、`MAX_PLAN_STEPS=20`、`revision` 乐观锁（409 `PLAN_REVISION_CONFLICT`）、生命周期 `active/completed/cancelled`、`replan_goal`/`cancel_plan` 工具（内联 `ctx.register` 受静态契约扫描）、计划 API（GET/PUT `/plan`、POST `/plan/reorder`、`/plan/cancel`，8 个响应契约）与前端 `PlanEditorPanel`（编辑/上移/删除/二次确认取消/409 刷新） | 无 P1 残余（计划编辑回写与重排/取消已闭环） | L3 |
+| 上下文压缩与预算 | Claude Code compaction、Cursor rules | prefix 缓存、compaction、token/budget 统计、diagnostics、规则映射；**Wave 5.6** `compact-facts.ts` 事实锚点块 `buildFactAnchorBlock`、`enforceFactPreservation`（`maxPatchChars` 预算）、`factRetention` 留存率与 14 场景回归样本（`compaction-facts-samples.json`） | 无 P1 残余（压缩事实保护回归样本已补） | L3 |
 | 模型探测与兼容 | LiteLLM tool-support 探测、OpenRouter 兼容层 | provider 配置、模型目录、tool-support 探测、usage 归一化 | 多供应商工具调用/流式/错误码实机矩阵覆盖不均；provider 限流退避观测不足（P1） | L3- |
 | Agent 子代理/并行 | Claude Code subagents、OpenHands delegation | `core/subagent`、`core/parallel`、隔离 worktree、父取消级联、结果回流 | 子代理成本/延迟实时可视化与 ACP live session 未做（P1） | L3- |
 
@@ -132,7 +132,7 @@
 | --- | --- | --- | --- | --- |
 | 工具协议与发现 | MCP、OpenAI tool schema、Claude Code tools | 统一 ToolDef/sideEffect/contentTrust/timeout/outputSchema；插件工具契约测试；动态发现管理 | 工具延迟/失败率/成本画像与按需禁用策略 UI 缺（P1） | L3- |
 | 文件与终端工具 | Claude Code Read/Edit/Bash、OpenHands bash | `tools-fs` 14 文件、`powershell` 4 文件；路径沙箱、审批绕过安全测试 | PowerShell 以 Windows 为主；跨平台 shell 适配与长命令预算策略不足（P2，用户本地 Windows 可接受） | L3- |
-| 搜索/抓取 | Tavily/Firecrawl、SearXNG | `core/search`、SSRF 安全测试、web_fetch、引用链路 | 结果质量排序/去重/站点限速/缓存策略简单；研究级多源核验工作流缺（P1） | L2+ |
+| 搜索/抓取 | Tavily/Firecrawl、SearXNG | `core/search`、SSRF 安全测试、web_fetch、引用链路；**Wave 5.6** `quality.ts`（trigram 近似去重、质量评分、域名多样性重排）、`rate-limit.ts`（站点级礼貌限速）、`cache_mode/cache_ttl` 缓存策略、`verify.ts` 多源交叉核验 `research_verify`（变体查询、独立域名证据抽取、corroborated/contested/insufficient 结论与引用）；`tools.ts` 执行内核 + `register.ts` 内联注册四工具受静态契约扫描 | 无 P1 残余（搜索质量/限速/缓存/多源核验已闭环） | L3 |
 | 浏览器自动化 | Playwright MCP（tabs/upload/evaluate/dialog/network）、browser-use | 20 个浏览器工具：open/snapshot/network/console/download/click/type/press/back/forward/reload/hover/select/wait_for/tabs/upload/evaluate/dialog/screenshot/close；自动探测本机 Chromium；实机 `browser-extended.spec.ts` 2 passed、`browser.spec.ts` 4 passed/1 skipped | 网络拦截 mock、trace/video 证据与完整 Chromium 下载实机回归未做（P1，下载需 `MAHARNESS_TEST_DOWNLOAD=1`） | L3- |
 | 代码智能 | LSP 官方语义（VS Code）、Aider repo map、tree-sitter | tree-sitter repo_map/find_symbol、project_diagnostics；Wave 4.0 definition/references/documentSymbols/hover/diagnostics 共 5 个 LSP 工具；handler 测试通过，符号输出 1-based | 缺 workspaceSymbol/codeAction/rename/callHierarchy；LSP server 配置 UI 与多语言实机矩阵缺；handler 仅 mock LSP 测试（P1） | L3- |
 | 文档/资料/OCR | MarkItDown、LibreOffice、Stirling-PDF、Tesseract | `core/document` 11 文件、`core/present` 10 文件、materials 版本化、PDF/Office 读取与定点修改、OCR 配置 | 批量模板/格式校验报告/复杂 Word 结构明确不支持；OCR 依赖外部引擎且无质量评分（P2，文档已如实声明边界） | L3- |
@@ -145,7 +145,7 @@
 | 插件热加载与回滚 | VS Code Extension Host、Obsidian plugins | plugin-loader 快照/回滚/失败隔离、lock/sign/validate、scaffold 模板；插件资源占用/错误率画像、systemd 式重启策略与自动熔断禁用面板（Wave 5.2 已完成） | 更细粒度的插件间依赖拓扑可视化（P2） | L3 |
 | 插件开发 SDK | VS Code API、Figma plugin API | `kernel/plugin-api.ts`/`plugin-sdk.ts`、`plugin:scaffold`、`plugin:validate`、`plugin:lock`、`self-extend` | 自定义卡片/页面 API 文档与示例仍少；端到端发布/升级演练缺（P1） | L3- |
 | 技能安装/版本/市场 | Socket.dev / OSV-Scanner / Semgrep、Sigstore policy-controller / cosign、npm arborist、VS Code 扩展信任策略 | skills sync/lock/sign/snapshot/rollback、skill-eval、skill-train；**Wave 5.1** 17 条静态风险规则（critical/high/medium 分级评分）、Ed25519 目录树签名与受信公钥指纹、`off/warn/enforce-trusted` 签名强制门禁、四类依赖冲突诊断（requires/bins/env/tools）、四条安装链路 staging 前原子阻断与 409 确认重试、在线市场预检不落盘、`skill-security` 设置面板（`wave51-skills-security.spec.ts` 8 passed + Playwright 实机闭环） | 静态规则可继续扩充生态样本库（持续项，非 P1/P2 阻断缺口） | L3 |
-| MCP 客户端与服务端 | MCP 官方 Inspector、FastMCP、VS Code MCP 管理 | stdio/http、OAuth、resources、sampling、loopback 回桥、安全测试；Wave 4.1 三级工具策略与 `mcp_status` 诊断；**Wave 5.1** 独立「MCP 服务」设置面板：服务器状态/env 仅键名脱敏展示、工具启用/审批热重载矩阵（在线零重连重注册）、远程 Prompt allowlist + untrusted 标记、Prompt 模板工作台（CRUD/变量渲染/JSON 导入导出三冲突策略/200 配额）、指数退避+jitter 自动重连监督器（熔断上限、auth-required 不拉起、手动复位），15 条 REST 接口与 `wave51-mcp-admin.spec.ts` 7 passed + Playwright 闭环 | 无 P1/P2 残余 | L3 |
+| MCP 客户端与服务端 | MCP 官方 Inspector、FastMCP、VS Code MCP 管理 | stdio/http、OAuth、resources、sampling、loopback 回桥、安全测试；Wave 4.1 三级工具策略与 `mcp_status` 诊断；**Wave 5.1** 独立「MCP 服务」设置面板：服务器状态/env 仅键名脱敏展示、工具启用/审批热重载矩阵（在线零重连重注册）、远程 Prompt allowlist + untrusted 标记、Prompt 模板工作台（CRUD/变量渲染/JSON 导入导出三冲突策略/200 配额）、指数退避+jitter 自动重连监督器（熔断上限、auth-required 不拉起、手动复位），15 条 REST 接口与 `wave51-mcp-admin.spec.ts` 7 passed + Playwright 闭环；**Wave 5.6** 工具策略表新增并行开关与只读/可并行徽标（`parallelReadOnly` 热更新） | 无 P1/P2 残余 | L3 |
 | 黑盒自扩展/任务插件 | OpenHands microagents、OpenAI custom GPTs | `core/self-extend`、task-plugins 安全测试、插件任务工作区/运行隔离 | 扩展失败后的回滚证据链和用户可读诊断还不够产品化（P2） | L3- |
 
 ### 3.5 记忆、规则与知识
@@ -224,6 +224,7 @@
 - 统一权限与审计中心：工具、插件、密钥、MCP、网络/审批策略一屏与审计导出；密钥列表/轮换/吊销 UI（**已完成 Wave 4.3**）；卡片历史筛选中心、按卡片/会话追溯密钥使用、审计保留策略配置 UI（**已完成 Wave 5.4**）。
 - 记忆自动抽取/晋升/遗忘队列与语义冲突检测；本地 embedding 配置与成本预算（**已完成 Wave 4.4**；剩余模型驱动抽取与记忆质量评测基准，P2）。
 - 通知渠道（SMTP/Webhook/IM）按本地边界实施：SSRF/凭据 Vault/失败降级、告警抑制升级/静默窗口/免打扰/按错误类型分流与 DST 边界（**已完成 Wave 5.5**）。
+- 搜索去重/评分/站点限速/缓存策略与多源核验、压缩前后关键事实保护回归样本、计划可视化编辑回写与重排/取消、MCP 只读工具并行判定（**已完成 Wave 5.6**）。
 - 成本/缓存/OTel：预算告警、归因导出、采样配置与供应商实测；`core/otel` 生产化。
 - 备份恢复 UI、迁移前自动备份确认、数据目录占用面板（**已完成 Wave 5.0**；租户工作区备份创建/恢复与定时/加密归档留 P2）；插件资源/错误率、崩溃自动重启策略展示。
 - 技能安装前静态风险扫描与来源签名策略（**已完成 Wave 5.1**）；MCP 工具级策略面板与重连诊断（**已完成 Wave 5.1**，另含 Prompt 模板工作台与远程 Prompt allowlist）。

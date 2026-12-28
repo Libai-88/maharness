@@ -1,4 +1,5 @@
 import type { PlanState, TodoCard } from '../../types';
+import PlanEditorPanel from './PlanEditorPanel';
 import { tidySentence } from '../../voice';
 import { Ban as IconBlock, Check as IconCheck, Circle as IconCircle, ListChecks as IconPlan, Play as IconPlay } from 'lucide-react';
 import {
@@ -62,8 +63,9 @@ export default function GoalPlanTrace({ plan, todos }: { plan: PlanState | null;
           </TraceCollapsibleTrigger>
           <TraceCollapsibleContent className="pb-2">
             <Trace>
+              {plan && <PlanEditorPanel plan={plan} />}
               {plan?.steps.map((step, index) => (
-                <TraceLine key={`${step.title}|${step.status}`} status={planLineStatus(step.status)}>
+                <TraceLine key={step.id ?? `${step.title}|${index}`} status={planLineStatus(step.status)}>
                   <StatusIcon status={step.status} />
                   <TraceTitle>
                     {index + 1}. {step.title}
