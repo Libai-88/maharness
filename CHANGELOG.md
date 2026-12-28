@@ -1,5 +1,15 @@
 # 更新日志
 
+## [0.14.0](https://github.com/Libai-88/maharness/compare/v0.13.0...v0.14.0) (2026-12-28)
+
+### Added
+
+* **ui:** 接入 LeiBox thinking-orb 状态球让会话交互连续丝滑 ([11d331f](https://github.com/Libai-88/maharness/commit/11d331ffdf6dff21cbe6b3ea34c09e07c51a8984))
+
+### Fixed
+
+* **ui:** 计划编辑器在 SSE 同内容重放时保留草稿与取消确认 ([c4fbaf9](https://github.com/Libai-88/maharness/commit/c4fbaf900452149709248c3c8d952f6a70fabc1c))
+
 ## [0.13.0](https://github.com/Libai-88/maharness/compare/v0.12.0...v0.13.0) (2026-12-28)
 
 ### Added
