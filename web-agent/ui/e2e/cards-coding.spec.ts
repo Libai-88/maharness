@@ -603,6 +603,55 @@ test('聊天交互卡片：question 选项+自由文本、secret 密码输入不
   await expect(page.locator('body')).not.toContainText('ghp_e2e_secret_value');
 });
 
+test('交互卡片键盘全链路：Tab 顺序、方向键选项、Ctrl+Enter 提交与密码显隐', async ({ page }) => {
+  const state = await setup(page);
+  const question = page.getByTestId('card-question');
+  await expect(question).toBeVisible();
+  const optionA = page.getByRole('button', { name: /方案 A/ });
+  const optionB = page.getByRole('button', { name: /方案 B/ });
+  const freeText = page.getByLabel('自由回答');
+  await optionA.focus();
+  await expect(optionA).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(optionB).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(freeText).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(question.getByRole('button', { name: '取消' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(question.getByRole('button', { name: '提交回答' })).toBeFocused();
+  await expect(question.getByRole('button', { name: '提交回答' })).toHaveAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
+
+  await optionA.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(optionB).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(optionB).toHaveAttribute('aria-pressed', 'true');
+  await freeText.fill('键盘提交');
+  await freeText.press('Control+Enter');
+  await expect
+    .poll(() => state.requests.find((item) => item.path === '/api/cards/card_q1/respond'))
+    .toMatchObject({ body: { answer: { optionId: 'b', text: '键盘提交' } } });
+  await expect(question).toHaveCount(0);
+
+  const secretInput = page.getByLabel(/密钥值/);
+  await expect(secretInput).toHaveAttribute('type', 'password');
+  const showSecret = page.getByRole('button', { name: '显示密钥' });
+  await showSecret.focus();
+  await page.keyboard.press('Space');
+  await expect(secretInput).toHaveAttribute('type', 'text');
+  await expect(page.getByRole('button', { name: '隐藏密钥' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Shift+Tab');
+  await expect(secretInput).toBeFocused();
+  await secretInput.fill('ghp_keyboard_e2e');
+  await secretInput.press('Enter');
+  await expect
+    .poll(() => state.requests.find((item) => item.path === '/api/cards/card_s1/respond'))
+    .toMatchObject({ body: { value: 'ghp_keyboard_e2e' } });
+  await expect(page.getByTestId('card-secret')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('ghp_keyboard_e2e');
+});
+
 test('编码会话面板：查看 diff、审批卡批准外发、生成 PR 审批卡与新建会话', async ({ page }) => {
   const state = await setup(page);
   await page.locator('.ms-nav-item').filter({ hasText: '编码会话' }).click();

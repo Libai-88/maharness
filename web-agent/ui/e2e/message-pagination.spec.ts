@@ -91,15 +91,22 @@ test('600 条消息连续向上加载三页，锚点不跳且无重复气泡', a
   const after = await anchor.boundingBox();
   expect(after).not.toBeNull();
   await expect(Math.abs(after!.y - before!.y)).toBeLessThan(120);
+  expect(await page.locator('[data-virtual-row]').count()).toBeLessThan(80);
 
-  await expect(page.getByText('消息 200', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '加载更早消息' }).click();
-  await expect(page.getByText('消息 0', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '加载更早消息' })).toHaveCount(0);
 
   expect(calls).toHaveLength(3);
   expect(calls[1]).toContain('before=cursor-400');
   expect(calls[2]).toContain('before=cursor-200');
-  await expect(page.getByTestId('msg-bubble-user')).toHaveCount(300);
-  await expect(page.getByTestId('msg-bubble-assistant')).toHaveCount(300);
+
+  await page.locator('[data-slot="message-scroller-viewport"]').evaluate((el) => {
+    el.scrollTop = 0;
+    el.dispatchEvent(new Event('scroll'));
+  });
+  await expect(page.getByText('消息 0', { exact: true })).toBeVisible();
+  await expect(page.getByText('消息 599', { exact: true })).toHaveCount(0);
+  expect(await page.locator('[data-virtual-row]').count()).toBeLessThan(80);
+  await expect(page.getByTestId('msg-bubble-user')).not.toHaveCount(300);
+  await expect(page.getByTestId('msg-bubble-assistant')).not.toHaveCount(300);
 });

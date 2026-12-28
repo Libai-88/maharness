@@ -99,6 +99,79 @@ describe('SessionCards 通用交互卡片', () => {
     expect(await screen.findByText(/本机加密保管库尚未就绪/)).toBeTruthy();
     expect(document.body.textContent).not.toContain('ghp_never_shown');
   });
+
+  it('question 卡片初始聚焦首个选项，方向键移动并支持 Ctrl+Enter 提交', async () => {
+    const onRespond = vi.fn().mockResolvedValue(undefined);
+    const card = questionCard();
+    render(<SessionCards cards={[card]} nowTick={Date.now()} onRespond={onRespond} />);
+    const optionA = screen.getByRole('button', { name: /方案 A/ });
+    const optionB = screen.getByRole('button', { name: /方案 B/ });
+    expect(document.activeElement).toBe(optionA);
+    fireEvent.keyDown(optionA, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(optionB);
+    fireEvent.keyDown(optionB, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(optionA);
+    expect(screen.getByTestId('card-question').getAttribute('aria-keyshortcuts')).toContain('Control+Enter');
+    fireEvent.click(optionB);
+    const input = screen.getByLabelText('自由回答');
+    expect(input.getAttribute('aria-keyshortcuts')).toBe('Control+Enter Meta+Enter');
+    fireEvent.change(input, { target: { value: '直接用 B' } });
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(onRespond).toHaveBeenCalledWith(card, { answer: { optionId: 'b', text: '直接用 B' } }));
+  });
+
+  it('question 卡片按 Esc 发送取消，空提交错误通过 alert 播报', async () => {
+    const onRespond = vi.fn().mockResolvedValue(undefined);
+    const card = questionCard();
+    const { unmount } = render(<SessionCards cards={[card]} nowTick={Date.now()} onRespond={onRespond} />);
+    const optionA = screen.getByRole('button', { name: /方案 A/ });
+    fireEvent.click(optionA);
+    fireEvent.keyDown(optionA, { key: 'Escape' });
+    await waitFor(() => expect(onRespond).toHaveBeenCalledWith(card, { action: 'cancel' }));
+    unmount();
+    const secondRespond = vi.fn().mockResolvedValue(undefined);
+    render(<SessionCards cards={[card]} nowTick={Date.now()} onRespond={secondRespond} />);
+    fireEvent.click(screen.getByRole('button', { name: '提交回答' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('请选择一个选项或填写回答');
+  });
+
+  it('secret 输入支持显隐切换、Enter 提交并在成功后恢复隐藏与清空', async () => {
+    const onRespond = vi.fn().mockResolvedValue(undefined);
+    const card = secretCard();
+    render(<SessionCards cards={[card]} nowTick={Date.now()} onRespond={onRespond} />);
+    const input = screen.getByLabelText(/密钥值/) as HTMLInputElement;
+    const toggle = screen.getByRole('button', { name: '显示密钥' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(toggle.getAttribute('aria-controls')).toBe(input.id);
+    fireEvent.click(toggle);
+    expect(input.type).toBe('text');
+    expect(screen.getByRole('button', { name: '隐藏密钥' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.change(input, { target: { value: 'ghp_keyboard_secret' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(onRespond).toHaveBeenCalledWith(card, { value: 'ghp_keyboard_secret' }));
+    await waitFor(() => expect(input.value).toBe(''));
+    expect(input.type).toBe('password');
+  });
+
+  it('卡片卸载时把焦点归还给进入前的控件', async () => {
+    const onRespond = vi.fn().mockResolvedValue(undefined);
+    const card = questionCard();
+    const { rerender } = render(<button type="button">触发按钮</button>);
+    const trigger = screen.getByRole('button', { name: '触发按钮' });
+    trigger.focus();
+    rerender(
+      <>
+        <button type="button">触发按钮</button>
+        <SessionCards cards={[card]} nowTick={Date.now()} onRespond={onRespond} />
+      </>,
+    );
+    const optionA = screen.getByRole('button', { name: /方案 A/ });
+    expect(document.activeElement).toBe(trigger);
+    act(() => optionA.focus());
+    expect(document.activeElement).toBe(optionA);
+    rerender(<button type="button">触发按钮</button>);
+    expect(document.activeElement).toBe(trigger);
+  });
 });
 
 function CardsProbe() {

@@ -611,13 +611,7 @@
     "complexity": 15,
     "exports": 1
   },
-  "ui/src/components/chat/ChatThread.tsx": {
-    "lines": 278,
-    "functionLines": 90,
-    "complexity": 11,
-    "exports": 1
-  },
-  "ui/src/components/chat/message.tsx": {
+    "ui/src/components/chat/message.tsx": {
     "lines": 360,
     "functionLines": 93,
     "complexity": 13,

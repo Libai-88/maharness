@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Check, ShieldAlert, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -93,10 +93,76 @@ function ApprovalOutcome({ card, error }: { card: CardViewWire; error: string })
   );
 }
 
-function ApprovalButtons({ busy, onDecide }: { busy: 'approve' | 'reject' | null; onDecide: (approved: boolean) => void }) {
+const DESTRUCTIVE_ACTIONS = new Set(['delete_branch', 'merge']);
+
+function isDestructive(card: CardViewWire): boolean {
+  return typeof card.payload.action === 'string' && DESTRUCTIVE_ACTIONS.has(card.payload.action);
+}
+
+function ApprovalConfirm({
+  card,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  card: CardViewWire;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const roleRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    roleRef.current?.focus();
+  }, []);
+  const actionLabel = card.payload.action === 'delete_branch' ? '删除分支' : '合并分支';
+  return (
+    <div
+      ref={roleRef}
+      role="alertdialog"
+      aria-label={`确认${actionLabel}`}
+      aria-describedby={`approval-confirm-desc-${card.id}`}
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          onCancel();
+        } else if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) {
+          event.preventDefault();
+          if (!busy) onConfirm();
+        }
+      }}
+      className="mt-2 rounded-lg border border-destructive/35 bg-destructive/5 px-2.5 py-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      <p id={`approval-confirm-desc-${card.id}`} className="text-[11px] font-medium text-destructive">
+        确认{actionLabel}「{String(card.payload.branch ?? '')}」？该操作会改动仓库状态。
+      </p>
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+        <Button type="button" size="sm" variant="destructive" disabled={busy} aria-keyshortcuts="Enter" onClick={onConfirm}>
+          确认执行
+        </Button>
+        <Button type="button" size="sm" variant="ghost" disabled={busy} aria-keyshortcuts="Escape" onClick={onCancel}>
+          取消
+        </Button>
+        <span className="text-[10px] text-muted-foreground">Enter 确认 · Esc 取消</span>
+      </div>
+    </div>
+  );
+}
+
+function ApprovalButtons({
+  busy,
+  confirmRef,
+  onDecide,
+}: {
+  busy: 'approve' | 'reject' | null;
+  confirmRef?: RefObject<HTMLButtonElement | null>;
+  onDecide: (approved: boolean) => void;
+}) {
   return (
     <div className="mt-2 flex items-center gap-1.5">
-      <Button type="button" size="sm" disabled={!!busy} onClick={() => onDecide(true)}>
+      <Button ref={confirmRef} type="button" size="sm" disabled={!!busy} onClick={() => onDecide(true)}>
         {busy === 'approve' ? <Spinner data-icon="inline-start" /> : <Check data-icon="inline-start" />}
         批准执行
       </Button>
@@ -111,7 +177,10 @@ function ApprovalButtons({ busy, onDecide }: { busy: 'approve' | 'reject' | null
 function ApprovalCardItem({ card, onRespond }: { card: CardViewWire; onRespond: Props['onRespond'] }) {
   const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
   const [error, setError] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const confirmRef = useRef<HTMLButtonElement>(null);
   const decide = async (approved: boolean) => {
+    setConfirming(false);
     setBusy(approved ? 'approve' : 'reject');
     setError('');
     try {
@@ -120,6 +189,10 @@ function ApprovalCardItem({ card, onRespond }: { card: CardViewWire; onRespond: 
       setError(errorText(reason));
       setBusy(null);
     }
+  };
+  const cancelConfirm = () => {
+    setConfirming(false);
+    window.setTimeout(() => confirmRef.current?.focus(), 0);
   };
   return (
     <li data-testid={`coding-approval-card-${card.id}`} className="rounded-xl border border-border/75 bg-background/50 px-3 py-2.5">
@@ -133,7 +206,16 @@ function ApprovalCardItem({ card, onRespond }: { card: CardViewWire; onRespond: 
         </Badge>
       </div>
       <ApprovalMeta card={card} />
-      {card.status === 'pending' && <ApprovalButtons busy={busy} onDecide={(approved) => void decide(approved)} />}
+      {card.status === 'pending' && !confirming && (
+        <ApprovalButtons
+          busy={busy}
+          confirmRef={confirmRef}
+          onDecide={(approved) => (approved && isDestructive(card) ? setConfirming(true) : void decide(approved))}
+        />
+      )}
+      {card.status === 'pending' && confirming && (
+        <ApprovalConfirm card={card} busy={!!busy} onCancel={cancelConfirm} onConfirm={() => void decide(true)} />
+      )}
       <ApprovalOutcome card={card} error={error} />
     </li>
   );

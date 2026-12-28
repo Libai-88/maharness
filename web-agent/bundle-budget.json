@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "note": "UI 构建产物 gzip 预算，只降不升；--update 只收紧不放宽",
+  "tolerance": 1.12,
+  "measured": {
+    "maxChunkGzipBytes": 140426,
+    "entryGzipBytes": 581944,
+    "totalGzipBytes": 1425114
+  },
+  "maxChunkGzipBytes": 157278,
+  "entryGzipBytes": 651778,
+  "totalGzipBytes": 1596128
+}
