@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.15.0](https://github.com/Libai-88/maharness/compare/v0.14.0...v0.15.0) (2026-12-28)
+
+### Added
+
+* **ui:** 接入 LeiBox upload-tile 与 border-beam 完善附件上传与运行态反馈 ([d780b80](https://github.com/Libai-88/maharness/commit/d780b80a95e47b48e2bc250e5d8465e8156ce288))
+
 ## [0.14.0](https://github.com/Libai-88/maharness/compare/v0.13.0...v0.14.0) (2026-12-28)
 
 ### Added
