@@ -2,12 +2,14 @@
 import { api } from './api';
 import type {
   MemoryCandidateAnalyzeResponseWire,
+  MemoryBenchmarkReportWire,
   MemoryCandidateKindWire,
   MemoryCandidateListWire,
   MemoryCandidateStatusWire,
   MemoryEmbeddingTestResultWire,
   MemoryEmbeddingViewWire,
   MemoryExtractResultWire,
+  MemoryExtractionModeWire,
   MemoryForgetActionResponseWire,
   MemoryForgetKeepResponseWire,
   MemoryForgetQueueListWire,
@@ -32,6 +34,7 @@ export interface MemoryExtractRequest {
   sessionId?: string;
   runId?: string;
   autoPromote?: boolean;
+  mode?: MemoryExtractionModeWire;
 }
 
 export interface MemoryPromoteInput {
@@ -55,6 +58,10 @@ export interface MemoryEmbeddingPatchInput {
   baseUrl?: string;
   model?: string;
   apiKeyEnv?: string;
+  apiKeyRef?: string;
+  /** 仅随请求提交一次，服务端写入本机加密保管库，不写入记忆配置文件，也不回显。 */
+  apiKey?: string;
+  clearApiKey?: boolean;
   timeoutMs?: number;
   dimensions?: number;
   batchSize?: number;
@@ -111,4 +118,6 @@ export const memoryGovernanceApi = {
     api<MemoryEmbeddingTestResultWire>('/api/memory/embedding/test', { method: 'POST', body: JSON.stringify(patch) }),
   updatePolicy: (patch: Partial<MemoryGovernancePolicyWire>) =>
     api<MemoryPolicyResponseWire>('/api/memory/governance/policy', { method: 'PATCH', body: JSON.stringify(patch) }),
+  runBenchmark: (mode: 'rule' | 'llm' = 'rule') =>
+    api<MemoryBenchmarkReportWire>('/api/memory/extract/benchmark', { method: 'POST', body: JSON.stringify({ mode }) }),
 };

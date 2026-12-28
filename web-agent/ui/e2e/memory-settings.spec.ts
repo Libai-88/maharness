@@ -167,6 +167,7 @@ async function setupMemoryPage(page: Page, options: { conflicts?: boolean; gover
   const policy = {
     autoExtract: true,
     autoPromote: false,
+    extractMode: 'auto' as string,
     promoteThreshold: 0.88,
     dedupeThreshold: 0.88,
     conflictThreshold: 0.72,
@@ -193,6 +194,9 @@ async function setupMemoryPage(page: Page, options: { conflicts?: boolean; gover
           origin: { sessionId: 'sess-1', excerpt: '记住：周报默认周五下午发送' },
           originFingerprints: ['fp-cand-1'],
           conflictsWith: [{ factId: 'f1', score: 0.78, reason: 'negation' }],
+          extractor: 'llm',
+          evidenceQuote: '记住：周报默认周五下午发送',
+          extractorModel: 'mock-llm',
         },
         {
           id: 'cand-2',
@@ -261,11 +265,13 @@ async function setupMemoryPage(page: Page, options: { conflicts?: boolean; gover
         },
       ]
     : [];
+  let vaultKey = '';
   const embeddingConfig = {
     enabled: false,
     baseUrl: '',
     model: '',
     apiKeyEnv: 'EMBEDDING_API_KEY',
+    apiKeyRef: '',
     timeoutMs: 30000,
     dimensions: 0,
     batchSize: 4,
@@ -306,10 +312,21 @@ async function setupMemoryPage(page: Page, options: { conflicts?: boolean; gover
     const usedPercent = Math.round(Math.max(tokenPercent, costPercent) * 10) / 10;
     const exceeded =
       (tokensLimit > 0 && embeddingUsage.tokens >= tokensLimit) || (costLimit > 0 && embeddingUsage.estimatedCostUsd >= costLimit - 1e-9);
-    const status = source === 'none' ? 'disabled' : exceeded ? 'exceeded' : usedPercent >= 80 ? 'near_limit' : 'ok';
+    const apiKeySource = embeddingConfig.apiKeyRef ? (vaultKey ? 'vault' : 'none') : 'none';
+    const status =
+      source === 'none'
+        ? 'disabled'
+        : embeddingConfig.apiKeyRef && !vaultKey
+          ? 'unconfigured'
+          : exceeded
+            ? 'exceeded'
+            : usedPercent >= 80
+              ? 'near_limit'
+              : 'ok';
     return {
       ...embeddingConfig,
       source,
+      apiKeySource,
       status,
       usage: { ...embeddingUsage },
       budget: {
@@ -448,6 +465,12 @@ async function setupMemoryPage(page: Page, options: { conflicts?: boolean; gover
             skipped: skipped.length,
             promoted: 0,
             conflicts: pending.filter((item) => item.conflictsWith.length > 0).length,
+          },
+          extraction: {
+            mode: typeof body.mode === 'string' ? body.mode : 'auto',
+            llmCandidates: 0,
+            ruleCandidates: created.length,
+            fallbackCandidates: 0,
           },
         },
       });
@@ -602,6 +625,7 @@ async function setupMemoryPage(page: Page, options: { conflicts?: boolean; gover
     if (path === '/api/memory/governance/policy' && method === 'PATCH') {
       if (typeof body.autoExtract === 'boolean') policy.autoExtract = body.autoExtract;
       if (typeof body.autoPromote === 'boolean') policy.autoPromote = body.autoPromote;
+      if (typeof body.extractMode === 'string') policy.extractMode = body.extractMode;
       for (const key of [
         'promoteThreshold',
         'dedupeThreshold',
@@ -620,6 +644,13 @@ async function setupMemoryPage(page: Page, options: { conflicts?: boolean; gover
       if (typeof body.baseUrl === 'string') embeddingConfig.baseUrl = body.baseUrl;
       if (typeof body.model === 'string') embeddingConfig.model = body.model;
       if (typeof body.apiKeyEnv === 'string') embeddingConfig.apiKeyEnv = body.apiKeyEnv;
+      if (body.clearApiKey === true) {
+        vaultKey = '';
+        embeddingConfig.apiKeyRef = '';
+      } else if (typeof body.apiKey === 'string' && body.apiKey.trim()) {
+        vaultKey = body.apiKey.trim();
+        embeddingConfig.apiKeyRef = 'memory.embedding.apiKey';
+      }
       for (const key of [
         'timeoutMs',
         'dimensions',
@@ -631,6 +662,29 @@ async function setupMemoryPage(page: Page, options: { conflicts?: boolean; gover
         if (typeof body[key] === 'number') embeddingConfig[key] = body[key];
       }
       return route.fulfill({ json: embeddingPayload() });
+    }
+    if (path === '/api/memory/extract/benchmark' && method === 'POST') {
+      const mode = body.mode === 'llm' ? 'llm' : 'rule';
+      const perfect = mode === 'llm';
+      return route.fulfill({
+        json: {
+          mode,
+          cases: 15,
+          expected: 12,
+          truePositives: perfect ? 12 : 10,
+          falsePositives: 0,
+          falseNegatives: perfect ? 0 : 2,
+          precision: 1,
+          recall: perfect ? 1 : 0.833,
+          f1: perfect ? 1 : 0.909,
+          noiseRejection: 1,
+          quoteAnchoring: 1,
+          fallbacks: 0,
+          failedCases: perfect
+            ? []
+            : [{ caseId: 'english-preference', expected: 2, matched: 0, unexpected: [], passed: false, fallback: false }],
+        },
+      });
     }
     if (path === '/api/memory/embedding/test' && method === 'POST') {
       if (typeof body.baseUrl !== 'string' || !body.baseUrl || typeof body.model !== 'string' || !body.model) {
@@ -1356,4 +1410,52 @@ test('记忆治理：遗忘队列保留/遗忘、本地 Embedding 配置校验�
     baseUrl: 'http://127.0.0.1:11434/v1',
     model: 'nomic-embed-text',
   });
+});
+
+test('记忆治理 Wave 5.9：抽取模式、LLM 证据徽标、质量评测与 Embedding 保管库密钥一次性提交/清除', async ({ page }) => {
+  const { mutations } = await setupMemoryPage(page, { governance: true });
+  await openMemory(page);
+
+  const policyCard = page.getByTestId('memory-governance-card');
+  await policyCard.getByLabel('抽取模式').selectOption('llm');
+  await policyCard.getByRole('button', { name: '保存治理策略' }).click();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: '记忆治理策略已保存' })).toBeVisible();
+  expect(mutations.find((item) => item.path === '/api/memory/governance/policy' && item.method === 'PATCH')?.body).toMatchObject({
+    extractMode: 'llm',
+  });
+
+  const candidate = page.getByTestId('memory-candidate-cand-1');
+  await expect(candidate).toContainText('LLM 抽取');
+  await expect(candidate).toContainText('证据原句：「记住：周报默认周五下午发送」');
+
+  const quality = page.getByTestId('memory-quality-card');
+  await quality.getByRole('button', { name: '运行规则基线' }).click();
+  const report = page.getByTestId('memory-benchmark-report');
+  await expect(report).toContainText('91%');
+  await expect(report).toContainText('噪声拒绝率');
+  await expect(report).toContainText('english-preference');
+  await quality.getByRole('button', { name: '运行 LLM 评测' }).click();
+  await expect(report).toContainText('全部用例通过');
+  expect(mutations.filter((item) => item.path === '/api/memory/extract/benchmark').map((item) => item.body?.mode)).toEqual(['rule', 'llm']);
+
+  const embeddingCard = page.getByTestId('memory-embedding-card');
+  await embeddingCard.getByLabel('Base URL（OpenAI 兼容 /embeddings 根地址）').fill('http://127.0.0.1:11434/v1');
+  await embeddingCard.getByLabel('Embedding 模型名').fill('nomic-embed-text');
+  const keyInput = embeddingCard.getByLabel(/^API Key（写入本机加密保管库/);
+  await keyInput.fill('sk-e2e-vault-secret');
+  await embeddingCard.getByRole('button', { name: '保存 Embedding 配置' }).click();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: '本地 Embedding 配置已保存' })).toBeVisible();
+  await expect(keyInput).toHaveValue('');
+  await expect(page.getByTestId('memory-embedding-status')).toContainText('密钥：本机加密保管库');
+  await expect(page.getByTestId('memory-embedding-key-ref')).toContainText('memory.embedding.apiKey');
+  expect(mutations.find((item) => item.path === '/api/memory/embedding' && item.method === 'PATCH')?.body).toMatchObject({
+    apiKey: 'sk-e2e-vault-secret',
+  });
+  await embeddingCard.getByRole('button', { name: '清除保管库密钥' }).click();
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: '已清除保管库中的 Embedding 密钥' })).toBeVisible();
+  await expect(embeddingCard.getByRole('button', { name: '清除保管库密钥' })).toHaveCount(0);
+  await expect(page.getByTestId('memory-embedding-status')).toContainText('密钥：未配置');
+  expect(
+    mutations.some((item) => item.path === '/api/memory/embedding' && item.method === 'PATCH' && item.body?.clearApiKey === true),
+  ).toBe(true);
 });

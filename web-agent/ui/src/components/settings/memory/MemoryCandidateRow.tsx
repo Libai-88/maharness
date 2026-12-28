@@ -7,6 +7,7 @@ import {
   CANDIDATE_STATUS_LABELS,
   CANDIDATE_STATUS_VARIANTS,
   CONFLICT_REASON_LABELS,
+  EXTRACTOR_LABELS,
   conflictFactLabel,
 } from './memory-candidate-format';
 import { Badge } from '@/components/ui/badge';
@@ -94,6 +95,9 @@ function CandidateConflicts({ candidate, facts }: { candidate: MemoryCandidateWi
           <li key={`${conflict.factId}-${conflict.reason}`}>
             与{conflictFactLabel(facts, conflict.factId)} {CONFLICT_REASON_LABELS[conflict.reason]}（{factConfidencePercent(conflict.score)}
             ）
+            {conflict.path && conflict.path.length > 0 && (
+              <span className="ml-1 text-destructive/80">路径：{conflict.path.join(' → ')}</span>
+            )}
           </li>
         ))}
       </ul>
@@ -119,12 +123,22 @@ export default function MemoryCandidateRow(props: {
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant={CANDIDATE_STATUS_VARIANTS[candidate.status]}>{CANDIDATE_STATUS_LABELS[candidate.status]}</Badge>
         <Badge variant="secondary">{CANDIDATE_KIND_LABELS[candidate.kind]}</Badge>
+        {candidate.extractor && (
+          <Badge variant="outline" title={candidate.extractorModel ? `模型：${candidate.extractorModel}` : undefined}>
+            {EXTRACTOR_LABELS[candidate.extractor]}
+          </Badge>
+        )}
         <span className="text-[11px] text-muted-foreground">
           {memorySourceLabel(candidate.source)}来源 · 分数 {factConfidencePercent(candidate.score)} · 置信{' '}
           {factConfidencePercent(candidate.confidence)} · 出现 {candidate.seenCount} 次 · 更新于 {formatMemoryTime(candidate.updatedAt)}
         </span>
       </div>
       <p className="whitespace-pre-wrap text-sm leading-relaxed">{candidate.text}</p>
+      {candidate.evidenceQuote && (
+        <p className="rounded-md border border-border/60 bg-muted/20 px-2.5 py-1.5 text-xs text-muted-foreground">
+          证据原句：「{candidate.evidenceQuote}」
+        </p>
+      )}
       {candidate.origin.excerpt && candidate.origin.excerpt !== candidate.text && (
         <p className="line-clamp-2 text-xs text-muted-foreground">来源片段：{candidate.origin.excerpt}</p>
       )}

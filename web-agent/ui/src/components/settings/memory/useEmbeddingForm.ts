@@ -46,9 +46,20 @@ export function useEmbeddingForm(
     const patch = embeddingPatchOfDraft(draft);
     if (typeof patch === 'string') return setProblem(patch);
     setProblem(null);
-    if (await onSave(patch)) setTestResult(null);
+    if (await onSave(patch)) {
+      setTestResult(null);
+      setDraft((current) => ({ ...current, apiKey: '' }));
+    }
+  };
+
+  const clearKey = async () => {
+    setProblem(null);
+    if (await onSave({ clearApiKey: true })) {
+      setTestResult(null);
+      setDraft((current) => ({ ...current, apiKey: '' }));
+    }
   };
 
   const patch = (value: Partial<EmbeddingDraft>) => setDraft((current) => ({ ...current, ...value }));
-  return { draft, patch, problem, busy, testing, testResult, runTest, submit };
+  return { draft, patch, problem, busy, testing, testResult, runTest, submit, clearKey };
 }

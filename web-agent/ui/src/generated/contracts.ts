@@ -957,8 +957,13 @@ export type MemoryCandidateKindWire = 'preference' | 'constraint' | 'decision' |
 export interface MemoryCandidateConflictWire {
   factId: string;
   score: number;
-  reason: 'negation' | 'antonym' | 'value_mismatch';
+  reason: 'negation' | 'antonym' | 'value_mismatch' | 'multi_hop';
+  path?: string[];
+  hops?: number;
 }
+
+export type MemoryExtractorMethodWire = 'rule' | 'llm' | 'rule-fallback';
+export type MemoryExtractionModeWire = 'rule' | 'auto' | 'llm';
 
 export interface MemoryCandidateOriginWire {
   sessionId?: string;
@@ -987,6 +992,9 @@ export interface MemoryCandidateWire {
   promotedFactId?: string;
   duplicateOf?: string;
   conflictsWith: MemoryCandidateConflictWire[];
+  extractor?: MemoryExtractorMethodWire;
+  evidenceQuote?: string;
+  extractorModel?: string;
 }
 
 export interface MemoryCandidateStatsWire {
@@ -1005,12 +1013,46 @@ export interface MemoryCandidateListWire {
   stats: MemoryCandidateStatsWire;
 }
 
+export interface MemoryExtractionSummaryWire {
+  mode: MemoryExtractionModeWire;
+  llmCandidates: number;
+  ruleCandidates: number;
+  fallbackCandidates: number;
+  error?: string;
+}
+
 export interface MemoryExtractResultWire {
   created: MemoryCandidateWire[];
   updated: MemoryCandidateWire[];
   skipped: { reason: string; excerpt?: string }[];
   promoted: MemoryPromotionResultWire[];
   counts: { created: number; updated: number; skipped: number; promoted: number; conflicts: number };
+  extraction: MemoryExtractionSummaryWire;
+}
+
+export interface MemoryBenchmarkCaseResultWire {
+  caseId: string;
+  expected: number;
+  matched: number;
+  unexpected: string[];
+  passed: boolean;
+  fallback: boolean;
+}
+
+export interface MemoryBenchmarkReportWire {
+  mode: 'rule' | 'llm';
+  cases: number;
+  expected: number;
+  truePositives: number;
+  falsePositives: number;
+  falseNegatives: number;
+  precision: number;
+  recall: number;
+  f1: number;
+  noiseRejection: number;
+  quoteAnchoring: number;
+  fallbacks: number;
+  failedCases: MemoryBenchmarkCaseResultWire[];
 }
 
 export interface MemoryPromotionResultWire {
@@ -1023,6 +1065,7 @@ export interface MemoryPromotionResultWire {
 export interface MemoryGovernancePolicyWire {
   autoExtract: boolean;
   autoPromote: boolean;
+  extractMode: MemoryExtractionModeWire;
   promoteThreshold: number;
   dedupeThreshold: number;
   conflictThreshold: number;
@@ -1101,6 +1144,8 @@ export interface MemoryEmbeddingViewWire {
   baseUrl: string;
   model: string;
   apiKeyEnv: string;
+  apiKeyRef: string;
+  apiKeySource: 'vault' | 'env' | 'none';
   timeoutMs: number;
   dimensions: number;
   batchSize: number;

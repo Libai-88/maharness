@@ -12,4 +12,5 @@ export type {
   MemoryListResult,
   MemoryStats,
 } from '../../../core/memory/admin-types';
+export type { EmbeddingVaultAccess } from '../../../core/memory/embedding-types';
 export { MemoryRuntimeError } from '../../../core/memory/runtime';

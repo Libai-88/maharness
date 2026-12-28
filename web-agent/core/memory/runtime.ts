@@ -5,7 +5,7 @@ import type { PluginContext } from '../../kernel/plugin-api';
 import { MemoryRuntimeError } from './errors';
 import { EMBEDDING_DEFAULTS, normalizeEmbeddingConfig, normalizeUsageMap } from './embedding-config';
 import type { EmbeddingService } from './embedding-service';
-import type { MemoryEmbeddingConfig, MemoryEmbeddingUsage, MemoryEmbeddingView } from './embedding-types';
+import type { EmbeddingVaultAccess, MemoryEmbeddingConfig, MemoryEmbeddingUsage, MemoryEmbeddingView } from './embedding-types';
 import type { MemoryForgetItem } from './forget-types';
 import type { MemoryCandidate, MemoryGovernancePolicy } from './governance-types';
 import { DEFAULT_POLICY, normalizePolicy, sanitizeCandidates, sanitizeForgetQueue } from './governance-store';
@@ -50,9 +50,11 @@ export interface MemoryRuntime {
   embeddingConfig: MemoryEmbeddingConfig;
   embeddingUsage: Record<string, MemoryEmbeddingUsage>;
   policy: MemoryGovernancePolicy;
-  embedding(): EmbeddingService | undefined;
+  embedding(tenantId?: string): EmbeddingService | undefined;
   embedText(tenantId: string, text: string): Promise<number[] | undefined>;
   setEmbeddingConfig(next: MemoryEmbeddingConfig): void;
+  setEmbeddingVault(vault: EmbeddingVaultAccess | undefined): void;
+  embeddingVault(): EmbeddingVaultAccess | undefined;
   embeddingView(tenantId: string, now?: number): MemoryEmbeddingView;
   persist(): void;
   /** 同步事务：任何一步失败都会恢复内存快照，持久化失败抛 MemoryRuntimeError。 */
@@ -262,6 +264,7 @@ export function createMemoryRuntime(ctx: PluginContext): MemoryRuntime {
   const data = loadMemory(memoryFile);
   const persist = () => saveMemory(memoryFile, data);
   const embeddings: EmbeddingRuntime = createEmbeddingRuntime(data.embeddingConfig, data.embeddingUsage);
+  let embeddingVault: EmbeddingVaultAccess | undefined;
   ctx.inject('service:embedding', (value) => embeddings.setInjected(value as EmbeddingService | undefined));
   const transaction = createTransaction(memoryFile, data);
   const blockKey = (tenantId: string, name: string): string => `${tenantId}\0${name}`;
@@ -289,9 +292,14 @@ export function createMemoryRuntime(ctx: PluginContext): MemoryRuntime {
     embeddingConfig: data.embeddingConfig,
     embeddingUsage: data.embeddingUsage,
     policy: data.policy,
-    embedding: () => embeddings.active(),
+    embedding: (tenantId = 'default') => embeddings.active(tenantId),
     embedText,
     setEmbeddingConfig: (next) => embeddings.setConfig(next),
+    setEmbeddingVault: (vault) => {
+      embeddingVault = vault;
+      embeddings.setVault(vault);
+    },
+    embeddingVault: () => embeddingVault,
     embeddingView: (tenantId, now = Date.now()) => embeddings.view(tenantId, now),
     persist,
     transaction,

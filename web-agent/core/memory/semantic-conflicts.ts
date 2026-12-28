@@ -2,6 +2,7 @@ import { bigramSet, cosineSimilarity } from './sdk';
 import { isFactActive, type MemoryFact } from './schema';
 import { normalizeMemoryKey } from './extract-rules';
 import type { MemoryCandidateConflict } from './governance-types';
+import { detectMultiHopConflicts, multiHopConflictView } from './multihop-conflicts';
 
 export interface DuplicateMatch {
   factId: string;
@@ -155,10 +156,17 @@ export function detectSemanticConflicts(
   now: number,
 ): MemoryCandidateConflict[] {
   const hits: MemoryCandidateConflict[] = [];
+  const active: MemoryFact[] = [];
   for (const fact of facts) {
     if (!isFactActive(fact, now)) continue;
+    active.push(fact);
     const hit = evaluatePair(text, vector, fact, vectors[fact.id], threshold);
     if (hit) hits.push({ factId: fact.id, score: Math.round(hit.score * 1000) / 1000, reason: hit.reason });
+  }
+  const seen = new Set(hits.map((hit) => hit.factId));
+  for (const hit of detectMultiHopConflicts(text, active)) {
+    if (seen.has(hit.factId)) continue;
+    hits.push(multiHopConflictView(hit));
   }
   return hits.sort((a, b) => b.score - a.score).slice(0, 20);
 }

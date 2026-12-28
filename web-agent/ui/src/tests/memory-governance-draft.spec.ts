@@ -8,6 +8,8 @@ const baseView: MemoryEmbeddingViewWire = {
   baseUrl: '',
   model: '',
   apiKeyEnv: 'EMBEDDING_API_KEY',
+  apiKeyRef: '',
+  apiKeySource: 'none',
   timeoutMs: 30000,
   dimensions: 0,
   batchSize: 4,
@@ -80,12 +82,18 @@ describe('记忆治理 · 本地 Embedding 草稿校验', () => {
     expect(embeddingPatchOfDraft(draft({ baseUrl: 'ftp://127.0.0.1/v1' }))).toBe('Embedding 服务地址只支持 http 或 https');
     expect(embeddingPatchOfDraft(draft({ baseUrl: 'not a url' }))).toBe('Embedding 服务地址必须是合法的 http(s) URL');
     expect(embeddingPatchOfDraft(draft({ baseUrl: 'http://user:pass@127.0.0.1:11434/v1' }))).toBe(
-      'Embedding 服务地址不能内嵌账号密码，密钥请用环境变量',
+      'Embedding 服务地址不能内嵌账号密码，密钥请存入本机加密保管库或环境变量',
     );
   });
 
   it('校验环境变量名、模型长度与数值边界', () => {
     expect(embeddingPatchOfDraft(draft({ apiKeyEnv: 'bad-env' }))).toBe('API Key 环境变量名需为大写字母、数字、下划线且以字母开头');
+    expect(embeddingPatchOfDraft(draft({ apiKey: 'sk-too-long'.repeat(400) }))).toBe('API Key 不能超过 4096 字');
+    expect(embeddingPatchOfDraft(draft({ apiKey: '  sk-once  ' }))).toMatchObject({ apiKey: 'sk-once' });
+    expect(embeddingPatchOfDraft(draft())).not.toHaveProperty('apiKey');
+    expect(embeddingDraftOf(embeddingSliceOf({ ...baseView, apiKeyRef: 'memory.embedding.apiKey', apiKeySource: 'vault' }))).toMatchObject({
+      apiKey: '',
+    });
     expect(embeddingPatchOfDraft(draft({ apiKeyEnv: '' }))).toMatchObject({ apiKeyEnv: '' });
     expect(embeddingPatchOfDraft(draft({ model: 'x'.repeat(121) }))).toBe('Embedding 模型名不能超过 120 字');
     expect(embeddingPatchOfDraft(draft({ timeoutMs: '999' }))).toBe('超时时间（毫秒）需为 1000 到 120000 的整数');
@@ -108,6 +116,8 @@ describe('记忆治理 · 本地 Embedding 草稿校验', () => {
     expect(Object.keys(slice).sort()).toEqual(
       [
         'apiKeyEnv',
+        'apiKeyRef',
+        'apiKeySource',
         'baseUrl',
         'batchSize',
         'dimensions',

@@ -1,11 +1,14 @@
 import { memoryAdminHelpers as h } from './admin-helpers';
 import { candidateStats, candidateVectorKey, cloneCandidateView, requirePendingCandidate } from './candidate-utils';
 import { applyEmbeddingPatch, embeddingViewOf, testEmbeddingDraft } from './embedding-ops';
-import type { MemoryEmbeddingView } from './embedding-types';
+import type { EmbeddingVaultAccess, MemoryEmbeddingView } from './embedding-types';
+import { memoryFail as fail } from './errors';
 import type { ForgetKeepOptions, ForgetQueueListResult, ForgetScanOptions, MemoryForgetItem } from './forget-types';
 import { forgetQueueItem, keepForgetItem, listForgetItems, scanForgetQueue } from './forget-queue';
 import { extractMemoryCandidatesFromText, userMessageContents } from './extract-rules';
-import { extractCandidatesSync } from './governance-extract';
+import { runLlmMemoryBenchmark, runRuleMemoryBenchmark, type MemoryBenchmarkReport } from './eval-benchmark';
+import { applyPreparedExtraction, prepareExtraction } from './governance-extract';
+import type { MemoryLlmComplete } from './llm-extract';
 import {
   parseCandidateQuery,
   parseExtractInput,
@@ -28,6 +31,8 @@ import type {
 import type { MemoryRuntime } from './runtime';
 
 const { emptyTenantGuard, viewFact } = h;
+const LLM_CUE =
+  /(?:记住|记下|记一下|以后|下次|永远|一直|别忘|偏好|喜欢|讨厌|习惯|决定|改用|不要|禁止|必须|我叫|我是|我的名字|住在|来自|remember|prefer|always|never|my name)/i;
 
 export class MemoryGovernanceService {
   private hookBusy = false;
@@ -35,6 +40,7 @@ export class MemoryGovernanceService {
   constructor(
     private readonly runtime: MemoryRuntime,
     private readonly now: () => number = Date.now,
+    private readonly llm?: MemoryLlmComplete,
   ) {}
 
   overview(tenantIdInput: string): MemoryGovernanceOverview {
@@ -84,7 +90,11 @@ export class MemoryGovernanceService {
   async extract(tenantIdInput: string, input: MemoryExtractInput | unknown): Promise<MemoryExtractResult> {
     const tenantId = emptyTenantGuard(tenantIdInput);
     const parsed = parseExtractInput(input);
-    const sync = this.runtime.transaction(() => extractCandidatesSync(this.runtime, tenantId, parsed, this.now()));
+    const now = this.now();
+    const prepared = await prepareExtraction(this.runtime, tenantId, parsed, now, {
+      ...(this.llm ? { llm: this.llm } : {}),
+    });
+    const sync = this.runtime.transaction(() => applyPreparedExtraction(this.runtime, tenantId, parsed, prepared, now));
     const promoted: MemoryPromotionResult[] = [];
     if (parsed.autoPromote) {
       for (const id of sync.pendingIds) {
@@ -114,6 +124,7 @@ export class MemoryGovernanceService {
         promoted: promoted.filter((item) => item.outcome === 'promoted').length,
         conflicts: stats.conflicts,
       },
+      extraction: sync.result.extraction,
     };
   }
 
@@ -199,8 +210,24 @@ export class MemoryGovernanceService {
     return applyEmbeddingPatch(this.runtime, tenantId, patch, this.now());
   }
 
-  testEmbedding(patch: unknown) {
-    return testEmbeddingDraft(this.runtime, patch);
+  testEmbedding(patch: unknown, tenantIdInput = 'default') {
+    const tenantId = emptyTenantGuard(tenantIdInput);
+    return testEmbeddingDraft(this.runtime, patch, tenantId);
+  }
+
+  setEmbeddingVault(vault: EmbeddingVaultAccess | undefined): void {
+    this.runtime.setEmbeddingVault(vault);
+  }
+
+  /** 离线记忆抽取质量评测：规则基线零成本；LLM 模式需要已注入对话模型。 */
+  async runBenchmark(tenantIdInput: string, input: unknown = {}): Promise<MemoryBenchmarkReport> {
+    emptyTenantGuard(tenantIdInput);
+    const body = input && typeof input === 'object' && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
+    const mode = body.mode === undefined ? 'rule' : body.mode;
+    if (mode === 'rule') return runRuleMemoryBenchmark();
+    if (mode !== 'llm') throw fail(400, 'MEMORY_BENCHMARK_INVALID', '评测模式只支持 rule 或 llm');
+    if (!this.llm) throw fail(503, 'MEMORY_LLM_UNAVAILABLE', '未配置可用的对话模型，无法运行 LLM 抽取评测');
+    return runLlmMemoryBenchmark(this.llm);
   }
 
   /** 对话 after_llm 钩子入口：受策略开关与信号预筛保护，避免无信号消息反复落盘。 */
@@ -212,7 +239,10 @@ export class MemoryGovernanceService {
     if (this.hookBusy || !this.runtime.policy.autoExtract) return;
     const recent = messages.slice(-6);
     const contents = userMessageContents(recent);
-    if (!contents.some((content) => extractMemoryCandidatesFromText(content).items.length > 0)) return;
+    const mode = this.runtime.policy.extractMode;
+    const hasRuleSignal = contents.some((content) => extractMemoryCandidatesFromText(content).items.length > 0);
+    const hasLlmCue = mode !== 'rule' && contents.some((content) => LLM_CUE.test(content));
+    if (!hasRuleSignal && !hasLlmCue) return;
     this.hookBusy = true;
     try {
       await this.extract(tenantId, {

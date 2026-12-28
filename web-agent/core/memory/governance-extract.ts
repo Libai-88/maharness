@@ -1,9 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { candidateStats, cloneCandidateView, enforceCandidateCap, expireStaleCandidates } from './candidate-utils';
 import type { ParsedExtractInput, ParsedExtractMessage } from './governance-input';
+import type { MemoryExtractionMode, MemoryExtractorMethod } from './extract-types';
 import type { MemoryCandidate, MemoryExtractResult } from './governance-types';
 import { extractMemoryCandidatesFromText, normalizeMemoryKey, type ExtractedMemory } from './extract-rules';
+import { extractWithLlm, type MemoryLlmComplete } from './llm-extract';
 import { detectSemanticConflicts } from './semantic-conflicts';
+import { isFactActive } from './schema';
 import type { MemoryRuntime } from './runtime';
 
 interface ExtractSink {
@@ -18,6 +21,38 @@ interface ExtractCursor {
   runId: string;
   now: number;
 }
+
+interface MetaItem extends ExtractedMemory {
+  extractor: MemoryExtractorMethod;
+  evidenceQuote?: string;
+  extractorModel?: string;
+}
+
+interface PreparedMessage {
+  message: ParsedExtractMessage;
+  items: MetaItem[];
+  skipped: MemoryExtractResult['skipped'];
+  fallback: boolean;
+  error?: string;
+  unavailable?: boolean;
+}
+
+export interface PreparedExtraction {
+  mode: MemoryExtractionMode;
+  messages: PreparedMessage[];
+  llmCandidates: number;
+  ruleCandidates: number;
+  fallbackCandidates: number;
+  error?: string;
+}
+
+export interface ExtractPrepareOptions {
+  mode?: MemoryExtractionMode;
+  llm?: MemoryLlmComplete;
+  timeoutMs?: number;
+}
+
+const MAX_LLM_MESSAGES = 12;
 
 function fingerprintOf(sessionId: string, runId: string, messageId: string, content: string): string {
   return createHash('sha256')
@@ -38,7 +73,7 @@ function refreshLexicalConflicts(runtime: MemoryRuntime, tenantId: string, candi
   );
 }
 
-function mergeIntoExisting(candidate: MemoryCandidate, item: ExtractedMemory, fingerprint: string, now: number): 'updated' | 'skipped' {
+function mergeIntoExisting(candidate: MemoryCandidate, item: MetaItem, fingerprint: string, now: number): 'updated' | 'skipped' {
   if (candidate.originFingerprints.includes(fingerprint)) return 'skipped';
   if (candidate.status === 'rejected') return 'skipped';
   if (candidate.status === 'promoted' || candidate.status === 'duplicate') return 'skipped';
@@ -52,12 +87,19 @@ function mergeIntoExisting(candidate: MemoryCandidate, item: ExtractedMemory, fi
     candidate.status = 'pending';
     delete candidate.statusReason;
   }
+  if (item.extractor === 'llm') {
+    candidate.extractor = 'llm';
+    if (item.evidenceQuote) candidate.evidenceQuote = item.evidenceQuote;
+    if (item.extractorModel) candidate.extractorModel = item.extractorModel;
+  } else if (!candidate.extractor) {
+    candidate.extractor = item.extractor;
+  }
   return 'updated';
 }
 
 function newCandidate(
   tenantId: string,
-  item: ExtractedMemory,
+  item: MetaItem,
   key: string,
   input: ParsedExtractInput,
   sourceContent: { id?: string; content: string },
@@ -86,6 +128,9 @@ function newCandidate(
     },
     originFingerprints: [fingerprint],
     conflictsWith: [],
+    extractor: item.extractor,
+    ...(item.evidenceQuote ? { evidenceQuote: item.evidenceQuote } : {}),
+    ...(item.extractorModel ? { extractorModel: item.extractorModel } : {}),
   };
 }
 
@@ -93,7 +138,7 @@ function mergeExisting(
   runtime: MemoryRuntime,
   tenantId: string,
   existing: MemoryCandidate,
-  item: ExtractedMemory,
+  item: MetaItem,
   fingerprint: string,
   now: number,
   sink: ExtractSink,
@@ -112,7 +157,7 @@ function mergeExisting(
 function processItem(
   runtime: MemoryRuntime,
   tenantId: string,
-  item: ExtractedMemory,
+  item: MetaItem,
   message: ParsedExtractMessage,
   input: ParsedExtractInput,
   fingerprint: string,
@@ -134,22 +179,134 @@ function processItem(
   sink.pendingIds.push(candidate.id);
 }
 
-function processMessage(
+function rulePrepared(message: ParsedExtractMessage, extractor: MemoryExtractorMethod, unavailable = false): PreparedMessage {
+  const scan = extractMemoryCandidatesFromText(message.content);
+  return {
+    message,
+    items: scan.items.map((item) => ({ ...item, extractor })),
+    skipped: scan.skipped,
+    fallback: extractor === 'rule-fallback',
+    ...(unavailable ? { unavailable: true } : {}),
+  };
+}
+
+async function llmPrepared(
+  message: ParsedExtractMessage,
+  existingFacts: string[],
+  llm: MemoryLlmComplete,
+  timeoutMs: number,
+): Promise<PreparedMessage> {
+  const outcome = await extractWithLlm({ content: message.content, existingFacts, complete: llm, timeoutMs });
+  if (outcome.ok) {
+    return {
+      message,
+      items: outcome.items.map((item) => ({
+        text: item.text,
+        kind: item.kind,
+        source: 'user',
+        score: item.score,
+        confidence: item.confidence,
+        extractor: 'llm',
+        evidenceQuote: item.quote,
+        ...(outcome.model ? { extractorModel: outcome.model } : {}),
+      })),
+      skipped: outcome.skipped,
+      fallback: false,
+    };
+  }
+  const fallback = rulePrepared(message, 'rule-fallback');
+  fallback.error = outcome.error;
+  return fallback;
+}
+
+async function prepareMessage(
+  message: ParsedExtractMessage,
+  mode: MemoryExtractionMode,
+  llm: MemoryLlmComplete | undefined,
+  existingFacts: string[],
+  timeoutMs: number,
+  allowLlm: boolean,
+): Promise<PreparedMessage> {
+  if (mode === 'rule') return rulePrepared(message, 'rule');
+  const llmRequired = mode === 'llm';
+  if (!llm || !allowLlm) {
+    const prepared = rulePrepared(message, llmRequired ? 'rule-fallback' : 'rule', llmRequired && !llm);
+    if (llmRequired && !llm) prepared.error = '未配置可用的对话模型';
+    return prepared;
+  }
+  return llmPrepared(message, existingFacts, llm, timeoutMs);
+}
+
+function extractionStats(
+  prepared: PreparedMessage[],
+): Pick<PreparedExtraction, 'llmCandidates' | 'ruleCandidates' | 'fallbackCandidates' | 'error'> {
+  let llmCandidates = 0;
+  let ruleCandidates = 0;
+  let fallbackCandidates = 0;
+  let error: string | undefined;
+  for (const entry of prepared) {
+    for (const item of entry.items) {
+      if (item.extractor === 'llm') llmCandidates += 1;
+      else if (item.extractor === 'rule-fallback') fallbackCandidates += 1;
+      else ruleCandidates += 1;
+    }
+    if (!error && entry.error) error = entry.error.slice(0, 120);
+  }
+  return { llmCandidates, ruleCandidates, fallbackCandidates, ...(error ? { error } : {}) };
+}
+
+/** 异步准备阶段：LLM 调用在事务外完成，任何失败降级规则；返回可在事务内应用的结构化结果。 */
+export async function prepareExtraction(
   runtime: MemoryRuntime,
   tenantId: string,
-  message: ParsedExtractMessage,
   input: ParsedExtractInput,
+  now: number,
+  options: ExtractPrepareOptions = {},
+): Promise<PreparedExtraction> {
+  const mode = options.mode ?? input.mode ?? runtime.policy.extractMode;
+  const existingFacts = runtime.facts
+    .filter((fact) => fact.tenantId === tenantId && isFactActive(fact, now))
+    .slice(-20)
+    .map((fact) => fact.text);
+  const messages: PreparedMessage[] = [];
+  for (const [index, message] of input.messages.entries()) {
+    const entry = await prepareMessage(message, mode, options.llm, existingFacts, options.timeoutMs ?? 15_000, index < MAX_LLM_MESSAGES);
+    messages.push(entry);
+  }
+  return { mode, messages, ...extractionStats(messages) };
+}
+
+function pushEmptySkipped(entry: PreparedMessage, sink: ExtractSink): void {
+  const sensitive = entry.skipped.find((item) => item.reason === 'sensitive');
+  if (sensitive) {
+    sink.skipped.push(sensitive);
+    return;
+  }
+  if (entry.error) sink.skipped.push({ reason: entry.fallback ? 'llm_fallback' : 'llm_error', excerpt: entry.error.slice(0, 80) });
+  if (entry.unavailable) sink.skipped.push({ reason: 'llm_unavailable', excerpt: entry.error?.slice(0, 80) ?? '未配置可用的对话模型' });
+  if (!sensitive && !entry.error && !entry.unavailable) {
+    const notice = entry.skipped.find((item) => item.reason.startsWith('llm_'));
+    sink.skipped.push(notice ?? { reason: 'no-signal', excerpt: entry.message.content.slice(0, 80) });
+  }
+}
+
+function applyPreparedMessages(
+  runtime: MemoryRuntime,
+  tenantId: string,
+  input: ParsedExtractInput,
+  prepared: PreparedMessage[],
   cursor: ExtractCursor,
   sink: ExtractSink,
 ): void {
-  const scan = extractMemoryCandidatesFromText(message.content);
-  if (scan.items.length === 0) {
-    const sensitive = scan.skipped.find((item) => item.reason === 'sensitive');
-    sink.skipped.push(sensitive ?? { reason: 'no-signal', excerpt: message.content.slice(0, 80) });
-    return;
+  for (const entry of prepared) {
+    if (entry.items.length === 0) {
+      pushEmptySkipped(entry, sink);
+      continue;
+    }
+    for (const skipped of entry.skipped.slice(0, 10)) sink.skipped.push(skipped);
+    const fingerprint = fingerprintOf(cursor.sessionId, cursor.runId, entry.message.id ?? '', entry.message.content);
+    for (const item of entry.items) processItem(runtime, tenantId, item, entry.message, input, fingerprint, cursor, sink);
   }
-  const fingerprint = fingerprintOf(cursor.sessionId, cursor.runId, message.id ?? '', message.content);
-  for (const item of scan.items) processItem(runtime, tenantId, item, message, input, fingerprint, cursor, sink);
 }
 
 export interface ExtractSyncResult {
@@ -157,12 +314,18 @@ export interface ExtractSyncResult {
   pendingIds: string[];
 }
 
-/** 同步抽取：只产出/更新待审核候选（不直接写长期记忆），由调用方包在事务里。 */
-export function extractCandidatesSync(runtime: MemoryRuntime, tenantId: string, input: ParsedExtractInput, now: number): ExtractSyncResult {
+/** 在事务内应用已准备好的抽取结果（LLM 调用已在事务外完成）。 */
+export function applyPreparedExtraction(
+  runtime: MemoryRuntime,
+  tenantId: string,
+  input: ParsedExtractInput,
+  prepared: PreparedExtraction,
+  now: number,
+): ExtractSyncResult {
   expireStaleCandidates(runtime, tenantId, runtime.policy.candidateTtlDays, now);
   const sink: ExtractSink = { created: [], updated: [], skipped: [], pendingIds: [] };
   const cursor: ExtractCursor = { sessionId: input.sessionId ?? '', runId: input.runId ?? '', now };
-  for (const message of input.messages) processMessage(runtime, tenantId, message, input, cursor, sink);
+  applyPreparedMessages(runtime, tenantId, input, prepared.messages, cursor, sink);
   const all = runtime.candidates.filter((candidate) => candidate.tenantId === tenantId);
   const stats = candidateStats(all);
   return {
@@ -178,7 +341,24 @@ export function extractCandidatesSync(runtime: MemoryRuntime, tenantId: string, 
         promoted: 0,
         conflicts: stats.conflicts,
       },
+      extraction: {
+        mode: prepared.mode,
+        llmCandidates: prepared.llmCandidates,
+        ruleCandidates: prepared.ruleCandidates,
+        fallbackCandidates: prepared.fallbackCandidates,
+        ...(prepared.error ? { error: prepared.error } : {}),
+      },
     },
     pendingIds: [...new Set(sink.pendingIds)],
   };
+}
+
+function rulePreparedExtraction(input: ParsedExtractInput): PreparedExtraction {
+  const messages = input.messages.map((message) => rulePrepared(message, 'rule'));
+  return { mode: 'rule', messages, ...extractionStats(messages) };
+}
+
+/** 同步规则抽取（零模型成本）：只产出/更新待审核候选，由调用方包在事务里。 */
+export function extractCandidatesSync(runtime: MemoryRuntime, tenantId: string, input: ParsedExtractInput, now: number): ExtractSyncResult {
+  return applyPreparedExtraction(runtime, tenantId, input, rulePreparedExtraction(input), now);
 }

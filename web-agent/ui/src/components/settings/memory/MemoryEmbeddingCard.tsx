@@ -40,12 +40,20 @@ function MemoryEmbeddingForm({ view, busy, onSave }: Props) {
           onCheckedChange={(checked) => form.patch({ enabled: checked })}
         />
       </div>
-      <MemoryEmbeddingFields draft={form.draft} disabled={form.busy || form.testing} patch={form.patch} />
+      <MemoryEmbeddingFields
+        draft={form.draft}
+        disabled={form.busy || form.testing}
+        patch={form.patch}
+        apiKeyRef={view.apiKeyRef}
+        apiKeySource={view.apiKeySource}
+      />
       <EmbeddingActions
         busy={form.busy}
         testing={form.testing}
         problem={form.problem}
         testResult={form.testResult}
+        hasStoredKey={!!view.apiKeyRef}
+        onClearKey={() => void form.clearKey()}
         onTest={() => void form.runTest()}
         onSave={() => void form.submit()}
       />

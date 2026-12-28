@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Loader2, Save } from 'lucide-react';
-import type { MemoryGovernanceOverviewWire, MemoryGovernancePolicyWire } from '@/generated/contracts';
+import type { MemoryExtractionModeWire, MemoryGovernanceOverviewWire, MemoryGovernancePolicyWire } from '@/generated/contracts';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -10,6 +10,7 @@ import { Switch } from '@/components/ui/switch';
 interface PolicyDraft {
   autoExtract: boolean;
   autoPromote: boolean;
+  extractMode: MemoryExtractionModeWire;
   promoteThreshold: string;
   dedupeThreshold: string;
   conflictThreshold: string;
@@ -36,6 +37,7 @@ function draftOf(policy: MemoryGovernancePolicyWire): PolicyDraft {
   return {
     autoExtract: policy.autoExtract,
     autoPromote: policy.autoPromote,
+    extractMode: policy.extractMode,
     promoteThreshold: String(policy.promoteThreshold),
     dedupeThreshold: String(policy.dedupeThreshold),
     conflictThreshold: String(policy.conflictThreshold),
@@ -73,6 +75,7 @@ function patchOfDraft(draft: PolicyDraft): Partial<MemoryGovernancePolicyWire> |
   return {
     autoExtract: draft.autoExtract,
     autoPromote: draft.autoPromote,
+    extractMode: draft.extractMode,
     promoteThreshold,
     dedupeThreshold,
     conflictThreshold,
@@ -137,6 +140,78 @@ function SwitchRow(props: {
   );
 }
 
+const EXTRACT_MODE_OPTIONS: { value: MemoryExtractionModeWire; label: string; hint: string }[] = [
+  { value: 'auto', label: '自动（有模型时 LLM，否则规则）', hint: '优先调用已配置的对话模型抽取；模型不可用或未配置时静默使用规则抽取。' },
+  {
+    value: 'llm',
+    label: 'LLM 优先（失败降级规则）',
+    hint: '强制尝试 LLM；超时、非法 JSON 或证据原句无法定位到原文时自动回退规则并记录降级。',
+  },
+  { value: 'rule', label: '规则抽取（零模型成本）', hint: '只运行本地确定性规则，不调用任何模型。' },
+];
+
+function ExtractModeField({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: MemoryExtractionModeWire;
+  disabled: boolean;
+  onChange: (value: MemoryExtractionModeWire) => void;
+}) {
+  const current = EXTRACT_MODE_OPTIONS.find((item) => item.value === value) ?? EXTRACT_MODE_OPTIONS[0];
+  return (
+    <div className="flex flex-col gap-1.5 rounded-xl border border-border/70 bg-muted/10 px-4 py-3">
+      <Label htmlFor="memory-policy-extract-mode">抽取模式</Label>
+      <select
+        id="memory-policy-extract-mode"
+        className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value as MemoryExtractionModeWire)}
+      >
+        {EXTRACT_MODE_OPTIONS.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      <p className="text-xs leading-relaxed text-muted-foreground">{current?.hint}</p>
+    </div>
+  );
+}
+
+function PolicySwitches({
+  draft,
+  disabled,
+  patch,
+}: {
+  draft: PolicyDraft;
+  disabled: boolean;
+  patch: (value: Partial<PolicyDraft>) => void;
+}) {
+  return (
+    <div className="grid gap-3 md:grid-cols-2">
+      <SwitchRow
+        id="memory-policy-auto-extract"
+        label="自动抽取"
+        description="每轮用户消息结束后按下方抽取模式进入候选队列；关闭后仅允许手动抽取。"
+        checked={draft.autoExtract}
+        disabled={disabled}
+        onToggle={(checked) => patch({ autoExtract: checked })}
+      />
+      <SwitchRow
+        id="memory-policy-auto-promote"
+        label="自动晋升"
+        description="候选分数达到自动晋升阈值且无语义冲突时直接写入长期记忆；有冲突的候选仍保留待审。"
+        checked={draft.autoPromote}
+        disabled={disabled}
+        onToggle={(checked) => patch({ autoPromote: checked })}
+      />
+    </div>
+  );
+}
+
 function PolicyFields({ draft, disabled, patch }: { draft: PolicyDraft; disabled: boolean; patch: (value: Partial<PolicyDraft>) => void }) {
   const unit = (
     field: keyof Pick<PolicyDraft, 'promoteThreshold' | 'dedupeThreshold' | 'conflictThreshold' | 'lowConfidence'>,
@@ -152,24 +227,8 @@ function PolicyFields({ draft, disabled, patch }: { draft: PolicyDraft; disabled
   );
   return (
     <>
-      <div className="grid gap-3 md:grid-cols-2">
-        <SwitchRow
-          id="memory-policy-auto-extract"
-          label="自动抽取"
-          description="每轮用户消息结束后，规则抽取偏好与指令进入候选队列；关闭后仅允许手动抽取。"
-          checked={draft.autoExtract}
-          disabled={disabled}
-          onToggle={(checked) => patch({ autoExtract: checked })}
-        />
-        <SwitchRow
-          id="memory-policy-auto-promote"
-          label="自动晋升"
-          description="候选分数达到自动晋升阈值且无语义冲突时直接写入长期记忆；有冲突的候选仍保留待审。"
-          checked={draft.autoPromote}
-          disabled={disabled}
-          onToggle={(checked) => patch({ autoPromote: checked })}
-        />
-      </div>
+      <PolicySwitches draft={draft} disabled={disabled} patch={patch} />
+      <ExtractModeField value={draft.extractMode} disabled={disabled} onChange={(value) => patch({ extractMode: value })} />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {unit('promoteThreshold', '自动晋升阈值（0–1）')}
         {unit('dedupeThreshold', '查重阈值（0–1）')}

@@ -1,7 +1,12 @@
-import { CheckCircle2, Loader2, PlugZap, Save, XCircle } from 'lucide-react';
+import { CheckCircle2, Loader2, PlugZap, Save, Trash2, XCircle } from 'lucide-react';
 import { cn } from 'cn';
 import type { MemoryEmbeddingViewWire } from '@/generated/contracts';
-import { EMBEDDING_SOURCE_LABELS, EMBEDDING_STATUS_LABELS, EMBEDDING_STATUS_VARIANTS } from './memory-embedding-draft';
+import {
+  EMBEDDING_KEY_SOURCE_LABELS,
+  EMBEDDING_SOURCE_LABELS,
+  EMBEDDING_STATUS_LABELS,
+  EMBEDDING_STATUS_VARIANTS,
+} from './memory-embedding-draft';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
@@ -13,6 +18,14 @@ export function EmbeddingStatus({ view }: { view: MemoryEmbeddingViewWire }) {
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant={EMBEDDING_STATUS_VARIANTS[view.status]}>{EMBEDDING_STATUS_LABELS[view.status]}</Badge>
         <Badge variant="secondary">来源：{EMBEDDING_SOURCE_LABELS[view.source]}</Badge>
+        <Badge variant={view.apiKeySource === 'none' && view.apiKeyRef ? 'outline' : 'secondary'}>
+          密钥：{EMBEDDING_KEY_SOURCE_LABELS[view.apiKeySource]}
+        </Badge>
+        {view.apiKeyRef && (
+          <span className="text-xs text-muted-foreground" data-testid="memory-embedding-key-ref">
+            保管库引用：{view.apiKeyRef}
+          </span>
+        )}
         {view.source === 'service' && view.serviceModel && (
           <span className="text-xs text-muted-foreground">宿主模型：{view.serviceModel}</span>
         )}
@@ -47,8 +60,10 @@ export function EmbeddingActions(props: {
   testing: boolean;
   problem: string | null;
   testResult: { ok: boolean; text: string } | null;
+  hasStoredKey?: boolean;
   onTest: () => void;
   onSave: () => void;
+  onClearKey?: () => void;
 }) {
   return (
     <div className="flex flex-col gap-2">
@@ -71,6 +86,12 @@ export function EmbeddingActions(props: {
         </p>
       )}
       <div className="flex flex-wrap justify-end gap-2">
+        {props.hasStoredKey && props.onClearKey && (
+          <Button type="button" size="sm" variant="outline" disabled={props.busy || props.testing} onClick={props.onClearKey}>
+            <Trash2 />
+            清除保管库密钥
+          </Button>
+        )}
         <Button type="button" size="sm" variant="outline" disabled={props.busy || props.testing} onClick={props.onTest}>
           {props.testing ? <Loader2 className="animate-spin" /> : <PlugZap />}
           测试连接

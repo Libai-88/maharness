@@ -2,6 +2,7 @@ import MemoryCandidatesCard from './MemoryCandidatesCard';
 import MemoryEmbeddingCard from './MemoryEmbeddingCard';
 import MemoryForgetCard from './MemoryForgetCard';
 import MemoryPolicyCard from './MemoryPolicyCard';
+import MemoryQualityCard from './MemoryQualityCard';
 import type { MemoryAdminState } from './useMemoryAdmin';
 import type { MemoryGovernanceUi } from './useMemoryGovernanceActions';
 
@@ -22,6 +23,7 @@ export default function MemoryGovernanceGroup({ admin, ui }: { admin: MemoryAdmi
         onPromote={ui.promote}
         onReject={ui.reject}
       />
+      <MemoryQualityCard busy={admin.busy} onRun={ui.runBenchmark} />
       <MemoryForgetCard
         queue={governance.forget}
         defaultStaleDays={governance.policy.staleDays}

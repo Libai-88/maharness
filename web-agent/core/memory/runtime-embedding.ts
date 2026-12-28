@@ -2,22 +2,80 @@ import { estimateTokens } from './sdk';
 import { createEmbeddingClient } from './embedding-client';
 import { currentPeriod, emptyUsage } from './embedding-config';
 import type { EmbeddingService } from './embedding-service';
-import type { MemoryEmbeddingConfig, MemoryEmbeddingUsage, MemoryEmbeddingView } from './embedding-types';
+import type { EmbeddingVaultAccess, MemoryEmbeddingConfig, MemoryEmbeddingUsage, MemoryEmbeddingView } from './embedding-types';
 
 export interface EmbeddingRuntime {
   config: MemoryEmbeddingConfig;
   usage: Record<string, MemoryEmbeddingUsage>;
-  active(): EmbeddingService | undefined;
+  active(tenantId?: string): EmbeddingService | undefined;
   injected(): EmbeddingService | undefined;
   setInjected(service: EmbeddingService | undefined): void;
+  setVault(vault: EmbeddingVaultAccess | undefined): void;
   setConfig(next: MemoryEmbeddingConfig): void;
   embedText(tenantId: string, text: string, persist: () => void): Promise<number[] | undefined>;
   view(tenantId: string, now: number): MemoryEmbeddingView;
 }
 
-function configuredClient(config: MemoryEmbeddingConfig): EmbeddingService | undefined {
-  if (!config.enabled || !config.baseUrl || !config.model) return undefined;
-  return createEmbeddingClient(config);
+export interface EmbeddingTestOptions {
+  apiKeyOverride?: string;
+  vault?: EmbeddingVaultAccess;
+  tenantId?: string;
+  env?: NodeJS.ProcessEnv;
+}
+
+function isConfigured(config: MemoryEmbeddingConfig): boolean {
+  return !!(config.enabled && config.baseUrl && config.model);
+}
+
+function resolveVaultKey(ref: string, tenantId: string, vault: EmbeddingVaultAccess | undefined): { key?: string; error?: string } {
+  if (!vault) return { error: `未连接本机加密保管库，无法读取密钥引用 ${ref}` };
+  try {
+    const value = vault.get(tenantId, ref);
+    if (!value) return { error: `保管库中未找到密钥引用 ${ref}，请先在本页保存 API Key` };
+    return { key: value };
+  } catch (error) {
+    return { error: `读取保管库密钥失败：${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
+function hasVaultKey(ref: string, tenantId: string, vault: EmbeddingVaultAccess | undefined): boolean {
+  if (!vault) return false;
+  try {
+    if (vault.has) return vault.has(tenantId, ref);
+    return !!vault.get(tenantId, ref);
+  } catch {
+    return false;
+  }
+}
+
+function apiKeySourceOf(
+  config: MemoryEmbeddingConfig,
+  tenantId: string,
+  vault: EmbeddingVaultAccess | undefined,
+): MemoryEmbeddingView['apiKeySource'] {
+  if (config.apiKeyRef) return hasVaultKey(config.apiKeyRef, tenantId, vault) ? 'vault' : 'none';
+  return config.apiKeyEnv && process.env[config.apiKeyEnv] ? 'env' : 'none';
+}
+
+function failingClient(model: string, message: string): EmbeddingService {
+  return {
+    model,
+    embed: async () => {
+      throw new Error(message);
+    },
+  };
+}
+
+function configuredClient(
+  config: MemoryEmbeddingConfig,
+  tenantId: string,
+  vault: EmbeddingVaultAccess | undefined,
+): EmbeddingService | undefined {
+  if (!isConfigured(config)) return undefined;
+  if (!config.apiKeyRef) return createEmbeddingClient(config);
+  const resolved = resolveVaultKey(config.apiKeyRef, tenantId, vault);
+  if (resolved.error) return failingClient(config.model, resolved.error);
+  return createEmbeddingClient(config, process.env, fetch, resolved.key);
 }
 
 function usageFor(usage: Record<string, MemoryEmbeddingUsage>, tenantId: string, now: number): MemoryEmbeddingUsage {
@@ -48,7 +106,7 @@ function recordFailure(used: MemoryEmbeddingUsage, now: number, message: string)
 }
 
 function sourceOf(config: MemoryEmbeddingConfig, injected: EmbeddingService | undefined): MemoryEmbeddingView['source'] {
-  if (configuredClient(config)) return 'settings';
+  if (isConfigured(config)) return 'settings';
   return injected ? 'service' : 'none';
 }
 
@@ -65,8 +123,14 @@ function isExceeded(config: MemoryEmbeddingConfig, used: MemoryEmbeddingUsage): 
   return config.maxCostPerMonthUsd > 0 && used.estimatedCostUsd >= config.maxCostPerMonthUsd - 1e-9;
 }
 
-function statusFor(source: MemoryEmbeddingView['source'], exceeded: boolean, usedPercent: number): MemoryEmbeddingView['status'] {
+function statusFor(
+  source: MemoryEmbeddingView['source'],
+  exceeded: boolean,
+  usedPercent: number,
+  missingVaultKey: boolean,
+): MemoryEmbeddingView['status'] {
   if (source === 'none') return 'disabled';
+  if (missingVaultKey) return 'unconfigured';
   if (exceeded) return 'exceeded';
   if (usedPercent >= 80) return 'near_limit';
   return 'ok';
@@ -83,18 +147,22 @@ function viewOf(
   tenantId: string,
   now: number,
   injected: EmbeddingService | undefined,
+  vault: EmbeddingVaultAccess | undefined,
 ): MemoryEmbeddingView {
   const source = sourceOf(config, injected);
+  const apiKeySource = apiKeySourceOf(config, tenantId, vault);
   const period = currentPeriod(now);
   const stored = usage[tenantId];
   const used = stored && stored.period === period ? { ...stored } : emptyUsage(now);
   const tokenPercent = percentOf(used.tokens, config.maxTokensPerMonth);
   const costPercent = percentOf(used.estimatedCostUsd, config.maxCostPerMonthUsd);
   const usedPercent = Math.round(Math.max(tokenPercent, costPercent) * 10) / 10;
-  const status = statusFor(source, isExceeded(config, used), usedPercent);
+  const missingVaultKey = !!config.apiKeyRef && apiKeySource === 'none';
+  const status = statusFor(source, isExceeded(config, used), usedPercent, missingVaultKey);
   return {
     ...config,
     source,
+    apiKeySource,
     ...(injected ? { serviceModel: injected.model } : {}),
     status,
     usage: used,
@@ -112,7 +180,8 @@ function viewOf(
 
 export function createEmbeddingRuntime(config: MemoryEmbeddingConfig, usage: Record<string, MemoryEmbeddingUsage>): EmbeddingRuntime {
   let injected: EmbeddingService | undefined;
-  const active = (): EmbeddingService | undefined => configuredClient(config) ?? injected;
+  let vault: EmbeddingVaultAccess | undefined;
+  const active = (tenantId = 'default'): EmbeddingService | undefined => configuredClient(config, tenantId, vault) ?? injected;
   return {
     config,
     usage,
@@ -121,12 +190,15 @@ export function createEmbeddingRuntime(config: MemoryEmbeddingConfig, usage: Rec
     setInjected: (service) => {
       injected = service;
     },
+    setVault: (next) => {
+      vault = next;
+    },
     setConfig: (next) => {
       Object.assign(config, next);
     },
-    view: (tenantId, now) => viewOf(config, usage, tenantId, now, injected),
+    view: (tenantId, now) => viewOf(config, usage, tenantId, now, injected, vault),
     async embedText(tenantId, text, persistFn) {
-      const service = active();
+      const service = active(tenantId);
       if (!service) return undefined;
       const now = Date.now();
       const used = usageFor(usage, tenantId, now);
@@ -160,11 +232,18 @@ export function createEmbeddingRuntime(config: MemoryEmbeddingConfig, usage: Rec
 export async function testEmbeddingConnection(
   draft: MemoryEmbeddingConfig,
   sample = 'maharness embedding connectivity check',
+  options: EmbeddingTestOptions = {},
 ): Promise<{ ok: boolean; latencyMs: number; dimensions?: number; model: string; error?: string }> {
   const started = Date.now();
   try {
     if (!draft.baseUrl || !draft.model) return { ok: false, latencyMs: 0, model: draft.model, error: '请先填写服务地址与模型名' };
-    const client = createEmbeddingClient(draft);
+    let keyOverride = options.apiKeyOverride;
+    if (keyOverride === undefined && draft.apiKeyRef) {
+      const resolved = resolveVaultKey(draft.apiKeyRef, options.tenantId ?? 'default', options.vault);
+      if (resolved.error) return { ok: false, latencyMs: 0, model: draft.model, error: resolved.error };
+      keyOverride = resolved.key;
+    }
+    const client = createEmbeddingClient(draft, options.env ?? process.env, fetch, keyOverride);
     const vector = await client.embed(sample);
     return { ok: true, latencyMs: Date.now() - started, dimensions: vector.length, model: draft.model };
   } catch (error) {

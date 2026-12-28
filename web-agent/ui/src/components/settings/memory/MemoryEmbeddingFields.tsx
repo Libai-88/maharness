@@ -1,4 +1,6 @@
+import type { MemoryEmbeddingViewWire } from '@/generated/contracts';
 import type { EmbeddingDraft } from './memory-embedding-draft';
+import { EMBEDDING_KEY_SOURCE_LABELS } from './memory-embedding-draft';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
@@ -6,7 +8,7 @@ interface InputProps {
   id: string;
   label: string;
   value: string;
-  type?: 'text' | 'number' | 'url';
+  type?: 'text' | 'number' | 'url' | 'password';
   min?: number;
   max?: number;
   step?: number;
@@ -42,7 +44,48 @@ interface FieldsProps {
   patch: (value: Partial<EmbeddingDraft>) => void;
 }
 
-function EndpointFields({ draft, disabled, patch }: FieldsProps) {
+interface EndpointProps extends FieldsProps {
+  apiKeyRef?: string;
+  apiKeySource?: MemoryEmbeddingViewWire['apiKeySource'];
+}
+
+interface SecretProps extends FieldsProps {
+  apiKeyRef?: string;
+  apiKeySource?: MemoryEmbeddingViewWire['apiKeySource'];
+}
+
+function EmbeddingKeyFields({ draft, disabled, patch, apiKeyRef, apiKeySource }: SecretProps) {
+  const sourceLabel = apiKeySource ? EMBEDDING_KEY_SOURCE_LABELS[apiKeySource] : '未配置';
+  return (
+    <>
+      <EmbeddingInput
+        id="memory-embedding-api-key"
+        label="API Key（写入本机加密保管库，一次性输入，保存后不回显）"
+        type="password"
+        placeholder={apiKeyRef ? '留空保持保管库中已存密钥不变' : '可留空；不填则回退环境变量'}
+        hint={
+          apiKeyRef
+            ? `当前保管库引用 ${apiKeyRef} · 密钥来源：${sourceLabel}。明文只随本次请求送入本机加密保管库，不写入 memory.json。`
+            : `当前密钥来源：${sourceLabel}。填写后自动写入本机加密保管库并改为引用读取，不在磁盘保存明文。`
+        }
+        value={draft.apiKey}
+        disabled={disabled}
+        onChange={(value) => patch({ apiKey: value })}
+      />
+      <EmbeddingInput
+        id="memory-embedding-api-key-env"
+        label="API Key 环境变量名（无保管库密钥时回退）"
+        placeholder="EMBEDDING_API_KEY（可留空）"
+        hint="仅在未配置保管库密钥时从进程环境读取，密钥本身不写入磁盘。"
+        value={draft.apiKeyEnv}
+        disabled={disabled}
+        onChange={(value) => patch({ apiKeyEnv: value })}
+      />
+    </>
+  );
+}
+
+function EndpointFields({ draft, disabled, patch, apiKeyRef, apiKeySource }: EndpointProps) {
   return (
     <>
       <EmbeddingInput
@@ -62,15 +105,7 @@ function EndpointFields({ draft, disabled, patch }: FieldsProps) {
         disabled={disabled}
         onChange={(value) => patch({ model: value })}
       />
-      <EmbeddingInput
-        id="memory-embedding-api-key-env"
-        label="API Key 环境变量名"
-        placeholder="EMBEDDING_API_KEY（可留空）"
-        hint="仅保存环境变量名，密钥只从进程环境读取，不写入磁盘。"
-        value={draft.apiKeyEnv}
-        disabled={disabled}
-        onChange={(value) => patch({ apiKeyEnv: value })}
-      />
+      <EmbeddingKeyFields draft={draft} disabled={disabled} patch={patch} apiKeyRef={apiKeyRef} apiKeySource={apiKeySource} />
     </>
   );
 }
@@ -158,10 +193,10 @@ function BudgetFields({ draft, disabled, patch }: FieldsProps) {
 }
 
 /** 本地 Embedding 表单字段：连接参数 + 预算参数。 */
-export default function MemoryEmbeddingFields({ draft, disabled, patch }: FieldsProps) {
+export default function MemoryEmbeddingFields({ draft, disabled, patch, apiKeyRef, apiKeySource }: EndpointProps) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <EndpointFields draft={draft} disabled={disabled} patch={patch} />
+      <EndpointFields draft={draft} disabled={disabled} patch={patch} apiKeyRef={apiKeyRef} apiKeySource={apiKeySource} />
       <RuntimeFields draft={draft} disabled={disabled} patch={patch} />
       <BudgetFields draft={draft} disabled={disabled} patch={patch} />
     </div>

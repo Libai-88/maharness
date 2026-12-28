@@ -1,5 +1,6 @@
 import { toast } from 'sonner';
 import type {
+  MemoryBenchmarkReportWire,
   MemoryCandidateAnalyzeResponseWire,
   MemoryExtractResultWire,
   MemoryForgetScanResponseWire,
@@ -12,8 +13,16 @@ import type { MemoryAdminState } from './useMemoryAdmin';
 
 function extractToast(result: MemoryExtractResultWire): void {
   const { created, updated, skipped, promoted, conflicts } = result.counts;
-  const extra = [promoted > 0 ? `自动晋升 ${promoted} 条` : '', conflicts > 0 ? `${conflicts} 条存在语义冲突` : ''].filter(Boolean);
-  toast.success(`抽取完成：新增 ${created} 条 · 更新 ${updated} 条 · 跳过 ${skipped} 段${extra.length ? ` · ${extra.join(' · ')}` : ''}`);
+  const summary = result.extraction;
+  const extra = [
+    summary.llmCandidates > 0 ? `LLM 抽取 ${summary.llmCandidates} 条` : '',
+    summary.fallbackCandidates > 0 ? `规则降级 ${summary.fallbackCandidates} 条` : '',
+    promoted > 0 ? `自动晋升 ${promoted} 条` : '',
+    conflicts > 0 ? `${conflicts} 条存在语义冲突` : '',
+  ].filter(Boolean);
+  const text = `抽取完成：新增 ${created} 条 · 更新 ${updated} 条 · 跳过 ${skipped} 段${extra.length ? ` · ${extra.join(' · ')}` : ''}`;
+  if (summary.fallbackCandidates > 0 && summary.error) toast.warning(`${text}（降级原因：${summary.error}）`);
+  else toast.success(text);
 }
 
 function promotionToast(result: MemoryPromotionResultWire): void {
@@ -99,11 +108,24 @@ function usePolicyActions(admin: MemoryAdminState) {
 
   const saveEmbedding = async (patch: MemoryEmbeddingPatchInput): Promise<boolean> => {
     const ok = await admin.run(() => memoryGovernanceApi.updateEmbedding(patch));
-    if (ok) toast.success('本地 Embedding 配置已保存');
+    if (ok) toast.success(patch.clearApiKey ? '已清除保管库中的 Embedding 密钥' : '本地 Embedding 配置已保存');
     return ok;
   };
 
-  return { updatePolicy, saveEmbedding };
+  const runBenchmark = async (mode: 'rule' | 'llm'): Promise<MemoryBenchmarkReportWire | undefined> => {
+    let report: MemoryBenchmarkReportWire | undefined;
+    const ok = await admin.run(async () => {
+      report = await memoryGovernanceApi.runBenchmark(mode);
+    });
+    if (ok && report) {
+      const pct = (value: number) => `${Math.round(value * 100)}%`;
+      toast.success(`记忆评测完成（${mode === 'llm' ? 'LLM' : '规则'}）：F1 ${pct(report.f1)} · 噪声拒绝 ${pct(report.noiseRejection)}`);
+      return report;
+    }
+    return undefined;
+  };
+
+  return { updatePolicy, saveEmbedding, runBenchmark };
 }
 
 export function useMemoryGovernanceActions(admin: MemoryAdminState) {

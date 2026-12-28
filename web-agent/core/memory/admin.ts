@@ -30,6 +30,7 @@ const {
 } = h;
 import { buildFact, type MemoryFact } from './schema';
 import { MemoryGovernanceService } from './governance';
+import type { MemoryLlmComplete } from './llm-extract';
 import { detectSemanticConflicts } from './semantic-conflicts';
 import {
   applyConflictResolution,
@@ -50,8 +51,9 @@ export class MemoryAdminService {
   constructor(
     private readonly runtime: MemoryRuntime,
     private readonly now: () => number = Date.now,
+    llm?: MemoryLlmComplete,
   ) {
-    this.governance = new MemoryGovernanceService(runtime, now);
+    this.governance = new MemoryGovernanceService(runtime, now, llm);
   }
 
   list(tenantIdInput: string, query: MemoryListQuery = {}): MemoryListResult {

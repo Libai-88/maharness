@@ -8,6 +8,8 @@ import { createMemoryRuntime } from './runtime';
 import { registerMemoryHooks } from './hooks';
 import { registerMemoryTools } from './tools';
 import type { MemoryGovernanceService } from './governance';
+import { createGatewayMemoryLlm } from './llm-gateway';
+import type { ProviderGateway } from './sdk';
 
 export { cosineSimilarity, memoryScore } from './scoring';
 export type {
@@ -55,10 +57,11 @@ export type { MemoryGovernanceService };
 export default {
   id: 'memory',
   name: '长期记忆',
-  version: '0.3.0',
+  version: '0.4.0',
   onLoad(ctx) {
     const runtime = createMemoryRuntime(ctx);
-    const admin = new MemoryAdminService(runtime);
+    const gateway = () => ctx.kernel?.plugins?.resolveService('service:provider-gateway') as ProviderGateway | undefined;
+    const admin = new MemoryAdminService(runtime, Date.now, createGatewayMemoryLlm(gateway));
     ctx.register({ kind: 'service', service: { id: 'memory', instance: admin } });
     registerMemoryHooks(ctx, runtime, admin.governance);
     registerMemoryTools(ctx, runtime);

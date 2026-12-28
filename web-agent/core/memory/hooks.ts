@@ -57,7 +57,7 @@ function registerLessonHook(ctx: PluginContext, runtime: MemoryRuntime): void {
 function registerQueryVectorHook(ctx: PluginContext, runtime: MemoryRuntime): void {
   ctx.on('agent.before_llm', async (e) => {
     const h = e.data as AgentHookCtx;
-    if (!runtime.embedding() || !Array.isArray(h.history)) return;
+    if (!runtime.embedding(h.tenantId ?? 'default') || !Array.isArray(h.history)) return;
     const lastUser = [...h.history].reverse().find((m) => m.role === 'user' && m.content && !String(m.content).startsWith('【'));
     if (!lastUser?.content) return;
     const task = String(lastUser.content).slice(0, 500);

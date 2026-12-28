@@ -65,6 +65,12 @@ function registerCandidateActionRoutes(app: Express, ctx: MemoryRouteContext): v
     return respond(res, ctx, () => service.governance.analyze(tenantIdOf(req)));
   });
 
+  app.post('/api/memory/extract/benchmark', (req, res) => {
+    const service = serviceFor(ctx, req, res, true);
+    if (!service) return;
+    return respond(res, ctx, () => service.governance.runBenchmark(tenantIdOf(req), bodyOf(req)));
+  });
+
   app.post('/api/memory/candidates/:id/promote', (req, res) => {
     const service = serviceFor(ctx, req, res, true);
     if (!service) return;
@@ -120,7 +126,7 @@ function registerEmbeddingAndPolicyRoutes(app: Express, ctx: MemoryRouteContext)
   app.post('/api/memory/embedding/test', (req, res) => {
     const service = serviceFor(ctx, req, res, true);
     if (!service) return;
-    return respond(res, ctx, () => service.governance.testEmbedding(bodyOf(req)));
+    return respond(res, ctx, () => service.governance.testEmbedding(bodyOf(req), tenantIdOf(req)));
   });
 
   app.patch('/api/memory/governance/policy', (req, res) => {

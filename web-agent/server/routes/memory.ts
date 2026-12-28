@@ -4,6 +4,7 @@ import { registerMemoryGovernanceRoutes } from './memory-governance-routes';
 import { tenantIdOf, type RouteDeps } from './shared';
 import {
   MemoryRuntimeError,
+  type EmbeddingVaultAccess,
   type MemoryAdminService,
   type MemoryCleanupMode,
   type MemoryFactCreateInput,
@@ -11,6 +12,7 @@ import {
   type MemoryFactPatch,
   type MemoryListQuery,
 } from '../host/adapters/memory';
+import { VaultUnavailableError } from '../cards/secret-vault';
 
 export interface MemoryRouteContext {
   service: MemoryAdminService | undefined;
@@ -144,8 +146,30 @@ function registerBlockRoutes(app: Express, ctx: MemoryRouteContext): void {
   });
 }
 
+function vaultAdapter(deps: RouteDeps): EmbeddingVaultAccess | undefined {
+  const vault = deps.cards?.getVault();
+  if (!vault) return undefined;
+  const guard = <T>(run: () => T): T => {
+    try {
+      return run();
+    } catch (error) {
+      if (error instanceof VaultUnavailableError) {
+        throw new MemoryRuntimeError(503, 'MEMORY_SECRET_VAULT_UNAVAILABLE', '本机加密保管库尚未就绪，请先在设置中启用主密钥');
+      }
+      throw error;
+    }
+  };
+  return {
+    get: (tenantId, ref) => guard(() => vault.get(tenantId, ref)),
+    has: (tenantId, ref) => guard(() => vault.has(tenantId, ref)),
+    set: (tenantId, ref, value) => guard(() => vault.set(tenantId, ref, value)),
+    remove: (tenantId, ref) => guard(() => vault.remove(tenantId, ref)),
+  };
+}
+
 export function registerMemoryRoutes(app: Express, deps: RouteDeps): void {
   const service = deps.memory;
+  if (service) service.governance.setEmbeddingVault(vaultAdapter(deps));
   const ctx: MemoryRouteContext = {
     service,
     requireService: (res) => {

@@ -6,6 +6,7 @@ export const EMBEDDING_DEFAULTS: MemoryEmbeddingConfig = {
   baseUrl: '',
   model: '',
   apiKeyEnv: 'EMBEDDING_API_KEY',
+  apiKeyRef: '',
   timeoutMs: 30_000,
   dimensions: 0,
   batchSize: 4,
@@ -15,6 +16,8 @@ export const EMBEDDING_DEFAULTS: MemoryEmbeddingConfig = {
 };
 
 const ENV_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
+export const EMBEDDING_KEY_REF = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+export const DEFAULT_EMBEDDING_KEY_REF = 'memory.embedding.apiKey';
 
 function fail(code: string, message: string): never {
   throw new MemoryRuntimeError(400, code, message);
@@ -41,7 +44,8 @@ function cleanBaseUrl(raw: unknown, current: string): string {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     fail('MEMORY_EMBEDDING_INVALID', 'Embedding 服务地址只支持 http 或 https');
   }
-  if (url.username || url.password) fail('MEMORY_EMBEDDING_INVALID', 'Embedding 服务地址不能内嵌账号密码，密钥请用环境变量');
+  if (url.username || url.password)
+    fail('MEMORY_EMBEDDING_INVALID', 'Embedding 服务地址不能内嵌账号密码，密钥请存入本机加密保管库或环境变量');
   if (value.length > 500) fail('MEMORY_EMBEDDING_INVALID', 'Embedding 服务地址过长');
   return value;
 }
@@ -63,6 +67,16 @@ function cleanApiKeyEnv(raw: unknown, current: string): string {
   return value;
 }
 
+function cleanApiKeyRef(raw: unknown, current: string): string {
+  if (raw === undefined) return current;
+  if (typeof raw !== 'string') fail('MEMORY_EMBEDDING_INVALID', '保管库密钥引用必须是字符串');
+  const value = raw.trim();
+  if (!value) return '';
+  if (!EMBEDDING_KEY_REF.test(value))
+    fail('MEMORY_EMBEDDING_INVALID', '保管库密钥引用只能包含字母、数字、点、下划线、冒号和连字符（1-128 位）');
+  return value;
+}
+
 /** 兼容旧数据与磁盘脏数据：逐字段收敛到合法范围，非法值回退默认。 */
 export function normalizeEmbeddingConfig(raw: unknown): MemoryEmbeddingConfig {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
@@ -71,6 +85,7 @@ export function normalizeEmbeddingConfig(raw: unknown): MemoryEmbeddingConfig {
     out.baseUrl = cleanBaseUrl(source.baseUrl, '');
     out.model = cleanModel(source.model, '');
     out.apiKeyEnv = cleanApiKeyEnv(source.apiKeyEnv, EMBEDDING_DEFAULTS.apiKeyEnv);
+    out.apiKeyRef = cleanApiKeyRef(source.apiKeyRef, '');
     out.timeoutMs = boundedNumber(source.timeoutMs, out.timeoutMs, 1_000, 120_000, 'MEMORY_EMBEDDING_INVALID', '超时时间');
     out.dimensions = Math.trunc(boundedNumber(source.dimensions, 0, 0, 16_384, 'MEMORY_EMBEDDING_INVALID', '向量维度'));
     out.batchSize = Math.trunc(boundedNumber(source.batchSize, out.batchSize, 1, 16, 'MEMORY_EMBEDDING_INVALID', '批大小'));
@@ -112,6 +127,7 @@ export function parseEmbeddingPatch(current: MemoryEmbeddingConfig, raw: unknown
     baseUrl: cleanBaseUrl(body.baseUrl, current.baseUrl),
     model: cleanModel(body.model, current.model),
     apiKeyEnv: cleanApiKeyEnv(body.apiKeyEnv, current.apiKeyEnv),
+    apiKeyRef: cleanApiKeyRef(body.apiKeyRef, current.apiKeyRef),
     timeoutMs: Math.trunc(boundedNumber(body.timeoutMs, current.timeoutMs, 1_000, 120_000, 'MEMORY_EMBEDDING_INVALID', '超时时间')),
     dimensions: Math.trunc(boundedNumber(body.dimensions, current.dimensions, 0, 16_384, 'MEMORY_EMBEDDING_INVALID', '向量维度')),
     batchSize: Math.trunc(boundedNumber(body.batchSize, current.batchSize, 1, 16, 'MEMORY_EMBEDDING_INVALID', '批大小')),

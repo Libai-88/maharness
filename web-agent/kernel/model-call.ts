@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto';
 import type { ChatOptions, LLMChunk, LLMMessage, ProviderDef } from './types';
 import { countMessageTokens, deterministicInputTokenUpperBound, estimateTokens } from './tokens';
 import { ModelResponseError, type FinishReason } from './model-response';
-
 export type ModelPurpose =
   | 'agent'
   | 'compaction'
@@ -12,7 +11,8 @@ export type ModelPurpose =
   | 'embedding'
   | 'connection_check'
   | 'experience_review'
-  | 'experience_audit';
+  | 'experience_audit'
+  | 'memory_extract';
 export interface ModelCallRecord {
   id: string;
   rootId?: string;

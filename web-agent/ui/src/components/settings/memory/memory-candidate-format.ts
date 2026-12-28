@@ -1,7 +1,20 @@
 // ui/src/components/settings/memory/memory-candidate-format.ts —— 记忆候选标签与冲突事实展示。
-import type { MemoryCandidateKindWire, MemoryCandidateStatusWire, MemoryFactWire, MemorySourceWire } from '@/generated/contracts';
+import type {
+  MemoryCandidateConflictWire,
+  MemoryCandidateKindWire,
+  MemoryCandidateStatusWire,
+  MemoryExtractorMethodWire,
+  MemoryFactWire,
+  MemorySourceWire,
+} from '@/generated/contracts';
 
-type MemoryCandidateConflictReason = 'negation' | 'antonym' | 'value_mismatch';
+type MemoryCandidateConflictReason = MemoryCandidateConflictWire['reason'];
+
+export const EXTRACTOR_LABELS: Record<MemoryExtractorMethodWire, string> = {
+  rule: '规则抽取',
+  llm: 'LLM 抽取',
+  'rule-fallback': '规则降级',
+};
 
 export type CandidateStatusFilter = MemoryCandidateStatusWire | 'all';
 
@@ -44,6 +57,7 @@ export const CONFLICT_REASON_LABELS: Record<MemoryCandidateConflictReason, strin
   negation: '否定矛盾',
   antonym: '语义相反',
   value_mismatch: '取值不同',
+  multi_hop: '多跳矛盾',
 };
 
 export function conflictFactLabel(facts: MemoryFactWire[], factId: string): string {

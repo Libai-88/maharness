@@ -1,9 +1,11 @@
+import type { MemoryExtractionMode, MemoryExtractorMethod } from './extract-types';
 import type { MemoryCandidate, MemoryCandidateKind, MemoryCandidateStatus, MemoryGovernancePolicy } from './governance-types';
 import type { ForgetQueueReason, ForgetQueueStatus, MemoryForgetItem } from './forget-types';
 
 export const DEFAULT_POLICY: MemoryGovernancePolicy = {
   autoExtract: true,
   autoPromote: false,
+  extractMode: 'auto',
   promoteThreshold: 0.88,
   dedupeThreshold: 0.88,
   conflictThreshold: 0.72,
@@ -17,6 +19,8 @@ export const MAX_FORGET_ITEMS_PER_TENANT = 200;
 
 const CANDIDATE_STATUS = new Set<MemoryCandidateStatus>(['pending', 'promoted', 'rejected', 'duplicate', 'expired']);
 const CANDIDATE_KINDS = new Set<MemoryCandidateKind>(['preference', 'constraint', 'decision', 'identity', 'fact', 'lesson', 'other']);
+const EXTRACTORS = new Set<MemoryExtractorMethod>(['rule', 'llm', 'rule-fallback']);
+const EXTRACT_MODES = new Set<MemoryExtractionMode>(['rule', 'auto', 'llm']);
 const FORGET_REASONS = new Set<ForgetQueueReason>(['stale', 'low_confidence', 'expired']);
 const FORGET_STATUS = new Set<ForgetQueueStatus>(['pending', 'kept', 'forgotten']);
 const SOURCES = new Set(['user', 'agent', 'tool', 'import', 'system']);
@@ -61,6 +65,7 @@ export function normalizePolicy(raw: unknown): MemoryGovernancePolicy {
   return {
     autoExtract: src.autoExtract === undefined ? DEFAULT_POLICY.autoExtract : src.autoExtract === true,
     autoPromote: src.autoPromote === true,
+    extractMode: enumOf(src.extractMode, EXTRACT_MODES, DEFAULT_POLICY.extractMode),
     promoteThreshold: clamp01(src.promoteThreshold ?? DEFAULT_POLICY.promoteThreshold, DEFAULT_POLICY.promoteThreshold),
     dedupeThreshold: clamp01(src.dedupeThreshold ?? DEFAULT_POLICY.dedupeThreshold, DEFAULT_POLICY.dedupeThreshold),
     conflictThreshold: clamp01(src.conflictThreshold ?? DEFAULT_POLICY.conflictThreshold, DEFAULT_POLICY.conflictThreshold),
@@ -85,7 +90,29 @@ function buildOrigin(raw: unknown): MemoryCandidate['origin'] {
 }
 
 function conflictReason(value: unknown): MemoryCandidate['conflictsWith'][number]['reason'] {
-  return value === 'antonym' || value === 'value_mismatch' ? value : 'negation';
+  if (value === 'antonym' || value === 'value_mismatch' || value === 'multi_hop') return value;
+  return 'negation';
+}
+
+function conflictPath(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const path = raw.filter((step): step is string => typeof step === 'string' && step.trim().length > 0).map((step) => step.slice(0, 64));
+  return path.length >= 2 ? path.slice(0, 12) : undefined;
+}
+
+function buildConflict(src: Record<string, unknown>) {
+  const factId = cleanText(src.factId, 64);
+  if (!factId) return undefined;
+  const reason = conflictReason(src.reason);
+  const path = reason === 'multi_hop' ? conflictPath(src.path) : undefined;
+  const hops = reason === 'multi_hop' ? Math.trunc(bounded(src.hops, path ? path.length - 1 : 0, 0, 8)) || undefined : undefined;
+  return {
+    factId,
+    score: clamp01(src.score, 0),
+    reason,
+    ...(path ? { path } : {}),
+    ...(hops ? { hops } : {}),
+  };
 }
 
 function buildConflicts(raw: unknown): MemoryCandidate['conflictsWith'] {
@@ -93,10 +120,8 @@ function buildConflicts(raw: unknown): MemoryCandidate['conflictsWith'] {
   const out: MemoryCandidate['conflictsWith'] = [];
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
-    const src = item as Record<string, unknown>;
-    const factId = cleanText(src.factId, 64);
-    if (!factId) continue;
-    out.push({ factId, score: clamp01(src.score, 0), reason: conflictReason(src.reason) });
+    const conflict = buildConflict(item as Record<string, unknown>);
+    if (conflict) out.push(conflict);
     if (out.length >= 20) break;
   }
   return out;
@@ -134,6 +159,9 @@ export function normalizeCandidate(raw: unknown): MemoryCandidate | undefined {
     promotedFactId: cleanText(src.promotedFactId, 64) || undefined,
     duplicateOf: cleanText(src.duplicateOf, 64) || undefined,
     conflictsWith: buildConflicts(src.conflictsWith),
+    ...(EXTRACTORS.has(src.extractor as MemoryExtractorMethod) ? { extractor: src.extractor as MemoryExtractorMethod } : {}),
+    ...(cleanText(src.evidenceQuote, 300) ? { evidenceQuote: cleanText(src.evidenceQuote, 300) } : {}),
+    ...(cleanText(src.extractorModel, 120) ? { extractorModel: cleanText(src.extractorModel, 120) } : {}),
   };
 }
 

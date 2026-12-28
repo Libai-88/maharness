@@ -1,5 +1,6 @@
 import { memoryFail as fail } from './errors';
 import type { ForgetKeepOptions, ForgetScanOptions } from './forget-types';
+import type { MemoryExtractionMode } from './extract-types';
 import type { MemoryCandidateKind, MemoryCandidateQuery, MemoryCandidateStatus, MemoryGovernancePolicy } from './governance-types';
 import { normalizePolicy } from './governance-store';
 
@@ -13,6 +14,7 @@ export interface ParsedExtractInput {
   sessionId?: string;
   runId?: string;
   autoPromote: boolean;
+  mode?: MemoryExtractionMode;
 }
 
 export interface ParsedPromoteOptions {
@@ -24,6 +26,7 @@ export interface ParsedPromoteOptions {
 
 const STATUSES = new Set<MemoryCandidateStatus>(['pending', 'promoted', 'rejected', 'duplicate', 'expired']);
 const KINDS = new Set<MemoryCandidateKind>(['preference', 'constraint', 'decision', 'identity', 'fact', 'lesson', 'other']);
+const EXTRACT_MODES = new Set<MemoryExtractionMode>(['rule', 'auto', 'llm']);
 
 function asObject(raw: unknown, code: string, message: string): Record<string, unknown> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw fail(400, code, message);
@@ -75,9 +78,24 @@ export function parseExtractInput(input: unknown): ParsedExtractInput {
   if (body.autoPromote !== undefined && typeof body.autoPromote !== 'boolean') {
     throw fail(400, 'MEMORY_EXTRACT_INVALID', 'autoPromote 必须是布尔值');
   }
+  const mode = parseExtractMode(body.mode);
   const sessionId = optionalString(body.sessionId, 64);
   const runId = optionalString(body.runId, 64);
-  return { messages, ...(sessionId ? { sessionId } : {}), ...(runId ? { runId } : {}), autoPromote: body.autoPromote === true };
+  return {
+    messages,
+    ...(sessionId ? { sessionId } : {}),
+    ...(runId ? { runId } : {}),
+    autoPromote: body.autoPromote === true,
+    ...(mode ? { mode } : {}),
+  };
+}
+
+function parseExtractMode(value: unknown): MemoryExtractionMode | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string' || !EXTRACT_MODES.has(value as MemoryExtractionMode)) {
+    throw fail(400, 'MEMORY_EXTRACT_INVALID', '抽取模式只支持 rule、auto 或 llm');
+  }
+  return value as MemoryExtractionMode;
 }
 
 function paramOrUndefined(value: unknown): unknown {
@@ -174,6 +192,12 @@ export function parsePolicyPatch(current: MemoryGovernancePolicy, input: unknown
   const body = asObject(input, 'MEMORY_INVALID_POLICY', '记忆治理策略格式无效');
   const merged: Record<string, unknown> = { ...current };
   applyBooleanPatch(body, merged, ['autoExtract', 'autoPromote']);
+  if (body.extractMode !== undefined) {
+    if (typeof body.extractMode !== 'string' || !EXTRACT_MODES.has(body.extractMode as MemoryExtractionMode)) {
+      throw fail(400, 'MEMORY_INVALID_POLICY', 'extractMode 只支持 rule、auto 或 llm');
+    }
+    merged.extractMode = body.extractMode;
+  }
   applyUnitPatch(body, merged, ['promoteThreshold', 'dedupeThreshold', 'conflictThreshold', 'lowConfidence']);
   applyIntPatch(body, merged, [
     ['staleDays', 1, 3650],

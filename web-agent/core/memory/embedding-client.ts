@@ -25,8 +25,9 @@ export function createEmbeddingClient(
   config: MemoryEmbeddingConfig,
   env: NodeJS.ProcessEnv = process.env,
   fetchImpl: typeof fetch = fetch,
+  apiKeyOverride?: string,
 ): EmbeddingService {
-  const apiKey = config.apiKeyEnv ? env[config.apiKeyEnv] : undefined;
+  const apiKey = apiKeyOverride !== undefined ? apiKeyOverride : config.apiKeyEnv ? env[config.apiKeyEnv] : undefined;
   const url = `${config.baseUrl.replace(/\/+$/, '')}/embeddings`;
   const embed = async (text: string): Promise<number[]> =>
     callEmbedding(config.model, text, async (signal) => {
