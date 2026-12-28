@@ -11,6 +11,9 @@ import { auditSecurityAction } from '../http/audit-actions';
 import { buildCostAttribution, CostBudgetStore, costAttributionCsv, type CostGroupBy } from '../observability/cost-budget';
 import { diagnoseCacheInvalidation } from '../observability/cache-diagnostics';
 import { PluginOpsSupervisor } from '../observability/plugin-ops';
+import { providerRateLimitSnapshot } from '../host/adapters/chat';
+import { subagentCostSnapshot } from '../host/adapters/chat';
+import { snapshotCancellations } from '../cancel-observability';
 
 interface OtelConfigShape {
   enabled: boolean;
@@ -101,6 +104,9 @@ export function registerObservabilityRoutes(app: Express, deps: RouteDeps): void
   registerBudgetRoutes(app, deps);
   registerCacheDiagnosticRoutes(app, deps);
   registerPluginOpsRoutes(app, deps);
+  app.get('/api/observability/subagent-costs', (_req, res) => {
+    res.json({ ok: true, ...subagentCostSnapshot() });
+  });
 }
 
 function registerOtelRoutes(app: Express, deps: RouteDeps): void {
@@ -193,6 +199,14 @@ function registerBudgetRoutes(app: Express, deps: RouteDeps): void {
 }
 
 function registerCacheDiagnosticRoutes(app: Express, deps: RouteDeps): void {
+  app.get('/api/observability/provider-rate-limits', (_req, res) => {
+    const now = Date.now();
+    res.json({ ok: true, now, providers: providerRateLimitSnapshot(now) });
+  });
+  app.get('/api/observability/cancellations', (req, res) => {
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
+    res.json({ ok: true, ...snapshotCancellations(limit) });
+  });
   app.get('/api/observability/cache-diagnostics', (_req, res) => {
     const steps = deps.kernel.trace.query(undefined, { type: 'llm_call', limit: 2000 });
     res.json({ ok: true, sampleSize: steps.length, diagnosis: diagnoseCacheInvalidation(steps) });

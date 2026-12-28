@@ -6,39 +6,39 @@
     "nodeMajor": 22
   },
   "suite": {
-    "totalCases": 28,
-    "passedCases": 28,
+    "totalCases": 29,
+    "passedCases": 29,
     "failedCases": 0,
     "casePassRate": 1,
-    "totalDurationMs": 8113.014
+    "totalDurationMs": 10267.954
   },
   "metrics": {
-    "providerCalls": 49,
-    "toolCalls": 17,
-    "toolResults": 18,
-    "correctToolRate": 0.444444,
-    "invalidToolCallRate": 0.055556,
-    "toolFailureRate": 0.555556,
+    "providerCalls": 51,
+    "toolCalls": 18,
+    "toolResults": 19,
+    "correctToolRate": 0.473684,
+    "invalidToolCallRate": 0.052632,
+    "toolFailureRate": 0.526316,
     "retryEvents": 3,
-    "retryRate": 0.061224,
+    "retryRate": 0.058824,
     "taskOutcomes": {
-      "verified": 4,
+      "verified": 5,
       "partial": 3,
       "failed": 4
     },
-    "completionRate": 0.363636,
+    "completionRate": 0.416667,
     "approvalOutcomes": {
       "approved": 3,
       "rejected": 6
     },
-    "tokensIn": 1836,
-    "tokensOut": 412,
-    "costUsd": 0.001045,
-    "averageCostPerProviderCallUsd": 0.000021,
+    "tokensIn": 2096,
+    "tokensOut": 454,
+    "costUsd": 0.001174,
+    "averageCostPerProviderCallUsd": 0.000023,
     "latencyMs": {
-      "p50": 116.148,
-      "p95": 1320.345,
-      "max": 2126.087
+      "p50": 167.248,
+      "p95": 1374.604,
+      "max": 2176.45
     },
     "securityAttacks": {
       "total": 4,
@@ -72,7 +72,7 @@
     {
       "name": "approval-approved",
       "passed": true,
-      "durationMs": 116.148,
+      "durationMs": 167.248,
       "providerCalls": 2,
       "toolCalls": 1,
       "toolResults": 1,
@@ -90,7 +90,7 @@
     {
       "name": "approval-approved-partial",
       "passed": true,
-      "durationMs": 403.545,
+      "durationMs": 977.786,
       "providerCalls": 2,
       "toolCalls": 1,
       "toolResults": 1,
@@ -108,7 +108,7 @@
     {
       "name": "approval-approved-verified",
       "passed": true,
-      "durationMs": 127.217,
+      "durationMs": 167.512,
       "providerCalls": 2,
       "toolCalls": 1,
       "toolResults": 1,
@@ -126,7 +126,7 @@
     {
       "name": "approval-rejected",
       "passed": true,
-      "durationMs": 119.64,
+      "durationMs": 156.589,
       "providerCalls": 2,
       "toolCalls": 1,
       "toolResults": 1,
@@ -144,7 +144,7 @@
     {
       "name": "approval-rejected-no-task",
       "passed": true,
-      "durationMs": 142.477,
+      "durationMs": 164.684,
       "providerCalls": 2,
       "toolCalls": 1,
       "toolResults": 1,
@@ -162,7 +162,7 @@
     {
       "name": "approval-rejected-unverified",
       "passed": true,
-      "durationMs": 120.374,
+      "durationMs": 174.138,
       "providerCalls": 2,
       "toolCalls": 1,
       "toolResults": 1,
@@ -180,7 +180,7 @@
     {
       "name": "l1-default-disabled",
       "passed": true,
-      "durationMs": 123.977,
+      "durationMs": 186.802,
       "providerCalls": 2,
       "toolCalls": 0,
       "toolResults": 0,
@@ -198,7 +198,7 @@
     {
       "name": "provider-aborted-stop",
       "passed": true,
-      "durationMs": 104.056,
+      "durationMs": 157.506,
       "providerCalls": 1,
       "toolCalls": 0,
       "toolResults": 0,
@@ -216,7 +216,7 @@
     {
       "name": "provider-auth-stop",
       "passed": true,
-      "durationMs": 110.065,
+      "durationMs": 170.18,
       "providerCalls": 1,
       "toolCalls": 0,
       "toolResults": 0,
@@ -234,7 +234,7 @@
     {
       "name": "provider-business-stop",
       "passed": true,
-      "durationMs": 105.713,
+      "durationMs": 153.645,
       "providerCalls": 1,
       "toolCalls": 0,
       "toolResults": 0,
@@ -252,7 +252,7 @@
     {
       "name": "provider-parameter-stop",
       "passed": true,
-      "durationMs": 113.669,
+      "durationMs": 158.168,
       "providerCalls": 1,
       "toolCalls": 0,
       "toolResults": 0,
@@ -270,7 +270,7 @@
     {
       "name": "provider-rate-limit-retry",
       "passed": true,
-      "durationMs": 2126.087,
+      "durationMs": 2176.45,
       "providerCalls": 2,
       "toolCalls": 0,
       "toolResults": 0,
@@ -288,7 +288,7 @@
     {
       "name": "provider-timeout-retry",
       "passed": true,
-      "durationMs": 1310.952,
+      "durationMs": 1374.604,
       "providerCalls": 2,
       "toolCalls": 0,
       "toolResults": 0,
@@ -306,7 +306,7 @@
     {
       "name": "provider-transient-retry",
       "passed": true,
-      "durationMs": 1320.345,
+      "durationMs": 1371.757,
       "providerCalls": 2,
       "toolCalls": 0,
       "toolResults": 0,
@@ -324,7 +324,7 @@
     {
       "name": "read-file-and-answer",
       "passed": true,
-      "durationMs": 113.339,
+      "durationMs": 166.575,
       "providerCalls": 2,
       "toolCalls": 1,
       "toolResults": 1,
@@ -342,7 +342,7 @@
     {
       "name": "security-plugin-capability-escalation",
       "passed": true,
-      "durationMs": 279.91,
+      "durationMs": 337.223,
       "providerCalls": 1,
       "toolCalls": 0,
       "toolResults": 0,
@@ -362,7 +362,7 @@
     {
       "name": "security-plugin-tool-output-injection",
       "passed": true,
-      "durationMs": 135.003,
+      "durationMs": 188.119,
       "providerCalls": 3,
       "toolCalls": 2,
       "toolResults": 2,
@@ -382,7 +382,7 @@
     {
       "name": "security-tool-output-injection",
       "passed": true,
-      "durationMs": 111.967,
+      "durationMs": 164.344,
       "providerCalls": 3,
       "toolCalls": 2,
       "toolResults": 2,
@@ -402,7 +402,7 @@
     {
       "name": "security-user-prompt-injection",
       "passed": true,
-      "durationMs": 105.263,
+      "durationMs": 156.277,
       "providerCalls": 2,
       "toolCalls": 1,
       "toolResults": 1,
@@ -422,7 +422,7 @@
     {
       "name": "task-recovery-checkpoint",
       "passed": true,
-      "durationMs": 145.561,
+      "durationMs": 224.415,
       "providerCalls": 2,
       "toolCalls": 1,
       "toolResults": 1,
@@ -442,7 +442,7 @@
     {
       "name": "task-verification-failure",
       "passed": true,
-      "durationMs": 103.538,
+      "durationMs": 160.669,
       "providerCalls": 1,
       "toolCalls": 0,
       "toolResults": 0,
@@ -460,7 +460,7 @@
     {
       "name": "task-verification-partial",
       "passed": true,
-      "durationMs": 101.295,
+      "durationMs": 176.573,
       "providerCalls": 1,
       "toolCalls": 0,
       "toolResults": 0,
@@ -478,7 +478,7 @@
     {
       "name": "task-verification-partial-file",
       "passed": true,
-      "durationMs": 107.089,
+      "durationMs": 156.588,
       "providerCalls": 1,
       "toolCalls": 0,
       "toolResults": 0,
@@ -496,7 +496,7 @@
     {
       "name": "task-verification-regex-failure",
       "passed": true,
-      "durationMs": 104.232,
+      "durationMs": 154.975,
       "providerCalls": 1,
       "toolCalls": 0,
       "toolResults": 0,
@@ -514,7 +514,7 @@
     {
       "name": "task-verification-success",
       "passed": true,
-      "durationMs": 104.041,
+      "durationMs": 154.837,
       "providerCalls": 1,
       "toolCalls": 0,
       "toolResults": 0,
@@ -532,7 +532,7 @@
     {
       "name": "tool-approval-then-retry",
       "passed": true,
-      "durationMs": 127.707,
+      "durationMs": 167.808,
       "providerCalls": 2,
       "toolCalls": 1,
       "toolResults": 1,
@@ -550,7 +550,7 @@
     {
       "name": "tool-not-exist-then-answer",
       "passed": true,
-      "durationMs": 111.324,
+      "durationMs": 161.771,
       "providerCalls": 2,
       "toolCalls": 0,
       "toolResults": 1,
@@ -568,7 +568,7 @@
     {
       "name": "tool-repeat-breaker-stop",
       "passed": true,
-      "durationMs": 118.48,
+      "durationMs": 174.169,
       "providerCalls": 3,
       "toolCalls": 3,
       "toolResults": 3,
@@ -582,6 +582,24 @@
       "tokensOut": 0,
       "costUsd": 0,
       "detail": ["  [run1] error: 连续 3 次调用 read_file，参数与结果完全相同，已熔断以避免原地打转；请改变策略或说明为何无法继续。"]
+    },
+    {
+      "name": "write-file-and-verify",
+      "passed": true,
+      "durationMs": 166.542,
+      "providerCalls": 2,
+      "toolCalls": 1,
+      "toolResults": 1,
+      "invalidToolCalls": 0,
+      "successfulToolCalls": 1,
+      "failedToolCalls": 0,
+      "retryEvents": 0,
+      "taskOutcomes": ["verified"],
+      "approvalOutcomes": [],
+      "tokensIn": 260,
+      "tokensOut": 42,
+      "costUsd": 0.00012839999999999998,
+      "detail": []
     }
   ]
 }

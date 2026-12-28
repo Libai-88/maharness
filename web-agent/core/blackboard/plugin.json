@@ -15,7 +15,7 @@
   },
   "permissions": {
     "capabilities": {
-      "tool": ["blackboard_put", "blackboard_get", "blackboard_list", "blackboard_delete"],
+      "tool": ["blackboard_put", "blackboard_get", "blackboard_list", "blackboard_delete", "blackboard_purge"],
       "persona": ["blackboard-rules"],
       "service": ["blackboard"]
     }

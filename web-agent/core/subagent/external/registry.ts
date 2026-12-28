@@ -16,6 +16,8 @@ export interface NormalizedExternalAgentConfig {
   rateLimitCooldownMs: number;
   maxQueue: number;
   sessionResume: boolean;
+  maxRetries: number;
+  maxCostUsd: number;
 }
 
 export interface NormalizedEngineConfigs {
@@ -24,6 +26,11 @@ export interface NormalizedEngineConfigs {
 }
 
 const ENGINE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+function clampCost(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return 0;
+  return Math.min(1000, Math.round(value * 10000) / 10000);
+}
 
 function normalizeArgs(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -73,6 +80,8 @@ export function normalizeExternalAgentConfigs(raw: unknown): NormalizedEngineCon
       rateLimitCooldownMs: clampEngineInt(item.rateLimitCooldownMs, 60_000, 0, 600_000),
       maxQueue: clampEngineInt(item.maxQueue, 8, 0, 64),
       sessionResume: item.sessionResume === true,
+      maxRetries: clampEngineInt(item.maxRetries, 0, 0, 3),
+      maxCostUsd: clampCost(item.maxCostUsd),
     });
   });
   return { configs, errors };

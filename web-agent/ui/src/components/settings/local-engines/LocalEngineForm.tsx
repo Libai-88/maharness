@@ -91,6 +91,35 @@ function LimitField({
   );
 }
 
+function RetryCostFields({ form, busy, patch }: FormFieldsProps) {
+  return (
+    <>
+      <LimitField
+        id="engine-retries"
+        label="失败重试次数（0–3）"
+        value={form.maxRetries}
+        min={0}
+        max={3}
+        busy={busy}
+        onChange={(value) => patch({ maxRetries: value })}
+      />
+      <Field>
+        <FieldLabel htmlFor="engine-cost-cap">单次成本上限（USD，0 不限）</FieldLabel>
+        <Input
+          id="engine-cost-cap"
+          type="number"
+          min={0}
+          max={1000}
+          step="0.01"
+          value={form.maxCostUsd}
+          disabled={busy}
+          onChange={(event) => patch({ maxCostUsd: event.target.value })}
+        />
+      </Field>
+    </>
+  );
+}
+
 function LimitFields({ form, busy, patch }: FormFieldsProps) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -139,6 +168,7 @@ function LimitFields({ form, busy, patch }: FormFieldsProps) {
         busy={busy}
         onChange={(value) => patch({ maxQueue: value })}
       />
+      <RetryCostFields form={form} busy={busy} patch={patch} />
     </div>
   );
 }

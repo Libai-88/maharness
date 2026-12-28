@@ -45,3 +45,5 @@ export {
   setDisabledTools,
 } from '../../../core/chat/tool-governance';
 export type { ToolProfile } from '../../../core/chat/tool-governance';
+export { providerRateLimitSnapshot } from '../../../core/chat/provider-rate-limit';
+export { subagentCostSnapshot } from '../../../core/subagent/cost-ledger';

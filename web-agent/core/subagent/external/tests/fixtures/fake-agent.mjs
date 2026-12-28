@@ -1,5 +1,5 @@
 import process from 'node:process';
-import { mkdirSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const chunks = [];
@@ -11,6 +11,13 @@ if (delay) await new Promise((resolve) => setTimeout(resolve, Number(delay[1])))
 if (input.objective?.includes('rate-limit')) {
   writeSync(2, '429 Too Many Requests\nRetry-After: 1\n');
   process.exit(1);
+}
+if (input.objective?.includes('flaky-once')) {
+  const marker = join(input.workspace, '.fake-flaky-marker');
+  if (!existsSync(marker)) {
+    writeFileSync(marker, '1');
+    process.exit(3);
+  }
 }
 if (input.objective?.includes('fail')) process.exit(3);
 if (input.objective?.includes('garbage')) {
@@ -29,7 +36,9 @@ if (input.mode === 'write' && !input.objective?.includes('noop')) {
   }
   if (input.objective?.includes('delete')) rmSync(target('old.txt'), { force: true });
 }
-const usage = input.objective?.includes('unknown-cost') ? undefined : { inputTokens: 11, outputTokens: 7, costUsd: 0.01 };
+const usage = input.objective?.includes('unknown-cost')
+  ? undefined
+  : { inputTokens: 11, outputTokens: 7, costUsd: input.objective?.includes('costly') ? 0.05 : 0.01 };
 const answer = input.objective?.includes('echo-session')
   ? String(input.sessionId ?? 'none')
   : `${input.mode}:${input.objective}:leak:${process.env.MH_TEST_SECRET ?? ''}`;

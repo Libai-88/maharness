@@ -11,6 +11,8 @@ export interface LocalEngineFormState {
   minIntervalMs: string;
   rateLimitCooldownMs: string;
   maxQueue: string;
+  maxRetries: string;
+  maxCostUsd: string;
   enabled: boolean;
   allowWrite: boolean;
   sessionResume: boolean;
@@ -33,6 +35,8 @@ export function emptyEngineForm(): LocalEngineFormState {
     minIntervalMs: '500',
     rateLimitCooldownMs: '60000',
     maxQueue: '8',
+    maxRetries: '0',
+    maxCostUsd: '0',
     enabled: true,
     allowWrite: false,
     sessionResume: false,
@@ -50,6 +54,8 @@ export function formFromEngine(engine: LocalEngineWire): LocalEngineFormState {
     minIntervalMs: String(engine.minIntervalMs),
     rateLimitCooldownMs: String(engine.rateLimitCooldownMs),
     maxQueue: String(engine.maxQueue),
+    maxRetries: String(engine.maxRetries ?? 0),
+    maxCostUsd: String(engine.maxCostUsd ?? 0),
     enabled: engine.enabled,
     allowWrite: engine.allowWrite,
     sessionResume: engine.sessionResume,
@@ -70,6 +76,8 @@ export function toEngineConfig(engine: LocalEngineWire): LocalEngineConfigWire {
     rateLimitCooldownMs: engine.rateLimitCooldownMs,
     maxQueue: engine.maxQueue,
     sessionResume: engine.sessionResume,
+    maxRetries: engine.maxRetries ?? 0,
+    maxCostUsd: engine.maxCostUsd ?? 0,
   };
 }
 
@@ -101,5 +109,13 @@ export function configFromForm(form: LocalEngineFormState): LocalEngineConfigWir
     rateLimitCooldownMs: readInt(form.rateLimitCooldownMs, '限流冷却', 60_000, 0, 600_000),
     maxQueue: readInt(form.maxQueue, '排队上限', 8, 0, 64),
     sessionResume: form.sessionResume,
+    maxRetries: readInt(form.maxRetries, '失败重试次数', 0, 0, 3),
+    maxCostUsd: readCost(form.maxCostUsd),
   };
+}
+
+function readCost(value: string): number {
+  const numeric = Number(value.trim() || '0');
+  if (!Number.isFinite(numeric) || numeric < 0) throw new Error('成本上限必须是 ≥0 的数字');
+  return Math.min(1000, Math.round(numeric * 10000) / 10000);
 }

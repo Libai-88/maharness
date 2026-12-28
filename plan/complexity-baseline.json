@@ -113,13 +113,7 @@
     "complexity": 0,
     "exports": 60
   },
-  "core/blackboard/index.ts": {
-    "lines": 287,
-    "functionLines": 188,
-    "complexity": 18,
-    "exports": 3
-  },
-  "core/browser/index.ts": {
+    "core/browser/index.ts": {
     "lines": 649,
     "functionLines": 88,
     "complexity": 13,

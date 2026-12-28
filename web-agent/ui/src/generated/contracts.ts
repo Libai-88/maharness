@@ -515,7 +515,8 @@ export type LocalEngineFailureWire =
   | 'nonzero_exit'
   | 'invalid_output'
   | 'rate_limited'
-  | 'engine_busy';
+  | 'engine_busy'
+  | 'cost_exceeded';
 
 export interface LocalEngineStatusWire {
   engineId: string;
@@ -546,6 +547,8 @@ export interface LocalEngineConfigWire {
   rateLimitCooldownMs: number;
   maxQueue: number;
   sessionResume: boolean;
+  maxRetries?: number;
+  maxCostUsd?: number;
 }
 
 export interface LocalEngineWire extends LocalEngineConfigWire {

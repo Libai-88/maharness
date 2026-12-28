@@ -25,7 +25,8 @@
         "begin_document_draft",
         "read_document_draft",
         "update_document_draft",
-        "finalize_document_draft"
+        "finalize_document_draft",
+        "validate_documents"
       ],
       "persona": ["document-rules"],
       "service": ["document"]
@@ -37,7 +38,7 @@
       "id": "document.read",
       "name": "阅读文件",
       "description": "读取 PDF、Word、表格、演示文稿和图像的结构化内容及来源定位。",
-      "tools": ["read_document", "read_document_content", "ocr_image", "ocr_pdf"],
+      "tools": ["read_document", "read_document_content", "ocr_image", "ocr_pdf", "validate_documents"],
       "aliases": ["查看文件", "读取文档", "分析 PDF", "理解论文"],
       "inputs": ["pdf", "docx", "xlsx", "csv", "pptx", "image"],
       "outputs": ["structured-content", "source-anchor"],

@@ -13,6 +13,7 @@ const FAILURE_LABELS: Record<string, string> = {
   invalid_output: '输出无效',
   rate_limited: '被限流',
   engine_busy: '排队已满',
+  cost_exceeded: '超出成本上限',
 };
 
 function EngineHeader({ engine, busy, onToggle }: { engine: LocalEngineWire; busy: boolean; onToggle: (checked: boolean) => void }) {
@@ -54,6 +55,10 @@ function EngineBadges({ engine }: { engine: LocalEngineWire }) {
       <Badge variant={engine.enabled ? 'secondary' : 'outline'}>{engine.enabled ? '已启用' : '已停用'}</Badge>
       {engine.allowWrite && <Badge variant="outline">写模式 · 审批</Badge>}
       {engine.sessionResume && <Badge variant="outline">连续会话</Badge>}
+      <Badge variant="outline">只读/审查</Badge>
+      <Badge variant={engine.allowWrite ? 'secondary' : 'outline'}>{engine.allowWrite ? '可写 · 隔离 worktree' : '不可写'}</Badge>
+      {(engine.maxRetries ?? 0) > 0 && <Badge variant="outline">失败重试 {engine.maxRetries}</Badge>}
+      {(engine.maxCostUsd ?? 0) > 0 && <Badge variant="outline">成本上限 ${engine.maxCostUsd}</Badge>}
       <span className="text-xs text-muted-foreground">
         超时 {Math.round(engine.timeoutMs / 1000)}s · 间隔 {engine.minIntervalMs}ms · 冷却 {Math.round(engine.rateLimitCooldownMs / 1000)}s
       </span>

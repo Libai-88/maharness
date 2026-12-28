@@ -142,6 +142,8 @@ export class JsonlExternalAgentAdapter implements EngineAdapter {
   readonly allowWrite: boolean;
   readonly maxConcurrency: number;
   readonly sessionResume: boolean;
+  readonly maxRetries: number;
+  readonly maxCostUsd: number;
   private readonly command: string;
   private readonly args: string[];
   private readonly scheduler: LocalEngineScheduler;
@@ -156,6 +158,8 @@ export class JsonlExternalAgentAdapter implements EngineAdapter {
     this.allowWrite = config.allowWrite === true;
     this.maxConcurrency = clampEngineInt(config.maxConcurrency, 2, 1, 8);
     this.sessionResume = config.sessionResume === true;
+    this.maxRetries = clampEngineInt(config.maxRetries, 0, 0, 3);
+    this.maxCostUsd = typeof config.maxCostUsd === 'number' && Number.isFinite(config.maxCostUsd) ? Math.max(0, config.maxCostUsd) : 0;
     this.scheduler = new LocalEngineScheduler({
       maxConcurrency: this.maxConcurrency,
       minIntervalMs: clampEngineInt(config.minIntervalMs, 500, 0, 60_000),
@@ -182,7 +186,35 @@ export class JsonlExternalAgentAdapter implements EngineAdapter {
     return this.scheduler.snapshot(this.id);
   }
 
-  run(request: ExternalAgentRunRequest): Promise<ExternalAgentResult> {
+  capabilities() {
+    return { read: true, review: true, write: this.allowWrite, resume: this.sessionResume };
+  }
+
+  /** 失败自动重试（仅非零退出等瞬态失败）与成本上限校验。 */
+  async run(request: ExternalAgentRunRequest): Promise<ExternalAgentResult> {
+    let last: ExternalAgentResult | undefined;
+    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+      const result = await this.runAttempt(request);
+      last = { ...result, attempts: attempt + 1 };
+      if (result.ok) {
+        const cost = result.usage?.costUsd;
+        if (this.maxCostUsd > 0 && cost !== undefined && cost > this.maxCostUsd) {
+          return {
+            ...last,
+            ok: false,
+            answer: undefined,
+            failure: 'cost_exceeded',
+            error: `外部引擎本次成本 $${cost.toFixed(4)} 超过上限 $${this.maxCostUsd.toFixed(4)}`,
+          };
+        }
+        return last;
+      }
+      if (result.failure !== 'nonzero_exit' || request.signal?.aborted) return last;
+    }
+    return last ?? failedResult('spawn_error', '外部代理未执行', 0);
+  }
+
+  private runAttempt(request: ExternalAgentRunRequest): Promise<ExternalAgentResult> {
     const started = Date.now();
     if (!request.objective.trim()) return Promise.resolve(failedResult('invalid_output', '目标不能为空', 0));
     const controller = new AbortController();

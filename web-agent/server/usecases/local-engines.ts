@@ -45,6 +45,12 @@ function boundedInt(value: unknown, label: string, fallback: number, min: number
   return Math.max(min, Math.min(max, Math.floor(value)));
 }
 
+function boundedCost(value: unknown, label: string): number {
+  if (value === undefined || value === null) return 0;
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${label} 必须是数字`);
+  return Math.min(1000, Math.max(0, Math.round(value * 10000) / 10000));
+}
+
 function parseArgs(value: unknown, id: string): string[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) throw new Error(`引擎 ${id} 的 args 必须是字符串数组`);
@@ -81,6 +87,8 @@ function parseEngineConfig(value: unknown, index: number, seen: Set<string>): Lo
     rateLimitCooldownMs: boundedInt(item.rateLimitCooldownMs, `${id}.rateLimitCooldownMs`, 60_000, 0, 600_000),
     maxQueue: boundedInt(item.maxQueue, `${id}.maxQueue`, 8, 0, 64),
     sessionResume: item.sessionResume === true,
+    maxRetries: boundedInt(item.maxRetries, `${id}.maxRetries`, 0, 0, 3),
+    maxCostUsd: boundedCost(item.maxCostUsd, `${id}.maxCostUsd`),
   };
 }
 
@@ -120,6 +128,8 @@ function toWireEngine(engine: LocalEngineRuntimeSnapshotLike['engines'][number])
     rateLimitCooldownMs: engine.rateLimitCooldownMs,
     maxQueue: engine.maxQueue,
     sessionResume: engine.sessionResume,
+    maxRetries: engine.maxRetries ?? 0,
+    maxCostUsd: engine.maxCostUsd ?? 0,
     ...(status ? { status } : {}),
   };
 }

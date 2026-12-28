@@ -19,6 +19,7 @@ import BackupHealthCard from './BackupHealthCard';
 import BackupHistoryCard from './BackupHistoryCard';
 import BackupListCard from './BackupListCard';
 import StorageUsageCard from './StorageUsageCard';
+import WorkspaceBackupCard from './WorkspaceBackupCard';
 import { formatBytes } from './backup-format';
 import { useBackupCenter } from './use-backup-center';
 
@@ -162,6 +163,7 @@ function BackupCards({
       />
       <StorageUsageCard storage={center.status.storage} database={center.status.database} />
       <BackupHistoryCard migrationBackups={center.status.migrationBackups} restoreHistory={center.status.restoreHistory} />
+      <WorkspaceBackupCard />
     </>
   );
 }

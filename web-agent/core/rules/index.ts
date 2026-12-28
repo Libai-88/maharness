@@ -8,7 +8,7 @@
  * 重载：5s 轮询 mtime 指纹 + sandboxRoot 切换 + rules.* 配置变更。
  */
 import { join } from 'node:path';
-import type { Plugin, RuleResolution } from '../../kernel/plugin-api';
+import type { Plugin, PluginContext, RuleResolution } from '../../kernel/plugin-api';
 import {
   dryRunPolicy,
   loadPromptRules,
@@ -18,6 +18,7 @@ import {
   type PolicyRule,
   type RuleSource,
 } from '../../kernel/core-sdk/content';
+import { auditRules, buildRulesListData, recordRuleInjections, type RuleSourceUsage } from './audit';
 
 /** agent.before_tool 钩子负载中本插件用到的字段（与 core/chat/agent.ts 的 AgentHookCtx 对齐） */
 interface BeforeToolCtx {
@@ -34,6 +35,36 @@ interface BeforeToolCtx {
 
 const PREAMBLE = '用户规则（优先级高于插件自述，低于 harness 硬性安全边界；与规则冲突时说明无法执行的部分，不要静默忽略）：';
 const POLL_MS = 5_000;
+
+function mountUserRulesPersona(ctx: Pick<PluginContext, 'register'>, text: string): () => void {
+  return ctx.register({
+    kind: 'persona',
+    persona: {
+      id: 'user-rules',
+      name: '用户规则',
+      description: '全局与项目自定义规则（AGENTS.md / CLAUDE.md / data/rules）',
+      priority: 40,
+      tier: 'user',
+      content: `${PREAMBLE}\n\n${text}`,
+    },
+  });
+}
+
+function inheritancePreview(ctx: Pick<PluginContext, 'config' | 'paths'>, dataDir: string, maxChars: number, workspaceRoot?: string) {
+  // 跨工作区继承预览：合并全局与指定工作区规则，不落盘。
+  const projectRoot = workspaceRoot || ctx.config.get<string>('sandboxRoot', ctx.paths.root);
+  const preview = loadPromptRules({ dataDir, projectRoot, maxChars });
+  return {
+    projectRoot,
+    promptChars: preview.text.length,
+    estimatedTokens: Math.ceil(preview.text.length / 4),
+    truncated: preview.truncated,
+    sources: preview.sources,
+    resolution: preview.resolution,
+    preview: preview.text.slice(0, 4000),
+    mergeOrder: ['global:data/rules/*.md', 'project:AGENTS.md/CLAUDE.md/.claude/CLAUDE.md/.maharness/rules/*.md'],
+  };
+}
 
 export default {
   id: 'rules',
@@ -52,22 +83,14 @@ export default {
     let resolution: RuleResolution = { schemaVersion: 1, applied: [], ignored: [], conflicts: [] };
     let sig = '';
     let unregisterPersona: (() => void) | null = null;
+    const usage: Record<string, RuleSourceUsage> = {};
 
     function publish(): void {
       unregisterPersona?.();
       unregisterPersona = null;
       if (!enabled || !promptText) return;
-      unregisterPersona = ctx.register({
-        kind: 'persona',
-        persona: {
-          id: 'user-rules',
-          name: '用户规则',
-          description: '全局与项目自定义规则（AGENTS.md / CLAUDE.md / data/rules）',
-          priority: 40,
-          tier: 'user',
-          content: `${PREAMBLE}\n\n${promptText}`,
-        },
-      });
+      unregisterPersona = mountUserRulesPersona(ctx, promptText);
+      recordRuleInjections(sources, resolution, usage);
     }
 
     function refresh(force = false): boolean {
@@ -134,6 +157,8 @@ export default {
           policy: () => policy,
           errors: () => errors,
           reload: () => refresh(true),
+          audit: () => auditRules(sources, resolution, usage),
+          previewInheritance: (workspaceRoot?: string) => inheritancePreview(ctx, dataDir, maxChars, workspaceRoot),
           paths: () => ({
             globalDir: join(dataDir, 'rules'),
             globalPolicy: join(dataDir, 'rules.json'),
@@ -168,10 +193,7 @@ export default {
         parameters: { type: 'object', properties: {} },
         async handler() {
           refresh();
-          return {
-            ok: true,
-            data: { sources: sources.filter((s) => s.exists), promptChars: promptText.length, policy, errors, resolution },
-          };
+          return { ok: true, data: buildRulesListData({ sources, promptChars: promptText.length, policy, errors, resolution, usage }) };
         },
       },
     });

@@ -97,6 +97,68 @@ export interface CacheDiagnosisView {
   };
 }
 
+export interface ProviderRateLimitItem {
+  providerId: string;
+  rateLimitHits: number;
+  serverErrorHits: number;
+  backoffCount: number;
+  consecutiveBackoffs: number;
+  lastStatus?: number;
+  lastBackoffMs: number;
+  currentDelayMs: number;
+  lastHitAt?: number;
+  lastSuccessAt?: number;
+  nextRetryAt?: number;
+  lastError?: string;
+  coolingDown: boolean;
+  retryInMs: number;
+}
+
+export interface ProviderRateLimitView {
+  ok: boolean;
+  now: number;
+  providers: ProviderRateLimitItem[];
+}
+
+export interface SubagentCostItem {
+  id: string;
+  kind: 'subagent' | 'external';
+  parentRunId?: string;
+  sessionId?: string;
+  objective: string;
+  model?: string;
+  providerId?: string;
+  engineId?: string;
+  startedAt: number;
+  durationMs: number;
+  tokensIn: number;
+  tokensOut: number;
+  costUsd: number;
+  costStatus: 'reported' | 'unknown';
+  status: 'ok' | 'error' | 'cancelled';
+  error?: string;
+}
+
+export interface SubagentCostGroup {
+  groupId: string;
+  calls: number;
+  durationMs: number;
+  tokensIn: number;
+  tokensOut: number;
+  costUsd: number;
+  items: SubagentCostItem[];
+}
+
+export interface SubagentCostView {
+  ok: boolean;
+  totalCalls: number;
+  totalDurationMs: number;
+  totalTokensIn: number;
+  totalTokensOut: number;
+  totalCostUsd: number;
+  groups: SubagentCostGroup[];
+}
+
 export interface PluginOpsView {
   ok: boolean;
   policy: { autoRestart: boolean; maxRestarts: number; windowMs: number; backoffMs: number; autoDisableOnCrashLoop: boolean };

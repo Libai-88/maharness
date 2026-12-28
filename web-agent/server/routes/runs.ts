@@ -7,6 +7,7 @@ import { FrameworkChanges } from '../framework-changes';
 import { registerWorkspaceRoutes } from './run-workspace';
 import { registerRunFileRoutes } from './run-files';
 import { streamRunEvents } from './run-events';
+import { registerRunCancelRoute } from './run-cancel';
 export { streamRunEvents };
 import { RUN_TERMINAL } from '../../kernel/run';
 import { runTreeArtifacts } from '../run/tree';
@@ -52,6 +53,7 @@ export function registerRunRoutes(app: Express, deps: RouteDeps, service: RunSer
   const id = (req: Request) => String(req.params.id);
   registerWorkspaceRoutes(app, deps, service, { wrap, id, changes });
   registerRunFileRoutes(app, deps, service, { wrap, id });
+  registerRunCancelRoute(app, service, wrap, id);
   app.get(
     '/api/v2/workspace/permissions',
     wrap((req, res) =>
@@ -194,10 +196,6 @@ export function registerRunRoutes(app: Express, deps: RouteDeps, service: RunSer
         .status(202)
         .json({ messageId: service.supplement(id(req), tenantIdOf(req), text(req.body?.message, '消息'), req.get('Idempotency-Key')) }),
     ),
-  );
-  app.post(
-    '/api/v2/runs/:id/cancel',
-    wrap((req, res) => res.json(service.cancel(id(req), tenantIdOf(req), req.body?.resumable === true))),
   );
   app.post(
     '/api/v2/runs/:id/resume',

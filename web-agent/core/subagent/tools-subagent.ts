@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { DELEGATION_TOOL_NAMES, makeRunner, READ_ONLY_TOOL_NAMES } from './sdk';
 import type { PluginContext, ProviderDef, ToolContext, ToolDef } from '../../kernel/plugin-api';
 import { SUB_SYSTEM_PROMPT } from './prompts';
+import { settleSubagentRun } from './cost-ledger';
 import type { SubagentRuntime } from './runtime';
 
 interface RunPlan {
@@ -149,6 +150,7 @@ async function executeSubagent(
   maxTurns: number,
 ): Promise<RunOutcome> {
   const traceId = `sub-${randomUUID().slice(0, 8)}`;
+  const startedAt = Date.now();
   const state = {
     answer: '',
     usage: { input: 0, output: 0 },
@@ -183,6 +185,19 @@ async function executeSubagent(
     state.error = err instanceof Error ? err.message : String(err);
     state.cancelled = tctx.signal?.aborted === true;
   }
+  settleSubagentRun({
+    traceId,
+    runId: tctx.runId,
+    sessionId: tctx.sessionId,
+    objective,
+    model: plan.model,
+    providerId: plan.provider.id,
+    startedAt,
+    usage: state.usage,
+    cost: state.cost,
+    error: state.error,
+    cancelled: state.cancelled,
+  });
   return { ...state, traceId };
 }
 

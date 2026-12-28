@@ -82,6 +82,16 @@ test('观测与成本面板：工具禁用、OTel 热配置、预算忽略、归
   expect(download.suggestedFilename()).toContain('maharness-cost');
 
   await expect(page.getByTestId('cache-diagnostics-card')).toContainText('可避免');
+  const rateLimitCard = page.getByTestId('provider-rate-limit-card');
+  await expect(rateLimitCard).toContainText('magpie');
+  await expect(rateLimitCard).toContainText('429 命中 2 次 · 5xx 1 次 · 退避 2 次');
+  await expect(rateLimitCard).toContainText('429 Too Many Requests');
+  const subagentCard = page.getByTestId('subagent-cost-card');
+  await expect(subagentCard).toContainText('父任务 · run:demo-run');
+  await expect(subagentCard).toContainText('梳理模块依赖');
+  await expect(subagentCard).toContainText('引擎:claude-code');
+  await expect(subagentCard).toContainText('$0.0123');
+  await expect(page.getByTestId('plugin-ops-card')).toBeVisible();
   await page.getByTestId('plugin-ops-card').getByRole('button', { name: '重启', exact: true }).click();
   await expect.poll(() => writes.some((w) => w.path === '/api/observability/plugin-ops/demo-agent/restart')).toBe(true);
 });

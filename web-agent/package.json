@@ -46,6 +46,8 @@
     "eval:release": "tsx scripts/release-live.ts",
     "eval:strengthening": "tsx scripts/strengthening-live.ts",
     "smoke:cache": "tsx scripts/cache-live-smoke.ts",
+    "sdk:compat": "tsx scripts/check-sdk-compat.ts",
+    "release:providers": "tsx scripts/provider-release-acceptance.ts",
     "eval:release:report": "tsx scripts/release-report.ts",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "biome check .",

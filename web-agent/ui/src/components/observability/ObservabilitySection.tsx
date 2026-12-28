@@ -6,6 +6,8 @@ import CacheDiagnosticsCard from './CacheDiagnosticsCard';
 import CostBudgetCard from './CostBudgetCard';
 import OtelConfigCard from './OtelConfigCard';
 import PluginOpsCard from './PluginOpsCard';
+import ProviderRateLimitCard from './ProviderRateLimitCard';
+import SubagentCostCard from './SubagentCostCard';
 import ToolProfilesCard from './ToolProfilesCard';
 
 export default function ObservabilitySection() {
@@ -27,6 +29,8 @@ export default function ObservabilitySection() {
         <OtelConfigCard refreshToken={refreshToken} />
         <CostBudgetCard refreshToken={refreshToken} />
         <CacheDiagnosticsCard refreshToken={refreshToken} />
+        <ProviderRateLimitCard refreshToken={refreshToken} />
+        <SubagentCostCard refreshToken={refreshToken} />
         <div className="xl:col-span-2">
           <PluginOpsCard refreshToken={refreshToken} />
         </div>

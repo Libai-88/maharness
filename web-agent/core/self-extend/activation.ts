@@ -37,16 +37,69 @@ export interface ActivationHost {
   event(type: string, data: Record<string, unknown>): void;
 }
 
+export interface ActivationDiagnostic {
+  stage: string;
+  code: string;
+  message: string;
+}
+
+export interface ActivationRollback {
+  stage: string;
+  loaderDisposed: boolean;
+  activePreserved: boolean;
+  files: 'retained_for_diagnosis';
+  previousVersionIntact: boolean;
+}
+
+export function activationError(
+  host: ActivationHost,
+  binding: TaskPluginBinding,
+  stage: string,
+  error: unknown,
+  extra?: { diagnostics?: ActivationDiagnostic[]; loaderDisposed?: boolean },
+): Error {
+  const message = error instanceof Error ? error.message : String(error);
+  const code = /^[A-Z_]+/.exec(message)?.[0] ?? 'PLUGIN_ACTIVATION_FAILED';
+  const existing = (error as { diagnostics?: ActivationDiagnostic[] } | null)?.diagnostics;
+  const diagnostics = existing?.length ? existing : extra?.diagnostics?.length ? extra.diagnostics : [{ stage, code, message }];
+  const rollback: ActivationRollback = {
+    stage,
+    loaderDisposed: extra?.loaderDisposed === true,
+    activePreserved: true,
+    files: 'retained_for_diagnosis',
+    previousVersionIntact: true,
+  };
+  const diagnosed = Object.assign(new Error(message), { code, diagnostics, rollback });
+  host.event('plugin_activation_failed', {
+    id: binding.id,
+    hash: binding.hash,
+    stage,
+    code,
+    diagnostics: diagnostics.length,
+    rollback,
+  });
+  return diagnosed;
+}
+
+async function stage<T>(host: ActivationHost, binding: TaskPluginBinding, name: string, fn: () => Promise<T> | T): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    if ((error as { diagnostics?: unknown } | null)?.diagnostics) throw error;
+    throw activationError(host, binding, name, error);
+  }
+}
+
 export async function activatePlugin(host: ActivationHost, binding: TaskPluginBinding): Promise<void> {
-  assertPluginGrant(host, binding.manifest);
-  assertDependencyGraph(host, binding);
-  const { root, directory } = stagePluginFiles(host, binding);
-  await assertPluginTypes(directory, binding.files);
-  const trial = await trialPlugin(host, binding);
-  if (!trial.ok) throw new Error('PLUGIN_TRIAL_FAILED: ' + trial.error);
+  await stage(host, binding, 'grant', () => assertPluginGrant(host, binding.manifest));
+  await stage(host, binding, 'dependency', () => assertDependencyGraph(host, binding));
+  const { root, directory } = await stage(host, binding, 'stage_files', () => stagePluginFiles(host, binding));
+  await stage(host, binding, 'typecheck', () => assertPluginTypes(directory, binding.files));
+  const trial = await stage(host, binding, 'trial', () => trialPlugin(host, binding));
+  if (!trial.ok) throw activationError(host, binding, 'trial', new Error('PLUGIN_TRIAL_FAILED: ' + trial.error));
   host.event('plugin_validated', { id: binding.id, hash: binding.hash, checks: ['source', 'manifest', 'types', 'trial'] });
-  const loader = createLoader(host, binding, root);
-  await startLoader(host, binding, loader, directory);
+  const loader = await stage(host, binding, 'create_loader', () => createLoader(host, binding, root));
+  await stage(host, binding, 'load', () => startLoader(host, binding, loader, directory));
 }
 
 /** 依赖必须先激活，且依赖链不能成环 */
@@ -272,6 +325,7 @@ function capabilityGuard(host: ActivationHost, binding: TaskPluginBinding, check
 
 /** 装载并启动；任何一步失败都 dispose，避免半残余 loader 留在内存里 */
 async function startLoader(host: ActivationHost, binding: TaskPluginBinding, loader: PluginLoader, directory: string): Promise<void> {
+  let currentStage = 'register';
   try {
     const instance = await loader.register(directory);
     if (!instance)
@@ -281,6 +335,7 @@ async function startLoader(host: ActivationHost, binding: TaskPluginBinding, loa
           .map((item) => item.message)
           .join('\n'),
       );
+    currentStage = 'start';
     await loader.start(instance);
     if (instance.state !== 'started') throw new Error(instance.error ?? 'PLUGIN_START_FAILED');
     const previous = host.active.get(binding.id);
@@ -294,7 +349,18 @@ async function startLoader(host: ActivationHost, binding: TaskPluginBinding, loa
     host.persist();
     host.event('plugin_activated', { id: binding.id, hash: binding.hash, scope: binding.scope });
   } catch (error) {
-    await loader.dispose();
-    throw error;
+    let disposed = false;
+    try {
+      await loader.dispose();
+      disposed = true;
+    } catch {
+      disposed = false;
+    }
+    const loaderDiagnostics = loader.diagnostics().map((item) => ({
+      stage: currentStage,
+      code: 'PLUGIN_LOADER_DIAGNOSTIC',
+      message: item.message,
+    }));
+    throw activationError(host, binding, currentStage, error, { diagnostics: loaderDiagnostics, loaderDisposed: disposed });
   }
 }

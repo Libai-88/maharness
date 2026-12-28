@@ -2,12 +2,14 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { LocalEngineRuntime } from '../local-engine-runtime';
 import { JsonlExternalAgentAdapter } from '../process-adapter';
 import { externalAgentsFromConfig, normalizeExternalAgentConfigs } from '../registry';
 import { registerExternalAgentTool } from '../tool';
 import type { ExternalAgentConfig } from '../types';
+import { recordSubagentCost, resetSubagentCostLedger, subagentCostSnapshot } from '../../cost-ledger';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixture = join(here, 'fixtures', 'fake-agent.mjs');
@@ -98,6 +100,69 @@ describe('本地引擎 EngineAdapter v1', () => {
     await fresh.run({ objective: 'start', mode: 'read', workspace: tmpdir() });
     const plain = await fresh.run({ objective: 'echo-session', mode: 'read', workspace: tmpdir() });
     assert.equal(plain.answer, 'none');
+  });
+
+  test('能力矩阵、失败自动重试与成本上限：超过上限按 cost_exceeded 失败', async () => {
+    const reader = createAdapter({ allowWrite: false, sessionResume: false, maxRetries: 0 });
+    assert.deepEqual(reader.capabilities(), { read: true, review: true, write: false, resume: false });
+    const writer = createAdapter({ allowWrite: true, sessionResume: true, maxRetries: 2, maxCostUsd: 0.02 });
+    assert.deepEqual(writer.capabilities(), { read: true, review: true, write: true, resume: true });
+    const dir = mkdtempSync(join(tmpdir(), 'maharness-retry-'));
+    try {
+      const retried = await writer.run({ objective: 'flaky-once', mode: 'read', workspace: dir });
+      assert.equal(retried.ok, true);
+      assert.equal(retried.attempts, 2);
+      const capped = await writer.run({ objective: 'costly', mode: 'read', workspace: dir });
+      assert.equal(capped.ok, false);
+      assert.equal(capped.failure, 'cost_exceeded');
+      assert.equal(capped.answer, undefined);
+      assert.match(capped.error ?? '', /超过上限/);
+      const noRetry = createAdapter({ maxRetries: 0 });
+      const failed = await noRetry.run({ objective: 'fail', mode: 'read', workspace: dir });
+      assert.equal(failed.ok, false);
+      assert.equal(failed.attempts, 1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('子代理成本账本按父任务分组并汇总 token/成本/耗时', () => {
+    resetSubagentCostLedger();
+    recordSubagentCost({
+      id: 'sub-1',
+      kind: 'subagent',
+      parentRunId: 'run-1',
+      objective: '梳理依赖',
+      model: 'm1',
+      startedAt: 100,
+      durationMs: 500,
+      tokensIn: 100,
+      tokensOut: 20,
+      costUsd: 0.01,
+      costStatus: 'reported',
+      status: 'ok',
+    });
+    recordSubagentCost({
+      kind: 'external',
+      parentRunId: 'run-1',
+      objective: '外部审查',
+      engineId: 'claude-code',
+      startedAt: 200,
+      durationMs: 300,
+      tokensIn: 50,
+      tokensOut: 10,
+      costUsd: 0,
+      costStatus: 'unknown',
+      status: 'error',
+      error: 'exit 3',
+    });
+    const snap = subagentCostSnapshot();
+    assert.equal(snap.totalCalls, 2);
+    assert.equal(snap.groups.length, 1);
+    assert.equal(snap.groups[0].groupId, 'run:run-1');
+    assert.equal(snap.groups[0].costUsd, 0.01);
+    assert.equal(snap.groups[0].items[0].id.length > 0, true);
+    resetSubagentCostLedger();
   });
 
   test('配置归一化给出默认值与可读错误，坏项不阻塞合法项', () => {

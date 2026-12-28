@@ -1,10 +1,10 @@
 {
   "kernel.files": 73,
-  "kernel.lines": 14310,
+  "kernel.lines": 14306,
   "sdk.exportStatements": 8,
   "sdk.exportModules": 6,
   "coreSdk.exportModules": 6,
-  "coreSdkImporters": 37,
+  "coreSdkImporters": 36,
   "pluginApi.importers": 2,
   "legacySdk.importers": 0,
   "chatPorts.runtime": 6,
@@ -20,7 +20,7 @@
   "hostPorts.max": 7,
   "staleDomain.total": 0,
   "schema.organizationTables": 17,
-  "complexity.baselineFiles": 135,
+  "complexity.baselineFiles": 133,
   "aiNative.routeIntentHeuristics": 0,
   "docs.overclaims": 0
 }

@@ -26,7 +26,8 @@ import {
 } from './agent-runtime';
 import { estimateCost } from './provider';
 import { abortableDelay } from './tool-executor';
-import { isAbortError, TaskStoppedError } from './provider-health';
+import { isAbortError, LLMHttpError, TaskStoppedError } from './provider-health';
+import { noteProviderRetry } from './provider-rate-limit';
 import type { RunMeter, RunStats } from './agent-support';
 import type { ModelStream } from './agent-model-stream';
 import { buildAttemptCachePlan, usageSettlerFor } from './cache/attempt-plan';
@@ -222,6 +223,9 @@ async function* settleAttemptError(input: AttemptInput & { err: unknown }): Asyn
   }
   const classified = classifyError(err);
   const retry = retryAllowed(input);
+  if (err instanceof LLMHttpError) {
+    noteProviderRetry(state.activeProvider.id, err.status, classified.retryDelayMs, retry, err.message);
+  }
   trace.startStep({ traceId, turn, attempt: attempts + 1, parentId: opts.parentStepId, type: 'system', name: 'retry-policy' }).finish({
     outputSummary: `${classified.code}: ${retry ? 'retry' : 'stop'}${retry ? ` after ${classified.retryDelayMs}ms` : ''}`,
     errorCategory: classified.category,

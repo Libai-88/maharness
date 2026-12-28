@@ -40,6 +40,17 @@ async function setupBackupPage(page: Page) {
   let createSeq = 0;
   const mutations: { path: string; method: string; body: Record<string, unknown> }[] = [];
   const now = Date.now();
+  const demoArchive = 'D:/maharness/data/tenant-archives/default/default-2026-12-27.mhb';
+  const workspace = {
+    backups: [] as Record<string, unknown>[],
+    plans: [] as Record<string, unknown>[],
+    archivesByTenant: {
+      default: [{ name: 'default-2026-12-27.mhb', file: demoArchive, bytes: 4096, mtimeMs: now }],
+    } as Record<string, { name: string; file: string; bytes: number; mtimeMs: number }[]>,
+    masterKeyAvailable: true,
+    backupRoot: 'D:/maharness/data/tenant-backups',
+    archiveRoot: 'D:/maharness/data/tenant-archives',
+  };
   const session = {
     id: 'backup-session',
     title: '备份恢复检查',
@@ -147,6 +158,82 @@ async function setupBackupPage(page: Page) {
     if (path === '/api/maintenance/db/restore/cancel' && method === 'POST') {
       status.pendingRestore = null;
       return route.fulfill({ json: { ok: true, canceled: true } });
+    }
+    if (path === '/api/maintenance/workspaces' && method === 'GET') return route.fulfill({ json: workspace });
+    if (path === '/api/maintenance/workspaces/snapshot' && method === 'POST') {
+      workspace.backups.push({ tenantId: body.tenantId, createdAt: now, bytes: 4096, files: 2 });
+      return route.fulfill({
+        json: {
+          dir: 'D:/maharness/data/tenant-backups/default-now',
+          manifest: { tenantId: body.tenantId, createdAt: now, bytes: 4096, files: 2 },
+        },
+      });
+    }
+    if (path === '/api/maintenance/workspaces/archive' && method === 'POST') {
+      const file = `D:/maharness/data/tenant-archives/${String(body.tenantId)}/default-new.mhb`;
+      workspace.archivesByTenant.default = [
+        { name: 'default-new.mhb', file, bytes: 5120, mtimeMs: now + 1 },
+        ...workspace.archivesByTenant.default,
+      ];
+      return route.fulfill({
+        json: {
+          ok: true,
+          file,
+          tenantId: body.tenantId,
+          header: { tenantId: body.tenantId, createdAt: now, kdf: 'key', files: 2, bytes: 5120 },
+          entryCount: 2,
+          bytes: 5120,
+          sha256: 'd'.repeat(64),
+        },
+      });
+    }
+    if (path === '/api/maintenance/workspaces/archives/verify' && method === 'POST') {
+      return route.fulfill({
+        json: {
+          ok: true,
+          header: { tenantId: 'default', createdAt: now, kdf: 'key', files: 2, bytes: 4096 },
+          entryCount: 2,
+          bytes: 4096,
+          sha256: 'e'.repeat(64),
+        },
+      });
+    }
+    if (path === '/api/maintenance/workspaces/archives/restore-plan' && method === 'POST') {
+      return route.fulfill({
+        json: {
+          ok: true,
+          tenantId: 'default',
+          target: 'D:/ws',
+          targetExists: true,
+          requiresSafetySnapshot: true,
+          entryCount: 2,
+          bytes: 4096,
+          warnings: ['恢复前将自动创建当前工作区安全快照，原目录保留为 pre-restore 备份'],
+        },
+      });
+    }
+    if (path === '/api/maintenance/workspaces/archives/restore' && method === 'POST') {
+      return route.fulfill({
+        json: { target: 'D:/ws', tenantId: 'default', safetyBackup: 'D:/data/tenant-backups/default-safety', restoredFiles: 2 },
+      });
+    }
+    if (path === '/api/maintenance/workspaces/archives/copy' && method === 'POST') {
+      return route.fulfill({
+        json: { file: `${String(body.targetDir)}/default-2026-12-27.mhb`, targetDir: body.targetDir, sha256: 'e'.repeat(64), bytes: 4096 },
+      });
+    }
+    if (path === '/api/maintenance/workspaces/plans' && method === 'POST') {
+      const plan = {
+        id: 'plan-e2e',
+        tenantId: String(body.tenantId),
+        intervalMinutes: Number(body.intervalMinutes),
+        keep: Number(body.keep),
+        enabled: body.enabled !== false,
+        nextRunAt: now + 60_000,
+        history: [],
+      };
+      workspace.plans = [plan, ...workspace.plans.filter((item) => item.tenantId !== plan.tenantId)];
+      return route.fulfill({ json: plan });
     }
 
     let data: unknown = {};
@@ -329,4 +416,19 @@ test('备份与恢复：状态总览、校验、暂存/取消恢复、删除与�
   await expect(page.getByTestId('backup-row')).toHaveCount(4);
   await expect(page.getByTestId('backup-list-card')).toContainText('agent-2026-12-27T08-01-00-000-manual.db');
   expect(mutations.some((item) => item.path === '/api/maintenance/db/backup' && item.method === 'POST')).toBe(true);
+
+  const archiveCard = page.getByTestId('workspace-backup-card');
+  await expect(archiveCard.getByTestId('workspace-archive-default-2026-12-27.mhb')).toBeVisible();
+  await archiveCard.getByRole('button', { name: '校验', exact: true }).click();
+  await expect(page.getByText(/校验通过：2 个文件/).first()).toBeVisible();
+  expect(mutations.some((item) => item.path === '/api/maintenance/workspaces/archives/verify')).toBe(true);
+  await archiveCard.getByRole('button', { name: '恢复预览', exact: true }).click();
+  await expect(archiveCard.getByTestId('workspace-restore-plan')).toContainText('覆盖前自动安全快照');
+  await archiveCard.getByRole('button', { name: '确认恢复', exact: true }).click();
+  await expect(page.getByText(/已恢复 2 个文件/).first()).toBeVisible();
+  expect(mutations.some((item) => item.path === '/api/maintenance/workspaces/archives/restore' && item.body.confirm === true)).toBe(true);
+  await archiveCard.getByRole('button', { name: '保存计划', exact: true }).click();
+  await expect(archiveCard.getByTestId('workspace-plan-plan-e2e')).toBeVisible();
+  await expect(archiveCard).toContainText('每 60 分钟 · 保留 5 份');
+  await checkAccessibility(page);
 });

@@ -220,6 +220,9 @@ const API_CONTRACT_ENTRIES: readonly Omit<ApiContractEntry, 'schema'>[] = [
   obj('POST', '/api/observability/budget/dismiss', '忽略指定成本预算告警'),
   obj('GET', '/api/observability/cost-attribution', '按天/模型/供应商/会话归因查询并支持 CSV 导出'),
   obj('GET', '/api/observability/cache-diagnostics', '按真实 cacheChangeReason 诊断缓存失效原因分布与建议'),
+  obj('GET', '/api/observability/provider-rate-limits', '供应商 429/5xx 退避观测快照（命中/退避次数/当前延迟/下次可重试）'),
+  obj('GET', '/api/observability/cancellations', '跨进程运行取消观测快照（确认往返耗时、成功/拒绝与最近记录）'),
+  obj('GET', '/api/observability/subagent-costs', '子代理与外部引擎成本/耗时账本快照（按父任务/会话分组）'),
   obj('GET', '/api/observability/plugin-ops', '插件子进程资源/工具错误率/重启熔断状态快照'),
   obj('PUT', '/api/observability/plugin-ops/policy', '更新插件自动重启窗口/退避/熔断禁用策略'),
   obj('POST', '/api/observability/plugin-ops/:id/restart', '手动重启插件子进程并复位熔断计数'),
@@ -392,7 +395,6 @@ export function apiContractFor(method: string, path: string): ApiContractEntry |
   const normalized = path.replace(/^\/api\/plugins\/[^/]+/, '/api/plugins/:id');
   return API_CONTRACT_V1.find((entry) => entry.method === method.toUpperCase() && entry.path === normalized);
 }
-
 export function setApiSchemaHeaders(res: { setHeader(name: string, value: string): void }): void {
   res.setHeader(API_SCHEMA_HEADER, String(API_SCHEMA_VERSION));
 }

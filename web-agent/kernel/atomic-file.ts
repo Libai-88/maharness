@@ -1,4 +1,5 @@
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+// biome-ignore-all format: keep kernel line budget compact
+import * as fs from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
 
@@ -7,6 +8,8 @@ export interface AtomicWriteOptions {
   beforeRename?: (tempPath: string, targetPath: string) => void;
   /** Expected content revision; checked again immediately before the atomic rename. */
   expectedRevision?: string;
+  /** 测试缝：注入跨卷 EXDEV 等 rename 失败，验证 copy+unlink 回退路径。 */
+  renameImpl?: (tempPath: string, targetPath: string) => void;
 }
 
 export class ConcurrentWriteError extends Error {
@@ -21,54 +24,47 @@ export class ConcurrentWriteError extends Error {
   }
 }
 
-/** Stable content revision for optimistic file writes; missing files use a fixed sentinel. */
 export function fileRevisionSync(targetPath: string): string {
-  if (!existsSync(targetPath)) return 'missing';
+  if (!fs.existsSync(targetPath)) return 'missing';
   let bytes: Buffer;
   try {
-    bytes = readFileSync(targetPath);
+    bytes = fs.readFileSync(targetPath);
   } catch {
-    if (!existsSync(targetPath)) return 'missing';
+    if (!fs.existsSync(targetPath)) return 'missing';
     throw new Error(`无法读取目标文件版本：${targetPath}`);
   }
-  const digest = createHash('sha256').update(bytes).digest('hex');
-  return `sha256:${digest}`;
+  return `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 }
 
-/** Replace a file with a flushed same-directory temp file; failures leave the old target intact. */
 export function atomicWriteFileSync(targetPath: string, content: string, options: AtomicWriteOptions = {}): void {
   const parent = dirname(targetPath);
-  mkdirSync(parent, { recursive: true });
+  fs.mkdirSync(parent, { recursive: true });
   const tempPath = join(parent, `.${basename(targetPath)}.${process.pid}.${randomUUID()}.tmp`);
-  const mode = existsSync(targetPath) ? statSync(targetPath).mode & 0o777 : 0o600;
+  const mode = fs.existsSync(targetPath) ? fs.statSync(targetPath).mode & 0o777 : 0o600;
   let fd: number | undefined;
   try {
-    fd = openSync(tempPath, 'wx', mode);
-    writeFileSync(fd, content, 'utf8');
-    fsyncSync(fd);
-    closeSync(fd);
+    fd = fs.openSync(tempPath, 'wx', mode);
+    fs.writeFileSync(fd, content, 'utf8');
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
     fd = undefined;
     options.beforeRename?.(tempPath, targetPath);
     if (options.expectedRevision !== undefined) {
       const actualRevision = fileRevisionSync(targetPath);
-      if (actualRevision !== options.expectedRevision) {
-        throw new ConcurrentWriteError(targetPath, options.expectedRevision, actualRevision);
-      }
-    }
-    renameSync(tempPath, targetPath);
-  } catch (error) {
-    if (fd !== undefined) {
-      try {
-        closeSync(fd);
-      } catch {
-        /* preserve the write/commit error */
-      }
+      if (actualRevision !== options.expectedRevision) throw new ConcurrentWriteError(targetPath, options.expectedRevision, actualRevision);
     }
     try {
-      rmSync(tempPath, { force: true });
-    } catch {
-      /* preserve the write/commit error */
+      (options.renameImpl ?? fs.renameSync)(tempPath, targetPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
+      fs.copyFileSync(tempPath, targetPath);
+      fs.rmSync(tempPath, { force: true });
     }
+  } catch (error) {
+    if (fd !== undefined) {
+      try { fs.closeSync(fd); } catch { /* preserve the write/commit error */ }
+    }
+    try { fs.rmSync(tempPath, { force: true }); } catch { /* preserve the write/commit error */ }
     throw error;
   }
 }

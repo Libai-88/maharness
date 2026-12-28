@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "name": "write-file-and-verify",
+  "description": "写工具在默认权限下生成文件并通过 task file_exists/file_contains 验收（工具+权限+任务核验回放）",
+  "messages": [{ "role": "user", "content": "创建 notes.txt 并写入 hello maharness" }],
+  "requests": [
+    {
+      "chunks": [
+        {
+          "type": "tool_call",
+          "toolCall": {
+            "id": "call_w1",
+            "type": "function",
+            "function": { "name": "write_file", "arguments": "{\"path\":\"notes.txt\",\"content\":\"hello maharness\"}" }
+          }
+        },
+        { "type": "usage", "input": 110, "output": 24 },
+        { "type": "done" }
+      ]
+    },
+    {
+      "chunks": [
+        { "type": "delta", "text": "已创建 notes.txt 并写入 hello maharness" },
+        { "type": "usage", "input": 150, "output": 18 },
+        { "type": "done" }
+      ]
+    }
+  ],
+  "task": {
+    "objective": "创建 notes.txt 并包含指定内容",
+    "acceptance": [
+      { "type": "file_exists", "path": "notes.txt" },
+      { "type": "file_contains", "path": "notes.txt", "value": "hello maharness" }
+    ]
+  },
+  "expect": {
+    "toolSequence": ["write_file"],
+    "answerContains": ["hello maharness"],
+    "llmCalls": 2,
+    "noErrors": true,
+    "taskOutcome": "verified"
+  }
+}

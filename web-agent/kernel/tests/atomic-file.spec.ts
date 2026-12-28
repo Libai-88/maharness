@@ -35,6 +35,33 @@ describe('atomicWriteFileSync', () => {
     assert.deepEqual(readdirSync(root).sort(), ['config.json', 'rules.json']);
   });
 
+  test('跨卷 EXDEV 时回退 copy+unlink，目标与临时文件都得到正确清理', () => {
+    const target = join(root, 'exdev.json');
+    writeFileSync(target, 'v1', 'utf8');
+    const exdev = Object.assign(new Error('cross-device link not permitted'), { code: 'EXDEV' });
+    atomicWriteFileSync(target, 'v2', {
+      renameImpl: () => {
+        throw exdev;
+      },
+    });
+    assert.equal(readFileSync(target, 'utf8'), 'v2');
+    assert.ok(!readdirSync(root).some((name) => name.startsWith('.exdev.json.') && name.endsWith('.tmp')));
+  });
+
+  test('Windows 长路径（>260 字符）仍可原子写入并在失败注入时保留旧目标', () => {
+    const deep = join(root, 'long', ...Array.from({ length: 14 }, (_, i) => `segment-${i}-${'x'.repeat(18)}`), 'nested.json');
+    atomicWriteFileSync(deep, 'deep-v1');
+    assert.equal(readFileSync(deep, 'utf8'), 'deep-v1');
+    assert.throws(() =>
+      atomicWriteFileSync(deep, 'deep-v2', {
+        beforeRename: () => {
+          throw new Error('long-path-failure');
+        },
+      }),
+    );
+    assert.equal(readFileSync(deep, 'utf8'), 'deep-v1');
+  });
+
   test('optimistic revision rejects an external change and preserves the newer file', () => {
     const target = join(root, 'concurrent.json');
     writeFileSync(target, 'v1', 'utf8');

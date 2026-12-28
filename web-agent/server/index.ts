@@ -20,6 +20,7 @@ import { seedDefaultPersona } from './seed-defaults';
 import { ServerLifecycle } from './lifecycle';
 import { registerApiAuthorization } from './http/authorization';
 import { registerMaintenanceRoutes } from './routes/maintenance';
+import { registerTenantBackupRoutes } from './routes/tenant-backups';
 import { resolveSecretKey } from './secrets';
 import { createSecretBox } from '../kernel/secret-box';
 import { assertTenantStorage, invalidateTenantStorage } from './tenant-quota';
@@ -604,6 +605,12 @@ async function startServerResources(lifecycle: ServerLifecycle) {
   }
   const { runs, closeStreams } = registerRoutes(app, kernel, store, tracker, scheduler, lifecycle);
   registerMaintenanceRoutes(app, store, kernel.paths.dbFile, lifecycle, { activeRuns: () => runs.active.size });
+  registerTenantBackupRoutes(app, store, {
+    base: kernel.config.get<string>('sandboxRoot', kernel.rootDir),
+    dataDir: kernel.paths.data,
+    masterKey: keyInfo.key,
+    lifecycle,
+  });
   startLoopbackBridge({ enabled: process.env.MAHARNESS_MCP_LOOPBACK === '1', kernel, store, runs, lifecycle });
   lifecycle.defer(() => scheduler.shutdown());
 

@@ -7,6 +7,7 @@ import { applyPendingChange, pendingChangesRoot, registerPendingChange } from '.
 import { findExternalAgent } from './registry';
 import type { ExternalAgentAdapter, ExternalAgentMode, ExternalAgentResult } from './types';
 import { createIsolatedWorkspace } from './worktree';
+import { recordSubagentCost } from '../cost-ledger';
 
 interface ExternalToolArgs {
   objective?: string;
@@ -44,6 +45,24 @@ function resultToToolResult(result: ExternalAgentResult, meta: ExternalRunMeta):
     : { ok: false, error: result.error ?? '外部代理执行失败', data: result, evidence };
 }
 
+function recordExternalRun(tctx: ToolContext, adapter: ExternalAgentAdapter, objective: string, result: ExternalAgentResult): void {
+  recordSubagentCost({
+    kind: 'external',
+    ...(tctx.runId ? { parentRunId: tctx.runId } : {}),
+    ...(tctx.sessionId ? { sessionId: tctx.sessionId } : {}),
+    objective,
+    engineId: adapter.id,
+    startedAt: Date.now() - result.durationMs,
+    durationMs: result.durationMs,
+    tokensIn: result.usage?.inputTokens ?? 0,
+    tokensOut: result.usage?.outputTokens ?? 0,
+    costUsd: result.usage?.costUsd ?? 0,
+    costStatus: result.costStatus,
+    status: result.ok ? 'ok' : result.cancelled ? 'cancelled' : 'error',
+    ...(result.ok ? {} : { error: (result.error ?? result.failure ?? '执行失败').slice(0, 200) }),
+  });
+}
+
 async function runRegular(
   adapter: ExternalAgentAdapter,
   objective: string,
@@ -56,6 +75,7 @@ async function runRegular(
     workspace: tctx.sandboxRoot,
     signal: tctx.signal ?? tctx.runSignal,
   });
+  recordExternalRun(tctx, adapter, objective, result);
   return resultToToolResult(result, { agentId: adapter.id, mode });
 }
 
@@ -75,7 +95,10 @@ async function runWrite(adapter: ExternalAgentAdapter, objective: string, tctx: 
       workspace: isolated.execWorkspace,
       signal: tctx.signal ?? tctx.runSignal,
     });
-    if (!result.ok) return resultToToolResult(result, meta);
+    if (!result.ok) {
+      recordExternalRun(tctx, adapter, objective, result);
+      return resultToToolResult(result, meta);
+    }
     const capture = await isolated.capture(snapshotDir);
     const change = registerPendingChange({
       capture,
@@ -84,6 +107,7 @@ async function runWrite(adapter: ExternalAgentAdapter, objective: string, tctx: 
       tenantId: tctx.tenantId ?? 'default',
       ...(tctx.runId ? { runId: tctx.runId } : {}),
     });
+    recordExternalRun(tctx, adapter, objective, result);
     return resultToToolResult({ ...result, change }, meta);
   } catch (error) {
     rmSync(snapshotDir, { recursive: true, force: true });

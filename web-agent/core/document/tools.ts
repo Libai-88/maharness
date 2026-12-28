@@ -7,6 +7,7 @@ import { isUnrestricted, resolveToolPath } from '../tools-fs/sdk';
 import { documentService } from './service';
 import type { CreateSpec, Patch } from './formats';
 import { registerDraftTools } from './drafts';
+import { registerDocumentBatchTools } from './batch-validate';
 
 const textRows = { type: 'array', items: { type: 'array', items: { type: 'string' } } };
 const READ_DOCUMENT_TOOL_VERSION = '1.1.0';
@@ -309,4 +310,5 @@ function registerPatchTool(ctx: PluginContext) {
       },
     },
   });
+  registerDocumentBatchTools(ctx);
 }

@@ -26,7 +26,8 @@ export type ExternalAgentFailure =
   | 'nonzero_exit'
   | 'invalid_output'
   | 'rate_limited'
-  | 'engine_busy';
+  | 'engine_busy'
+  | 'cost_exceeded';
 
 export interface ExternalAgentResult {
   ok: boolean;
@@ -43,6 +44,8 @@ export interface ExternalAgentResult {
   queueWaitMs?: number;
   /** 限流时引擎建议的最短重试等待（毫秒）。 */
   retryAfterMs?: number;
+  /** 实际尝试次数（含自动重试）。 */
+  attempts?: number;
   change?: import('./change-types').ExternalAgentChange;
 }
 
@@ -73,6 +76,18 @@ export interface ExternalAgentConfig {
   maxQueue?: number;
   /** 是否把上一轮返回的 sessionId 透传给下一轮（默认关闭）。 */
   sessionResume?: boolean;
+  /** 可重试失败（限流/非零退出）的最大自动重试次数（0–3，默认 0）。 */
+  maxRetries?: number;
+  /** 单次调用成本上限（USD，0 表示不限制）；超出时按失败返回。 */
+  maxCostUsd?: number;
+}
+
+/** 引擎能力矩阵：供 UI/调度按引擎能力选择读、审查、写与续聊。 */
+export interface EngineCapabilities {
+  read: boolean;
+  review: boolean;
+  write: boolean;
+  resume: boolean;
 }
 
 export interface EngineProbeResult {
@@ -107,6 +122,9 @@ export interface EngineAdapter extends ExternalAgentAdapter {
   readonly engineVersion: 1;
   readonly maxConcurrency: number;
   readonly sessionResume: boolean;
+  readonly maxRetries: number;
+  readonly maxCostUsd: number;
+  capabilities(): EngineCapabilities;
   probe(): Promise<EngineProbeResult>;
   status(): EngineRuntimeStatus;
 }

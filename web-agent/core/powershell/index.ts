@@ -9,10 +9,8 @@
 import { spawn } from 'node:child_process';
 import { CommandProcesses, isolatedProcessEnvironment } from './processes';
 import type { Plugin, ToolContext, ToolSideEffect } from '../../kernel/plugin-api';
-import { adminToolDenied } from '../../kernel/core-sdk/tools';
-import { stripTerminalControls } from '../terminal-controls';
-import { commandFailureOutcome, normalizeTimeoutFor } from './timeout';
-import { handlerNeedsApproval } from './approval';
+import { resolveShellExec, type ShellId } from './shell-adapter';
+import { registerPowershellExecuteTool } from './shell-tool';
 /** 只读可执行程序 / cmdlet 别名（首 token 命中且**参数不含可执行构造**才免审批）。
  *
  * A1 修复要点：白名单从「够用就行」扩到「覆盖常用只读管道」，是因为新的判定规则要求
@@ -485,15 +483,25 @@ interface PsResult {
 }
 
 /** 执行 PowerShell（UTF-8 输出、可超时、可杀进程树、cwd 锚定沙箱根） */
-export function runPowershell(command: string, timeoutMs: number, cwd: string, signal?: AbortSignal, isolated = false): Promise<PsResult> {
+export function runPowershell(
+  command: string,
+  timeoutMs: number,
+  cwd: string,
+  signal?: AbortSignal,
+  isolated = false,
+  shell: ShellId | 'auto' = 'auto',
+): Promise<PsResult> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(signal.reason instanceof Error ? signal.reason : new Error('命令已取消'));
       return;
     }
-    // OutputEncoding 保证 stdout 按 UTF-8 输出（Windows 控制台默认 GBK）
-    const full = `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; $ErrorActionPreference='Continue'; ${command}`;
-    const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', full], {
+    const exec = resolveShellExec(command, shell);
+    if (!exec) {
+      reject(new Error(`未找到可用的 ${shell} 本机 shell`));
+      return;
+    }
+    const ps = spawn(exec.command, exec.args, {
       windowsHide: true,
       ...(isolated ? { env: isolatedProcessEnvironment() } : {}),
       cwd, // 工作目录锚定沙箱根：相对路径命令不再全盘游走
@@ -588,104 +596,11 @@ export default {
       },
     });
 
-    ctx.register({
-      kind: 'tool',
-      tool: {
-        version: '2.0.0',
-        permissions: ['process'],
-        group: 'shell',
-        name: 'powershell_execute',
-        risk: 'high',
-        costHint: 'medium',
-        sideEffect: 'irreversible',
-        approval: true,
-        limits: '单条命令超时默认 120s、上限默认 3600s（powershell.maxTimeoutSec 可到 86400s）；只读命令免审批，写入/安装/删除类需审批',
-        output: '{exitCode, output, truncated}；output 合并 stdout/stderr，exitCode=0 表示成功；非零退出可能已产生副作用',
-        outputSchema: {
-          type: 'object',
-          required: ['exitCode', 'output', 'truncated'],
-          properties: { exitCode: { type: 'integer' }, output: { type: 'string' }, truncated: { type: 'boolean' } },
-        },
-        description:
-          '在 Windows 上执行 PowerShell 命令并返回输出（工作目录锚定沙箱根）。审批语义（按参数动态判定，默认需审批）：' +
-          '只读调用免审批直接执行——包括 cmdlet 白名单（Get-ChildItem/Get-Content/Select-String/Get-Command 等，管道每段都只读）、' +
-          '`git status|diff|log|show|ls-files|rev-parse|blame|grep` 等只读子命令、`npm run test|typecheck|lint`、`rg`、`node --version`；' +
-          '按 | ; && || 拆段后任一段非只读，或命令含危险模式（删除/覆盖/重定向写/杀进程/下载执行/注册表/npx/npm install 等）' +
-          '→ 拦截并请求用户审批，批准后自动执行。',
-        parameters: {
-          type: 'object',
-          properties: {
-            command: { type: 'string', description: 'PowerShell 命令（一行或分号分隔）' },
-            timeoutSec: { type: 'number', description: '超时秒数（默认 120；默认上限 3600，配置 powershell.maxTimeoutSec 后可到 86400）' },
-          },
-          required: ['command'],
-        },
-        assessApproval(args) {
-          const command = String((args as { command?: string })?.command ?? '').trim();
-          if (!command) return { needsApproval: false, reason: '' };
-          return assessCommand(command);
-        },
-        classifySideEffect(args) {
-          return powershellSideEffect(String((args as { command?: string })?.command ?? '').trim());
-        },
-        async handler(args: { command?: string; timeoutSec?: number }, tctx: ToolContext) {
-          const denied = adminToolDenied(tctx, '在宿主 Windows 上执行 PowerShell');
-          if (denied) return { ok: false, error: denied };
-          const command = String(args.command ?? '').trim();
-          if (!command) return { ok: false, error: '命令不能为空' };
-          const timeoutSec = normalizeTimeoutFor(args.timeoutSec, ctx.config.get<number>('powershell.maxTimeoutSec'));
-
-          const { needsApproval, reason } = assessCommand(command);
-          const readOnly = !needsApproval;
-          // A8 纵深防御：执行器审批门是主防线；这里兜住绕过门直接调 handler 的路径。
-          // policyApproved 是用户 allow 规则，属合法授权，不能当绕过处理。
-          if (handlerNeedsApproval(tctx, needsApproval)) {
-            return {
-              ok: false,
-              needsApproval: true,
-              approvalSummary: `${reason}。命令: ${command.slice(0, 300)}`,
-            };
-          }
-          if (needsApproval && tctx.approved) {
-            // 已获用户批准：审计留痕
-            tctx.trace
-              .startStep({ traceId: tctx.traceId ?? '', turn: tctx.turn, type: 'system', name: '危险命令已获用户批准' })
-              .finish({ outputSummary: `[${reason}] ${command.slice(0, 300)}` });
-          }
-
-          try {
-            const r = await runPowershell(
-              command,
-              timeoutSec * 1000,
-              tctx.sandboxRoot,
-              tctx.signal,
-              !!tctx.authorization?.frameworkChangeId,
-            );
-            const fullOutput = stripTerminalControls(r.stdout + (r.stderr.trim() ? `\n[stderr] ${r.stderr.trim()}` : ''));
-            const combined = fullOutput.slice(0, MAX_OUTPUT);
-            const truncated = !!r.truncated || fullOutput.length > MAX_OUTPUT;
-            if (r.code === 0) {
-              return { ok: true, data: { exitCode: r.code, output: combined, truncated } };
-            }
-            return {
-              ok: false,
-              error: `命令退出码 ${r.code}${combined ? `：\n${combined}` : ''}`,
-              data: { exitCode: r.code, output: combined, truncated },
-              failure: { code: 'COMMAND_EXIT_NONZERO', retryable: false, outcome: commandFailureOutcome(readOnly, r.stderr) },
-            };
-          } catch (err) {
-            return {
-              ok: false,
-              error: err instanceof Error ? err.message : String(err),
-              failure: {
-                code: tctx.signal?.aborted ? 'COMMAND_CANCELLED' : 'COMMAND_EXECUTION',
-                retryable: false,
-                outcome: readOnly ? 'not_started' : 'unknown',
-              },
-            };
-          }
-        },
-      },
+    registerPowershellExecuteTool(ctx, {
+      maxOutput: MAX_OUTPUT,
+      assessCommand,
+      powershellSideEffect,
+      run: runPowershell,
     });
 
     ctx.register({

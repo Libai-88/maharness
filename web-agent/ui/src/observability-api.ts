@@ -7,6 +7,8 @@ import type {
   OtelConfigView,
   OtelStatusView,
   PluginOpsView,
+  ProviderRateLimitView,
+  SubagentCostView,
   ToolProfileItem,
 } from './observability-types';
 
@@ -31,6 +33,8 @@ export const observabilityApi = {
   attribution: (groupBy: CostGroupBy) =>
     api<{ ok: boolean; groupBy: string; rows: CostAttributionItem[] }>(`/api/observability/cost-attribution?groupBy=${groupBy}`),
   cacheDiagnostics: () => api<CacheDiagnosisView>('/api/observability/cache-diagnostics'),
+  providerRateLimits: () => api<ProviderRateLimitView>('/api/observability/provider-rate-limits'),
+  subagentCosts: () => api<SubagentCostView>('/api/observability/subagent-costs'),
   pluginOps: () => api<PluginOpsView>('/api/observability/plugin-ops'),
   savePluginPolicy: (policy: PluginOpsView['policy']) =>
     api<PluginOpsView>('/api/observability/plugin-ops/policy', { method: 'PUT', body: JSON.stringify({ policy }) }),

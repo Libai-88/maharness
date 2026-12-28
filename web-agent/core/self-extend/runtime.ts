@@ -17,6 +17,7 @@ import { taskPluginSDK } from './sdk';
 import { taskPluginExamples } from './examples';
 import type { TaskPluginBinding, TaskPluginPersistence, TaskPluginService, TaskPluginSession } from '../../kernel/core-sdk/tools';
 import { activatePlugin } from './activation';
+import { activationFailure } from './activation-failure';
 import { assertPluginGrant, type GrantScope } from './authorize';
 
 const failure = (code: string, error: string, outcome: 'not_started' | 'unknown' = 'not_started'): ToolResult => ({
@@ -105,27 +106,6 @@ function assertManifestShape(manifest: PluginManifest, files: Record<string, str
   )
     throw new Error('PLUGIN_MANIFEST_INVALID');
 }
-/** 激活失败的统一返回体：错误码、副作用结论与诊断信息 */
-function activationFailure(plugin: TaskPluginBinding, error: unknown): ToolResult {
-  const message = plugin.error ?? String(error);
-  return {
-    ...failure(
-      'PLUGIN_ACTIVATION_FAILED',
-      message,
-      /PLUGIN_(TYPE_ERROR|DEPENDENCY_|PERMISSION_|VERSION_|DEVELOPMENT_|FILE_PATH)/.test(message) ? 'not_started' : 'unknown',
-    ),
-    data: {
-      diagnostics: (error as { diagnostics?: unknown }).diagnostics ?? [
-        {
-          stage: 'activation',
-          code: /^[A-Z_]+/.exec(error instanceof Error ? error.message : String(error))?.[0] ?? 'PLUGIN_ACTIVATION_FAILED',
-          message,
-        },
-      ],
-    },
-  };
-}
-
 /** Trusted-code plugin implementation. Scope limits registration, not arbitrary JavaScript. */
 export class TaskPlugins implements TaskPluginService {
   private persistence?: TaskPluginPersistence;

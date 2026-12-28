@@ -5,6 +5,7 @@
 import type { AgentEvent, KernelLike, PluginBus, ProviderDef, RunOptions, StepHandle, TraceStepInit } from '../../kernel/plugin-api';
 import { resolveFallbackModel } from './agent-support';
 import { isAbortError, TaskStoppedError, noteProviderFailure, noteProviderSuccess } from './provider-health';
+import { noteProviderResponseOk } from './provider-rate-limit';
 import type { ModelStream } from './agent-model-stream';
 
 export interface CircuitInput {
@@ -35,6 +36,7 @@ export function* circuitOpen(input: CircuitInput): Generator<AgentEvent, boolean
 
 /** 成功调用后清除该 provider 的异常状态；确实清过才广播。 */
 export function noteProviderHealthy(bus: PluginBus, providerId: string): void {
+  noteProviderResponseOk(providerId);
   if (noteProviderSuccess(providerId)) bus.emit({ type: 'provider.ok', data: { providerId }, ts: Date.now() });
 }
 
