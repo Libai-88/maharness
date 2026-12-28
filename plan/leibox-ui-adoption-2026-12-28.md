@@ -135,5 +135,6 @@ LeiBox 全站 catalog 共 120 个组件；逐项核查 `detailPath` 授权字段
 
 ## 7. 第二轮（upload-tile + border-beam）收尾记录
 
-- 本地全量 22 步门禁已通过（见 4.1），准备提交并推送远端；待远端 CI / E2E / CodeQL / Release 结果返回后回填本节。
+- 本地全量 22 步门禁 `ALL_GATES_PASSED`（见 4.1），功能提交 `d780b80a feat(ui): 接入 LeiBox upload-tile 与 border-beam 完善附件上传与运行态反馈`（21 files, +3031/-53）经 GitHub Git Data API 校验 tree/commit 一致后推送成功。
+- 远端复核：功能提交 `d780b80a` 的 CI **`52338226050` success**、E2E **`52338226003` success**、CodeQL **`52338226021` success**、Release **`52341435622` success**；semantic-release 自动发版 **`v0.15.0`**（release commit `f59c07e9`，含 CHANGELOG、README 徽章与三处版本号同步）。本地已快进到 `f59c07e9`，完成本记录回填后以 `[skip ci]` 推送，远端与本地一致、工作区干净。
 - 工作区改动范围：`ui/package.json` 新增精确锁定 `border-beam@1.4.1`（无第三方依赖）、`ui/package-lock.json` 同步（resolved 归一 `registry.npmjs.org`），新增 `ui/src/lib/upload-tile/*`（上游文件在 `vendor/`）、`ui/src/lib/border-beam/LICENSE.md`、`ComposerUploadTray.tsx`、`ComposerRunBeam.tsx`、相关 hooks/API/CSS 与 3 个测试文件（composer-upload 单测、upload-tile/border-beam E2E）。
