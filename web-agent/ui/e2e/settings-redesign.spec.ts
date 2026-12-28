@@ -545,8 +545,8 @@ test('技能页单一标题与高级入口签、权限开关', async ({ page }, 
   await expect(page.getByRole('textbox', { name: '搜索技能' })).toBeVisible();
 
   await goTab(page, '高级');
-  await expect(page.locator('.settings-segment')).toHaveCount(3);
-  await expect(page.locator('.settings-segment-title')).toHaveText(['运行与复盘', '扩展入口', '文件与本地数据']);
+  await expect(page.locator('.settings-segment')).toHaveCount(4);
+  await expect(page.locator('.settings-segment-title')).toHaveText(['运行与复盘', '扩展入口', '文件与本地数据', '代码智能']);
   await expect(page.locator('.settings-mode-card')).toHaveCount(0);
   await expect(page.getByText('AI 用户复盘', { exact: true })).toBeVisible();
   await expect(page.locator('.settings-review-budget-details')).not.toHaveAttribute('open', '');

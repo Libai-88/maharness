@@ -1,4 +1,5 @@
 /** API-01：公开 HTTP 契约的单一登记入口。响应体保持既有形状，版本通过响应头发布。 */
+import { LSP_CONTRACT_ENTRIES, LSP_SCHEMAS } from './api-contract-lsp';
 export const API_SCHEMA_VERSION = 2 as const;
 export const API_SCHEMA_HEADER = 'X-API-Schema-Version' as const;
 export type ApiResponseKind = 'object' | 'array' | 'sse' | 'empty' | 'binary';
@@ -251,6 +252,7 @@ const API_CONTRACT_ENTRIES: readonly Omit<ApiContractEntry, 'schema'>[] = [
   obj('POST', '/api/coding/sessions/:id/conflicts/abort', '中止会话 worktree 内正在进行的冲突合并'),
   obj('POST', '/api/coding/sessions/:id/pr-status', '查询会话分支对应 GitHub PR 状态与可合并性'),
   obj('POST', '/api/coding/sessions/batch', '批量生成合并审批请求或按分支确认批量清理 CodingSession'),
+  ...LSP_CONTRACT_ENTRIES,
 ];
 
 const SCHEMA_BY_ROUTE: Record<string, ApiJsonSchema> = {
@@ -360,11 +362,7 @@ const SCHEMA_BY_ROUTE: Record<string, ApiJsonSchema> = {
     required: ['ok', 'entry'],
     properties: { ok: { type: 'boolean' }, entry: { type: 'object' } },
   },
-  'DELETE /api/security/secrets/vault/:ref': {
-    type: 'object',
-    required: ['ok'],
-    properties: { ok: { type: 'boolean' } },
-  },
+  'DELETE /api/security/secrets/vault/:ref': { type: 'object', required: ['ok'], properties: { ok: { type: 'boolean' } } },
   'GET /api/plugins/:id/config': {
     type: 'object',
     required: ['id', 'config', 'schema'],
@@ -380,6 +378,7 @@ const SCHEMA_BY_ROUTE: Record<string, ApiJsonSchema> = {
     required: ['ok', 'path'],
     properties: { ok: { type: 'boolean' }, path: { type: 'string' } },
   },
+  ...LSP_SCHEMAS,
 };
 
 export const API_CONTRACT_V1: readonly ApiContractEntry[] = API_CONTRACT_ENTRIES.map((entry) => ({

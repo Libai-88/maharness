@@ -10,6 +10,7 @@ import type { Plugin, ToolContext } from '../../kernel/plugin-api';
 import { isDeniedReadPath, resolveInSandbox } from '../../kernel/core-sdk/content';
 import { resolveToolPath } from '../tools-fs/sdk';
 import { LspClient, pickLspServer, type LspServerConfig } from './lsp';
+import { createLspAdminService } from './lsp-admin';
 import { registerLspTools } from './lsp-tools';
 import { extractSymbolsWithTreeSitter, treeSitterSupported } from './treesitter';
 const CODE_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.py', '.go', '.rs', '.java', '.cs', '.cpp', '.c', '.h']);
@@ -240,10 +241,12 @@ export default {
   name: '代码智能',
   version: '0.1.0',
   onLoad(ctx) {
-    const lspConfigs = typeof ctx.config?.get === 'function' ? ctx.config.get<Record<string, LspServerConfig>>('codeIntel.lsp', {}) : {};
+    const currentLspConfigs = (): Record<string, LspServerConfig> =>
+      typeof ctx.config?.get === 'function' ? (ctx.config.get<Record<string, LspServerConfig>>('codeIntel.lsp', {}) ?? {}) : {};
+    if (typeof ctx.provide === 'function') ctx.provide('service:lsp-admin', createLspAdminService());
     const lspClients = new Map<string, LspClient>();
     const lspClientFor = (file: string, tctx: ToolContext, server?: string): { client: LspClient; root: string } | undefined => {
-      const configs = lspConfigs ?? {};
+      const configs = currentLspConfigs();
       const picked = server ? (configs[server] ? { name: server, cfg: configs[server] } : undefined) : pickLspServer(configs, file);
       if (!picked) return undefined;
       const root = tctx.sandboxRoot;
@@ -453,7 +456,7 @@ export default {
     registerLspTools(ctx, lspClientFor, isDeniedReadPath);
 
     ctx.logger.info(
-      '代码智能就绪: repo_map / find_symbol / project_diagnostics / lsp_definition / lsp_references / lsp_symbols / lsp_hover / lsp_diagnostics',
+      '代码智能就绪: repo_map / find_symbol / project_diagnostics / lsp_definition / lsp_references / lsp_symbols / lsp_hover / lsp_diagnostics / lsp_workspace_symbols / lsp_code_actions / lsp_rename / lsp_call_hierarchy',
     );
   },
 } satisfies Plugin;

@@ -4,6 +4,7 @@ import { relative, sep } from 'node:path';
 import type { Plugin, ToolContext } from '../../kernel/plugin-api';
 import { isUnrestricted, resolveToolPath } from '../tools-fs/sdk';
 import type { LspClient, LspLocation } from './lsp';
+import { registerLspAdvancedTools } from './lsp-advanced';
 
 type RegisterContext = Parameters<NonNullable<Plugin['onLoad']>>[0];
 type ClientFor = (file: string, tctx: ToolContext, server?: string) => { client: LspClient; root: string } | undefined;
@@ -294,4 +295,5 @@ export function registerLspTools(ctx: RegisterContext, lspClientFor: ClientFor, 
   registerSymbols(ctx, targetFor);
   registerHover(ctx, targetFor);
   registerDiagnostics(ctx, targetFor);
+  registerLspAdvancedTools(ctx, targetFor, isDenied);
 }

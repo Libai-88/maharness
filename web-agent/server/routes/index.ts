@@ -27,6 +27,7 @@ import { registerMaterialRoutes } from './materials';
 import { registerGitRoutes } from './git';
 import { registerConfigRoutes } from './config';
 import { registerLocalEngineRoutes } from './local-engines';
+import { registerLspServerRoutes } from './lsp-servers';
 import { registerCardRoutes } from './cards';
 import { registerCodingRoutes } from './coding';
 import { registerCodingOpsRoutes } from './coding-ops';
@@ -246,6 +247,7 @@ function registerResourceRoutes(app: Express, deps: RouteDeps, runs: RunService)
   registerGitRoutes(app, deps); // Git
   registerConfigRoutes(app, deps); // 运行时配置 + 元信息
   registerLocalEngineRoutes(app, deps); // 本地外部引擎配置/状态/探测
+  registerLspServerRoutes(app, deps); // LSP 服务器配置/预设/握手测试
   registerPluginRoutes(app, deps); // 插件管理 + 能力注册表
   registerTraceRoutes(app, deps); // Trace 观测
   registerStatsRoutes(app, deps); // 统计

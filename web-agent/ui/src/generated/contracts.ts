@@ -1272,3 +1272,53 @@ export interface MaintenanceRestoreCancelResponse {
   ok: boolean;
   canceled: boolean;
 }
+
+export interface LspServerConfigWire {
+  name: string;
+  command: string;
+  args: string[];
+  extensions: string[];
+  initializationOptions?: Record<string, unknown>;
+}
+
+export interface LspServersResponse {
+  revision: string;
+  servers: LspServerConfigWire[];
+  count: number;
+}
+
+export interface LspServerSaveResponse {
+  ok: true;
+  revision: string;
+}
+
+export interface LspServerDeleteResponse {
+  ok: true;
+  removed: string;
+  revision: string;
+}
+
+export interface LspPresetWire {
+  id: string;
+  label: string;
+  command: string;
+  args: string[];
+  extensions: string[];
+  installHint: string;
+}
+
+export interface LspPresetsResponse {
+  presets: LspPresetWire[];
+}
+
+export interface LspHandshakeResponse {
+  ok: boolean;
+  name: string;
+  command: string;
+  resolvedPath?: string;
+  durationMs: number;
+  checkedAt: number;
+  serverInfo?: { name?: string; version?: string };
+  capabilities: string[];
+  error?: string;
+}

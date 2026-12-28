@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import type { Browser, BrowserContext, Page } from 'playwright-core';
 import type { ToolContext } from '../../kernel/plugin-api';
+import type { BrowserMockRule } from './mock-types';
 
 export const MAX_NETWORK_ENTRIES = 200;
 export const MAX_CONSOLE_ENTRIES = 200;
@@ -44,6 +45,12 @@ export interface BrowserSession {
   console: ConsoleEntry[];
   dialogs: DialogEntry[];
   dialogPolicy: DialogPolicy;
+  mockRules?: BrowserMockRule[];
+  mockInstalled?: boolean;
+  mockSeq?: number;
+  traceActive?: boolean;
+  traceStartedAt?: number;
+  videoDir?: string;
 }
 
 export interface BrowserPageConfig {
@@ -53,6 +60,7 @@ export interface BrowserPageConfig {
   allowPrivate: boolean;
   persistent: boolean;
   headless: boolean;
+  recordVideo?: boolean;
   executablePath?: string;
   dataDir: string;
   assertUrl: (url: string, allowPrivate: boolean) => Promise<URL>;
@@ -203,33 +211,36 @@ export function discoverBrowserExecutable(opts: { preferFull?: boolean; extraRoo
   return findBrowserInPath();
 }
 
-export async function openBrowserPage(config: BrowserPageConfig, tctx: ToolContext): Promise<Page> {
-  const key = config.sessionKey(tctx);
-  const existing = config.sessions.get(key);
-  if (existing) return existing.page;
-  const proxy = !config.allowPrivate ? await config.ensureProxy() : undefined;
-  const proxyOptions = proxy
-    ? { proxy: { server: `http://127.0.0.1:${proxy.port}`, bypass: '<-loopback>' }, args: ['--proxy-bypass-list=<-loopback>'] }
-    : {};
+interface LaunchContextOptions {
+  config: BrowserPageConfig;
+  profileDir: string;
+  executablePath: string | undefined;
+  proxyOptions: Record<string, unknown>;
+  videoOptions: { recordVideo?: { dir: string; size: { width: number; height: number } } };
+}
+
+async function launchBrowserContext(opts: LaunchContextOptions): Promise<{ context: BrowserContext; browser?: Browser }> {
+  const { config, profileDir, executablePath, proxyOptions, videoOptions } = opts;
   const { chromium } = await import('playwright-core');
-  const profileDir = join(config.dataDir, 'browser-profiles', key.replace(/[^a-zA-Z0-9_-]/g, '_'));
-  mkdirSync(profileDir, { recursive: true });
-  const executablePath = config.executablePath || discoverBrowserExecutable();
-  let browser: Browser | undefined;
-  let context: BrowserContext;
   try {
     if (config.persistent) {
-      context = await chromium.launchPersistentContext(profileDir, {
+      const context = await chromium.launchPersistentContext(profileDir, {
         headless: config.headless,
         executablePath,
         acceptDownloads: true,
         viewport: { width: 1280, height: 800 },
         ...proxyOptions,
+        ...videoOptions,
       });
-    } else {
-      browser = await chromium.launch({ headless: config.headless, executablePath, ...proxyOptions });
-      context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 800 } });
+      return { context };
     }
+    const browser = await chromium.launch({ headless: config.headless, executablePath, ...proxyOptions });
+    const context = await browser.newContext({
+      acceptDownloads: true,
+      viewport: { width: 1280, height: 800 },
+      ...videoOptions,
+    });
+    return { context, browser };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (/Executable doesn't exist|Failed to launch/i.test(message) && !executablePath) {
@@ -239,6 +250,24 @@ export async function openBrowserPage(config: BrowserPageConfig, tctx: ToolConte
     }
     throw err;
   }
+}
+
+export async function openBrowserPage(config: BrowserPageConfig, tctx: ToolContext): Promise<Page> {
+  const key = config.sessionKey(tctx);
+  const existing = config.sessions.get(key);
+  if (existing) return existing.page;
+  const proxy = !config.allowPrivate ? await config.ensureProxy() : undefined;
+  const proxyOptions = proxy
+    ? { proxy: { server: `http://127.0.0.1:${proxy.port}`, bypass: '<-loopback>' }, args: ['--proxy-bypass-list=<-loopback>'] }
+    : {};
+  const safeKey = key.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const profileDir = join(config.dataDir, 'browser-profiles', safeKey);
+  mkdirSync(profileDir, { recursive: true });
+  const videoDir = join(config.dataDir, 'browser-evidence', safeKey, 'videos');
+  if (config.recordVideo) mkdirSync(videoDir, { recursive: true });
+  const videoOptions = config.recordVideo ? { recordVideo: { dir: videoDir, size: { width: 1280, height: 800 } } } : {};
+  const executablePath = config.executablePath || discoverBrowserExecutable();
+  const { context, browser } = await launchBrowserContext({ config, profileDir, executablePath, proxyOptions, videoOptions });
   const page = context.pages()[0] ?? (await context.newPage());
   if (!config.allowPrivate) {
     await context.route('**/*', async (route) => {
@@ -256,7 +285,16 @@ export async function openBrowserPage(config: BrowserPageConfig, tctx: ToolConte
   const consoleEntries: ConsoleEntry[] = [];
   const dialogs: DialogEntry[] = [];
   const dialogPolicy: DialogPolicy = { action: 'dismiss' };
-  const session: BrowserSession = { context, browser, page, network, console: consoleEntries, dialogs, dialogPolicy };
+  const session: BrowserSession = {
+    context,
+    browser,
+    page,
+    network,
+    console: consoleEntries,
+    dialogs,
+    dialogPolicy,
+    ...(config.recordVideo ? { videoDir } : {}),
+  };
   const observe = (target: Page) => attachPageObservers(target, network, consoleEntries, dialogs, () => session.dialogPolicy);
   observe(page);
   context.on('page', observe);

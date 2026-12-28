@@ -23,7 +23,11 @@
         "lsp_references",
         "lsp_symbols",
         "lsp_hover",
-        "lsp_diagnostics"
+        "lsp_diagnostics",
+        "lsp_workspace_symbols",
+        "lsp_code_actions",
+        "lsp_rename",
+        "lsp_call_hierarchy"
       ],
       "persona": ["code-intel-rules"]
     }

@@ -12,6 +12,7 @@ const MAX_CHARS = 40_000;
 import { discoverBrowserExecutable, MAX_NETWORK_ENTRIES, openBrowserPage, type BrowserSession } from './page';
 import { registerBrowserActions, registerBrowserClose } from './actions';
 import { registerBrowserConsole } from './console-tool';
+import { registerBrowserEvidence } from './evidence';
 import { registerBrowserExtended } from './extended';
 function privateIpv4(ip: string): boolean {
   const parts = ip.split('.').map(Number);
@@ -200,6 +201,7 @@ export interface BrowserDeps {
   sessionKey: (tctx: ToolContext) => string;
   allowPrivate: boolean;
   maxChars: number;
+  dataDir: string;
   assertUrl: (raw: string, allowPrivate: boolean) => Promise<URL>;
 }
 function registerBrowserOpen(ctx: PluginContext, deps: BrowserDeps): void {
@@ -566,6 +568,7 @@ export default {
     const headless = ctx.config.get<boolean>('browser.headless', true);
     const allowPrivate = ctx.config.get<boolean>('browser.allowPrivate', false);
     const persistent = ctx.config.get<boolean>('browser.persistent', true);
+    const recordVideo = ctx.config.get<boolean>('browser.recordVideo', false);
     const maxChars = Math.min(MAX_CHARS, Math.max(500, ctx.config.get<number>('browser.maxChars', DEFAULT_MAX_CHARS)));
     const sessions = new Map<string, BrowserSession>();
     let proxyPromise: Promise<BrowserProxy> | undefined;
@@ -580,13 +583,22 @@ export default {
           allowPrivate,
           persistent,
           headless,
+          recordVideo,
           executablePath,
           dataDir: ctx.paths.data,
           assertUrl: assertBrowserUrl,
         },
         tctx,
       );
-    const deps: BrowserDeps = { sessions, getPage, sessionKey, allowPrivate, maxChars, assertUrl: assertBrowserUrl };
+    const deps: BrowserDeps = {
+      sessions,
+      getPage,
+      sessionKey,
+      allowPrivate,
+      maxChars,
+      dataDir: ctx.paths.data,
+      assertUrl: assertBrowserUrl,
+    };
     ctx.effect<void>(
       () => undefined,
       () => () => {
@@ -623,6 +635,7 @@ export default {
     registerBrowserPress(ctx, deps);
     registerBrowserActions(ctx, deps);
     registerBrowserExtended(ctx, deps);
+    registerBrowserEvidence(ctx, deps);
     registerBrowserClose(ctx, deps);
     registerBrowserScreenshot(ctx, deps);
     ctx.logger.info(

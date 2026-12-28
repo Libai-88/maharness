@@ -75,6 +75,33 @@ function childEnv(): Record<string, string> {
   return out;
 }
 
+function assertLspConfig(name: string, cfg: LspServerConfig): void {
+  if (!cfg.command || /[\r\n]/.test(cfg.command)) throw new Error(`LSP server ${name} command 非法`);
+  if (cfg.args?.some((arg) => /[\r\n]/.test(arg))) throw new Error(`LSP server ${name} args 不得包含换行`);
+}
+
+function buildInitializeParams(cfg: LspServerConfig, rootUri: string, root: string): Record<string, unknown> {
+  return {
+    processId: process.pid,
+    rootUri,
+    workspaceFolders: [{ uri: rootUri, name: basename(root) }],
+    capabilities: {
+      textDocument: {
+        definition: { linkSupport: true },
+        references: { dynamicRegistration: false },
+        hover: { contentFormat: ['markdown', 'plaintext'] },
+        documentSymbol: { hierarchicalDocumentSymbolSupport: true },
+        codeAction: { codeActionLiteralSupport: { codeActionKind: { valueSet: ['quickfix', 'refactor', 'source'] } } },
+        rename: { prepareSupport: true },
+        callHierarchy: { dynamicRegistration: false },
+        publishDiagnostics: {},
+      },
+      workspace: { workspaceFolders: true, symbol: {} },
+    },
+    ...(cfg.initializationOptions ? { initializationOptions: cfg.initializationOptions } : {}),
+  };
+}
+
 export class LspClient {
   private proc?: ChildProcessWithoutNullStreams;
   private nextId = 1;
@@ -82,8 +109,13 @@ export class LspClient {
   private buf = Buffer.alloc(0);
   private initialized = false;
   private opened = new Set<string>();
+  private versions = new Map<string, number>();
   private diagnosticsByUri = new Map<string, LspDiagnostic[]>();
   private stopped = false;
+  /** initialize 返回的 serverInfo（若有）。 */
+  serverInfo?: { name?: string; version?: string };
+  /** initialize 返回的 capabilities 顶层键列表。 */
+  capabilities: string[] = [];
 
   constructor(
     private readonly name: string,
@@ -93,8 +125,7 @@ export class LspClient {
 
   async start(): Promise<void> {
     if (this.initialized) return;
-    if (!this.cfg.command || /[\r\n]/.test(this.cfg.command)) throw new Error(`LSP server ${this.name} command 非法`);
-    if (this.cfg.args?.some((arg) => /[\r\n]/.test(arg))) throw new Error(`LSP server ${this.name} args 不得包含换行`);
+    assertLspConfig(this.name, this.cfg);
     this.proc = spawn(this.cfg.command, this.cfg.args ?? [], {
       cwd: this.root,
       env: childEnv(),
@@ -106,27 +137,28 @@ export class LspClient {
     this.proc.stderr.on('data', (chunk: Buffer) => {
       if (process.env.DEBUG) process.stderr.write(`[lsp:${this.name}] ${chunk.toString()}`);
     });
+    this.proc.on('error', (error) => this.failAll(new Error(`LSP server ${this.name} 启动失败: ${error.message}`)));
     this.proc.on('exit', (code) => this.failAll(new Error(`LSP server ${this.name} exited code=${code}`)));
     const rootUri = pathToFileURL(this.root).href;
-    const result = (await this.request('initialize', {
-      processId: process.pid,
-      rootUri,
-      workspaceFolders: [{ uri: rootUri, name: basename(this.root) }],
-      capabilities: {
-        textDocument: {
-          definition: { linkSupport: true },
-          references: { dynamicRegistration: false },
-          hover: { contentFormat: ['markdown', 'plaintext'] },
-          documentSymbol: { hierarchicalDocumentSymbolSupport: true },
-          publishDiagnostics: {},
-        },
-        workspace: { workspaceFolders: true },
-      },
-      ...(this.cfg.initializationOptions ? { initializationOptions: this.cfg.initializationOptions } : {}),
-    })) as { capabilities?: unknown };
-    if (!result || typeof result !== 'object') throw new Error(`LSP server ${this.name} initialize 返回非法`);
-    this.notify('initialized', {});
-    this.initialized = true;
+    try {
+      const result = (await this.request('initialize', buildInitializeParams(this.cfg, rootUri, this.root))) as {
+        capabilities?: Record<string, unknown>;
+        serverInfo?: { name?: string; version?: string };
+      };
+      if (!result || typeof result !== 'object') throw new Error(`LSP server ${this.name} initialize 返回非法`);
+      if (result.serverInfo && typeof result.serverInfo === 'object') this.serverInfo = result.serverInfo;
+      this.capabilities = result.capabilities && typeof result.capabilities === 'object' ? Object.keys(result.capabilities) : [];
+      this.notify('initialized', {});
+      this.initialized = true;
+    } catch (err) {
+      try {
+        this.proc?.kill();
+      } catch {
+        /* 忽略 */
+      }
+      this.proc = undefined;
+      throw err;
+    }
   }
 
   private send(payload: Record<string, unknown>): void {
@@ -221,6 +253,7 @@ export class LspClient {
         textDocument: { uri, languageId: this.languageId(file), version: 1, text },
       });
       this.opened.add(uri);
+      this.versions.set(uri, 1);
     }
     return uri;
   }
@@ -284,6 +317,33 @@ export class LspClient {
     await this.open(file);
     await new Promise((resolve) => setTimeout(resolve, 300));
     return this.diagnosticsByUri.get(this.uriOf(file)) ?? [];
+  }
+
+  /** 发送任意 LSP 请求（自动 ensure initialize）；供高级操作（workspace/symbol、codeAction、rename、callHierarchy）复用。 */
+  async call<T = unknown>(method: string, params: Record<string, unknown>, timeoutMs = 15_000): Promise<T> {
+    await this.start();
+    return (await this.request(method, params, timeoutMs)) as T;
+  }
+
+  /** 打开文件并返回其 URI（已打开则复用）。 */
+  async openDocument(file: string): Promise<string> {
+    await this.start();
+    return this.open(file);
+  }
+
+  /** 把磁盘上最新的文件内容同步给 server（rename 应用后调用）。 */
+  async refreshDocument(file: string): Promise<void> {
+    const uri = await this.openDocument(file);
+    const version = this.versions.get(uri) ?? 0;
+    this.versions.set(uri, version + 1);
+    try {
+      this.notify('textDocument/didChange', {
+        textDocument: { uri, version: version + 2 },
+        contentChanges: [{ text: readFileSync(file, 'utf8') }],
+      });
+    } catch {
+      /* 文件已被删除时忽略 */
+    }
   }
 
   pathOf(uri: string): string {
