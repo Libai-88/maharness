@@ -12,6 +12,7 @@ import {
   hasDependencyCycleInState,
   hasUnknownBlocker,
   normalizeBlockedByField,
+  withBlockedByDefaults,
 } from './dependency';
 import { cleanupArchivedItem, cleanupSavedTasks, snapshotTasks } from './dependency-maintenance';
 import { fail, ItemError, isItemError } from './errors';
@@ -47,11 +48,9 @@ function workbenchText(value: unknown, max: number, label: string) {
   return value.trim();
 }
 function validDate(value: string) {
-  return (
-    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-    Number.isFinite(Date.parse(value + 'T00:00:00Z')) &&
-    new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value
-  );
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(value + 'T00:00:00Z');
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
 }
 
 /** Plugin-owned database; every call closes its connection, including failed migrations. */
@@ -85,7 +84,7 @@ export class PersonalItems {
     const row = db.prepare('SELECT revision,data FROM workspaces WHERE tenant=?').get(tenant) as
       | { revision: number; data: string }
       | undefined;
-    return row ? { revision: row.revision, data: JSON.parse(row.data) } : { revision: 0, data: blank() };
+    return row ? { revision: row.revision, data: withBlockedByDefaults(JSON.parse(row.data)) } : { revision: 0, data: blank() };
   }
   private write(db: Database.Database, tenant: string, data: WorkbenchState, revision: number) {
     const raw = JSON.stringify(data);

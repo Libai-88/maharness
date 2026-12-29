@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import Database from 'better-sqlite3';
 import { ItemError, PersonalItems } from '../items';
 import { registerItemTools } from '../item-tools';
 import { blank, taskDefaults } from '../../../plugins/workbench/model';
@@ -165,6 +166,63 @@ test('blockedBy 校验引用与环，完成保护且重复任务不继承依赖'
     const next = f.items.list('default').find((item) => item.id !== dependent.id && item.title === '联调');
     assert.ok(next);
     assert.deepEqual(next!.blockedBy, []);
+  } finally {
+    f.clean();
+  }
+});
+test('blockedBy 引入前落库的旧任务不阻塞 item_create、依赖更新与完成保护', async () => {
+  const f = fixture();
+  try {
+    f.items.create('default', { title: '占位' });
+    const legacyData = blank();
+    const legacyA = taskDefaults({ id: 'legacy-a', title: '旧任务A' }) as Record<string, unknown>;
+    const legacyB = taskDefaults({ id: 'legacy-b', title: '旧任务B' }) as Record<string, unknown>;
+    delete legacyA.blockedBy;
+    delete legacyB.blockedBy;
+    legacyData.tasks.push(legacyA as never, legacyB as never);
+    const db = new Database(join(f.root, 'personal-items.sqlite'));
+    try {
+      db.prepare('UPDATE workspaces SET revision=?, data=? WHERE tenant=?').run(3, JSON.stringify(legacyData), 'default');
+    } finally {
+      db.close();
+    }
+
+    const registered: unknown[] = [];
+    registerItemTools(
+      {
+        register(capability: unknown) {
+          registered.push(capability);
+          return () => {};
+        },
+      } as never,
+      f.items,
+    );
+    const tool = (
+      registered as Array<{
+        kind: string;
+        tool?: {
+          name: string;
+          handler(args: unknown, context: unknown): Promise<{ ok: boolean; error?: string; data?: any }>;
+        };
+      }>
+    ).find((item) => item.kind === 'tool' && item.tool?.name === 'item_create')?.tool;
+    assert.ok(tool);
+    const created = await tool!.handler({ title: '工作台新待办' }, { tenantId: 'default' });
+    assert.equal(created.ok, true, `旧数据下 item_create 应成功，实际返回: ${JSON.stringify(created)}`);
+    assert.deepEqual(
+      f.items
+        .list('default')
+        .map((item) => item.blockedBy)
+        .every(Array.isArray),
+      true,
+    );
+
+    const newId = created.data!.id as string;
+    const linked = f.items.update('default', newId, created.data!.revision as number, { blockedBy: ['legacy-a'] });
+    assert.deepEqual(linked.blockedBy, ['legacy-a']);
+    assert.throws(() => f.items.update('default', newId, linked.revision, { lifecycle: 'done' }), code('ITEM_BLOCKED'));
+    const legacyDone = f.items.update('default', 'legacy-a', f.items.get('default', 'legacy-a').revision, { lifecycle: 'done' });
+    assert.equal(legacyDone.lifecycle, 'done');
   } finally {
     f.clean();
   }

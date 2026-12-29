@@ -41,4 +41,10 @@ export function hasBlockedCompletion(tasks: Task[], previousTasks: Task[]): bool
   });
 }
 
+/** 兼容 blockedBy 引入前落库的旧任务：snapshot 不经过 normalize，需兜底数组默认值。 */
+export function withBlockedByDefaults(data: WorkbenchState): WorkbenchState {
+  if (Array.isArray(data.tasks)) for (const task of data.tasks) if (task && !Array.isArray(task.blockedBy)) task.blockedBy = [];
+  return data;
+}
+
 export const convergeDependencies = normalizeDependencies;

@@ -9,7 +9,7 @@ export const blockedByValue = (value: unknown): string[] =>
     : [];
 
 export function dependsOnAny(byId: Map<string, Task>, startIds: string[], targetId: string): boolean {
-  const stack = [...startIds];
+  const stack = Array.isArray(startIds) ? [...startIds] : [];
   const seen = new Set<string>();
   while (stack.length) {
     const id = stack.pop() as string;
@@ -17,14 +17,14 @@ export function dependsOnAny(byId: Map<string, Task>, startIds: string[], target
     if (seen.has(id)) continue;
     seen.add(id);
     const task = byId.get(id);
-    if (task) stack.push(...task.blockedBy);
+    if (task) stack.push(...blockedByValue(task.blockedBy));
   }
   return false;
 }
 
 export function hasDependencyCycle(tasks: Task[]): boolean {
   const byId = new Map(tasks.map((task) => [task.id, task]));
-  for (const task of tasks) if (dependsOnAny(byId, task.blockedBy, task.id)) return true;
+  for (const task of tasks) if (dependsOnAny(byId, blockedByValue(task.blockedBy), task.id)) return true;
   return false;
 }
 
@@ -51,7 +51,9 @@ export function normalizeDependencies(tasks: Task[]): void {
 /** 仍未完成的前置任务；已完成或已取消的前置不会阻塞。 */
 export function liveBlockers(task: Task, tasks: Task[]): Task[] {
   const byId = new Map(tasks.map((item) => [item.id, item]));
-  return task.blockedBy.map((id) => byId.get(id)).filter((blocker): blocker is Task => !!blocker && isLive(blocker));
+  return blockedByValue(task.blockedBy)
+    .map((id) => byId.get(id))
+    .filter((blocker): blocker is Task => !!blocker && isLive(blocker));
 }
 
 export function canCompleteTask(task: Task, tasks: Task[]): boolean {
@@ -66,8 +68,10 @@ export function wouldCreateDependencyCycle(tasks: Task[], taskId: string, blocke
 
 export function pruneRemovedDependencies(tasks: Task[], ids: string[], now: number): void {
   for (const task of tasks) {
-    if (task.blockedBy.some((blockerId) => ids.includes(blockerId))) {
-      task.blockedBy = task.blockedBy.filter((blockerId) => !ids.includes(blockerId));
+    const list = blockedByValue(task.blockedBy);
+    if (!Array.isArray(task.blockedBy)) task.blockedBy = list;
+    if (list.some((blockerId) => ids.includes(blockerId))) {
+      task.blockedBy = list.filter((blockerId) => !ids.includes(blockerId));
       task.updatedAt = now;
     }
   }

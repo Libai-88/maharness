@@ -104,7 +104,7 @@ export function topoOrderIds(nodes: Array<{ id: string; blockedBy: string[] }>):
   const indegree = new Map<string, number>(nodes.map((n) => [n.id, 0]));
   const dependents = new Map<string, string[]>(nodes.map((n) => [n.id, []]));
   for (const n of nodes) {
-    for (const dep of n.blockedBy) {
+    for (const dep of Array.isArray(n.blockedBy) ? n.blockedBy : []) {
       if (!ids.has(dep)) continue;
       indegree.set(n.id, (indegree.get(n.id) ?? 0) + 1);
       dependents.set(dep, [...(dependents.get(dep) ?? []), n.id]);
