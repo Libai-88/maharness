@@ -6,8 +6,9 @@
  *  3. cwd 锚定沙箱根：进程工作目录固定在 tctx.sandboxRoot（不再全盘游走）
  *  4. 超时自动杀进程树（默认 120s，默认上限 3600s，配置 powershell.maxTimeoutSec 可到 86400s）；输出截断 8KB，UTF-8，Trace 全程审计
  */
-import { spawn } from 'node:child_process';
 import { CommandProcesses, isolatedProcessEnvironment } from './processes';
+import { runSandboxShell } from '../../sandbox/shell-runner';
+import type { SandboxDeniedInfo } from '../../sandbox/types';
 import type { Plugin, ToolContext, ToolSideEffect } from '../../kernel/plugin-api';
 import { resolveShellExec, type ShellId } from './shell-adapter';
 import { registerPowershellExecuteTool } from './shell-tool';
@@ -480,9 +481,10 @@ interface PsResult {
   stdout: string;
   stderr: string;
   truncated?: boolean;
+  denied?: SandboxDeniedInfo;
 }
 
-/** 执行 PowerShell（UTF-8 输出、可超时、可杀进程树、cwd 锚定沙箱根） */
+/** 执行 PowerShell（L0 兼容直接 spawn；默认 L1/L2 走 Windows 原生 OS 沙箱 Job 限额/低完整性写隔离） */
 export function runPowershell(
   command: string,
   timeoutMs: number,
@@ -491,87 +493,16 @@ export function runPowershell(
   isolated = false,
   shell: ShellId | 'auto' = 'auto',
 ): Promise<PsResult> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(signal.reason instanceof Error ? signal.reason : new Error('命令已取消'));
-      return;
-    }
-    const exec = resolveShellExec(command, shell);
-    if (!exec) {
-      reject(new Error(`未找到可用的 ${shell} 本机 shell`));
-      return;
-    }
-    const ps = spawn(exec.command, exec.args, {
-      windowsHide: true,
-      ...(isolated ? { env: isolatedProcessEnvironment() } : {}),
-      cwd, // 工作目录锚定沙箱根：相对路径命令不再全盘游走
-    });
-    let stdout = '';
-    let stderr = '';
-    let truncated = false;
-    let settled = false;
-    let terminalError: Error | undefined;
-    const cleanup = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
-    };
-    const killTree = () => {
-      if (process.platform === 'win32' && ps.pid) {
-        try {
-          const killer = spawn('taskkill', ['/PID', String(ps.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-          killer.on('error', () => {
-            try {
-              ps.kill();
-            } catch {
-              /* 忽略 */
-            }
-          });
-        } catch {
-          try {
-            ps.kill();
-          } catch {
-            /* 忽略 */
-          }
-        }
-      } else {
-        try {
-          ps.kill('SIGKILL');
-        } catch {
-          /* 忽略 */
-        }
-      }
-    };
-    const onAbort = () => {
-      if (settled || terminalError) return;
-      terminalError = signal?.reason instanceof Error ? signal.reason : new Error('命令已取消');
-      killTree();
-    };
-    const timer = setTimeout(() => {
-      terminalError = new Error(`命令执行超时（${timeoutMs / 1000}s），已终止`);
-      killTree();
-    }, timeoutMs);
-    signal?.addEventListener('abort', onAbort, { once: true });
-    ps.stdout.on('data', (d: Buffer) => {
-      const text = d.toString('utf8');
-      truncated ||= text.length > STREAM_CAP - stdout.length;
-      stdout += text.slice(0, Math.max(0, STREAM_CAP - stdout.length));
-    });
-    ps.stderr.on('data', (d: Buffer) => {
-      const text = d.toString('utf8');
-      truncated ||= text.length > STREAM_CAP - stderr.length;
-      stderr += text.slice(0, Math.max(0, STREAM_CAP - stderr.length));
-    });
-    ps.on('error', (err) => {
-      terminalError ??= err;
-    });
-    ps.on('close', (code) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      if (terminalError) reject(terminalError);
-      else resolve({ code: code ?? -1, stdout, stderr, truncated });
-    });
-    if (signal?.aborted) onAbort();
+  return runSandboxShell({
+    command,
+    timeoutMs,
+    cwd,
+    signal,
+    isolated,
+    legacyEnv: isolatedProcessEnvironment,
+    shell,
+    resolveExec: resolveShellExec,
+    streamCap: STREAM_CAP,
   });
 }
 

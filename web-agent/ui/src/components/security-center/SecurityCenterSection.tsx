@@ -16,12 +16,14 @@ import SkillSecuritySection from '../skill-security/SkillSecuritySection';
 import SecretsCard from './SecretsCard';
 import SecretUsageCard from './SecretUsageCard';
 import AuditRetentionCard from './AuditRetentionCard';
+import ExecutionSandboxCard from './ExecutionSandboxCard';
 import ToolsPermissionCard from './ToolsPermissionCard';
 
 function CenterBody({ center, onRefresh }: { center: SecurityCenter; onRefresh: () => Promise<void> }) {
   return (
     <>
       <PermissionOverview center={center} />
+      <ExecutionSandboxCard />
       <WorkspacePermissions />
       <PolicyAndNetworkCard rules={center.rules} />
       <ToolsPermissionCard tools={center.tools} />

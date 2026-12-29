@@ -16,7 +16,13 @@ interface ExecuteDeps {
     signal: AbortSignal | undefined,
     isolated: boolean,
     shell: ShellId | 'auto',
-  ) => Promise<{ code: number; stdout: string; stderr: string; truncated?: boolean }>;
+  ) => Promise<{
+    code: number;
+    stdout: string;
+    stderr: string;
+    truncated?: boolean;
+    denied?: { code: 'SANDBOX_DENIED'; deniedResource: { kind: string; value: string; operation: string }; hint?: string };
+  }>;
 }
 
 function approvalReason(
@@ -119,6 +125,15 @@ async function invokeShell(
     );
     const { combined, truncated } = executeOutput(ctx, r, deps);
     if (r.code === 0) return { ok: true, data: { exitCode: r.code, output: combined, truncated } };
+    if (r.denied) {
+      return {
+        ok: false,
+        error: `沙箱拒绝写入（SANDBOX_DENIED）：${r.denied.deniedResource.value}。已产生结构化 deniedResource，可申请最小范围提权。`,
+        data: { exitCode: r.code, output: combined, truncated, sandboxDenied: r.denied },
+        deniedResource: r.denied.deniedResource,
+        failure: { code: 'SANDBOX_DENIED', retryable: true, outcome: 'not_started' },
+      };
+    }
     return {
       ok: false,
       error: `命令退出码 ${r.code}${combined ? `：\n${combined}` : ''}`,

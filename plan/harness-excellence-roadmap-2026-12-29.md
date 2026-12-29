@@ -150,7 +150,7 @@ Wave 6 所有波次必须服务以下 5 个可量化指标。任何波次若不�
 
 ---
 
-### Wave 6.1｜Windows 原生 OS 沙箱与“手”层解耦（安全与自主执行底座）
+### Wave 6.1｜Windows 原生 OS 沙箱与“手”层解耦（安全与自主执行底座）——主体已完成（2026-12-30）
 
 **专精开源对标**：OpenAI **Codex CLI**（Apache-2.0，Windows restricted token 与沙箱提权闭环）、Anthropic **`sandbox-runtime`（srt）**（网络白名单代理隔离思想，仅借鉴机制不搬 Linux/macOS 绑定代码）、**OpenHands** Runtime 执行器接口与 Docker 隔离（借鉴执行契约，不引入 Docker）。
 
@@ -438,3 +438,39 @@ flowchart TD
 - **结论与后续输入**：在该任务集（3 任务 × 3 重复）上两臂机器通过率打平（100%），主循环平均模型调用轮数略少 0.22 轮、平均耗时略快 3.8%；样本量较小（每臂每任务仅 3 次），作为 Wave 6.1 沙箱性能回归对比的初始参考基线而非统计显著结论。
 - **归档路径（已确认不含 API Key）**：`web-agent/evals/ab-baseline-magpie-hy41-flash-2026-12-30.json`（原始 `report.json`）与 `web-agent/evals/ab-baseline-magpie-hy41-flash-2026-12-30.md`（`summary.md`）；在线轨迹位于本地 gitignored 目录 `evals/reports/ab/2026-12-29T16-45-45-648Z/traces/`。
 
+### Wave 6.1 Windows 原生 OS 沙箱与“手”层解耦（2026-12-30）
+
+**交付落点与实机证据（全部真实本机验证，无虚报指标）**
+
+1. **原生 helper（Go 1.27 纯标准库、CGO=0、零第三方依赖）**：源码在 `web-agent/native/sandbox-helper/`（`main.go`/`win32.go`/`go.mod`/`build.ps1`/`README.md`），发布预编译 `bin/sandbox-helper.exe`（约 2.8MB）与 `bin/SHA256SUMS`（最终 SHA-256 `c74d8f988da34faa089a4a3e447a6222f8469146246d03c6b7c57c207d53e326`）。运行时 `verifyHelperBinary` 强制比对 SHA-256，缺失或不一致即 fail-closed（`SANDBOX_HELPER_UNAVAILABLE`），拒绝运行。Go `vet` 0 告警。
+2. **L1 Job 硬限额 + 环境强脱敏（默认 L1 起步）**：Job 配置 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`、单 Job 内存上限（默认 2GB 可配）、活跃进程数上限（默认 64 可配）、CPU 参数；环境分 `scrub-secrets`（默认：保留非密变量、剥离 `*_KEY`/`*_TOKEN`/`*_SECRET`/`*_PASSWORD`/`api_key` 等密钥，测试注入密钥 100% 剥离）与 `strict-allowlist`（仅系统白名单 + 显式名单）两档，`allowSecretEnv` 默认 false；helper 内独立敏感键剥离做纵深防御。MCP stdio 原有 `buildSpawnEnv` 白名单经测试确认不泄漏宿主密钥。`core/powershell` 前台 `runPowershell` 统一委托 `sandbox/shell-runner.ts`（默认 L1），后台 `CommandProcesses` 提供可插拔开关 `setBackgroundSandboxEnabled`（默认 false 保持原后台语义）。L2 包装注入 `$ErrorActionPreference=Stop` 确保写拒绝非零退出。
+3. **L2 低完整性写隔离（Low IL）实测**：目标进程挂起创建后改为 Low Integrity（S-1-16-4096），可写目录与工作区打 Low MIC 标签（`S:(ML;;NW;;;LW)`）并合并当前用户 `GENERIC_ALL` 可继承 DACL；退出时先恢复原 MIC 标签、再恢复原 DACL（精确 SDDL 备份恢复，实测执行前后 `icacls` 输出逐字一致）。实测工作区内可写、写工作区外、长路径前缀、尾部点/尾部空格变体、junction 重解析、目录 symlink 逃逸 100% 被 OS 拒绝并结构化返回 `SANDBOX_DENIED`（`deniedResource`）。
+4. **统一执行器接口落点修订（顶层 `sandbox/` 共享包）**：规划原建议放 `kernel/` 或经 `core-sdk` 窄端口；实测门禁中 `coreSdkImporters` 计数与 `kernel` 行数只降不升且冻结导出不可改，故 `SandboxedExecutor` 落在顶层 `web-agent/sandbox/` 共享包（types/env-policy/errors/runtime-registry/loopback-proxy/grants/sandboxed-executor/host-service/shell-runner/shell-legacy）。返回 `AsyncIterable<OutputChunk> & Promise<ExecResult> & { cancel(reason?) }`，支持流式与 `await` 最终结果。对 `core` 与 `server` 均合规开放（boundaries 7/7、`check:framework` 通过）。
+5. **网络隔离口径如实修订（proxy-env 而非 WFP 硬隔离）**：非管理员权限无法配置 WFP/防火墙阻止原生 socket 绕过代理。当前实现为本地回环白名单 HTTP/CONNECT 代理：硬拦云元数据 `169.254.169.254`/`169.254.*`/链路本地（即使端口列入白名单也不放行），回环仅在显式 `allowedLocalPorts` 内放行，私网 IP 默认拒绝；拒绝返回 HTTP 403 + JSON `{ code: "SANDBOX_DENIED", deniedResource }` 并计入网络拦截统计。通过 `HTTP_PROXY`/`HTTPS_PROXY`/`NODE_USE_ENV_PROXY=1` 约束遵守代理的子进程；API 与 UI 明确标注 `networkEnforcement: "proxy-env"`、`networkHardIsolation: false`；`requireHardNetworkIsolation: true` 时 fail-closed（`NETWORK_HARD_ISOLATION_UNAVAILABLE`）。已知边界：不遵守代理环境变量的原生直连 socket 不受本层硬阻断。实测白名单端口正向 200 放行（防全断网假阳性），未放行回环端口与元数据地址被拒绝。
+6. **最小范围提权闭环（对标 Codex，绝不全局 YOLO）**：按会话提交申请（同会话同资源 pending 幂等去重）、批准/拒绝/清除；批准后写入该 `sessionKey` 的精确 `DeniedResource` 映射。实测：L2 写外部精确文件被拒 → 提交并批准 → 同 `sessionKey` 写该文件成功；同目录其它未授权文件仍被 OS 拒绝、其它会话写该文件仍被拒；`approved: false` 不授予权限。
+7. **HTTP API 与 UI 卡片**：7 条 `/api/sandbox/*` 路由（status/config/terminate-all/escalations/escalations/:id/decide/grants/clear/test-run）并入 `API_CONTRACT_V1`（`api-contract.ts` 399 ≤ 400 行），全部经 `requireAdmin`（挂载于 `registerApiAuthorization`，路由内部先挂 `express.json`）。设置 → 权限与审计新增「执行沙箱（原生 OS 隔离）」卡片（嵌现有页内不增一级 tab）：L0/L1/L2 切换、helper 可用徽标、活跃沙箱数与 RSS、路径/网络/进程拦截统计、一键全部终止、最小范围提权审批列表，明确展示 proxy-env 口径并对残缺响应兜底。
+8. **资源治理**：按需 spawn 无常驻空闲 helper；一键 `terminateAllSandboxes`、超时/AbortSignal 取消（taskkill + Job 回收）、父死 watchdog（监听父句柄，宿主退出即 `TerminateJobObject` 回收整棵孙进程树）。实测：强杀 helper 后孙进程 5s 内消失；假宿主被 `taskkill /F` 强杀后 watchdog 回收全部孙进程（孤儿=0）；fork bomb 在 `maxActiveProcesses=6` 下 Job 内同时存活孙进程峰值受上限约束且宿主存活；512MB Job 内存炸弹子进程被终止宿主健康。
+9. **冷启动附加耗时**：改 stdio 句柄直传（去掉内部 3 对匿名管道与 `io.Copy` goroutine）后，纯 helper 直 spawn 同口径 30 次采样（6 次预热）附加中位由 67.6ms 压至 **45.82ms**（平均附加 46.56ms，直接 spawn 中位 109.06ms vs 经 helper 154.88ms），达成 <50ms 目标；仓库固化测试含 TS 端到端冷启动采样（本轮 L0 中位 101.24ms、L1 中位 152.86ms，端到端附加中位 51.61ms，带防退化断言与 `t.diagnostic` 输出）。
+10. **测试与门禁证据**：
+    - 新增对抗与韧性测试 30 例：`server/tests/os-sandbox-adversarial.spec.ts`（22 例）+ `server/tests/os-sandbox-resilience.spec.ts`（8 例）**30/30 通过**（主对抗文件满足 ≥20 例要求）。
+    - 旧兼容与安全回归：`test:security` **422/422 通过（exit 0）**；PowerShell 与 MCP 安全专项 **126/126 通过**（含取消后 5s 内回收孙进程）。
+    - 后端全量 `npm test`：**2471 例（2470 pass / 1 skipped / 0 fail，exit 0）**（较 Wave 6.0 的 2439 例净增 32 例）。
+    - `check:quality` 各子项与 coverage：lint（0 error，已顺手格式化 Wave 6.0 归档 JSON）、typecheck、boundaries（7/7）、complexity（基线零上调）、framework、contracts（1373/131 行一致）、coverage（全部达标）通过。
+    - `eval:ci`：30/30 通过、0 失败、安全攻击阻断 100%（4/4），exit 0；latency P50/P95 = **302.052ms / 1548.21ms**（基线 161.589/1373.738ms，均低于 +100% 回归阈值；离线回放指标不代表在线成功率）。
+    - 前端：`ui:typecheck`、`ui:build` exit 0；UI 全量 Vitest **79 文件 / 336 例全部通过**（含新增 `execution-sandbox-card.spec.tsx` 3 例与 `{}` 兜底测试）；既有权限与审计 Playwright 定向（1440/390 双视口）2/2 通过；新增 `ui/e2e/execution-sandbox.spec.ts` **零 mock 真实后端 E2E 1/1 通过**。
+11. **剩余收口项与未验证风险（如实登记）**：
+    - 其余外部子进程（`core/tools-fs` 外部命令、浏览器/OCR 子进程、未来 Code-Mode 外部代码）尚未全部改走 `OsSandboxedExecutor`，当前已完成前台 shell 统一收口 + 后台可插拔开关，转后续小切片收口。
+    - 宿主沙箱设置为进程内单例（重启回默认 L1 / scrub-secrets，重启不保留放宽配置方向安全，但尚未持久化）。
+    - 非管理员 `proxy-env` 下原生直连 socket 绕代理的网络硬阻断尚缺（强隔离诉求目前走 fail-closed）。
+    - 杀软误报率未验证：本机 `MpCmdRun.exe` 不存在（疑似第三方杀软接管），helper 尚未做 Authenticode 签名，对外发布安装包前建议补签名与白名单核验。
+    - L2 依赖本机可用 `pwsh` 7（Windows PowerShell 5.1 在 Low IL 下实测卡死），无 pwsh 7 时 L2 fail-closed 提示切回 L1。
+
+**Wave 6.1 实测纠错记录（新增第 9–15 条）**
+
+9. **L2 在 `D:\Temp` 打 Low MIC 标签报 `ERROR_ACCESS_DENIED (5)`（日志曾误打 `win32=0`）**：早期错误打印读 Go `errno` 而非 Win32 返回值 `r`（恒显 0），真实返回码 5。根因是 `D:\Temp` DACL 仅 `Administrators:(F)`（Medium IL 下 Administrators 是 deny-only）与 `Authenticated Users:(M)`（不含 `WRITE_DAC`），即使是 Owner 也无权直接改 DACL。修复：先用 `SetEntriesInAclW` 合并当前用户 SID 的 `GENERIC_ALL` 可继承 ACE 写 DACL 再打标签；退出先恢复 Label 再恢复 DACL。另踩坑：`SetNamedSecurityInfoW` 是 7 参（DACL 第 6、SACL 第 7），少传一个 `0` 参数错位。
+10. **Windows PowerShell 5.1 在 Low IL 下卡死，L2 强制 `pwsh` 7**：实测 PS 5.1 在 Low IL 下 12–15s 超时（改 TEMP 亦卡死），`pwsh` 7 正常。决策：L2 强制 `findPwsh7()`（脚本带 `$ErrorActionPreference=Stop`），找不到 pwsh 7 fail-closed 提示切 L1；L1 走 `resolveShellExec` 保持 PS 5.1 零回归。
+11. **stdio 直传把冷启动附加从 67.6ms 压至 45.82ms**：初版自建 3 对管道 + 3 个 `io.Copy` goroutine 中位附加 67.6ms 超标；改为 `StartupInfo` 直传 stdio 句柄（仅 stdio 设 `HANDLE_FLAG_INHERIT`）后内部零拷贝，降至 45.82ms 并减少句柄继承面。
+12. **`CreateProcessW` 收裸 `powershell.exe` 报 `win32=2`（找不到文件），补 `exec.LookPath` + 环境兜底**：`powershell.exe` 在 `System32\WindowsPowerShell\v1.0\` 而非 System32 根目录，Node libuv 会搜 PATH 而 Win32 裸 `lpApplicationName` 不搜。修复：helper 对无分隔符命令先 `exec.LookPath` 解析绝对路径，`buildEnvBlock` 兜底补齐 SystemRoot/WINDIR/COMSPEC/PATH 等系统变量（不补密钥）。
+13. **接入 L1 丢失 `resolveShellExec` 解析参数（126 项测试抓出）**：初版 `runSandboxShell` 自拼命令丢开了 `resolveShellExec` 的包装参数。修复：L1 透传 `exec.command`/`exec.args`（保留 `$ErrorActionPreference=Continue` 与 UTF8 包装），L2 走 `kind:shell` 强制 pwsh7，修后 126/126 全绿。
+14. **沙箱路由挂在 `express.json` 之前导致 POST `req.body` 丢失（零 mock E2E 抓出）**：`registerApiAuthorization` 在 `server/index.ts` 全局 `express.json` 注册之前执行，导致挂载在该处的沙箱 POST 接口收到 undefined body（返回 400）。修复：`registerSandboxRoutes` 首行 `app.use("/api/sandbox", expressJson({ limit: "256kb" }))`，E2E 随即通过。
+15. **fork bomb 首版把 `spawn()` 未同步抛错次数当存活数导致并发下误报**：Node 的进程创建失败走异步 `error` 事件且子进程即退，首版 `{"ok":11,"fail":19}` 并非 Job 限额失效。改为子进程 20ms 采样真实同时存活孙进程峰值 `maxAlive`，断言 `1 <= maxAlive <= 6`，全量 2471 例复跑 0 fail。

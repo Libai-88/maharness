@@ -1,4 +1,5 @@
 import type { Express, RequestHandler } from 'express';
+import { registerSandboxRoutes } from '../routes/sandbox';
 
 const MUTATING_METHODS = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 
@@ -22,6 +23,7 @@ export function registerApiAuthorization(app: Express): void {
       '/api/mcp',
       '/api/tool-ops',
       '/api/observability',
+      '/api/sandbox',
     ],
     requireAdmin,
   );
@@ -32,4 +34,5 @@ export function registerApiAuthorization(app: Express): void {
       next();
     },
   );
+  registerSandboxRoutes(app);
 }

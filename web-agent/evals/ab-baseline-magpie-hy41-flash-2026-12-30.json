@@ -13,11 +13,7 @@
     "caseTimeoutMs": 120000,
     "agentMode": "standard"
   },
-  "taskOrder": [
-    "edit-verify",
-    "change-request",
-    "interrupt-resume"
-  ],
+  "taskOrder": ["edit-verify", "change-request", "interrupt-resume"],
   "arms": {
     "mainloop": {
       "total": 9,

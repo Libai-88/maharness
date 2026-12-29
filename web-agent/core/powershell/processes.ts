@@ -1,15 +1,45 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { verifyHelperBinary } from '../../sandbox/sandboxed-executor';
 import { randomUUID } from 'node:crypto';
 import type { ToolContext } from '../../kernel/plugin-api';
 
+type CmdStatus = 'running' | 'stopping' | 'exited' | 'cancelled' | 'failed';
 interface CommandState {
   id: string;
   owner: string;
-  status: 'running' | 'stopping' | 'exited' | 'cancelled' | 'failed';
+  status: CmdStatus;
   exitCode: number | null;
   output: string;
   error?: string;
   outputLimited?: boolean;
+}
+let bgSandboxEnabled = false;
+export function setBackgroundSandboxEnabled(on: boolean): void {
+  bgSandboxEnabled = on;
+}
+export function isBackgroundSandboxEnabled(): boolean {
+  return bgSandboxEnabled;
+}
+function buildBgSpawnSpec(command: string, ctx: ToolContext): { file: string; args: string[]; env?: NodeJS.ProcessEnv } {
+  const shellArgs = ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; ${command}`];
+  const baseEnv = ctx.authorization?.frameworkChangeId ? isolatedProcessEnvironment() : undefined;
+  if (!bgSandboxEnabled || process.platform !== 'win32') return { file: 'powershell.exe', args: shellArgs, env: baseEnv };
+  const v = verifyHelperBinary();
+  if (!v.ok) throw new Error(`SANDBOX_HELPER_UNAVAILABLE: ${v.error}`);
+  const spec = {
+    Command: 'powershell.exe',
+    Args: shellArgs,
+    Cwd: ctx.sandboxRoot || process.cwd(),
+    LowIntegrity: false,
+    MaxJobMemoryBytes: 2 * 1024 * 1024 * 1024,
+    MaxActiveProcesses: 64,
+    StatusFile: `${ctx.sandboxRoot || process.cwd()}/.mh-bg-sb-${process.pid}.json`,
+  };
+  return {
+    file: v.path,
+    args: [],
+    env: { ...(baseEnv ?? process.env), MH_SANDBOX_SPEC_B64: Buffer.from(JSON.stringify(spec)).toString('base64') },
+  };
 }
 export function isolatedProcessEnvironment(): NodeJS.ProcessEnv {
   return Object.fromEntries(
@@ -34,11 +64,8 @@ export class CommandProcesses {
     if (this.processes.size >= this.capacity) throw new Error(`后台进程容量已满（${this.capacity}）`);
     const id = randomUUID();
     const state: CommandState = { id, owner: this.owner(ctx), status: 'running', exitCode: null, output: '' };
-    const process = spawn(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; ${command}`],
-      { cwd: ctx.sandboxRoot, windowsHide: true, ...(ctx.authorization?.frameworkChangeId ? { env: isolatedProcessEnvironment() } : {}) },
-    );
+    const sp = buildBgSpawnSpec(command, ctx);
+    const process = spawn(sp.file, sp.args, { cwd: ctx.sandboxRoot, windowsHide: true, ...(sp.env ? { env: sp.env } : {}) });
     let saveTimer: NodeJS.Timeout | undefined;
     const terminate = () => {
       if (process.pid && globalThis.process.platform === 'win32')
