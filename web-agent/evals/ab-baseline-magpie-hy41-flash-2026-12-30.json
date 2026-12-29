@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-29T16:49:27.855Z",
+  "mode": "online",
+  "machineChecksOnly": true,
+  "provider": "openai",
+  "model": "workbuddy/hy4.1-flash",
+  "agentMode": "standard",
+  "suiteFingerprint": "578ea498b4987315",
+  "suiteConfig": {
+    "repeat": 3,
+    "maxCalls": 16,
+    "caseTimeoutMs": 120000,
+    "agentMode": "standard"
+  },
+  "taskOrder": [
+    "edit-verify",
+    "change-request",
+    "interrupt-resume"
+  ],
+  "arms": {
+    "mainloop": {
+      "total": 9,
+      "passed": 9,
+      "passRate": 1,
+      "avgModelCalls": 6.8889,
+      "avgTokens": {
+        "input": 24463.4444,
+        "cacheRead": 21596.4444,
+        "cacheWrite": 0,
+        "output": 931.5556
+      },
+      "totalTokens": {
+        "input": 220171,
+        "cacheRead": 194368,
+        "cacheWrite": 0,
+        "output": 8384
+      },
+      "totalCostUsd": 0.0761,
+      "avgCostUsd": 0.0085,
+      "avgElapsedMs": 12098.2222
+    },
+    "reference": {
+      "total": 9,
+      "passed": 9,
+      "passRate": 1,
+      "avgModelCalls": 7.1111,
+      "avgTokens": {
+        "input": 20311.2222,
+        "cacheRead": 18268.4444,
+        "cacheWrite": 0,
+        "output": 967.4444
+      },
+      "totalTokens": {
+        "input": 182801,
+        "cacheRead": 164416,
+        "cacheWrite": 0,
+        "output": 8707
+      },
+      "totalCostUsd": 0.0653,
+      "avgCostUsd": 0.0073,
+      "avgElapsedMs": 12554.5556
+    }
+  },
+  "delta": {
+    "passRate": 0,
+    "avgModelCalls": 0.2222,
+    "avgTokensInput": -4152.2222,
+    "totalCostUsd": -0.0108,
+    "avgElapsedMs": 456.3334
+  },
+  "comparable": true,
+  "issues": []
+}

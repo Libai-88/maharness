@@ -51,3 +51,64 @@ export function abReplayProvider(): ProviderDef {
     },
   };
 }
+
+/** 脚本化 Provider：按消息历史中已发生的工具调用推进，用于验证真实任务包的 supplement 与 pauseAfterTurn 驱动。 */
+export function abScriptedTaskProvider(kind: 'supplement' | 'pause'): ProviderDef {
+  const writeCall = (id: string, path: string, content: string) => ({
+    type: 'tool_call' as const,
+    toolCall: { id, type: 'function', function: { name: 'write_file', arguments: JSON.stringify({ path, content }) } },
+  });
+  return {
+    id: 'ab-scripted',
+    label: 'A/B Scripted Driver Test',
+    defaultModel: 'replay-fixed-model',
+    async *chat(messages) {
+      const assistantToolCalls = messages.filter((m) => m.role === 'assistant' && m.tool_calls).length;
+      function* text(s: string) {
+        yield { type: 'delta' as const, text: s };
+        yield { type: 'done' as const };
+      }
+      if (kind === 'supplement') {
+        const gotSupplement = messages.some((m) => m.role === 'user' && String(m.content).includes('五条'));
+        if (!gotSupplement) {
+          // 首轮只写 3 条后尝试直接收工（测试 takeMessages / 续跑兜底两条路径）
+          if (assistantToolCalls === 0) yield writeCall('call_p1', 'notes/plan.md', '- 聚焦重点\n- 用数据说话\n- 结论先行\n');
+          else yield* text('已写好三条要点。');
+        } else if (assistantToolCalls < 2) {
+          yield writeCall('call_v2', 'notes/plan-v2.md', '- 一\n- 二\n- 三\n- 四\n- 五\n');
+        } else {
+          yield* text('已写好五条版本。');
+        }
+      } else {
+        const assistantWritePaths = messages
+          .filter((m) => m.role === 'assistant' && m.tool_calls)
+          .flatMap((m) => m.tool_calls ?? [])
+          .filter((c) => c.function.name === 'write_file')
+          .map((c) => {
+            try {
+              return String(JSON.parse(c.function.arguments).path);
+            } catch {
+              return '';
+            }
+          });
+        const logWrites = assistantWritePaths.filter((p) => p === 'log.txt').length;
+        const hasResultWrite = assistantWritePaths.includes('result.txt');
+        const nums = [3, 5, 7, 11, 13];
+        if (logWrites < 5) {
+          const slice =
+            nums
+              .slice(0, logWrites + 1)
+              .map((n) => `值: ${n}`)
+              .join('\n') + '\n';
+          yield writeCall(`call_log_${logWrites}`, 'log.txt', slice);
+        } else if (!hasResultWrite) {
+          yield writeCall('call_result', 'result.txt', '39');
+        } else {
+          yield* text('已处理完成，总和 39。');
+        }
+      }
+      yield { type: 'usage', input: 100, output: 10 };
+      yield { type: 'done' };
+    },
+  };
+}

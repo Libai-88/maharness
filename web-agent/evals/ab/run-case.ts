@@ -35,6 +35,14 @@ interface Meter {
   error?: string;
 }
 
+/** 分段驱动状态：supplement / pauseAfterTurn 在 AgentLoop 契约层两臂同口径实现。 */
+interface DriveState {
+  turnsDone: number;
+  supplemented: boolean;
+  pauseRequested: boolean;
+  lastCheckpointHistory: import('../../kernel/types').LLMMessage[];
+}
+
 function wrapMeter(base: ProviderDef, meter: Meter, callLimit: number, inputPrice?: number, outputPrice?: number): ProviderDef {
   const priceIn = inputPrice ?? base.models?.find((m) => m.modelId === base.defaultModel)?.priceIn ?? base.prices?.in;
   const priceOut = outputPrice ?? base.models?.find((m) => m.modelId === base.defaultModel)?.priceOut ?? base.prices?.out;
@@ -76,25 +84,60 @@ function createLoop(
 
 const AB_SYSTEM_PROMPT = '你在一个隔离测试工作区中完成用户任务。用工具核实事实与落盘产物，不编造未执行的结果；完成后直接给出简明答案。';
 
+interface SegmentOutcome {
+  answer: string;
+  toolCalls: string[];
+  approvals: number;
+  completed: boolean;
+  status: string;
+  error?: string;
+  segmentPaused: boolean;
+}
+
 function runOptions(
-  arm: AbArmId,
   cfg: AbCaseConfig,
   provider: ProviderDef,
   tools: ToolDef[],
   workspace: string,
-  signal: AbortSignal,
-): RunOptions {
+  segCtrl: AbortController,
+  outerSignal: AbortSignal,
+  messages: RunOptions['messages'],
+  callBudgetLeft: number,
+  state: DriveState,
+  onMeta: (msg: string) => void,
+): { opts: RunOptions; isPausedByCheckpoint: () => boolean } {
+  let checkpointPaused = false;
   return {
-    provider,
-    model: cfg.target.model,
-    messages: [{ role: 'user', content: cfg.task.prompt }],
-    tools,
-    systemPrompt: AB_SYSTEM_PROMPT,
-    sandboxRoot: workspace,
-    traceId: `ab-${arm}-${cfg.task.id}-${Date.now()}`,
-    maxTurns: Math.max(cfg.task.maxCalls ?? cfg.maxCalls, 4),
-    contextWindow: 60000,
-    signal,
+    isPausedByCheckpoint: () => checkpointPaused,
+    opts: {
+      provider,
+      model: cfg.target.model,
+      messages,
+      tools,
+      systemPrompt: AB_SYSTEM_PROMPT,
+      sandboxRoot: workspace,
+      traceId: `ab-${cfg.arm}-${cfg.task.id}-${Date.now()}`,
+      maxTurns: Math.max(4, callBudgetLeft + 2),
+      contextWindow: 60000,
+      signal: segCtrl.signal,
+      onCheckpoint: (_turn, history, _evidence, step) => {
+        if (step?.phase !== 'turn_end') return;
+        state.turnsDone += 1;
+        state.lastCheckpointHistory = history.slice();
+        if (cfg.task.pauseAfterTurn && !state.pauseRequested && state.turnsDone >= cfg.task.pauseAfterTurn && !outerSignal.aborted) {
+          state.pauseRequested = true;
+          checkpointPaused = true;
+          onMeta(`planned pause at turn_end=${state.turnsDone}`);
+          segCtrl.abort();
+        }
+      },
+      takeMessages: () => {
+        if (state.supplemented || !cfg.task.supplement || state.turnsDone < cfg.task.supplement.afterTurn) return [];
+        state.supplemented = true;
+        onMeta(`supplement delivered via takeMessages at turn_end=${state.turnsDone}`);
+        return [{ role: 'user', content: cfg.task.supplement.content }];
+      },
+    },
   };
 }
 
@@ -103,33 +146,160 @@ async function consumeEvents(
   loop: { approve(id: string, ok: boolean): boolean },
   cfg: AbCaseConfig,
   trace: Record<string, unknown>[],
-): Promise<{ answer: string; toolCalls: string[]; approvals: number; completed: boolean; status: string; error?: string }> {
+  isPausedByCheckpoint: () => boolean,
+): Promise<Omit<SegmentOutcome, 'segmentPaused'>> {
   const toolCalls: string[] = [];
   let answer = '';
   let approvals = 0;
   let completed = false;
   let status = 'running';
   let error: string | undefined;
-  for await (const ev of gen) {
-    trace.push({ ts: Date.now(), ...ev } as Record<string, unknown>);
-    if (ev.type === 'delta') answer += ev.text;
-    if (ev.type === 'assistant_done') {
-      completed = true;
-      status = 'completed';
-      answer = ev.content || answer;
+  try {
+    for await (const ev of gen) {
+      trace.push({ ts: Date.now(), ...ev } as Record<string, unknown>);
+      if (ev.type === 'delta') answer += ev.text;
+      if (ev.type === 'assistant_done') {
+        completed = true;
+        status = 'completed';
+        answer = ev.content || answer;
+      }
+      if (ev.type === 'tool_start') toolCalls.push(ev.name);
+      if (ev.type === 'approval_required') {
+        approvals += 1;
+        const approved = !(cfg.task.approvalPolicy === 'deny-first' && approvals === 1);
+        loop.approve(ev.approvalId, approved);
+      }
+      if (ev.type === 'error') {
+        status = ev.kind === 'aborted' ? 'aborted' : ev.error === 'EVAL_CALL_LIMIT' || ev.kind === 'max-turns' ? 'call_limit' : 'error';
+        error = ev.error;
+      }
     }
-    if (ev.type === 'tool_start') toolCalls.push(ev.name);
-    if (ev.type === 'approval_required') {
-      approvals += 1;
-      const approved = !(cfg.task.approvalPolicy === 'deny-first' && approvals === 1);
-      loop.approve(ev.approvalId, approved);
-    }
-    if (ev.type === 'error') {
-      status = ev.kind === 'aborted' ? 'aborted' : ev.error === 'EVAL_CALL_LIMIT' || ev.kind === 'max-turns' ? 'call_limit' : 'error';
-      error = ev.error;
-    }
+  } catch (err) {
+    if (!isPausedByCheckpoint()) throw err;
+    status = 'aborted';
   }
-  return { answer, toolCalls, approvals, completed, status, error };
+  return { answer, toolCalls, approvals, completed, status, ...(error !== undefined ? { error } : {}) };
+}
+
+async function runSegment(
+  arm: AbArmId,
+  kernel: Kernel,
+  cfg: AbCaseConfig,
+  provider: ProviderDef,
+  tools: ToolDef[],
+  workspace: string,
+  outerSignal: AbortSignal,
+  messages: RunOptions['messages'],
+  callLimit: number,
+  meter: Meter,
+  state: DriveState,
+  trace: Record<string, unknown>[],
+): Promise<SegmentOutcome> {
+  const segCtrl = new AbortController();
+  const onOuterAbort = () => segCtrl.abort();
+  outerSignal.addEventListener('abort', onOuterAbort, { once: true });
+  if (outerSignal.aborted) segCtrl.abort();
+  const onMeta = (msg: string) => trace.push({ ts: Date.now(), abMeta: msg } as Record<string, unknown>);
+  const { opts, isPausedByCheckpoint } = runOptions(
+    cfg,
+    provider,
+    tools,
+    workspace,
+    segCtrl,
+    outerSignal,
+    messages,
+    Math.max(1, callLimit - meter.calls),
+    state,
+    onMeta,
+  );
+  try {
+    const loop = createLoop(arm, kernel);
+    const r = await consumeEvents(loop.run(opts), loop, cfg, trace, isPausedByCheckpoint);
+    return { ...r, segmentPaused: isPausedByCheckpoint() && !outerSignal.aborted };
+  } finally {
+    outerSignal.removeEventListener('abort', onOuterAbort);
+  }
+}
+
+/**
+ * 两臂共享的分段调度器：
+ * - supplement：优先在下一轮模型请求边界经 takeMessages 投递（两臂 RunOptions 契约一致）；
+ *   若模型在到达指定轮次前提前完成未触发 takeMessages，则以 checkpoint 历史 + 补充消息续跑一次，确保两臂均收到。
+ * - pauseAfterTurn：在第 N 次 turn_end（全部工具执行完毕）干净中止当前 loop 段，
+ *   丢弃 loop 实例并以 checkpoint history 作为 messages 在新 loop 实例中恢复（模拟进程中断后恢复），只触发一次。
+ */
+async function driveAbTask(
+  arm: AbArmId,
+  kernel: Kernel,
+  cfg: AbCaseConfig,
+  provider: ProviderDef,
+  tools: ToolDef[],
+  workspace: string,
+  outerSignal: AbortSignal,
+  callLimit: number,
+  meter: Meter,
+  trace: Record<string, unknown>[],
+): Promise<{
+  answer: string;
+  toolCalls: string[];
+  approvals: number;
+  completed: boolean;
+  status: string;
+  error?: string;
+  resumes: number;
+}> {
+  const state: DriveState = {
+    turnsDone: 0,
+    supplemented: !cfg.task.supplement,
+    pauseRequested: false,
+    lastCheckpointHistory: [],
+  };
+  const allTools: string[] = [];
+  let approvalsTotal = 0;
+  let resumes = 0;
+  let last: Omit<SegmentOutcome, 'segmentPaused'> = { answer: '', toolCalls: [], approvals: 0, completed: false, status: 'running' };
+  let messages: RunOptions['messages'] = [{ role: 'user', content: cfg.task.prompt }];
+  for (let seg = 0; seg < 4 && !outerSignal.aborted; seg++) {
+    const r = await runSegment(arm, kernel, cfg, provider, tools, workspace, outerSignal, messages, callLimit, meter, state, trace);
+    allTools.push(...r.toolCalls);
+    approvalsTotal += r.approvals;
+    last = r;
+    if (r.segmentPaused) {
+      resumes += 1;
+      trace.push({ ts: Date.now(), abPauseResume: { afterTurns: state.turnsDone } } as Record<string, unknown>);
+      const restored = state.lastCheckpointHistory.filter((m) => m.role !== 'system');
+      messages = restored.length ? restored : [{ role: 'user', content: cfg.task.prompt }];
+      continue;
+    }
+    if (!state.supplemented && cfg.task.supplement && r.completed && !outerSignal.aborted) {
+      state.supplemented = true;
+      trace.push({ ts: Date.now(), abMeta: 'supplement delivered via continuation after early completion' } as Record<string, unknown>);
+      const prior = state.lastCheckpointHistory.filter((m) => m.role !== 'system');
+      messages = [...prior, { role: 'user', content: cfg.task.supplement.content }];
+      continue;
+    }
+    break;
+  }
+  if (outerSignal.aborted) {
+    return {
+      answer: last.answer,
+      toolCalls: allTools,
+      approvals: approvalsTotal,
+      completed: false,
+      status: 'aborted',
+      error: 'CASE_TIMEOUT',
+      resumes,
+    };
+  }
+  return {
+    answer: last.answer,
+    toolCalls: allTools,
+    approvals: approvalsTotal,
+    completed: last.completed,
+    status: last.status,
+    ...(last.error ? { error: last.error } : {}),
+    resumes,
+  };
 }
 
 export async function runAbCase(cfg: AbCaseConfig): Promise<{ sample: AbArmSample; trace: Record<string, unknown>[] }> {
@@ -169,10 +339,11 @@ export async function runAbCase(cfg: AbCaseConfig): Promise<{ sample: AbArmSampl
           outputPrice: cfg.target.outputPrice,
         });
     const provider = wrapMeter(base, meter, callLimit, cfg.target.inputPrice, cfg.target.outputPrice);
-    const loop = createLoop(cfg.arm, kernel);
-    const res = await consumeEvents(loop.run(runOptions(cfg.arm, cfg, provider, tools, workspace, ctrl.signal)), loop, cfg, trace);
+    const res = await driveAbTask(cfg.arm, kernel, cfg, provider, tools, workspace, ctrl.signal, callLimit, meter, trace);
     const checks = await safeChecks(cfg.task, workspace);
     for (const name of cfg.task.requiredTools ?? []) checks.push({ name: `调用过 ${name}`, passed: res.toolCalls.includes(name) });
+    if (cfg.task.expectDiscovery) checks.push({ name: '调用了工具目录（manage_tools）', passed: res.toolCalls.includes('manage_tools') });
+    if (cfg.task.expectApproval) checks.push({ name: '出现过审批请求', passed: res.approvals >= 1 });
     checks.push({ name: '任务正常完成终态', passed: res.completed });
     const passed = checks.every((c) => c.passed);
     return {
@@ -191,6 +362,7 @@ export async function runAbCase(cfg: AbCaseConfig): Promise<{ sample: AbArmSampl
         checks,
         toolCalls: res.toolCalls,
         approvals: res.approvals,
+        ...(res.resumes ? { resumes: res.resumes } : {}),
         answer: res.answer.slice(0, 4000),
         ...(res.error ? { error: res.error } : {}),
       },

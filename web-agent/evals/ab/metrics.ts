@@ -35,6 +35,8 @@ export interface AbArmSample {
   toolCalls: string[];
   approvals: number;
   answer: string;
+  /** pauseAfterTurn 触发的 checkpoint 中断恢复次数。 */
+  resumes?: number;
   error?: string;
 }
 

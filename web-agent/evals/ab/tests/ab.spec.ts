@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { suiteFingerprint } from '../../loop/report';
 import { assertSingleTargetConfig, buildAbReport, summarizeAbArm, type AbArmSample } from '../metrics';
-import { abReplayProvider, abSmokeTask } from '../replay-fixture';
+import { abReplayProvider, abScriptedTaskProvider, abSmokeTask } from '../replay-fixture';
+import { taskById } from '../../tasks';
 import { runAbCase } from '../run-case';
 import { runAbSuite } from '../cli';
 
@@ -163,6 +164,81 @@ describe('evals/ab 同模型 A/B 指标与可比性', () => {
     } finally {
       rmSync(outDir, { recursive: true, force: true, maxRetries: 5 });
       rmSync(join(outDir, '..'), { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it('真实任务包 change-request（supplement 中途改需求）两臂均收到补充要求并公平通过', async () => {
+    const task = taskById('change-request');
+    assert.ok(task, 'change-request 任务包存在');
+    const target = assertSingleTargetConfig({
+      id: 't',
+      provider: 'ab-scripted',
+      model: 'replay-fixed-model',
+      baseUrl: 'https://localhost.invalid/v1',
+      apiKey: 'k',
+    });
+    for (const arm of ['mainloop', 'reference'] as const) {
+      const dir = mkdtempSync(join(tmpdir(), `mh-ab-supp-${arm}-`));
+      try {
+        const { sample, trace } = await runAbCase({
+          root,
+          target,
+          arm,
+          task,
+          maxCalls: 8,
+          caseTimeoutMs: 30_000,
+          agentMode: 'standard',
+          dir,
+          providerFactory: () => abScriptedTaskProvider('supplement'),
+        });
+        assert.equal(sample.passed, true, `${arm} supplement 应通过：${JSON.stringify(sample.checks)} ${sample.error ?? ''}`);
+        const delivered =
+          trace.some((e) => typeof e.abMeta === 'string' && e.abMeta.includes('supplement delivered')) ||
+          trace.some((e) => e.type === 'delta');
+        assert.ok(delivered);
+      } finally {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+      }
+    }
+  });
+
+  it('真实任务包 interrupt-resume（pauseAfterTurn 干净暂停后新实例恢复）两臂均恰好恢复 1 次且不重复写入', async () => {
+    const task = taskById('interrupt-resume');
+    assert.ok(task, 'interrupt-resume 任务包存在');
+    const target = assertSingleTargetConfig({
+      id: 't',
+      provider: 'ab-scripted',
+      model: 'replay-fixed-model',
+      baseUrl: 'https://localhost.invalid/v1',
+      apiKey: 'k',
+    });
+    for (const arm of ['mainloop', 'reference'] as const) {
+      const dir = mkdtempSync(join(tmpdir(), `mh-ab-pause-${arm}-`));
+      try {
+        const { sample, trace } = await runAbCase({
+          root,
+          target,
+          arm,
+          task,
+          maxCalls: 12,
+          caseTimeoutMs: 30_000,
+          agentMode: 'standard',
+          dir,
+          providerFactory: () => abScriptedTaskProvider('pause'),
+        });
+        assert.equal(
+          sample.passed,
+          true,
+          `${arm} pause/resume 应通过：${JSON.stringify(sample.checks)} status=${sample.status} err=${sample.error ?? ''}`,
+        );
+        assert.equal(sample.resumes, 1, `${arm} 应恰好恢复 1 次`);
+        assert.ok(
+          trace.some((e) => e.abPauseResume),
+          `${arm} 轨迹应记录 abPauseResume 证据`,
+        );
+      } finally {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+      }
     }
   });
 });
