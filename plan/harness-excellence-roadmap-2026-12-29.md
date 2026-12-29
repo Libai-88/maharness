@@ -1,0 +1,383 @@
+# maharness 顶级 Harness 演进总规划（Wave 6：Best-in-Class Local Agent Harness）
+
+> 状态：**规划已立，待用户拍板启动**（2026-12-29 编制；尚未因本文档修改运行时代码）。
+> 基线证据：分支 `maharness`，HEAD `99f34ca8`；已结合 `docs/FRAMEWORK-CHARTER.md`、`plan/feature-maturity-roadmap-2026-12-27.md`、`plan/p1-p2-closure-backlog-2026-12-28.md`、`plan/opensource-borrow-research-2026-12-29.md`、`plan/stability-cost-frontend-audit-2026-12-29.md` 及当前真实源码逐项核实。
+> 目标：**做全球最好的单机本地 Agent Harness 框架**——Windows 一等公民、纯 TS 自包含、零 Docker 依赖；每个核心机制单独拎出来都能对标该领域专精开源项目并构成优势。
+> 铁边界（不因“做最好”而漂移）：单机、本机、自包含；不做多主机/设备配对/跨机心跳/runtime JWT/Team Room/云端多租户同步/远程审计归档；不做 AI 社会或组织层（已下线，永不复活）；不强制依赖 Docker；不占用 C 盘堆放模型与缓存；预留系统内存与显存余量。
+
+---
+
+## 0. 一页纸结论：什么是我们心目中的“最好的 Harness”
+
+### 0.1 核心判断：比“功能数量”赢不了，比“可信自主 + 性价比 + 开放性”能赢
+
+今天的 maharness 在**产品功能广度**（办公文档、OCR、PDF、LSP、浏览器 ARIA、自动化、记忆治理、个人事项、CodingSession）上已经很全；但“最好的 harness 框架”和“功能最多的工作台”不是一回事。
+
+主流阵营的空白地带非常清晰：
+
+| 代表项目 | 核心强项 | 明显短板（相对单机 Windows 用户） |
+| --- | --- | --- |
+| **Pi**（pi-mono） | 极简核心（4 默认工具）、`AgentLoop` 薄契约、QuickJS `codemode`、npm/git 包分发、42 供应商 | 扩展直接跑在宿主进程内、**无沙箱无权限强制**；持久副作用账本与恢复重放保护薄 |
+| **Claude Code** | 顶级循环打磨、成熟权限模式与 hooks、Skills/Subagents 生态标准制定者 | **闭源**；深度绑定 Anthropic 订阅与云端生态；非 Claude 模型体验受限 |
+| **Codex CLI** | Rust 原生、三平台 OS 沙箱（含 Windows 受限令牌）、`sandbox_permissions` 提权闭环、Code-Mode（工具调用作为代码执行） | Rust 重型工程栈，二次开发与定制门槛高；办公/科研材料产品层非其重心 |
+| **OpenHands** | 事件溯源运行时、公开 SWE-bench 轨迹与榜单、ACP 托管多 harness | 隔离心智强绑 Docker/容器 Runtime，在无 Docker 的 Windows 本机直接跑有摩擦 |
+| **Anthropic Managed Agents**（2026-04 架构方向） | “脑手分离”（Decoupling the brain from the hands）：append-only session log、无状态 harness、沙箱工具化 `execute(name, input)`，容器死亡只算一次工具错误 | 托管云服务形态，不是本地自包含开源框架 |
+
+**maharness 要占领的独特生态位（别人目前都没占住）：**
+
+> **“开源、纯 TypeScript 自包含、Windows 原生一等公民，同时把数据库级的副作用账本与不可重放语义、OS 级沙箱、可插拔循环契约三者焊死在同一个本地运行时里的 Agent Harness。”**
+
+- 跟 Pi 比：我们多**强制权限、不可重放副作用账本、事务热加载与 OS 沙箱**，同时具备不弱于它的循环可替换性与 Code-Mode 效率。
+- 跟 Claude Code 比：我们**开源、模型中立、数据 100% 本地自包含**，办公与科研材料闭环原生内置。
+- 跟 Codex 比：我们保持纯 TS 可二次开发性、插件热插拔治理与本地产品闭环，同时补上 OS 沙箱和 Code-Mode。
+- 跟 OpenHands 比：我们**不依赖 Docker 也能在本机 OS 层隔离执行**，并原生面向 Windows 真实环境（中文路径、PowerShell、Office）。
+
+### 0.2 北极星指标（North Star，全部可测，拒绝虚报）
+
+Wave 6 所有波次必须服务以下 5 个可量化指标。任何波次若不能用同口径实测证明自己推动了这些指标，就不合入主线（引用原则：减少的工作量倍数 ≠ 端到端时延倍数，分开测、分开报）：
+
+1. **同模型任务成功率（Pass Rate）**：在固定模型、固定温度、固定任务集与独立机器验证器下，主循环通过率 **≥ 自带极简对照循环 `ReferenceLoop`**，并在多步恢复/长任务场景显著领先。
+2. **单次成功任务成本与 Token 效率**：统计 `input / cacheRead / cacheWrite / output` token、模型往返轮数与单次成功任务成本（元）。Code-Mode 等机制的收益以**同模型 A/B 实测中位数**为准，达标阈值在 Wave 6.0 跑出基线后写入验收卡，不预支“提升 N 倍”口号。
+3. **自主执行安全硬边界**：
+   - 沙箱对抗测试集（路径/junction 逃逸、环境变量窃密、越界写宿主、fork/内存炸弹、内网 SSRF）拦截率 **100%**；
+   - 子进程默认环境变量中宿主 API Key / Vault 明文泄漏数为 **0**；
+   - 关闭/卸载宿主后孤儿沙箱子进程残留数为 **0**。
+4. **跨模型实机兼容广度**：真实端点实测支持矩阵覆盖 **≥ 8 个模型/端点**（含国产直连 API 与本地 Ollama/llama.cpp 端点），公开每个模型的工具调用、流式、并行工具调用实测结论与失败模式，不写模糊的“理论兼容”。
+5. **内核不可约与真插件化**：
+   - 宪章硬预算全部只降不升：`kernel` 文件数（当前 73）与行数（当前 ~14,306）**不增反降**；`plugin-api` 公共模块（6）与 `core-sdk` 域入口（6）不增；
+   - 复杂度超标基线文件数从当前约 **132** 压降至 **≤ 100**（正向拆分，绝不改基线上调）；
+   - 新增“移除测试”：随机拿掉任一非基础 `core/` 能力插件，宿主与剩余插件照常启动并返回结构化“能力不可用”。
+
+---
+
+## 1. 现状盘点与旧规划口径修正（不带假账上路）
+
+### 1.1 已经拥有的硬核家底（经代码与实测确认，不重造）
+
+- **运行时与副作用安全**：工具 `sideEffect`/`contentTrust`、动态风险分类 fail-closed、审批板、`pending`（结果未知）副作用禁止自动重放、跨进程恢复、checkpoints 与 `archiveHistory` 增量归档器。
+- **前缀缓存友好架构**：稳定头 + 冻结 tools + append-only history + `EphemeralTail` + context provider 原位锚点（`placeContextItems`）+ `manage_tools` 按需披露。性能攻坚实测：context 槽位固定 `122` 不漂移，约 3.69 万 token 场景每轮未命中缓存输入均值从 1,770 降到 660（-62.7%），前端流式下历史气泡无效重渲 1600 → 0。
+- **可插拔循环契约 `AgentLoop`**（`kernel/loop.ts`）**与现成的极简对照循环** `evals/reference-loop.ts`（`ReferenceLoop implements AgentLoop`）——这是做循环 A/B 对比和 Code-Mode 多策略接入的现成底座，不用另起炉灶。
+- **插件运行时治理**：manifest 权限白名单、内容哈希快照、事务热加载回滚、EffectScope LIFO 回收、进程宿主（`kernel/plugin-process-host.ts`）、子进程 RSS/CPU 监控与熔断。
+- **生态规则与技能底座（部分已存在，勿重复做）**：`kernel/rules.ts:113` `PROJECT_CANDIDATES` **已支持** `AGENTS.md`、`CLAUDE.md`、`.claude/CLAUDE.md`、`.agents/AGENTS.md` 及 `.maharness/rules/*.md`；`core/skills` 与 `kernel/skillsSync.ts` 已支持 `SKILL.md`、frontmatter 与 `allowed-tools`（有 `allowed-tools.spec.ts`），并具备 17 条供应链风险规则与 Ed25519 签名门禁。
+- **ACP 客户端方向已实现**：`core/subagent/external/acp-adapter.ts` 等文件已实现“maharness 作为客户端调用外部 ACP 本地引擎”（含 `initialize → session/new|load → session/prompt`、权限请求代理、取消与成本上限）。
+- **完整 MCP 客户端/服务端、LSP、浏览器 ARIA `ref` 定位、内置 RapidOCR 与按需启停治理、CodingSession worktree、卡片/Vault、自动化告警治理**。
+
+### 1.2 代码实证的 7 个真实硬缺口（本轮规划的主攻对象）
+
+| # | 硬缺口 | 真实代码证据（2026-12-29 核查） | 后果 |
+| --- | --- | --- | --- |
+| 1 | **无 OS 级沙箱** | `kernel/sandbox.ts` 首行注释明确“纯路径操作 + 安全策略”；全局搜索 `JobObject` / `AppContainer` / `CreateRestrictedToken` **0 命中** | 一旦审批放开或开自动模式，子进程/脚本无 OS 级写隔离、资源限额与防孤儿兜底；环境变量未默认强脱敏 |
+| 2 | **无 Code-Mode 脚本内编排** | 全局搜索 `quickjs` / `node:vm` **0 命中**，`package.json` 无相关依赖；工具执行仍是“模型一轮 → 工具（只读上限 4 并行）→ 模型下一轮” | 搜索-筛选-读取类任务多轮往返、中间大 JSON 反复塞回上下文烧 token |
+| 3 | **ACP 只有单向，缺 ACP Server** | 搜 `agentclientprotocol` / `AcpServer` / `acp-server` **0 命中**；仅有 `acp-adapter.ts` 客户端 | Zed / JetBrains / Neovim 等 ACP 编辑器无法直接把 maharness 当 Agent 后端连入 |
+| 4 | **插件快照污染源码树** | `kernel/plugin-snapshot.ts:99` `snapDir = join(dirname(pluginDir), ...)`，直接在 `core/` 下生成 `chat@8f263d5679` 等 20+ 目录 | 源码树混入运行时副本，测试/复杂度脚本被迫写 `@hash` 豁免正则，有打包与误扫风险 |
+| 5 | **mock `ctx` 测试盲区普遍存在** | Wave A–D 三次新工具漏登 `plugin.json` 权限导致 `document` 插件在真实 Kernel 拒载、潜伏三波；目前仅 `core/document/tests/document-kernel-load.spec.ts` 补了真实加载测试 | 其它插件若改工具或权限，同样可能“单测全绿、真机整包拒载” |
+| 6 | **跨模型兼容实证窄、容错层薄** | 协议适配在 `core/chat/`（`openai-body.ts` / `anthropic.ts` / `gemini.ts`）；`provider-compat-matrix.spec.ts` 与 Wave 5.10 `provider-rate-limit.ts` 以离线兼容/限流观测为主；`eval:acceptance` 宪章记录跨 Provider 曾因端点不可达未完成 | 国产模型/本地开源模型在非标准 SSE、截断 JSON、`<think>` 标签、`tool_calls` 分片乱序等场景容易断链 |
+| 7 | **缺在线真实基准与巨石/伪插件债务** | `eval:ci` 30 题为离线确定性回放（完成率 41.7% 含对抗样本，非在线成功率）；宪章自评 kernel 与复杂度债务仍重：`plugin-loader.ts` >2100 行、`core/chat/agent.ts` ~1618 行、`types.ts` ~1023 行、`server/db.ts` 1043 行 | 无法回答“重型机制相比 100 行裸循环到底换来多少通过率”，机制可能随模型变强而退化为累赘 |
+
+### 1.3 对既有规划口径的显式修订（防止多份文档各说各话）
+
+1. **冻结旧 Wave 编号**：`Wave 1–5.x` 以及办公补强 `Wave A–D` 均已闭环（详见各自验收章节），本规划启用 **`Wave 6.0 – 6.6`**，互不冲突。
+2. **重定义 L3 评级语境**：旧 `feature-maturity-roadmap` 的 L3/L3+ 表示“产品功能闭环与 UI/契约/测试齐全”，**不等于“harness 框架核心机制领先”**。Wave 6 新增独立的“框架核心维度对标评级”，不混用旧 L3 结论。
+3. **旧残留项归口**：旧 roadmap 中 SDK/Headless L3- 提到的“与 ACP 客户端联调的端到端脚本”并入 **Wave 6.4（ACP Server 与客户端互验）**；其余标注“已完成”的 Wave 5.x 子项不再重复排期。
+4. **明确不做的边界**（防“做最好”滑向范围膨胀）：
+   - 不引入云端控制面、多机调度、团队房间、跨机心跳；
+   - 不引入 Docker / Kubernetes 强依赖（无 Docker 环境下跑不了的公开基准题目如实标记 `infra_blocked`，不伪造环境、不为了刷分破坏边界）；
+   - 不建自有中心化插件市场后端（只做 npm/git 标准协议的客户端与本地缓存）；
+   - 不在系统提示或路由里写意图正则/关键词来替模型选工具（严守宪章 1.2 第 1 条）。
+
+---
+
+## 2. 目标架构蓝图：“脑 — 手 — 账本”三层解耦与统一闸门
+
+借鉴 Anthropic Managed Agents 的“脑手分离”思想，并将其收敛到单机 TS 进程内/本地子进程模型：
+
+```text
+┌────────────────────────── 脑（AgentLoop 可插拔契约） ──────────────────────────┐
+│  标准循环 (core/chat/agent.ts)   │   极简对照循环 (ReferenceLoop)   │  Code-Mode 策略  │
+└───────────────┬─────────────────────────────────────────────────────────────┘
+                │ 只产出结构化 ToolCall（不直接碰文件/进程/网络）
+                ▼
+┌────────────────────────── 统一工具闸门（不可旁路） ───────────────────────────┐
+│  参数规范化与容错修复 → schema 校验 → 权限/策略规则 → 审批卡 → 副作用账本 (pending) │
+└───────────────┬─────────────────────────────────────────────────────────────┘
+                │ 批准通过后，按工具风险与沙箱级别路由到“手”
+                ▼
+┌────────────────────────── 手（Execution Environment） ───────────────────────┐
+│  L0 路径沙箱 (现状兼容) │ L1 Job Object + 环境脱敏子进程 │ L2 受限令牌/写隔离+网络代理 │
+└───────────────┬─────────────────────────────────────────────────────────────┘
+                │ 结构化结果 / 可行动错误码（含 SANDBOX_DENIED → 一键申请提权）
+                ▼
+┌────────────────────────── 账本（Append-only Ledger） ────────────────────────┐
+│  Run 事件流 · checkpoint · Tool Journal · 副作用账本(applied/unknown) · 成本/token 账本 │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+**四条不可妥协的架构公理：**
+
+1. **循环可插拔，但出口唯一**：主循环、`ReferenceLoop`、Code-Mode 模式实现 `AgentLoop` 或复用同一工具调度层；任何循环产出的工具调用都必须进入**同一个统一工具闸门**。
+2. **Code-Mode / 子代理 / 外部 ACP 引擎均无特权**：脚本里 `tools.call()`、子代理 `ctx.invoke()`、外部引擎回调工具，最终都走同一个 `ToolExecutor`——权限、审批、副作用账本、预算与审计记录一个不省。
+3. **沙箱按能力与数据分级，不做一刀切**：纯内存计算（如 Code-Mode 的 JS 过滤）用 WASM 沙箱（微秒级启动、零系统权限）；本机文件/脚本执行走 Windows OS 沙箱（L1/L2）；未开启沙箱的兼容模式保留显式开关并在 UI 明示风险等级。
+4. **错误即提权入口**：沙箱或权限拒绝时不只返回“拒绝”，而是返回稳定错误码、被拒资源（精确路径/域名/命令）和下一步动作，前端可直接渲染为带作用域限定的审批卡（对标 Codex 的 `sandbox_permissions` 提权请求流）。
+
+---
+
+## 3. 分波路线图（Wave 6.0 → 6.6）
+
+### Wave 6.0｜地基清障与可测基线（先行小波次，低风险高确定性）
+
+**为什么最先做**：不把地基和测量仪器先校准，后面所有“更优”都没有证据；同时用真实加载门禁封死最近刚咬过我们的 mock 盲区。
+
+- **专精对标**：VS Code Extension Host 的扩展隔离测试；mini-swe-agent 的极简参照系思想（用极简循环当照妖镜）；项目自身的 `document-kernel-load.spec.ts` 防回归样板。
+- **交付项**
+  1. **插件快照迁出源码树**：
+     - 修改 `kernel/plugin-snapshot.ts`：`snapDir` 改为 `join(<dataDir>, 'plugin-snapshots', `${name}@${hash}`)`（`dataDir` 经既有路径端口/参数注入，遵守 kernel 不 import server 的边界）；对 `dirname(pluginDir)` 在 `core/` 下的场景统一走 `dataDir`。
+     - 持久化 lock/缓存里若记录了旧快照路径，读取时按“新路径优先、旧路径存在则校验哈希后迁移或重建”处理，保证正在热加载的旧会话不崩。
+     - 清理 `core/` 下已存在的 `@<10位hex>` 历史残留快照目录（先校验非运行占用再删），并移除 `scripts/run-tests.mjs`、`scripts/check-complexity.mjs` 及其它扫描脚本中的 `@hash` 豁免正则（保留防护性排除 `node_modules/dist`）。
+  2. **全插件真实 Kernel 加载与权限双向一致门禁**：
+     - 新增 `kernel/tests/all-plugins-kernel-load.spec.ts`（或在 `core` 集成测试中实现），遍历所有随仓库发布的 `core/*/plugin.json` 与 `plugins/*/plugin.json`：
+       - 用真实 `new Kernel(rootDir, ..., { dataDir, ... })` + `await kernel.plugins.loadAll()` 启动，断言**零插件因权限/契约拒载**（对需要外部可选依赖的插件明确白名单声明其“可缺省降级项”，禁止静默失败）。
+       - 断言每个插件实际注册的 tool 集合 ⊆ `permissions.capabilities.tool`，且声明的 core 工具与注册能力双向一致；`capabilityIndex` 与工具清单一致。
+       - 将 AST 工具契约抽取器（Wave D 已修好的 `plugin-tool-contract.spec.ts`）与 manifest 权限校验交叉核对，工厂函数注册的工具同样纳入。
+  3. **同模型 A/B 评测最小骨架 `evals/ab/`**：
+     - 复用 `evals/reference-loop.ts` 的 `ReferenceLoop` 与 `core/chat` 主循环，通过 `AgentLoop` 契约在同一 `RunOptions` 下驱动同一任务包。
+     - 任务包带机器断言（复用 `evals/manifest.ts`、`case.schema.json` 与 `eval:acceptance` 的 `suiteFingerprint` / `comparable` 机制，拒绝在任务或目标配置里塞 `maxCalls`/`checks` 覆盖破坏可比性）。
+     - 报告统一输出 5 个核心指标：机器验证通过率、平均模型调用轮数、`input/cacheRead/cacheWrite/output` token、估算与实报成本、端到端耗时；所有原始消息轨迹落盘 `evals/reports/ab/<timestamp>/`。
+- **量化验收与测试**
+  - 迁移后 `core/` 下 `Get-ChildItem -Directory | ? Name -match '@[0-9a-f]{10}$'` 结果为 **0**；热加载事务回滚既有测试全部通过。
+  - 全插件真实 `loadAll` 测试覆盖 100% 仓库自带插件，**故意漏登一个测试夹具工具权限时测试必失败**（阳性对照）。
+  - 用本地确定性 mock provider 或已配置的低成本网关跑通 `npm run eval:ab` 端到端冒烟，报告含 `comparable: true` 与五元组指标。
+  - `npm test`、`check:quality`（七项）全绿，kernel 文件数与行数不超过基线（迁移若删 kernel 代码则主动下调基线）。
+
+---
+
+### Wave 6.1｜Windows 原生 OS 沙箱与“手”层解耦（安全与自主执行底座）
+
+**专精开源对标**：OpenAI **Codex CLI**（Apache-2.0，Windows restricted token 与沙箱提权闭环）、Anthropic **`sandbox-runtime`（srt）**（网络白名单代理隔离思想，仅借鉴机制不搬 Linux/macOS 绑定代码）、**OpenHands** Runtime 执行器接口与 Docker 隔离（借鉴执行契约，不引入 Docker）。
+
+**技术选型 Spike（第 0 步，限时小规模验证，先出结论再写主体）**：
+- 约束：用户机器不保证安装 Rust/Go/MSVC 编译链，Node 原生 C++ addon 现场编译脆弱；每次 spawn PowerShell `Add-Type` 调 P/Invoke 冷启动慢且有杀软启发式风险。
+- 候选对比（实测冷启动开销、进程树回收可靠性、许可证、杀毒误报率）：
+  - **候选 A（优先）**：自包含单文件本地沙箱 helper（如用 Go/Rust 编写极小 `sandbox-helper.exe`，源码进仓 `native/sandbox-helper/`，发布预编译二进制并附 SHA-256 校验与可复现构建说明；运行时零外部编译依赖）。职责仅限：创建 Job Object、调整令牌/完整性级别、设置环境白名单、启动目标进程并代理 stdin/stdout/exit code。
+  - **候选 B**：成熟 MIT/Apache-2.0 Node-API 预编译包（实施前查 npm 维护度、unpackedSize 与许可证门禁，不合格即弃用）。
+- 验收 Spike：helper 冷启动附加耗时 **< 50ms**（相对直接 spawn），Job 内进程在父进程异常退出时 **100% 被 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 回收**。
+
+**分层交付项**
+1. **统一执行器窄接口 `SandboxedExecutor`（“手”层抽象）**：
+   - 落在 `kernel/`（属跨插件机制）或经 `core-sdk` 窄端口暴露，核心方法对齐“脑手分离”：`execute(spec: { kind: 'process'|'shell', command/argv, cwd, envAllowlist, timeoutMs, sandboxLevel, limits }) => AsyncIterable<OutputChunk> & Promise<ExecResult>`。
+   - 所有外部命令执行（`core/powershell`、`core/tools-fs` 的外部进程调用、浏览器/OCR 子进程、未来 Code-Mode 外部代码）统一收口或提供可插拔后端开关，不再各处自行 `spawn`。
+2. **L1 级沙箱：Job Object 硬限额 + 环境变量强脱敏（先落地、默认对不可信任务开启）**：
+   - Job Object 限额：单进程树最大内存（默认与可配上限，保护宿主其它应用）、CPU 时间片/速率限制、活跃进程数上限（防 fork bomb）、`KILL_ON_JOB_CLOSE`。
+   - 环境变量白名单：子进程默认只继承 `PATH`/`SystemRoot`/`TEMP`/`USERPROFILE` 等系统必需变量；宿主 `.env` 与 API Key（`OPENAI_API_KEY`/`ANTHROPIC_API_KEY`/各类 `*_KEY`/`*_TOKEN`/`*_SECRET`）**一律默认剥离**，仅在插件显式声明并经用户批准时按名单注入。MCP stdio 与外部子代理引擎同步启用该白名单。
+3. **L2 级沙箱：受限令牌 / 完整性级别写隔离 + 本地回环网络代理**：
+   - 写隔离：通过受限令牌（`CreateRestrictedToken`）或低完整性级别（Low IL）+ 目标工作区 ACL 授权，实现**子进程只能写工作区目录与指定 `outputs/` 目录，写宿主其它目录被 OS 直接拒绝**（读权限按敏感目录黑名单策略收敛，防读 `.ssh`/凭据文件）。
+   - 网络隔离：默认限制出站或仅放行本地回环代理端口（127.0.0.1 随机端口），代理层按域名/IP 白名单放行并拒绝私网/链路本地地址（防 `169.254.169.254` 云元数据与内网 SSRF，延续现有 SSRF 防护）。
+4. **沙箱提权审批闭环（对标 Codex `sandbox_permissions`）**：
+   - OS 拒绝（如 `EPERM`/`EACCES`/访问被拒绝退出码）或网络代理拦截时，返回结构化错误码 `SANDBOX_DENIED`，携带 `deniedResource: { kind: 'path'|'network'|'process', value, operation }`。
+   - Agent 收到后可发起**最小范围提权申请**（例如“允许写 `D:\xxx\out` 本会话”），前端渲染审批卡；用户批准后**仅对该子进程/会话该精确资源放宽**，绝不自动变成全局 YOLO。
+5. **资源治理与可观测（复用内置 OCR 治理范式）**：
+   - 沙箱执行不常驻无业务进程（按需 spawn，Job 随进程关闭即毁，天然零闲置常驻内存）；若有复用池，默认 `idleMs` 自动回收、提供手动“立即释放”与四路径回收（手动/禁用插件/卸载/退出宿主）。
+   - UI 设置 → 权限与安全 增加“执行沙箱”卡片：显示当前沙箱级别、拦截统计、活跃沙箱子进程数与 RSS 汇总、一键全部终止按钮。
+
+**量化验收与失败路径测试**
+- 新增 `server/tests/os-sandbox-adversarial.spec.ts` 对抗集（≥ 20 例）：
+  - 符号链接/junction 逃逸、NTFS 重解析点、`\\?\` 长路径、尾部点/空格路径变体写工作区外 → **OS 拒绝率 100%**；
+  - 子进程 `env` 检查不含测试注入的模拟密钥变量（脱敏率 100%）；
+  - fork bomb（批量起子进程）在进程数/Job 上限处被熔断，宿主 Node 进程 CPU/内存不受拖累；
+  - 内存炸弹触发 Job 内存上限终止，宿主与其它插件继续存活；
+  - 访问 `127.0.0.1` 非放行端口 / `169.254.169.254` 被网络层拒绝；
+  - 关闭宿主后使用 PID 探活确认**孤儿进程数 = 0**（含 `cmd.exe`/`powershell.exe` 孙进程树）。
+- 旧兼容模式（L0）下 `test:security` 422 条与既有全部 shell/文件测试零回归；`SANDBOX_DENIED` → 审批卡 → 放宽后重试成功有真实 E2E。
+
+**风险与回滚**：Windows 受限令牌对部分老软件/中文路径兼容性不一 → L1 与 L2 解耦开关，配置默认从 L1 起步，按工具风险与用户设置灰度升 L2；沙箱 helper 异常退出时 fail-closed（不可信任务不静默降级为无沙箱运行，除非用户显式确认降级）。
+
+---
+
+### Wave 6.2｜Code-Mode 脚本内工具编排与循环策略层（Token 性价比跃迁）
+
+**专精开源对标**：Pi **`codemode`**（QuickJS WASM 隔离执行、代码内并发调工具）、Cloudflare Code Mode、Anthropic “Code execution with MCP” 思想（模型写代码筛选/聚合中间数据，只把精简结果回传上下文）。许可证核查：`quickjs-emscripten`（MIT，纯 WASM 分发，无 node-gyp 原生编译，实施前核对 npm `unpackedSize` 与 wasm 加载路径）。
+
+**核心设计（严守宪章与 Token 零浪费原则）**
+1. **双隔离层各司其职，不混用**：
+   - **纯 JS 数据编排**：在 `quickjs-emscripten` WASM 沙箱内运行模型生成的编排脚本。WASM 内**没有** `fs`、`fetch`、`process`、`require` 或任何 Node 原生句柄；CPU 超时用 QuickJS 中断 handler（wall-clock + 指令预算）硬掐断，内存设堆上限。
+   - **宿主能力调用**：脚本唯一能力是 `await tools.call(name, args)` 与 `await tools.batch([...])`（底层通过 Promise 消息桥映射到宿主），所有调用**必须回流统一工具闸门**（`ToolExecutor`），经过参数 schema 校验、权限审批、风险分类、副作用账本与预算扣减。写工具/外部副作用工具在脚本内默认**串行**（或显式声明后受控并发），只读工具支持 `Promise.all` 并行。
+2. **按需披露，默认零 Token 注入（opt-in 总开关）**：
+   - Code-Mode 工具（暂名 `codemode`，描述与工具签名以紧凑 TypeScript 风格声明文本注入，而非塞全量 JSON Schema）接入现有 `manage_tools` 能力目录，按需检索加载。
+   - 提供全局总开关 `codeMode.enabled`（默认关闭或按模式开启，用户拍板），**关闭态 0 工具 schema 注入、0 提示词补丁、0 WASM 运行时加载**（动态 import 懒加载，WASM 模块首次使用时才编译并缓存）。
+   - 不把 Code-Mode 做成替换唯一主循环：实现为独立工具模式 + 可选 `AgentLoop` 编排策略，既能嵌入现有主循环，也能在 `evals/ab` 中做开关 A/B。
+3. **审批挂起与恢复语义**：
+   - 脚本内若调用需要人工审批的工具，采用**预检冻结（preflight collect）+ 一次性执行（commit phase）**：第一阶段在脚本沙箱内拦截需审批调用并挂起 Promise（或记录计划），把审批请求批量提交给审批板；用户批准后在同一沙箱上下文恢复执行，拒绝则把结构化拒绝结果作为工具返回值回填脚本（允许模型代码写 fallback 分支）。
+   - 如果 QuickJS 恢复机制实现复杂度过高，降级方案为：脚本预检生成工具调用 DAG/批次，返回宿主审批后顺序执行并把结果映射回脚本第二次执行（纯函数部分幂等重算，副作用调用通过调用序号 + 幂等键防重复执行——利用副作用账本保证不重复写入）。优先选简单可靠的方案，写 ADR 记录取舍。
+4. **安全护栏**：脚本源码存入 trace 与产物审计（用户可查模型到底跑了什么代码）；脚本内禁止生成无界输出（返回值序列化上限，超出强制截断并提示在脚本内先过滤/聚合）。
+
+**量化验收与测试**
+- 沙箱安全测试：脚本尝试访问 `globalThis.process` / `Function('return process')()` / 动态 `import()` → 全部为 `undefined` 或立即抛错，**宿主对象零泄漏**（参照 SES / Compartment 防线）；`while(true){}` 死循环在设定超时（默认如 5s，可配）内被硬中断，宿主事件循环 tick 延迟实测不受阻塞。
+- 副作用一致性测试：模拟脚本内同一副作用工具重试/重放场景，断言副作用账本与审批记录完整，不发生未经审批的写操作。
+- **同模型 A/B 实验（跑在 Wave 6.0 骨架上）**：选 10 类天然多工具任务（如“在 50 个文档里找出含某关键词的段落并汇总成表”“跨 5 个 API/网页结果交叉比对后只返回差异项”），固定同一模型对比“普通工具循环 vs Code-Mode”：记录通过率、轮数、input/output token 与耗时中位数。**只有实测出现正收益才把建议配置写进推荐，实测没收益的场景如实写进文档，不强推。**
+
+---
+
+### Wave 6.3｜跨模型普适性与工具调用鲁棒性（打破头部模型滤镜）
+
+**专精开源对标**：LiteLLM（协议/参数/错误码归一与退避治理）、Pi `pi-ai`（多供应商消息与工具调用格式转换）、opencode（provider 兼容层）。严格遵守宪章 1.2 第 7 条：**同一验收口径，不按模型强弱降标准；差异只体现在协议适配、显式修复审计与路由/重试预算**。
+
+**交付项**
+1. **工具参数显式修复管线（带审计，绝不静默篡改语义）**（落点：`core/chat/` 工具执行前预处理，外置独立文件如 `core/chat/tool-args-normalize.ts` 遵守复杂度与行数预算）：
+   - 仅修复**语法与编码包装层**偏差：剥离 ````json` 代码围栏、单引号/尾随逗号 JSON5 子集转标准 JSON、被二次字符串化的对象/数组（如 `"args": "{\"a\":1}"` 或 `"list": "[1,2]"` 按 schema 类型预期解析回数组/对象）、非法转义修复。
+   - 绝不猜测修改业务字段值或替模型补必填参数；修复成功后给模型输出 `meta.argsRepaired: [...]`（同时写 tool journal 审计标记），修复失败返回稳定错误码 `TOOL_ARGS_INVALID_JSON` + 具体出错位置 + schema 摘要提示模型重发。
+2. **流式与思考链容错强化**（落点：`core/chat/openai-body.ts`、流式解析与 `gemini-stream.ts` / `anthropic.ts`）：
+   - 兼容非标准 SSE 行格式（`data:` 后多空格/无空格、CRLF 分片跨 TCP chunk、`[DONE]` 前后心跳注释行、末尾缺空行）。
+   - 统一 `<think>...</think>` 或 `reasoning_content` 字段混排归一（与 UI 思考块展示一致，不污染工具 JSON 解析）。
+   - `tool_calls` 分片乱序/index 缺失/多工具交错分片的重组健壮性；`finish_reason` 缺失但存在完整 `tool_calls` 时的合理收尾。
+3. **能力真实探测缓存扩展**：把现有 `confirm_tool_support`（工具支持真实往返探测）扩展到**流式工具调用**与**并行工具调用**两项能力标签，缓存进 provider 能力画像并在 UI 模型卡片上展示实测徽标（避免模型宣称支持并行但服务端不支持导致 400 循环重试）。
+4. **实机模型兼容矩阵（国内直连、低成本优先）**：
+   - 实测目标（凭据从 SecretVault/环境读取，绝不入仓）：DeepSeek API、阿里百炼 Qwen、智谱 GLM、月之暗面 Kimi、本地 Ollama（如本机已装或走已有 OpenAI 兼容端点，不为了测试强下载大模型；无本地端点时用 `llama.cpp`/mock 协议服务器 + 用户已有 MAGPIE 网关替代并如实标注）、OpenAI 兼容聚合网关（MAGPIE）+ OpenAI/Anthropic/Gemini 协议回放基线。
+   - 固定一套 **20 题工具契约实测集**（含简单单工具、多步依赖、需要参数纠错重试、需要拒绝不可信指令注入、长结果分页读取），每模型跑真实 API 输出公开可读报告 `docs/PROVIDER-COMPATIBILITY.md`（含日期、模型 ID、成功率、实测标签、典型失败码）。API 不可达或欠费的模型标 `endpoint_unreachable`，不混算为模型能力不足（延续宪章对 NEWAPI `gateway` 失败的诚实归因原则）。
+
+**验收**：参数修复器与流式解析器离线 fuzz/回放样本 ≥ 100 条（收集自真实异常样本脱敏）；实机矩阵至少跑通 **≥ 5 个独立真实端点**（含 ≥ 3 个非 OpenAI/Anthropic 官方协议目标）并留存报告与原始响应哈希；`check:quality` 与全量测试通过。
+
+---
+
+### Wave 6.4｜开放生态互操作：接全网生态，不做围墙花园
+
+**专精开源对标**：Claude Code（`agents` / `commands` 导入与 ACP 集成趋势）、Pi 包生态（npm/git 直装扩展）、ACP 官方协议（Zed 主导的 Agent Client Protocol）。
+
+**现状衔接（避免重复造轮子）**：项目指令文件（`AGENTS.md`/`CLAUDE.md`）与 `SKILL.md` 基础加载**已有**（`kernel/rules.ts:113`、`skillsSync`），本波只做真正缺失的三块。
+
+1. **Claude Code 子代理与斜杠命令导入器（增量补齐）**
+   - 支持导入工作区 `.claude/agents/*.md`（frontmatter `name`/`description`/`tools`/`model` → 本地 persona/角色定义与工具白名单映射）与 `.claude/commands/*.md`（含 `$ARGUMENTS` 参数占位符映射为本地斜杠命令模板）。
+   - 导入策略：复制到本地受管目录并记录来源路径与 SHA-256；支持“重新同步差异预览”，绝不反向修改用户的 `.claude/` 源文件。
+   - 安全边界：对 `.claude/settings.json` 里的 `hooks` 外部 shell 命令**默认不自动执行**；只解析并提供显式导入向导，用户逐条审批后才映射为本地受限生命周期钩子（且标注为外部命令、走 Wave 6.1 沙箱）。
+2. **ACP Server：让外部 IDE 直接驱动 maharness（补齐另一半闭环）**
+   - 实现标准 ACP Agent 端（stdio JSON-RPC，也可复用已有 `core/subagent/external/acp-protocol.ts` 的消息类型经验）：
+     - 支持 `initialize`、`authenticate`（本机信任令牌校验，复用现有 headless 鉴权）、`session/new`、`session/load`（对接已有会话恢复）、`session/prompt`（流式转发 `session/update`：`agent_message_chunk`、`tool_call`、`tool_call_update`、`plan`）、`session/cancel`。
+     - 把 maharness 内部审批请求反向映射为 ACP 标准 `session/request_permission` 发给 IDE 客户端，让用户在 Zed/JetBrains 里直接点批准！
+   - 暴露 CLI 入口 `maharness acp`（或 `node ... acp`），写清 Zed / JetBrains `agent_servers` 配置示例；补齐端到端联调脚本（`scripts/acp-client-e2e.ts`，模拟真实 ACP 客户端跑完整一轮读文件+审批写文件+取消）——**正式关闭旧 roadmap 中 SDK/Headless L3- 的联调残留**。
+3. **npm / git / 本地 `.tgz` 标准插件包安装协议**
+   - 支持从 npm registry（**支持配置国内镜像 `https://registry.npmmirror.com`**，网络差时可用）、本地 `.tgz` 安装带 `package.json` 中 `"maharness": { "pluginDir": ... }` 声明的插件包（git URL 安装支持本机 `git clone --depth 1` 后走本地目录流程）。
+   - 供应链铁律：**禁止执行任何 npm `postinstall`/`preinstall` 生命周期脚本**（不跑 `npm install` 触发脚本，使用解包 `.tgz` + 依赖静态审计或受控依赖安装模式）；安装前强制经过现有 `core/skills` 风险扫描、权限清单审查与 staging 原子启用门禁，支持 lock 文件记录包版本与 integrity SHA-512/SHA-256。
+   - UI 在插件页增加“从 npm / 本地 tgz 安装”入口与进度/权限确认展示，展示清晰的风险与权限差异对比。
+
+**验收**：`.claude/agents`/`commands` 导入保留 frontmatter 映射与源文件不变；真实 ACP 客户端模拟器（独立进程 stdio 双向通信）完成建会话、流式回复、权限批准与取消全链路；恶意 `postinstall` 测试包安装时**脚本 0 执行**且被风险扫描标记；镜像源配置可切换并测试通过。
+
+---
+
+### Wave 6.5｜权威基准实证与“脚手架消融”机制（让领先可被外部验证）
+
+**专精开源对标**：SWE-bench Verified（测试补丁机器验收）、Terminal-Bench（真实终端任务）、LongMemEval（记忆基准，项目 Wave 5.9 已对标）、mini-swe-agent（极简基线对照）。
+
+**三层评测金字塔收口**
+1. **L1 CI 门禁层（离线零成本，每次提交必过）**：现有 `eval:ci` 30 题回放 + 把 Wave 6.1 沙箱拒绝、6.2 Code-Mode 中断、6.3 参数修复的典型故障固化为新的离线回放用例。
+2. **L2 同模型受控 A/B 常规横评（基于 Wave 6.0 骨架扩容）**：
+   - 任务包扩充至 ≥ 60 题（编码修复、长文件检索汇总、跨工具办公任务、副作用安全对抗、中断恢复），全部机器断言或测试脚本判分，严禁模型自评“我做完了”算通过（延续宪章 1.2 第 6 条）。
+   - 每次 Wave 6.1–6.4 收官必跑三组对照：① 主循环（现状基线） vs ② 主循环 + 本波新机制 vs ③ `ReferenceLoop` 极简循环；固定同一模型与温度，跑 `comparable=true` 报告。
+3. **L3 外部公开基准子集 + 自建招牌基准**：
+   - **自建 `bench-win-office`（50 题，maharness 独家优势基准）**：面向真实 Windows 本地办公与科研任务（OCR 指定字段抽取、DOCX 批注线程定位回复、PDF 页面合并重排与水印、XLSX 跨表公式重算与错误防传播、工作台依赖阻塞与原子批量编辑、SSRF/越界访问拒绝等）。全部用真实文件字节与独立脚本验收，打包为可复现基准包与公开评分脚本，作为对外证明“办公与本地执行 harness 能力”的招牌数据集。
+   - **SWE-bench Verified 分层抽样（30–50 题子集）**：使用现有 CodingSession linked worktree 隔离跑 Agent 修改，再用测试 patch 跑真实测试套件判分。针对“无 Docker 的 Windows 本机跑 Linux Python 仓库测试”的限制：
+     - 诚实区分 `resolved`（测试通过）、`failed`（测试未过）与 `infra_blocked`（本机无对应 Python 版本/系统级依赖导致测试环境无法启动）；
+     - 报告同时给出“全抽样分母通过率”与“剔除 `infra_blocked` 后可运行子集通过率”，两个口径并列，绝不把 `infra_blocked` 悄悄从分母抹掉充高分。
+   - 若用户后续有 Linux 云主机/远端沙箱环境可用（本机仍不装 Docker），再评估 Terminal-Bench 全量；单机边界内不硬上容器。
+
+**脚手架消融（Scaffold Ablation）常态化机制**
+- 落点：在 `evals/ab/` 支持 `ablationFlags`（仅控制实验开关，不进入产品默认路径），针对系统提示段落、context provider 注入、工具描述冗余字段做“关掉它”对照实验。
+- 触发时机：每次主力接入模型发生大版本迭代（如换新一代 DeepSeek/Qwen/Claude/GPT 模型）后，必跑一轮消融。
+- 决策规则（写进 `docs/FRAMEWORK-CHARTER.md` 增补 ADR）：如果关闭某段提示词补丁或注入后通过率不下降甚至上升，必须在下一波中**删除该脚手架**（借鉴 Anthropic Managed Agents 指出的教训：模型升级会让旧 harness 假设过时，留着反而是累赘）。
+
+---
+
+### Wave 6.6｜内核不可约收口与真插件化（架构减肥，贯穿全程）
+
+**专精开源对标**：VS Code（小而硬的核心 + 大量内置扩展，核心可被替换）+ Pi（分包边界清晰）。
+
+**重要门禁规避提醒（极易踩坑，提前写明）**：
+宪章第 5 节规定 **`kernel` 文件数（基线 73）只降不升、`kernel` 行数只降不升**。因此**不能为了拆 `plugin-loader.ts` 在 `kernel/` 目录里新增一堆小文件**——那会直接撞碎 `check:framework`！正确姿势是：
+- 把不属于“契约 / 跨插件机制 / 进程级状态”三类身份的代码**迁出 `kernel/`**（迁到 `core/`、`plugins/` 或 `server/` 合适层，遵守 `kernel ← core ← server` 单向依赖）；
+- 同一目录内的拆分必须在保持文件数不增的前提下合并旧小文件，或先论证该机制不属于内核并整体外迁。
+
+**交付项**
+1. **巨石文件治理（零行为变更重构，逐个独立提交便于 revert）**：
+   - `kernel/plugin-loader.ts`（>2100 行）与 `kernel/types.ts`（~1023 行）：先审计内部区块身份。把非纯契约的类型/非跨插件机制部分按宪章三类身份审计外迁；生命周期/快照/热加载等纯跨插件机制在 kernel 内合并冗余小模块、精简类型声明行数，目标 `plugin-loader.ts` ≤ 800 行且 kernel 总文件数与总行数**双降**（若确需新增拆分文件，须同步合并或外迁等量其它 kernel 文件使净文件数 ≤ 0，并写 ADR）。
+   - `core/chat/agent.ts`（~1618 行）：结合 Wave 6.2 工具调度循环演进，在 `core/chat/` 内拆分为循环状态机、消息装配、恢复处理等 ≤400 行模块（core 内不受 kernel 文件数预算约束）。
+   - `server/db.ts`（1043 行）：把仓储 CRUD 方法迁入既有 `server/store/*-repo.ts` 模式（参照 `server/store/audit-repo.ts`），`db.ts` 只保留连接/迁移/事务基础设施，降至 ≤400 行。
+2. **真插件“移除测试”（宪章 2.4 判定标准机器化）**：
+   - 新增 `kernel/tests/plugin-removal-resilience.spec.ts`：针对非基础第一方能力（候选：`blackboard`、`academic`、或重型文档/OCR 处理插件——最终名单按依赖扫描确定），在测试构建的隔离插件目录中物理不放入这些插件后启动 Kernel 与宿主端口：断言宿主正常启动、其它插件全部加载成功、调用对应缺失服务/工具返回结构化“能力不可用”错误码而非未捕获异常。
+   - 逐步把“核心办公增强”之外的非基础能力与内核解耦，向宪章“把它从仓库拿走宿主仍能工作”靠拢。
+3. **复杂度基线净压降**：把 Wave 6.0–6.5 开发中顺带拆好的达标文件从 `plan/complexity-baseline.json` **移除**（只减不增），收官时超标文件基线从当前 ~132 降到 **≤ 100**；`coreSdkImporters` 在 36 基础上继续下降。
+
+---
+
+## 4. 执行顺序、依赖关系与切片策略
+
+### 4.1 依赖逻辑（为什么是这个顺序，不能乱）
+
+```mermaid
+flowchart TD
+  W60["Wave 6.0 地基清障 + 全插件真实加载门禁 + A/B 评测骨架"] --> W61["Wave 6.1 Windows OS 沙箱与统一执行器"]
+  W60 --> W63["Wave 6.3 跨模型兼容与参数/流式容错"]
+  W61 --> W62["Wave 6.2 Code-Mode 脚本内工具编排"]
+  W63 --> W62
+  W61 --> W64["Wave 6.4 开放生态互操作 (ACP Server / 包分发)"]
+  W62 --> W65["Wave 6.5 公开基准与脚手架消融总验收"]
+  W63 --> W65
+  W64 --> W65
+  W66["Wave 6.6 内核收口与真插件化（贯穿各波，收尾验收）"] --> W65
+```
+
+- **先 6.0**：没有可信的 A/B 测量仪器，后面所有性能/token 优化都是盲改；不修好插件快照和真实加载门禁，后面加新工具会持续踩白名单拒载的雷。
+- **先 6.1 沙箱、后 6.2 Code-Mode**：Code-Mode 的本质是让模型写代码并发放大并发与工具组合调用，**必须先有 OS 级资源/权限兜底和统一执行闸门，再放代码编排能力**，顺序反了会放大安全事故面。
+- **6.3 与 6.1 可并行或穿插**：模型协议容错相对独立，且 6.3 决定 Code-Mode 在非 Claude/GPT 模型（尤其国产模型写 JS 代码风格各异）上的成功率。Code-Mode 上线后**是否对某模型默认推荐，依据 6.3 实测矩阵决定**，不盲目全开。
+- **6.4 生态开放放在底座稳定之后**：开放 npm 包、外部命令 hooks 和 IDE 直连会引入大量外部不可信代码与协议流量，必须在沙箱（6.1）和供应链防线就位后放量。
+- **6.6 不搞最后大爆炸重构**：拆 `agent.ts` 与 6.2 同步做，拆 `db.ts` 与 6.0/6.1 顺带做，最后做移除测试和基线总收口。
+
+### 4.2 切片交付规则（每波内部再切小步，绝不憋大招）
+
+每个 Wave 内部按 `Slice 1（最小闭环 + 门禁通过 + 提交推送） → Slice 2（失败分支/对抗测试 + UI 闭环） → Slice 3（实机验证 + 基准对比 + 文档收口）` 推进。任何 Slice 都必须独立满足第 5 节全部门禁，禁止半拉子状态留到下一波。
+
+---
+
+## 5. 全局工程治理与不可谈判硬护栏（每波必过）
+
+### 5.1 宪章与复杂度门禁（只降不升，禁止改数值调绿）
+- `npm run check:quality` 七项（Biome lint、`tsc`、boundaries、complexity、framework、contracts、coverage）全部 exit 0。
+- 复杂度新文件默认 ≤400 行、函数 ≤60 行、圈复杂度 ≤15、导出 ≤12（注意 Biome 折行会拉长函数行数，参数 schema 提前提为模块常量；跨 120 字符的 filter/return 提前拆 helper）。
+- `plugin-api` 保持 6 模块、`core-sdk` 保持 6 域入口；新增公共导出必须改 ADR。`kernel` 文件数（73）与行数基线只降不升。
+- 前端新增组件（审批提权卡、沙箱卡片、导入向导等）全部懒加载，`npm run ui:build` 与 `check:bundle` 包体预算通过（当前首屏 `main` gzip ~148.42 KB / 153.59 KB，全 chunk 余量紧，严禁塞重型依赖进首屏）。
+
+### 5.2 测试真实性红线（用血泪教训换来的硬规矩）
+1. **禁纯 mock `ctx` 验收插件**：新增或修改插件工具，必须有一条**真实 `new Kernel(...).plugins.loadAll()`** 测试证明插件加载成功、权限白名单与 `capabilityIndex` 双向匹配（Wave D P0 教训）。
+2. **UI 验证用真实生产构建 + 真实服务端 + 真实 Chromium**：测试新增 API 类型在 `contracts/api.ts` 单源登记并 `check-contracts --write` 生成；UI 网络层对异常/空响应有结构收敛（吸取 `WorkspaceBackupCard` 因 `{}` mock 白屏的教训），持久化读取全部走收敛函数（延续今日 `item_create` 同类加固成果）。
+3. **进程与资源零残留**：测试结束必须显式关闭浏览器、OCR 子进程、沙箱 Job 与 MCP 连接（防 Windows EBUSY 与 ffmpeg 缺失挂起教训）；验收后确认无孤儿进程残留，临时文件放 `D:\Temp` 或 `%TEMP%` 测试后清理。
+4. **指标诚实原则**：离线回放指标（如 `eval:ci` 30/30）绝不写成“在线模型成功率”；所有倍数报告区分“减少的工作量”与“端到端时延”；同口径对比、独占 CPU 跑基准、原始轨迹留存，不改评测脚本或放宽断言调绿。
+
+### 5.3 Token 成本、密钥与供应链护栏
+- 任何每轮消耗 Token 的新增机制（Code-Mode 提示注入、自动记忆抽取、模型分类等）必须有总开关，**关闭态做到 0 注入、0 额外模型调用**。
+- 密钥统一走 SecretVault 引用（`apiKeyRef`），子进程环境变量默认白名单脱敏；日志与 trace 不落密钥明文。
+- 新增 npm 依赖先查 SPDX 许可证（白名单 `MIT` / `Apache-2.0` / `BSD-2-Clause` / `BSD-3-Clause` / `ISC` / `0BSD`），拒绝 GPL/AGPL/无 license 包；核对 `unpackedSize` 与传递依赖（吸取 Univer 43.7MB 弃用、HyperFormula GPLv3 禁引的经验）；优先复用 `node_modules` 已有包（如 `@napi-rs/canvas` 经验）。
+- 模型、OCR 等数据文件放 `AGENT_DATA_DIR`（D 盘数据盘），不静默下载大文件、不占 C 盘；本地 AI 推理预留内存与显存余量（`onnxruntime` 等默认限制推理线程数，如 `intraOpNumThreads: 2` 模式）。
+
+### 5.4 规划同步与提交闭环（按项目既定约定）
+- 每个 Slice/Wave 完成后，在**本文档末尾追加「Wave 6 实测与纠错日志」**（沿用 `opensource-borrow-research-2026-12-29.md` 第六章的格式）：如实记录实际代码落点与早期侦察的差异、探针推翻的假设、测试抓出的真 bug 与修复证据；既定规划不视为绝对正确，按真实证据修订。
+- 同步更新 `HANDOFF.md`（顶部进展注记）、`web-agent/docs/ARCHITECTURE.md`（涉及架构分层或执行流变化时）及必要的 ADR；功能完成后从 `feature-maturity-roadmap` 或旧 backlog 中销项。
+- 规范 Conventional Commits 提交并推送 `origin maharness`（注意仓库启用了 semantic-release：`feat` 触发 minor、`fix` 触发 patch、纯文档与规划同步用 `docs:` 不触发发版）；推送后核对远端 CI，最终确认 `git status --short` 为空。
+
+---
+
+## 6. 风险登记与预案（提前摆上桌）
+
+| 风险 | 影响波次 | 概率/后果 | 预案与缓解 |
+| --- | --- | --- | --- |
+| Windows 受限令牌 / Low IL 对中文路径、junction 或用户自定义目录 ACL 兼容性不佳 | 6.1 | 中 / 高 | L1（Job Object + env 脱敏）与 L2（写隔离/网络代理）分层独立开关；先 L1 默认全量稳跑，L2 沙箱目录内预置 ACL 沙盒根，拒绝 OS 不可控全盘 ACL 改写 |
+| 沙箱 helper 二进制被杀毒软件误报 | 6.1 | 中 / 中 | 源码公开进仓、可复现构建、固定哈希；优先选择签名/开源成熟实现方案做 Spike 对比；误报时支持无第三方二进制的 Node 原生 spawn + 受限环境降级（明确提示降级级别） |
+| Code-Mode 审批挂起在 QuickJS 恢复时状态不一致或重复执行副作用 | 6.2 | 中 / 高 | 副作用一律经副作用账本与幂等调用序号去重；优先采用“脚本纯编排预生成计划 → 宿主审批 → 执行回填”的可预测模型，不硬扛复杂协程序列化 |
+| 国产/小参数模型写复杂 JS 编排代码能力不足，Code-Mode 反而降通过率 | 6.2 / 6.3 | 高 / 中 | Code-Mode 默认按需加载、不强制全局开启；A/B 实测分模型报告结论，只在实测正收益的模型与任务类型上推荐 |
+| SWE-bench 在 Windows 无 Docker 下大量题环境起不来 | 6.5 | 高 / 中 | 以自建 `bench-win-office` + 可运行子集为主战场；`infra_blocked` 单独统计并公开两个分母口径，绝不刷分，也不为跑分强装 Docker |
+| 拆 `plugin-loader.ts` 时新增 kernel 文件数触发 framework 门禁 | 6.6 | 高 / 低（可防） | 规划已前置红线：先外迁非内核身份代码，或合并旧 kernel 小文件保证净增 ≤ 0；零行为变更小步提交 |
+| 范围再次滑向“堆办公功能”，偏离 harness 核心 | 全部 | 中 / 高 | 严格执行宪章第 7 节 7 问准入；每个新需求评审时必须回答它服务了第 0.2 节 5 个北极星指标中的哪一个，答不上来进停车场不做 |
+
+---
+
+## 7. 建议启动的第一刀（供拍板）
+
+建议爸爸批准后，直接从 **Wave 6.0（地基清障 + 全插件真实加载门禁 + A/B 评测骨架）** 开工：
+- 全部是低耦合、可独立回滚的工程项，不改用户数据 schema；
+- 一次解决“快照污染源码树”“其它插件可能重演 `document` 权限拒载”和“没有同模型对照尺子”三个地基问题；
+- 6.0 收官时同时交付**主循环 vs `ReferenceLoop` 的第一份真实同模型基线报告**，为后续 6.1 沙箱和 6.2 Code-Mode 的性价比主张立下可核查的对照原点。
