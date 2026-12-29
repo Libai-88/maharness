@@ -53,6 +53,8 @@ const API_CONTRACT_ENTRIES: readonly Omit<ApiContractEntry, 'schema'>[] = [
   obj('GET', '/api/materials/capabilities', '文件处理与 OCR 能力状态'),
   obj('PUT', '/api/document/ocr', '配置可选 OCR 引擎'),
   obj('POST', '/api/document/ocr/models/install', '下载或导入内置 RapidOCR 中文模型（SHA-256 校验）'),
+  obj('POST', '/api/document/ocr/process/stop', '立即停止内置 OCR 子进程并释放常驻内存'),
+  obj('POST', '/api/document/ocr/models/uninstall', '卸载内置 RapidOCR 模型文件（仅删除 4 个官方模型与字典文件）'),
   obj('POST', '/api/materials/import', '导入受限二进制文件'),
   obj('POST', '/api/materials/register', '登记工作区文件引用'),
   obj('POST', '/api/materials/artifact', '登记任务产物引用'),

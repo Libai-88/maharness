@@ -65,6 +65,13 @@ export interface OcrModelStatus {
   files: OcrModelFileState[];
 }
 
+/** 只删除 4 个已知模型/字典文件名，绝不递归删除目录（保护自定义目录里的其它用户文件）。 */
+export async function uninstallBuiltinOcrModels(targetDir: string): Promise<OcrModelStatus> {
+  const dir = resolve(targetDir);
+  await Promise.all(BUILTIN_OCR_FILES.map((spec) => rm(join(dir, spec.name), { force: true })));
+  return inspectOcrModels(dir);
+}
+
 /** 快速检查文件存在且字节数与官方一致（同步 stat，下载/导入时已做 SHA-256 全量校验）。 */
 export function inspectOcrModels(modelDir: string): OcrModelStatus {
   const dir = resolve(modelDir);

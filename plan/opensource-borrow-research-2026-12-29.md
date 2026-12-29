@@ -132,7 +132,7 @@
 - **内置 RapidOCR 中文 OCR（对标 RapidOCR / PaddleOCR 本地轻量部署）**：
   - 模型清单与安装器（`ocr-models.ts`）：RapidAI 官方 ModelScope tag `v3.10.0` 的 PP-OCRv4 mobile det/cls/rec + `ppocr_keys_v1.txt`（共 16,215,256 字节，约 15.5 MiB），固定官方 SHA-256 校验、流式写 `.part` 临时文件后原子 `rename`；支持从本地 `sourceDir` 离线导入与哈希不匹配拒绝且不残留任何损坏/半截文件；不自动下载、模型默认落 `<数据盘 data>/ocr-models`。
   - 纯 TypeScript 前后处理（`ocr-geometry.ts` / `ocr-image.ts`）：凸包 + 旋转卡壳 `minAreaRect`、外法线 `unclip`、四点顺序、单应矩阵四点透视裁剪、扫描线多边形均值 DB 后处理（无需 OpenCV/pyclipper 原生依赖）、`@napi-rs/canvas` 图像解码与白底合成、`preprocessDet`（32 倍数缩放 + ImageNet mean/std）、`Cls` 180° 方向分类（阈值 0.9）、动态宽度 `Rec` 批 6 与 CTC 贪心解码（6625 字符表）。图片像素上限 5000 万防解压炸弹。
-  - 推理与宿主隔离（`ocr-engine.ts` / `ocr-process.mjs` / `ocr-host.ts`）：持久 `fork` 子进程 + 模块级单 session 缓存 + 串行 Promise 队列 + 120s 空闲回收（`timer.unref`）+ 超时/abort/崩溃 SIGKILL 下次自动重建 + `process.on('disconnect')` 防孤儿；`intraOpNumThreads: 2` 预留 CPU。`ocr_pdf` 复用 `pdf-parse` 的 `PDFParse.getScreenshot` 直接渲染图片型 PDF，无需外部 `pdfCommand` 或 LibreOffice。
+  - 推理与宿主隔离（`ocr-engine.ts` / `ocr-process.mjs` / `ocr-host.ts`）：按需懒启动 `fork` 子进程 + 模块级单 session 缓存 + 串行 Promise 队列 + 可配空闲自动回收（`idleMs` 0–600s，默认 120s，`timer.unref`；0 秒为队列耗尽即停，另支持手动释放、`onUnload` 与切外部引擎立即回收，详见文末补充章节）+ 超时/abort/崩溃 SIGKILL 下次自动重建 + `process.on('disconnect')` 防孤儿；`intraOpNumThreads: 2` 预留 CPU。`ocr_pdf` 复用 `pdf-parse` 的 `PDFParse.getScreenshot` 直接渲染图片型 PDF，无需外部 `pdfCommand` 或 LibreOffice。
   - 双引擎路由与兼容（`ocr-tools.ts` `ocr_image`/`ocr_pdf` 升 `2.1.0`）：内置成功返回 `engine: 'builtin-rapidocr'`、四点框 `lines` 及兼容旧消费者的 `text/chars/pages/rendered`；完整保留外部命令流水线与超时/取消语义，模型未装且外部未配时报 `OCR 未配置`。
   - HTTP 与设置页：`POST /api/document/ocr/models/install`（契约已登记），修复了原 `PUT /api/document/ocr` 全量覆盖导致抹掉 `modelDir`/`engine` 的缺陷；`capabilities` 在内置模型就绪时同步点亮 `ocr.image`/`ocr.pdf`；设置页新增“一键下载内置模型”与本地目录导入卡片及就绪状态文案。
 - **DOCX 原版式预览（对标 docx-preview / Office 阅读器）**：阅读器新增“原版式预览 | 结构化分块”切换；`docx-preview`（Apache-2.0，独立懒加载 chunk 178 KB / gzip 53 KB，不进首屏入口）渲染页眉页脚、分页、脚注尾注与批注；经 `DOMPurify` + 外链 `img src`/CSS `url()`/`@import` 剥离生成 srcDoc，置于仅 `sandbox="allow-same-origin"`（无 `allow-scripts`）的 iframe 并注入 `default-src 'none'; script-src 'none'; connect-src 'none'` CSP，iframe 自适应内容高度。
@@ -215,3 +215,21 @@
 - UI 全量 vitest：**77 个测试文件 77 通过、328 项测试 328 全过**（177.4s）。
 - `npm run ui:build` 成功 + `check-bundle-budget.mjs` 通过：首屏 `main` gzip 148.42 KB / 153.59 KB（96.6%），入口 10 个 chunk 373.66 KB / 416.83 KB，全部 86 个 JS chunk 1496.78 KB / 1558.72 KB；`DocxLayoutPreview` 懒加载 chunk 178.27 KB（gzip 53.15 KB）不进首屏入口。
 - 总结验收报告见 `plan/opensource-wave-a-d-acceptance-2026-12-29.md`。
+
+---
+
+## 补充章节：内置 OCR 按需启停与资源治理（2026-12-29 用户追问后补齐）
+
+**背景**：用户圈选 Wave B 的 RapidOCR 常驻子进程方案追问性能开销与随使用情况启停能力，拍板补齐“按需启停、状态可见、手动释放、用完即停”。详细专项报告见 `plan/ocr-lifecycle-governance-2026-12-29.md`。
+
+### 性能设计决策（已按真实代码与测试落实）
+1. **O(1) 纯内存状态快照**：子进程在既有任务回包上顺带捎 `rss: process.memoryUsage().rss`（零新增 IPC 消息），父进程 `getBuiltinOcrRuntime()` 只读内存返回 `rssMb/state/idleRemainingMs` 等，绝不 spawn `tasklist` 或扫盘；快照并入既有 `GET /api/materials/capabilities` 的 `ocr.runtime`，不新增 GET 轮询端点。
+2. **用完即停不杀排队任务**：空闲回收与 `idleMs=0` 关闭放在 `runBuiltinOcr` 串行队列 `finally`（递减 `activeTasks` 之后），保证并发入队时第 1 个任务完成不会误杀第 2 个排队任务；队列排空后才立即回收或启动 `unref` 空闲计时器（30s/120s/300s 可配，严格整数校验，`null`/`''`/小数安全回退 120s）。
+3. **四条立即回收路径**：手动 `POST /api/document/ocr/process/stop`、切 `engine=external`（`PUT` 部分更新即触发）、插件 `onUnload`（`POST /api/plugins/document/actions` disable/reload）、卸载模型（先停子进程再只删 4 个官方文件、保留目录内其它用户文件）。OCR handler 实时读 config，无需重载插件。
+4. **前端低耗护栏**：卡片实时显示未运行/空闲常驻/识别中与 RSS MB、倒计时、PID；提供“立即释放内存”、引擎/空闲两个原生 `<select>` 与卸载两步确认；仅当子进程存活且页面可见时 5s 低频刷新，子进程停止时 0 定时器、0 网络轮询。组件按函数 ≤60 行拆为子组件与 `useOcrRuntimeSync`/`useOcrActions` 钩子，复杂度门禁通过。
+
+### 验证结论
+- 后端定向测试（含真实 ONNX 模型并发 `idleMs=0` 排队 2 任务成功且立即回收、RSS 回传、`onUnload`、空闲计时器、HTTP 部分更新与卸载保护）与 Wave B 合计 **12/12 通过**；前端 OCR 卡片测试 4/4 + Wave B 3/3 通过。
+- `check:quality` 七门禁全过（coverage 全 ≥70%）；UI 全量 vitest **78 文件 / 332 测试全过**；`ui:build` + 包体预算通过，首屏 `main` gzip 保持 **148.42 KB** 未增；后端全量 `npm test` **2420 tests / 2419 pass / 0 fail / 1 skipped**（exit 0）。
+- 真实 Chromium + 真实服务端调用 `ocr_image` 9 项实机检查全 true（真实识别中文、RSS 202.2 MB 回传、手动释放后端归零、`idleMs=0` 用完即停、`external` 立即释放、插件 `disable` 后子进程 PID `37552` 经 OS 探活确认消亡、卸载只删 4 个官方文件），0 pageerror、0 孤儿进程。实机截图位于 `D:\Temp\maharness-ocr-gov\ocr-gov-01..05*.png`。
+

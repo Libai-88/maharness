@@ -206,7 +206,13 @@ async function builtinImageOcr(
   signal?: AbortSignal,
 ): Promise<ToolResult> {
   try {
-    const res = await runBuiltinOcr<BuiltinImageRes>(modelDir, 'image', await readFile(file), { timeoutMs: cfg.timeoutMs }, signal);
+    const res = await runBuiltinOcr<BuiltinImageRes>(
+      modelDir,
+      'image',
+      await readFile(file),
+      { timeoutMs: cfg.timeoutMs, idleMs: cfg.idleMs },
+      signal,
+    );
     const text = res.text.slice(0, maxChars);
     return {
       ok: true,
@@ -258,7 +264,7 @@ async function builtinPdfOcr(
       modelDir,
       'pdf',
       await readFile(file),
-      { maxPages, timeoutMs: Math.max(cfg.timeoutMs || 0, 120_000) },
+      { maxPages, timeoutMs: Math.max(cfg.timeoutMs || 0, 120_000), idleMs: cfg.idleMs },
       signal,
     );
     const text = res.text.slice(0, maxChars);

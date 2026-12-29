@@ -26,6 +26,7 @@ function capabilitiesPayload(kernel: KernelLike) {
       status: ocr.command || builtinInstalled ? 'configured' : 'not_configured',
       engine: ocr.engine ?? 'auto',
       builtin: { installed: Boolean(builtinInstalled), modelDir: modelDir ?? null },
+      runtime: doc?.ocrRuntimeStatus?.() ?? null,
       config: ocr,
     },
     maxBytes: MATERIAL_MAX_BYTES,

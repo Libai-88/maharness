@@ -19,6 +19,15 @@ export interface OcrConfig {
   engine?: 'auto' | 'builtin' | 'external';
   /** 自定义本地模型目录（需包含官方 4 个模型/字典文件，SHA-256 已匹配）。 */
   modelDir?: string;
+  /** 空闲保留子进程毫秒数（0=队列耗尽即停不留常驻，默认 120_000，上限 600_000）。 */
+  idleMs?: number;
+}
+
+export const DEFAULT_OCR_IDLE_MS = 120_000;
+
+export function resolveOcrIdleMs(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 600_000) return DEFAULT_OCR_IDLE_MS;
+  return value;
 }
 
 export function resolveOcrModelDir(cfg: OcrConfig, dataDir?: string): string | undefined {
@@ -39,6 +48,12 @@ interface ChildState {
   modelDir: string;
   tail: Promise<void>;
   idleTimer?: ReturnType<typeof setTimeout>;
+  idleMs: number;
+  idleDeadline: number;
+  lastRssBytes: number;
+  activeTasks: number;
+  jobsCompleted: number;
+  startedAt: number;
 }
 
 let state: ChildState | null = null;
@@ -55,17 +70,29 @@ function killChildProc(proc: ChildProcess): void {
 
 function clearIdleTimer(): void {
   if (state?.idleTimer) clearTimeout(state.idleTimer);
-  if (state) state.idleTimer = undefined;
+  if (state) {
+    state.idleTimer = undefined;
+    state.idleDeadline = 0;
+  }
 }
 
+/** 仅在队列中无活跃任务时调度空闲回收；idleMs=0 时立即杀掉子进程实现“用完即停”。 */
 function scheduleIdleShutdown(): void {
-  if (!state) return;
-  state.idleTimer = setTimeout(() => {
-    const current = state;
+  const current = state;
+  if (!current || current.activeTasks > 0 || current.idleTimer) return;
+  if (current.idleMs <= 0) {
+    closeBuiltinOcr();
+    return;
+  }
+  current.idleDeadline = Date.now() + current.idleMs;
+  current.idleTimer = setTimeout(() => {
+    const target = state;
+    if (!target || target.activeTasks > 0 || pending.size > 0) return;
     state = null;
-    if (current) killChildProc(current.proc);
-  }, 120_000);
-  state.idleTimer.unref();
+    target.idleTimer = undefined;
+    killChildProc(target.proc);
+  }, current.idleMs);
+  current.idleTimer.unref();
 }
 
 function rejectAllPending(reason: string): void {
@@ -77,8 +104,9 @@ function rejectAllPending(reason: string): void {
   pending.clear();
 }
 
-function getChild(modelDir: string): ChildState {
-  if (state && state.proc.connected && state.modelDir === modelDir) {
+function getChild(modelDir: string, idleMs: number): ChildState {
+  if (state?.proc.connected && state.modelDir === modelDir) {
+    state.idleMs = idleMs;
     clearIdleTimer();
     return state;
   }
@@ -92,17 +120,30 @@ function getChild(modelDir: string): ChildState {
   });
   child.stderr?.resume();
   child.unref();
-  const created: ChildState = { proc: child, modelDir, tail: Promise.resolve() };
-  child.on('message', (msg: { id?: number; result?: unknown; error?: string }) => {
+  const created: ChildState = {
+    proc: child,
+    modelDir,
+    tail: Promise.resolve(),
+    idleMs,
+    idleDeadline: 0,
+    lastRssBytes: 0,
+    activeTasks: 0,
+    jobsCompleted: 0,
+    startedAt: Date.now(),
+  };
+  child.on('message', (msg: { id?: number; result?: unknown; error?: string; rss?: number }) => {
     const id = Number(msg?.id);
     const job = pending.get(id);
     if (!job) return;
     pending.delete(id);
     clearTimeout(job.timer);
     if (job.signal && job.onAbort) job.signal.removeEventListener('abort', job.onAbort);
+    if (state?.proc === child && typeof msg.rss === 'number' && msg.rss > 0) state.lastRssBytes = msg.rss;
     if (msg.error) job.reject(new Error(msg.error));
-    else job.resolve(msg.result);
-    scheduleIdleShutdown();
+    else {
+      if (state?.proc === child) state.jobsCompleted += 1;
+      job.resolve(msg.result);
+    }
   });
   const onExit = () => {
     if (state?.proc === child) {
@@ -166,11 +207,12 @@ export async function runBuiltinOcr<T>(
   modelDir: string,
   action: 'image' | 'pdf',
   bytes: Uint8Array,
-  options: { maxPages?: number; scale?: number; timeoutMs?: number } = {},
+  options: { maxPages?: number; scale?: number; timeoutMs?: number; idleMs?: number } = {},
   signal?: AbortSignal,
 ): Promise<T> {
-  const childState = getChild(modelDir);
+  const childState = getChild(modelDir, resolveOcrIdleMs(options.idleMs));
   const timeoutMs = Math.max(10_000, Math.min(600_000, Math.floor(Number(options.timeoutMs) || 120_000)));
+  childState.activeTasks += 1;
   let taskError: unknown;
   let output: T | undefined;
   const run = async () => {
@@ -178,6 +220,9 @@ export async function runBuiltinOcr<T>(
       output = (await executeInChild(childState, action, bytes, options, timeoutMs, signal)) as T;
     } catch (error) {
       taskError = error;
+    } finally {
+      childState.activeTasks = Math.max(0, childState.activeTasks - 1);
+      if (state === childState) scheduleIdleShutdown();
     }
   };
   const next = childState.tail.then(run, run);
@@ -251,4 +296,55 @@ export function closeBuiltinOcr(): void {
   state = null;
   rejectAllPending('OCR 子进程已主动关闭');
   if (current) killChildProc(current.proc);
+}
+
+export interface OcrRuntimeStatus {
+  /** stopped=未运行（0 内存占用）/ idle=空闲常驻中 / busy=正在识别或排队 */
+  state: 'stopped' | 'idle' | 'busy';
+  running: boolean;
+  pid: number | null;
+  modelDir: string | null;
+  /** 最近一次任务回包时子进程自报的 RSS（纯内存读取，不拉起 tasklist 等外部命令）。 */
+  rssBytes: number;
+  rssMb: number;
+  activeJobs: number;
+  jobsCompleted: number;
+  idleMs: number | null;
+  idleRemainingMs: number | null;
+  startedAt: number | null;
+}
+
+/** O(1) 纯内存快照：不触碰磁盘、不 spawn 外部命令，供 capabilities 与状态卡片零负担读取。 */
+export function getBuiltinOcrRuntime(): OcrRuntimeStatus {
+  const current = state;
+  if (!current?.proc.connected) {
+    return {
+      state: 'stopped',
+      running: false,
+      pid: null,
+      modelDir: null,
+      rssBytes: 0,
+      rssMb: 0,
+      activeJobs: 0,
+      jobsCompleted: 0,
+      idleMs: null,
+      idleRemainingMs: null,
+      startedAt: null,
+    };
+  }
+  const busy = current.activeTasks > 0 || pending.size > 0;
+  const idleRemainingMs = busy || !current.idleTimer || current.idleMs <= 0 ? null : Math.max(0, current.idleDeadline - Date.now());
+  return {
+    state: busy ? 'busy' : 'idle',
+    running: true,
+    pid: current.proc.pid ?? null,
+    modelDir: current.modelDir,
+    rssBytes: current.lastRssBytes,
+    rssMb: Math.round((current.lastRssBytes / (1024 * 1024)) * 10) / 10,
+    activeJobs: current.activeTasks,
+    jobsCompleted: current.jobsCompleted,
+    idleMs: current.idleMs,
+    idleRemainingMs,
+    startedAt: current.startedAt,
+  };
 }

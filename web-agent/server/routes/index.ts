@@ -25,6 +25,7 @@ import { registerWorkspaceRoutes } from './workspaces';
 import { registerFileRoutes } from './files';
 import { registerMaterialRoutes } from './materials';
 import { registerXlsxRecalcRoute } from './xlsx-recalc';
+import { registerOcrRuntimeRoutes } from './ocr-models';
 import { registerGitRoutes } from './git';
 import { registerConfigRoutes } from './config';
 import { registerLocalEngineRoutes } from './local-engines';
@@ -266,4 +267,5 @@ function registerResourceRoutes(app: Express, deps: RouteDeps, runs: RunService)
 function registerMaterialAndXlsxRoutes(app: Express, deps: RouteDeps): void {
   registerMaterialRoutes(app, deps);
   registerXlsxRecalcRoute(app, deps);
+  registerOcrRuntimeRoutes(app, deps);
 }

@@ -59,7 +59,8 @@ XLSX 不提供公式计算引擎；公式显示已有缓存值，修改后标记
 设置中的“文件与资料处理”显示文件、联网和 OCR 状态，并提供内置中文 OCR 模型管理卡片。
 
 - **内置 RapidOCR 模型（默认推荐）**：模型未安装时不会自动下载。点击“一键下载内置模型（约 16 MB）”后，后端仅从 RapidAI 官方 ModelScope 仓库下载 PP-OCRv4 det/cls/rec 模型与 `ppocr_keys_v1.txt` 字典，逐文件做固定 SHA-256 校验后原子落盘；也可填写本地模型目录路径离线导入，哈希不符的文件会被拒绝且不残留 `.part` 半截文件。
-- 模型保存在本机数据盘（默认 `<数据目录>/ocr-models`，可用 `document.ocr.modelDir` 指定到 D 盘等目录），不占用 C 盘系统临时目录持久存储。推理放在持久 fork 子进程中执行（`onnxruntime-node` 与 `@napi-rs/canvas` 原生模块不在 `worker_threads` 反复加载），模型会话跨任务复用、串行队列、120 秒空闲自动回收，崩溃或超时后下次调用自动重建；ONNX 单算子线程数限制为 2，给桌面和其他应用留足 CPU 余量。
+- 模型保存在本机数据盘（默认 `<数据目录>/ocr-models`，可用 `document.ocr.modelDir` 指定到 D 盘等目录），不占用 C 盘系统临时目录持久存储。推理放在按需懒启动的 fork 子进程中执行（未使用时 0 进程、0 CPU、0 常驻内存；`onnxruntime-node` 只在子进程内 `require`），模型会话跨任务复用、串行队列；空闲保留时长可配（`document.ocr.idleMs`：0 用完即停 / 30s / 默认 120s / 300s，0–600000ms），停用插件（`onUnload`）、切为外部引擎、点“立即释放内存”或卸载模型时立即整进程回收；崩溃或超时后下次调用自动重建。ONNX 单算子线程数限制为 2，给桌面和其他应用留足 CPU 余量。
+- **运行时状态与启停控制**：设置卡片直接展示子进程状态（未运行 / 空闲常驻 / 识别中）、最近一次任务回包捎带的真实 RSS 内存（MB）、空闲自动释放倒计时与 PID；读取状态为纯内存 O(1) 快照（不拉起 `tasklist` 等外部命令）。提供“立即释放内存”按钮、引擎模式下拉（`auto`/`builtin`/`external`，选 `external` 后端立即释放内置子进程，下次识别即生效，无需重载插件）、“卸载模型”两步确认按钮（先停子进程释放 Windows 文件句柄，仅删除 4 个官方模型/字典文件，保留目录内其它用户文件，不删目录本身）。前端仅在子进程存活且页面可见时以 5 秒间隔低频刷新快照；子进程停止时零后台轮询、零定时器。
 - 安装模型后，`ocr_image` 与 `ocr_pdf`（`ocr_pdf` 直接通过 PDF 渲染生成页面图像，无需外部 `pdfCommand`）开箱可用，返回 `engine: 'builtin-rapidocr'` 与带四点框坐标的行级 `lines`。配置 `document.ocr.engine` 为 `builtin` 强制内置、`external` 强制外部、`auto`（默认）优先内置。
 - **外部命令（完整保留）**：图片命令将文本写到标准输出，参数不经过 shell 解释，`{file}` 替换为图片路径；扫描 PDF 外部流水线另需 `pdfCommand`（`{input}` 为 PDF 路径，`{outDir}` 为临时图片目录）。参数填写为 JSON 字符串数组。未安装内置模型且未配外部命令时返回明确“OCR 未配置”错误。
 - DOCX 阅读器支持“原版式预览”（`docx-preview` 懒加载渲染，HTML 经 DOMPurify 清洗、剥离外部资源与脚本，放进无 `allow-scripts` 权限的 sandbox iframe 并注入严格 CSP）与“结构化分块”切换。PDF 阅读器支持 PDF 页面工具箱（合并/重排/旋转/删除/提取/英文水印/页码，另存新材料副本，不覆盖原件）。
@@ -80,9 +81,11 @@ Run 创建参数可附加 `materials`。引用参与幂等指纹，保存到任�
 | `GET /api/materials/:id` | 读取当前工作区的登记信息 |
 | `GET /api/materials/:id/preview?version=...&offset=0&limit=60&block=...` | 读取分页内容或聚焦来源块 |
 | `GET /api/materials/:id/content?version=...` | 受控下载指定版本 |
-| `GET /api/materials/capabilities` | 文件、联网、OCR 状态和大小限制 |
-| `PUT /api/document/ocr` | 管理员保存可选 OCR 命令配置（合并保留已有 modelDir/engine） |
+| `GET /api/materials/capabilities` | 文件、联网、OCR 状态（含 `ocr.runtime` 子进程 O(1) 运行时内存快照）和大小限制 |
+| `PUT /api/document/ocr` | 管理员更新 OCR 配置：支持部分更新 `{ engine }` 或 `{ idleMs }`（保留已有命令/modelDir），或完整外部命令四字段；切到 `external` 立即释放内置子进程 |
 | `POST /api/document/ocr/models/install` | 下载或从本地 `sourceDir` 导入内置 RapidOCR 模型（SHA-256 校验） |
+| `POST /api/document/ocr/process/stop` | 立即停止内置 OCR 子进程并返回最新运行时快照（幂等） |
+| `POST /api/document/ocr/models/uninstall` | 先停止子进程再仅卸载 4 个官方 OCR 模型/字典文件（保留目录内其它文件） |
 | `POST /api/materials/:id/pdf-pages` | 执行 PDF 页面合并/重排/旋转/删除/提取/水印/页码并另存新材料副本 |
 | `POST /api/materials/:id/xlsx-recalc` | 重算 XLSX 公式缓存值并另存新材料副本，返回完整重算报告 |
 

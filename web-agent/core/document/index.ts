@@ -7,6 +7,7 @@ import type { Plugin, ToolContext, ToolDef } from '../../kernel/plugin-api';
 import { isReadDeniedFor, resolveToolPath } from '../tools-fs/sdk';
 import { registerDocumentTools } from './tools';
 import { registerOcrTools } from './ocr-tools';
+import { closeBuiltinOcr } from './ocr-host';
 import { documentService } from './service';
 
 export type { OcrConfig } from './ocr-host';
@@ -169,5 +170,8 @@ export default {
     });
     ctx.register({ kind: 'tool', tool: readDocumentTool(ctx.paths?.root ?? '') });
     ctx.logger.info('文件处理就绪：分页读取、Office 创建与定点另存、PDF 页面工具箱、内置/外部双引擎 OCR');
+  },
+  onUnload() {
+    closeBuiltinOcr();
   },
 } satisfies Plugin;

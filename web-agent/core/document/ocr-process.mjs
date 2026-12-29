@@ -23,9 +23,10 @@ process.on('message', (msg) => {
       const engine = await getEngine(msg.modelDir);
       const result =
         msg.action === 'pdf' ? await engine.recognizePdf(msg.bytes, msg.maxPages, msg.scale) : await engine.recognizeImage(msg.bytes);
-      if (process.connected) process.send?.({ id: msg.id, result });
+      if (process.connected) process.send?.({ id: msg.id, result, rss: process.memoryUsage().rss });
     } catch (error) {
-      if (process.connected) process.send?.({ id: msg.id, error: error instanceof Error ? error.message : String(error) });
+      const rss = process.memoryUsage().rss;
+      if (process.connected) process.send?.({ id: msg.id, error: error instanceof Error ? error.message : String(error), rss });
     }
   };
   tail = tail.then(run, run);

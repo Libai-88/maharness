@@ -9,7 +9,8 @@ import type { DeepValidateOptions, ValidationIssue } from './validate-rules';
 import type { OcrModelStatus } from './ocr-models';
 import type { XlsxRecalcResult } from './xlsx-recalc';
 import type { PdfTemplateRequest, PdfTemplateOutput } from './pdf-template';
-import { inspectOcrModels, installBuiltinOcrModels } from './ocr-models';
+import { inspectOcrModels, installBuiltinOcrModels, uninstallBuiltinOcrModels } from './ocr-models';
+import { closeBuiltinOcr, getBuiltinOcrRuntime, type OcrRuntimeStatus } from './ocr-host';
 const workers = new ExecutionPool(2);
 
 export interface DocumentService {
@@ -33,6 +34,9 @@ export interface DocumentService {
   ): Promise<{ issues: ValidationIssue[]; warnings: ValidationIssue[] }>;
   ocrStatus?(modelDir: string): OcrModelStatus;
   installOcrModels?(modelDir: string, sourceDir?: string): Promise<OcrModelStatus>;
+  ocrRuntimeStatus?(): OcrRuntimeStatus;
+  stopOcrProcess?(): OcrRuntimeStatus;
+  uninstallOcrModels?(modelDir: string): Promise<OcrModelStatus>;
 }
 export async function workerJob<T>(job: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   signal?.throwIfAborted();
@@ -109,4 +113,13 @@ export const documentService: DocumentService = {
   },
   ocrStatus: (modelDir) => inspectOcrModels(modelDir),
   installOcrModels: (modelDir, sourceDir) => installBuiltinOcrModels(modelDir, sourceDir),
+  ocrRuntimeStatus: () => getBuiltinOcrRuntime(),
+  stopOcrProcess: () => {
+    closeBuiltinOcr();
+    return getBuiltinOcrRuntime();
+  },
+  uninstallOcrModels: async (modelDir) => {
+    closeBuiltinOcr();
+    return uninstallBuiltinOcrModels(modelDir);
+  },
 };

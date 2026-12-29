@@ -72,6 +72,20 @@ export interface PdfPagesRequest {
   pageNumbers?: boolean;
   version?: string;
 }
+export interface OcrRuntimeInfo {
+  state: 'stopped' | 'idle' | 'busy';
+  running: boolean;
+  pid: number | null;
+  modelDir: string | null;
+  rssBytes: number;
+  rssMb: number;
+  activeJobs: number;
+  jobsCompleted: number;
+  idleMs: number | null;
+  idleRemainingMs: number | null;
+  startedAt: number | null;
+}
+
 export interface MaterialCapabilities {
   document: boolean;
   search: boolean;
@@ -83,6 +97,7 @@ export interface MaterialCapabilities {
     status: string;
     engine?: string;
     builtin?: { installed: boolean; modelDir: string | null };
+    runtime?: OcrRuntimeInfo | null;
     config: {
       command?: string;
       args?: string[];
@@ -90,6 +105,7 @@ export interface MaterialCapabilities {
       pdfArgs?: string[];
       engine?: 'auto' | 'builtin' | 'external';
       modelDir?: string;
+      idleMs?: number;
     };
   };
 }
@@ -102,8 +118,14 @@ async function checked(response: Response) {
 }
 export const materialApi = {
   capabilities: () => api<MaterialCapabilities>('/api/materials/capabilities'),
-  configureOcr: (config: MaterialCapabilities['ocr']['config']) =>
+  configureOcr: (config: Partial<MaterialCapabilities['ocr']['config']>) =>
     api('/api/document/ocr', { method: 'PUT', body: JSON.stringify(config) }),
+  stopOcrProcess: () => api<{ ok: boolean; runtime: OcrRuntimeInfo }>('/api/document/ocr/process/stop', { method: 'POST', body: '{}' }),
+  uninstallOcrModels: () =>
+    api<{ ok: boolean; status: { installed: boolean; modelDir: string } }>('/api/document/ocr/models/uninstall', {
+      method: 'POST',
+      body: '{}',
+    }),
   installOcrModels: (sourceDir?: string) =>
     api<{ ok: boolean; status: { installed: boolean; modelDir: string } }>('/api/document/ocr/models/install', {
       method: 'POST',
