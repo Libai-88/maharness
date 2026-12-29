@@ -93,6 +93,8 @@
     "express": "^5.1.0",
     "jszip": "^3.10.2",
     "mammoth": "^1.13.0",
+    "onnxruntime-node": "^1.31.1",
+    "pdf-lib": "^1.17.1",
     "pdf-parse": "^2.4.5",
     "playwright-core": "^1.63.0",
     "pptxgenjs": "^4.0.1",

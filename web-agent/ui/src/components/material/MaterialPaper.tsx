@@ -1,6 +1,7 @@
 import type { DocumentContent } from '../../material-api';
 import { Button } from '@/components/ui/button';
 import { MaterialBlock } from './MaterialBlock';
+import { OrphanComments } from './BlockExtras';
 import { markContinuations, readProgress } from './material-utils';
 
 /** 页边朱批：左缘琥珀条 + 暖色 wash，无图标 */
@@ -29,6 +30,7 @@ export function MaterialPaper({ content, loading, onMore }: { content: DocumentC
           <MaterialBlock key={block.id} block={block} continuation={continuations[index]} />
         ))}
       </div>
+      <OrphanComments comments={content.annotations ?? []} />
       {content.nextOffset !== undefined && (
         <div className="mat-more">
           <div className="mat-more-meter" aria-hidden="true">

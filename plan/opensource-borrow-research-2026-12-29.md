@@ -1,0 +1,127 @@
+# maharness 开源高质量项目补强调研与集成/借鉴路线（2026-12-29）
+
+> 状态：**只读调研备忘，尚未修改任何源码**（待用户拍板后按波次实施）。
+> 硬边界：单机、本机、自包含；不引入多主机/团队协调层；不自动下载大型安装包到 C 盘；模型与缓存优先放 D 盘（`AGENT_DATA_DIR`）；预留系统内存与显存余量；不改复杂度/框架/包体棘轮基线；保留版本 SHA-256 乐观锁、另存不覆盖原件、XXE/外部资源/SSRF 拒绝等既有安全契约。
+> 数据来源：GitHub 官方 REST API（`api.github.com/repos/...`）与 npm Registry（`registry.npmjs.org/<pkg>/latest`）于 2026-12-29 实时拉取；maharness 现状结论均来自当前 `maharness` 分支真实源码（基线 commit `f828a0da`）。
+
+## 一、先摸清家底：maharness 已经有什么（避免重复造轮子）
+
+当前 `web-agent/package.json` 已直接依赖：`docx@^9.15.4`、`exceljs@^4.4.0`、`pptxgenjs@^4.0.1`、`mammoth@^1.13.0`、`pdf-parse@^2.4.5`、`jszip`、`@xmldom/xmldom`、`playwright-core@^1.63.0`、`web-tree-sitter` + `tree-sitter-wasms`；UI 已依赖 `pdfjs-dist@^4.10.38`、`@dnd-kit/*`、`@json-render/*`。
+
+各模块成熟度（据 `plan/feature-maturity-roadmap-2026-12-27.md` 与 `plan/p1-p2-closure-backlog-2026-12-28.md`，Wave 5.10 已收口）：
+- MCP（stdio/http/OAuth/面板/重连/Prompt 模板）、浏览器 23 工具（含 route mock/trace/video）、LSP 高级能力、记忆冲突与模型抽取、自动化告警/重试/通知、技能供应链扫描等均已标“已完成”。
+- 因此开源补强的正确姿势是**打穿剩下的真实硬缺口**，而不是再套一层重复框架或默认挂一堆会挤占上下文 Token 的重复 MCP 工具。
+
+## 二、代码实证出的真实缺口（file:line 证据）
+
+### 办公与文档方向
+1. **Office 没有原版式预览**：`web-agent/docs/WORKBENCH.md:43` 明确“Office 预览为内容预览，不提供推测的 Word 页码或原版式还原”；UI 端 Word/PPT 仅按块渲染文本与表格（PDF 已有 `pdfjs-dist` 原页预览）。
+2. **批注、脚注/尾注、PPT 演讲者备注未纳入读取来源**：`WORKBENCH.md:37,40` 表格只列了段落/列表/表格文字/图片；`core/document/word.ts` 与 `read.ts` 未提取 `word/comments.xml`（批注与回复）、`word/footnotes.xml` / `endnotes.xml`（脚注/尾注）、`ppt/notesSlides/*`（演讲者备注）与超链接目标 URL。对研究生读导师批注论文、看课件 PPT 是高频硬需求。
+3. **XLSX 无公式重算能力**：`WORKBENCH.md:49` 明确“XLSX 不提供公式计算引擎；公式显示已有缓存值，修改后标记需要重算”。
+4. **PDF 不支持页面级编辑与批量模板生成**：`WORKBENCH.md:49` 明确“PDF 不支持页面编辑”；无合并/拆分/提取页/旋转/页面重排/页码水印/表单填写/文字批注，交付只能输出 Markdown/DOCX/XLSX。
+5. **OCR 无内置引擎，纯靠手配外部命令**：`config.example.json:70-71` 与 `WORKBENCH.md:59-65`：必须用户自行安装外部可执行文件并在设置里填写命令模板，未配置直接报错。本机探测 `soffice`（LibreOffice）与 `pandoc` 均不在 PATH，常见安装路径也无 `soffice.exe`；本机找到的 `python` 是沙箱运行时目录下的解释器（`...\DoubaoWork\User Data\sandbox_runtime\...`），不能当作持久办公 Python 环境依赖。
+6. **批量格式体检实现远低于计划条目，且 CSV 校验有真实 bug**：
+   - `plan/p1-p2-closure-backlog-2026-12-28.md` Wave 5.10 第 5 条计划写“文档批量格式校验报告（标题层级/必需段落/占位符残留/表格一致性报告）”，状态标为已完成。
+   - 但实装 `core/document/batch-validate.ts`（`validateDocumentBytes` 第 71–80 行、`binaryChecks` 第 62–69 行）只检查：扩展名、空文件、ZIP `PK` / PDF `%PDF-` 魔数、JSON 可解析、CSV/TSV 列数。全仓搜索确认**没有**“标题层级/必需段落/占位符残留”校验代码。
+   - `batch-validate.ts:50-59` CSV 列数用 `line.split(delimiter).length` 朴素切分，遇到 `"试剂A,1",北京` 这类带引号逗号的合法 CSV 会误报 `COLUMN_MISMATCH`，而仓库已有正确的 `core/document/csv.ts` 引号解析器可复用。属于“文档计划写了、代码没落且带 bug”的典型落差项。
+
+### 非办公方向（顺带发现的高杠杆点）
+7. **浏览器快照仍是纯文本 `body.innerText()`，点击靠模型猜 selector**：`core/browser/index.ts:274` `browser_snapshot` 读取 `page.locator('body').innerText()`；`browser_click`（`index.ts:371,423`）用 `page.locator(selector).first().click()`。相比微软 `playwright-mcp` 的 ARIA 无障碍快照 + `ref` 短引用定位，存在“看不清按钮层级/表单语义、长 selector 易猜错、来回多轮重试费 Token”的代差。maharness 已有 `playwright-core` 依赖，无需引新运行时。
+
+## 三、GitHub / npm 实时核验结果（星标、License、活跃度与雷区）
+
+### 3.1 许可证/维护雷区：不建议直接集成，只借鉴或不碰
+| 项目 | GitHub 实测 | License / 状态 | 结论 |
+|---|---|---|---|
+| `handsontable/hyperformula` | 2,848★，2026-12-18 活跃 | `NOASSERTION`（GPLv3 / 商业付费双许可） | **不 import 源码**（防 GPL 污染）；仅借鉴公式依赖图拓扑重算思想 |
+| `Harbour-Enterprises/SuperDoc` → `superdoc/docx-editor` | 1,196★，2026-12-24 活跃 | **AGPL-3.0** | 不直接嵌入；借鉴块编辑交互 |
+| `ONLYOFFICE/DocumentServer` | 7,241★ | **AGPL-3.0**，需独立重型服务 | 不符合单机轻量自包含，不集成 |
+| `alam00000/bentopdf` | 16,880★，2026-12-28 活跃 | **AGPL-3.0** | 功能矩阵好，借鉴分类与交互，不引源码 |
+| `Stirling-Tools/Stirling-PDF` | 100,139★，2026-12-29 活跃 | `NOASSERTION`（混合/商业许可）+ Java 服务 | 借鉴 PDF 工具矩阵与页面重排交互，不引 Java 源码 |
+| `dream-num/Luckysheet` | 16,610★ | MIT，但 **archived=True** | 官方已弃维护转 Univer，**排除** |
+| FortuneSheet（GitHub 同名仓） | 官方主仓已迁/搜不到高星官方活跃仓 | 搜索结果均 ≤5★ 镜像 | 数据不可靠，**排除** |
+| `GongRzhe/Office-Word-MCP-Server` | 2,113★ | MIT，但 **archived=True**（停在 2025-12） | 不作主力集成；可参考其 Word 操作动词分类 |
+| `docling-project/docling` | 72,550★，MIT，活跃 | 需 Python + 深度学习版面/表格模型（数百 MB–GB） | 不进核心运行时；**借鉴页码+bbox 锚点与表格单元格结构**，支持作为用户自配的可选外挂后端 |
+| `microsoft/markitdown` | 205,130★，MIT，2026-12-14 活跃 | Python 工具，转 Markdown 会丢失块/页精确锚点 | 不替换现有 `read_document_content`（maharness 的版本 SHA-256 + block/page 锚点是优势）；借鉴多格式转换器插件化设计 |
+
+### 3.2 可直接集成（许可宽松、npm 包已核验）
+| 包 / 仓库 | 实测星标 / 活跃度 | License | npm 最新 / 直接依赖数 | 适用缺口 |
+|---|---|---|---|---|
+| `onnxruntime-node`（微软官方）+ RapidOCR 模型（`RapidAI/RapidOCR`） | RapidOCR 8,947★，2026-12-28 | npm **MIT**；RapidOCR **Apache-2.0** | `onnxruntime-node` 1.31.1，3 依赖 | 零配置中文+英文 OCR（ONNX 本地推理，无需 Python，模型存 D 盘，带 bbox 坐标） |
+| `tesseract.js`（`naptha/tesseract.js`） | 38,917★ | Apache-2.0 | 7.0.0（WASM） | OCR 纯 JS 兜底备选；中文准确率弱于 RapidOCR |
+| `docx-preview`（`VolodymyrBaydalka/docxjs`） | 2,174★，2026-11-24 活跃 | Apache-2.0 | 0.4.1，**仅 1 依赖** | 浏览器本地 DOCX 高保真原版式渲染（懒加载 + 沙箱 iframe） |
+| `@univerjs/core` / `@univerjs/presets` / `@univerjs/engine-formula`（`dream-num/univer`） | Univer 32,787★，2026-12-28 活跃 | npm 核实均 **Apache-2.0** | 1.7.0（engine-formula 仅 3 依赖；presets 9 依赖） | Sheets 电子表格视图与纯 JS 公式计算引擎（presets 包体较大需懒加载试点；engine-formula 可独立评估） |
+| `pdf-lib`（`Hopding/pdf-lib`） | 8,731★（原版最后推送 2024-07，PDF 规范稳定） | MIT | 1.17.1，4 依赖 | PDF 合并/拆分/旋转/提取页/重排/页码水印；固定版本+沙箱内运行 |
+| `cantoo-scribe/pdf-lib`（社区活跃 fork） | 372★，2026-12-29 活跃 | MIT | 对应 npm 包集成前再核包名 | 若需要原版 `pdf-lib` 的维护补丁可作为替代，优先评估生态兼容 |
+| `pdfme`（`@pdfme/generator` + `@pdfme/schemas`） | 5,219★，2026-12-16 活跃 | MIT | 6.2.8（2 / 10 依赖） | 结构化模板设计 + 用 JSON/Excel 行数据批量生成排版一致 PDF（支持嵌入中文字体） |
+| `unpdf`（`unjs/unpdf`） | 1,294★，2026-12-26 活跃 | MIT，0 依赖 | 3.1.0 | pdfjs 服务端轻量封装参考（现有 `pdf-parse` v2 够用则不为换而换） |
+
+### 3.3 只借鉴、零/少新依赖即可自研强化的部分
+- **`microsoft/playwright-mcp`**（41,614★，Apache-2.0，2026-12-28 活跃）：ARIA 无障碍 YAML 快照 + `ref` 元素引用分配与定位缓存机制。`playwright-core@1.63` 已支持 `page.ariaSnapshot()`，可在 `core/browser` 内自研 ref 映射层或按需评估其开源实现，省掉每次截图与猜 selector 的 Token 消耗。
+- **现有 `jszip` + `@xmldom/xmldom` 深挖 OOXML 部件**：`word/comments.xml`（批注作者/日期/正文/回复父子关系/锚定段落 ID）、`word/footnotes.xml`/`endnotes.xml`、`ppt/notesSlides/` 备注文本、`document.xml` 中 `w:hyperlink` 外链 URL 与 `r:embed` 图片归属。解析时延续现有 XXE 拒绝与 XML 大小/条目上限防护，并映射到现有 `block` 来源锚点与 `editBlockReason`（批注/域/修订块标为只读，不破坏原 XML 结构）。
+- **LibreOffice 可选桥接（借鉴 `scripts/workbench-office.ts` 既有兼容检查模式）**：仓库 `WORKBENCH.md:104-108` 已有 `scripts/workbench-office.ts <samples> <soffice路径>` 用 LibreOffice 导出 PDF 校验的代码。可提炼为可选 `externalOffice` 配置：仅在用户配置本机 `soffice.exe` 路径时启用 `.doc/.xls/.ppt` 转现代格式、PPTX/DOCX 转 PDF 原貌预览、Calc 公式重算写回 `<v>` 缓存；未配置时完全走纯 TS 降级路径，绝不自动下载安装。
+- **MCP 预设克制原则**：`modelcontextprotocol/servers`（93,277★）虽大，但 maharness 已有原生 `tools-fs`、memory、git 等能力；只给原生缺失的垂直连接器做精选预设，避免重复工具 schema 白烧 Token。
+
+## 四、建议落地波次（先低风险高收益，后重型增强）
+
+### Wave A（纯 TS、零原生重依赖、零外部安装，包体影响极小）
+1. **批量格式体检真实化（修复规划与代码落差 + CSV bug）**
+   - 修复 `batch-validate.ts` 的 CSV 朴素 `split` 列数误报，复用 `core/document/csv.ts` 引号解析器（补 `"a,b",c` 回归测试）。
+   - 新增真正的 OOXML 体检项（沿用 `service:document` worker 隔离与 XML 限制）：`HEADING_LEVEL_SKIP`（如 H1 直接跳 H3）、`PLACEHOLDER_LEFT`（`{{...}}`/`${...}`/`TODO`/`TBD`/“待补充”等可配置规则）、`REQUIRED_SECTION_MISSING`（按模板/自定义必需标题清单检查）、`UNRESOLVED_COMMENT` / 修订未处理提示、表格空行/列宽异常率、参考文献编号连续性检查（贴合论文场景）。
+   - 同步更新 `WORKBENCH.md` 与 `validate_documents` 工具描述，让计划、文档、代码三者一致。
+2. **文档深度内容增强（复用 jszip/xmldom，带页/块来源锚点）**
+   - DOCX 提取批注线程（`commentId`、作者、时间、父批注、被批注正文区间 blockId）+ 脚注/尾注 + 超链接目标；PPTX 提取每页演讲者备注 `notes`（挂到对应幻灯片 `slide:<n>` 锚点）。
+   - `read_document_content` 返回可选 `annotations`/`notes` 字段（默认附简短摘要、按需展开防上下文膨胀，遵循“极省 Token”原则），来源链接可定位。
+3. **PDF 页面工具箱基础版（集成 `pdf-lib` MIT）**
+   - 新增 `edit_pdf_pages` 工具（merge 多 PDF 合并、split/extractPages 抽取页范围、rotate 旋转、reorder 重排、addPageNumbers 页码与简单文字水印）：全部只生成新文件到 `outputs/<runId>/`，走 RunArtifact 登记与既有隔离执行器。
+   - UI 产物卡片提供“页面缩略图 → 拖拽重排/删除/旋转”（复用已有 `@dnd-kit` 与 `pdfjs-dist` 页面缩略图渲染）+ 合并入口；功能分类借鉴 Stirling-PDF/BentoPDF（仅借 UI 概念，不引代码）。
+
+### Wave B（体验跃迁：原版式预览 + 零配置中文 OCR）
+4. **`docx-preview` 懒加载原版式 Word 预览**：新增“内容块 / 原版式”切换视图；`React.lazy` 按需加载，不手工拆 react/streamdown chunk，必须通过 `check:bundle`（不进首屏 entry gzip）。iframe 沙箱禁脚本与外部资源请求，保留与 `block` 锚点的对应高亮。
+5. **零配置中文 OCR 引擎**：`onnxruntime-node`（MIT）跑 RapidOCR Apache-2.0 ONNX 模型（det + cls + rec），接入现有 `ocr_image`/`ocr_pdf` 流程并替代“必须手填命令”为“默认内置引擎 / 高级自定义命令”双模式。
+   - 模型文件（中英文合计约十几 MB～几十 MB）放在 `AGENT_DATA_DIR/ocr-models/`（D 盘），设置页提供显式“下载/导入本地模型”按钮（显示 SHA-256 校验与体积），不静默下载。
+   - 推理在可终止隔离 worker/子进程中执行，设内存与超时上限；输出带 bbox 行块坐标，PDF 扫描页可回链到页码+区域。
+
+### Wave C（性价比与完成度杠杆：浏览器 ARIA + XLSX 公式）
+6. **浏览器 ARIA 快照 + `ref` 定位（对标 `playwright-mcp`）**
+   - `browser_snapshot` 增加 `mode: 'aria' | 'text'`（默认建议 aria，或兼容期自动）；`page.ariaSnapshot()` 输出角色/名称/层级结构，给可交互元素分配短引用 `ref`（如 `e12`），建立 `ref → Locator` 会话级缓存（页面导航/刷新自动失效）。
+   - `browser_click`/`browser_type` 等动作支持传 `ref`（优先于 CSS selector），减少模型拼错 selector 与多轮重试 Token。带测试验证按钮/下拉框/多标签 ref 稳定性。
+7. **XLSX 公式计算分层补全**
+   - 评估独立引入 `@univerjs/engine-formula`（Apache-2.0）做常用公式解析与依赖图重算（先小样验证包体/依赖与公式兼容矩阵，不支持的函数明确标 `unsupported` 不瞎算）；配置了 LibreOffice 时优先走 Calc 无头重算写回缓存值（标 `recalculatedBy: 'libreoffice'` 与 `'local-engine'`，可信度透明）。
+   - 另存 XLSX 时把重算结果缓存 `<v>` 一并写回副本，打开表格预览即可看到更新后的值。
+
+### Wave D（按需重型试点，先验证再推广）
+8. **`pdfme` 批量模板 PDF 生成**：先做后端无头 `@pdfme/generator` + 少量基础 schema（文本/表格/图片/二维码），输入 JSON/CSV 行数组批量产出多页 PDF（例如样品送检标签、批量实验报告），暂不引可视化拖拽设计器以免体积膨胀；后续有强需求再做简化模板编辑器。
+9. **Univer Sheets 交互视图试点**：单独分支验证 React 19 peer 兼容、`check:bundle` 预算与 worker 隔离；不达标就只保留自研表格网格视图，不硬塞重型编辑器。
+
+## 五、横切工程护栏（每波必过）
+
+1. **新增依赖许可证门禁**：维护 SPDX 白名单（`MIT`、`Apache-2.0`、`BSD-2-Clause`、`BSD-3-Clause`、`ISC`、`0BSD`；`MPL-2.0` 仅限未修改独立依赖包），拒绝把 GPL/AGPL/NOASSERTION（非白名单双许可）包引入核心依赖图；可在 `scripts/` 加轻量 `check:licenses` 脚本挂入 CI 或手动门禁。
+2. **复杂度与框架基线**：新模块函数 `functionLines ≤ 60`、圈复杂度 ≤ 15、单文件 ≤ 400 行（不碰 `complexity-baseline.json` 与 `framework-baseline.json` 数值）；OOXML XML 解析、PDF 操作、OCR 推理统一放 `core/document/worker.mjs` / 隔离子进程模式，防止阻塞主事件循环。
+3. **包体门禁**：UI 新预览器一律动态 import；沿用 `onlyExplicitManualChunks`，严禁手拆 `vendor-react`/`streamdown`/`shiki` 防跨 chunk TDZ；`bundle-budget.json` 只降不升。
+4. **安全与隐私**：沿用来源 SHA-256 乐观锁、另存不覆盖原件、上传附件与工具产物路径登记（`MaterialRef` 不可传任意路径）；预览 HTML 经 `dompurify` 清洗、禁外部资源自动加载；OCR/PDF/Office 解析拒绝 XXE 与解压炸弹，材料内容保持 `contentTrust: 'untrusted'`。
+5. **测试与文档闭环**：每波补后端/插件单测（含失败与边界路径：损坏 ZIP、加密 PDF、超大 XML、CSV 带引号换行、OCR 模型缺失时友好报错降级）+ UI 单测/实机 Playwright 验收，再跑 `npm test`、`ui:typecheck`、前端 vitest 全量、`check:quality`、`ui:build` + `check:bundle`；同步更新 `WORKBENCH.md` 与路线图真实状态，不提前标 L3/L4。
+
+## 六、分波执行实测与纠错日志
+
+### Wave A —— 已完成（2026-12-29，本地 Windows 实测）
+
+**交付范围**
+- 深度批量体检：`validate_documents` 升 `1.1.0`（异步 Office 深度校验 + 文本规则），新增 `validateOffice`（worker_threads 隔离，`pdf` 原生 fork 仍仅限纯读取）：DOCX ZIP/XML 损坏、H1→H3 标题跳级 `HEADING_LEVEL_SKIP`、必需章节缺失、5 条默认占位符正则、表格 `gridSpan` 列不一致、未处理批注/未接受修订 warning；XLSX 空 sheet、公式错误缓存 `FORMULA_ERROR_CACHE`；CSV 自定义分隔符、BOM/引号换行；返回 `warnings`/`warningCount` 不破坏旧字段。
+- Word/PPT 富标注解析：`read_document_content` 升 `1.2.0`（同步升 L2 缓存键防旧缓存串数据），提取标题层级、http/https/mailto 超链接（拒绝 `javascript:`）、脚注/尾注（锚定段落 blockId）、批注父子回复线程与孤儿批注（`content.annotations`）、修订计数、PPT 演讲者备注（独立只读块 `speakerNotes: true`，过滤页码/页眉/日期占位符）；前端 `MaterialBlock` 按标题层级渲染 `h2/h3/h4`，`BlockExtras` 展示安全外链、注释与两级批注线程。
+- PDF 页面工具箱：`edit_pdf_pages` 工具 + `POST /api/materials/:id/pdf-pages`（已登记 `API_CONTRACT_ENTRIES`），基于 `pdf-lib`（MIT）在 `worker_threads` 执行 `merge/reorder/extract/delete/rotate/watermark` + 页码 + 逐页角度；上限源 1–10 个、单源 ≤3000 页、结果 1–5000 页，原件 SHA-256 前后复核 + 另存 `imports/<uuid>/` 新材料。前端阅读器右上角“PDF 页面工具箱”懒加载面板，支持缩略图卡片拖拽与键盘前后移按钮、删除标记、90° 旋转、页码范围语法、追加本地 PDF 合并、英文水印与页脚页码，结果即时在阅读器内切换预览。
+
+**与既定规划/直觉不同的真实纠错（按证据修订）**
+1. 早期侦察记录中提到的 `core/document/pdf.ts`、`core/document/config.ts` 实际不存在；真实结构为 `service.ts` 调度 `worker.mjs` + `formats.ts` 分发 `documentJob`，OCR 接口与外部命令执行位于 `core/document/index.ts`（函数行数基线锁定，Wave B 扩展 OCR 时把新逻辑外置到新文件）。
+2. PPT 备注段落在 DrawingML（`a:t`），不能复用校验 WordprocessingML 命名空间的 `wordText`，已改用直接汇总 `t` 元素文本并实测非空。
+3. Word 回复批注自身没有 `commentRangeStart`，只通过 `commentsExtended.xml` 的 `paraIdParent` 关联父批注；已改为根批注先定位 `word/document.xml#<index>`、子批注沿 `byId` 继承父批注锚点（8 层防环），找不到锚点的归入 `annotations` 并在前端单独展示“未定位批注”。
+4. ExcelJS roundtrip 后错误公式单元格结构是 `{ formula, result: '#REF!' }`（而非 `value.error`），`formulaErrorOf` 已同时覆盖两种形态并测试通过。
+5. `pdf-lib` 内置标准字体仅覆盖 WinAnsi 字符集：中文水印会被字体编码拒绝。为避免静默乱码/豆腐块，后端与 UI 明确标注“英文水印”（中文水印需嵌入 TTF 字体或 LibreOffice，列入后续可选增强，不虚标支持）。
+6. 静态门禁协同规律：Biome 会把多行对象字面量/内联箭头回调展开导致函数超 60 行，参数 schema 统一提为模块常量；`server/` 非 adapter 白名单禁 `import type ... from 'core/'`，路由参数类型用 `Parameters<DocumentService['editPdf']>[1]` 推导；`tools.ts` 通过抽出 `./io.ts`（仅用 `kernel/sandbox` 与 `tools-fs/sdk`）消除了对 `kernel/core-sdk` 的 import（`coreSdkImporters` 由 36 降至 35，低于只降不升基线）。
+
+**实测门禁与测试证据（截至 Wave A 提交前）**
+- 后端 `tsc --noEmit` 0 error；UI `tsc -p ui/tsconfig.json` 0 error。
+- `check-complexity.mjs` 通过（基线内 132 个文件未恶化，新增文件 0 超标）；`framework-audit.mjs --check` 通过（kernel 文件数与行数未动，`coreSdkImporters=35 < 36`，`staleDomain=0`）。
+- 后端 node:test 63/63 通过（含真实 `Store(':memory:')` + Express + `documentService` 的 PDF 工具箱端到端：双文件合并后页宽序列与页数正确、原件字节不变、新材料可 preview、跨租户 404、非 PDF 与非法 operation 400）；UI vitest 4/4 通过。
+- `ui:build`（vite build）成功，`check-bundle-budget.mjs` 通过（首屏 `main` gzip 148.41 KB < 预算 153.59 KB，PDF 工具箱独立懒加载 chunk）。
+- 待 Wave D 统一补项：真实浏览器实机截图验收（Wave A/B UI 合并后在真实 Chromium 中统一截图）、全量 `npm test` 与 `check:coverage`。

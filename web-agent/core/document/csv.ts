@@ -10,7 +10,7 @@ function assertRowCount(rows: string[][]) {
   if (rows.length > MAX_ROWS) throw new Error('CSV 行数超限');
 }
 
-export function csvRows(text: string): string[][] {
+export function csvRows(text: string, delimiter = ','): string[][] {
   const rows: string[][] = [];
   let row: string[] = [],
     value = '',
@@ -22,10 +22,10 @@ export function csvRows(text: string): string[][] {
         value += '"';
         i++;
       } else quoted = !quoted;
-    } else if (!quoted && (c === ',' || c === '\n' || c === '\r')) {
+    } else if (!quoted && (c === delimiter || c === '\n' || c === '\r')) {
       row.push(value);
       value = '';
-      if (c !== ',') {
+      if (c !== delimiter) {
         rows.push(row);
         row = [];
         if (c === '\r' && text[i + 1] === '\n') i++;

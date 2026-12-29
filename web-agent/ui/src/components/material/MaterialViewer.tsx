@@ -9,6 +9,7 @@ import { clampQuote } from './material-utils';
 import './material-theme.css';
 
 const PdfPreview = lazy(() => import('../PdfPreview'));
+const PdfPagesPanel = lazy(() => import('./PdfPagesPanel'));
 
 function useMaterialPreview(material: Material, focusBlock?: string) {
   const [content, setContent] = useState<DocumentContent>();
@@ -65,6 +66,24 @@ function useSelectedChars(root: RefObject<HTMLDivElement | null>) {
   return selectedChars;
 }
 
+function PdfToolboxSection({ material, onCreated }: { material: Material; onCreated: (m: Material) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <div className="flex justify-end">
+        <button type="button" className="rounded border px-2 py-1 text-xs" onClick={() => setOpen((v) => !v)}>
+          {open ? '关闭 PDF 页面工具箱' : '打开 PDF 页面工具箱'}
+        </button>
+      </div>
+      {open && (
+        <Suspense fallback={<Spinner />}>
+          <PdfPagesPanel material={material} onClose={() => setOpen(false)} onCreated={onCreated} />
+        </Suspense>
+      )}
+    </>
+  );
+}
+
 export default function MaterialViewer({
   material,
   focusBlock,
@@ -78,12 +97,16 @@ export default function MaterialViewer({
   onUse?: (material: Material, quote?: string) => void;
   embedded?: boolean;
 }) {
-  const { content, error, loading, root, more } = useMaterialPreview(material, focusBlock);
+  const [created, setCreated] = useState<Material | null>(null);
+  const materialId = material.id;
+  useEffect(() => setCreated(null), [materialId]);
+  const active = created ?? material;
+  const { content, error, loading, root, more } = useMaterialPreview(active, focusBlock);
   const selectedChars = useSelectedChars(root);
   const applySelection = () => {
     const selection = window.getSelection();
     const selected = selection?.anchorNode && root.current?.contains(selection.anchorNode) ? clampQuote(selection.toString()) : '';
-    onUse?.(material, selected || undefined);
+    onUse?.(active, selected || undefined);
   };
   return (
     <div
@@ -92,16 +115,17 @@ export default function MaterialViewer({
       data-testid="material-viewer"
       data-embedded={embedded ? '1' : undefined}
     >
-      <MaterialActions material={material} embedded={embedded} onUse={onUse ? applySelection : undefined} selectedChars={selectedChars} />
+      {active.format === 'pdf' && <PdfToolboxSection material={active} onCreated={setCreated} />}
+      <MaterialActions material={active} embedded={embedded} onUse={onUse ? applySelection : undefined} selectedChars={selectedChars} />
       {error && (
         <Alert variant="destructive" className="mat-error">
           <AlertTitle>文件预览失败</AlertTitle>
           <AlertDescription>{error}。可重新选择当前版本，或在本地应用中打开文件。</AlertDescription>
         </Alert>
       )}
-      {material.format === 'pdf' && (
+      {active.format === 'pdf' && (
         <Suspense fallback={<Spinner />}>
-          <PdfPreview key={`${material.id}:${page}`} material={material} initialPage={page} />
+          <PdfPreview key={`${active.id}:${page}`} material={active} initialPage={page} />
         </Suspense>
       )}
       {!content && !error && (

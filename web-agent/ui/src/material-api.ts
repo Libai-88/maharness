@@ -11,6 +11,23 @@ export interface Material extends MaterialRef {
   workspace: string;
   createdAt: number;
 }
+export interface DocumentLink {
+  text: string;
+  href: string;
+}
+export interface DocumentNote {
+  kind: 'footnote' | 'endnote';
+  id: string;
+  text: string;
+}
+export interface DocumentComment {
+  id: string;
+  author?: string;
+  date?: string;
+  text: string;
+  parentId?: string;
+  blockId?: string;
+}
 export interface DocumentBlock {
   id: string;
   type: string;
@@ -19,6 +36,11 @@ export interface DocumentBlock {
   rows?: string[][];
   image?: string;
   formula?: string;
+  headingLevel?: number;
+  links?: DocumentLink[];
+  notes?: DocumentNote[];
+  comments?: DocumentComment[];
+  speakerNotes?: boolean;
 }
 export interface DocumentContent {
   version: string;
@@ -28,6 +50,18 @@ export interface DocumentContent {
   nextOffset?: number;
   warnings: string[];
   editable: boolean;
+  annotations?: DocumentComment[];
+}
+export interface PdfPagesRequest {
+  operation: 'merge' | 'reorder' | 'extract' | 'delete' | 'rotate' | 'watermark';
+  sourceIds?: string[];
+  pages?: string;
+  order?: number[];
+  degrees?: number;
+  rotations?: { page: number; degrees: number }[];
+  watermarkText?: string;
+  pageNumbers?: boolean;
+  version?: string;
 }
 export interface MaterialCapabilities {
   document: boolean;
@@ -141,6 +175,11 @@ export const materialApi = {
     api<DocumentContent>(
       `/api/materials/${encodeURIComponent(material.id)}/preview?version=${encodeURIComponent(material.version)}&offset=${offset}${block ? `&block=${encodeURIComponent(block)}` : ''}`,
     ),
+  editPdfPages: (materialId: string, body: PdfPagesRequest) =>
+    api<{ material: Material; pageCount: number }>(`/api/materials/${encodeURIComponent(materialId)}/pdf-pages`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   async blob(material: MaterialRef) {
     return (
       await checked(

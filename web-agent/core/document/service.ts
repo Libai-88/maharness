@@ -1,8 +1,11 @@
 import { Worker } from 'node:worker_threads';
 import { fork } from 'node:child_process';
-import type { DocumentContent } from '../../kernel/core-sdk/content';
-import type { CreateSpec, Patch, WordPatchResult } from './formats';
+import type { DocumentContent } from '../../kernel/material';
 import { ExecutionPool } from '../../kernel/core-sdk/runtime';
+import type { CreateSpec, Patch, WordPatchResult } from './formats';
+import type { PdfEditSpec, PdfSourceInput } from './pdf-pages';
+import type { DeepValidateOptions, ValidationIssue } from './validate-rules';
+import './document-types';
 const workers = new ExecutionPool(2);
 
 export interface DocumentService {
@@ -15,14 +18,22 @@ export interface DocumentService {
   ): Promise<DocumentContent>;
   create(spec: CreateSpec, signal?: AbortSignal): Promise<Buffer>;
   patch(bytes: Uint8Array, format: string, version: string, patches: Patch[], signal?: AbortSignal): Promise<Buffer>;
+  editPdf(files: PdfSourceInput[], spec: PdfEditSpec, signal?: AbortSignal): Promise<{ bytes: Buffer; pageCount: number }>;
+  validateOffice(
+    bytes: Uint8Array,
+    format: string,
+    options?: DeepValidateOptions,
+    signal?: AbortSignal,
+  ): Promise<{ issues: ValidationIssue[]; warnings: ValidationIssue[] }>;
 }
 export async function workerJob<T>(job: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   signal?.throwIfAborted();
   const release = await workers.acquire('document', signal);
   try {
     return await new Promise<T>((resolve, reject) => {
-      // PDF's native canvas bindings on Windows cannot be safely terminated inside a worker thread.
-      const pdf = job.format === 'pdf';
+      // PDF.js native canvas bindings cannot be safely terminated inside a worker thread;
+      // pure-JS pdf-lib / OOXML checks run in worker threads safely.
+      const pdf = job.format === 'pdf' && (job.action === 'read' || job.action === undefined);
       const worker = pdf
         ? fork(new URL('./pdf-process.mjs', import.meta.url), [], {
             execArgv: ['--max-old-space-size=256'],
@@ -74,4 +85,10 @@ export const documentService: DocumentService = {
   create: async (spec, signal) => Buffer.from(await workerJob<Uint8Array>({ action: 'create', spec }, signal)),
   patch: async (bytes, format, version, patches, signal) =>
     Buffer.from(await workerJob<Uint8Array>({ action: 'patch', bytes, format, version, patches }, signal)),
+  editPdf: async (files, spec, signal) => {
+    const result = await workerJob<{ bytes: Uint8Array; pageCount: number }>({ action: 'pdf-edit', files, spec }, signal);
+    return { ...result, bytes: Buffer.from(result.bytes) };
+  },
+  validateOffice: (bytes, format, options, signal) =>
+    workerJob({ action: 'validate-office', bytes, format, options: options ?? {} }, signal),
 };

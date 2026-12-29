@@ -6,8 +6,10 @@
  */
 import { createHash } from 'node:crypto';
 import type { DocumentBlock, DocumentContent } from '../../kernel/core-sdk/content';
+import './document-types';
 import { csvRows } from './csv';
 import { MAX_BYTES, elements, loadBook, packageOf, paragraphs, part, protectedPackage, textOf } from './ooxml';
+import { extractDocxExtras, headingLevelOf, slideNotes } from './office-extras';
 import { wordBlocked, wordFields, wordProtection, wordTableRows, wordText } from './word';
 
 export const versionOf = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -23,10 +25,10 @@ export function block(
   return { id, type, text, anchor: { version, blockId: id, ...extra } };
 }
 
-type Blocks = { blocks: DocumentBlock[]; warnings: string[]; editable: boolean };
+type Blocks = { blocks: DocumentBlock[]; warnings: string[]; editable: boolean; extras?: DocumentContent['annotations'] };
 
 function docxBlockType(node: ReturnType<typeof paragraphs>[number]): DocumentBlock['type'] {
-  if (elements(node, 'pStyle').some((p) => /heading|标题/i.test(p.getAttribute('w:val') ?? ''))) return 'heading';
+  if (headingLevelOf(node) || elements(node, 'pStyle').some((p) => /heading|标题/i.test(p.getAttribute('w:val') ?? ''))) return 'heading';
   return elements(node, 'numPr').length ? 'listItem' : 'paragraph';
 }
 
@@ -40,9 +42,13 @@ async function readDocx(zip: Awaited<ReturnType<typeof packageOf>>, bytes: Buffe
   const protection = await wordProtection(zip);
   const restriction = protectedPackage(zip) ? '宏或数字签名文件禁止编辑' : protection;
   if (protection) warnings.push(protection);
-  paragraphs(doc, 'docx').forEach((node, index) => {
-    const value = block(`word/document.xml#${index}`, docxBlockType(node), wordText(node), version);
+  const nodes = paragraphs(doc, 'docx');
+  nodes.forEach((node, index) => {
+    const id = `word/document.xml#${index}`;
+    const level = headingLevelOf(node);
+    const value = block(id, docxBlockType(node), wordText(node), version);
     value.editBlockReason = restriction ?? wordBlocked(node, fields) ?? (value.text ? undefined : '目标没有可用的普通文本片段');
+    if (level) value.headingLevel = level;
     blocks.push(value);
   });
   elements(doc, 'tbl').forEach((node, index) => {
@@ -51,8 +57,15 @@ async function readDocx(zip: Awaited<ReturnType<typeof packageOf>>, bytes: Buffe
     value.editBlockReason = '请定位到表格单元格内的具体段落';
     blocks.push(value);
   });
+  const extras = await extractDocxExtras(zip, doc, nodes, warnings);
+  for (const value of blocks) {
+    if (extras.links.get(value.id)) value.links = extras.links.get(value.id);
+    if (extras.notes.get(value.id)) value.notes = extras.notes.get(value.id);
+    if (extras.comments.get(value.id)) value.comments = extras.comments.get(value.id);
+  }
+  if (extras.trackedChanges > 0) warnings.push(`文档含 ${extras.trackedChanges} 处未接受的修订标记，正文为可见文本口径`);
   warnings.push('内容预览，不代表原始分页或完整版式');
-  return { blocks, warnings, editable: blocks.some((value) => !value.editBlockReason) };
+  return { blocks, warnings, editable: blocks.some((value) => !value.editBlockReason), extras: extras.orphanComments };
 }
 
 async function readXlsx(bytes: Buffer, version: string): Promise<Blocks> {
@@ -103,18 +116,25 @@ async function readSlide(zip: Zip, name: string, index: number, version: string)
     blocks.push(table);
   });
   const relPath = `${name.replace('slides/', 'slides/_rels/')}.rels`;
-  if (!zip.file(relPath)) return blocks;
-  const relationships = await part(zip, relPath);
-  for (const image of elements(doc, 'blip')) {
-    const relationship = elements(relationships, 'Relationship').find((r) => r.getAttribute('Id') === image.getAttribute('r:embed'));
-    const target = relationship?.getAttribute('Target') ?? '';
-    const inline = relationship && relationship.getAttribute('TargetMode') !== 'External';
-    if (!inline || !/^\.\.\/media\/[\w.-]+\.(png|jpe?g)$/i.test(target)) continue;
-    const data = await zip.file(`ppt/${target.slice(3)}`)?.async('nodebuffer');
-    if (!data || data.length > 1024 * 1024) continue;
-    const item = block(`${name}:image:${blocks.length}`, 'image', '幻灯片图片', version, { slide });
-    item.image = `data:image/${/\.png$/i.test(target) ? 'png' : 'jpeg'};base64,${data.toString('base64')}`;
-    blocks.push(item);
+  const relationships = zip.file(relPath) ? await part(zip, relPath) : null;
+  if (relationships)
+    for (const image of elements(doc, 'blip')) {
+      const relationship = elements(relationships, 'Relationship').find((r) => r.getAttribute('Id') === image.getAttribute('r:embed'));
+      const target = relationship?.getAttribute('Target') ?? '';
+      const inline = relationship && relationship.getAttribute('TargetMode') !== 'External';
+      if (!inline || !/^\.\.\/media\/[\w.-]+\.(png|jpe?g)$/i.test(target)) continue;
+      const data = await zip.file(`ppt/${target.slice(3)}`)?.async('nodebuffer');
+      if (!data || data.length > 1024 * 1024) continue;
+      const item = block(`${name}:image:${blocks.length}`, 'image', '幻灯片图片', version, { slide });
+      item.image = `data:image/${/\.png$/i.test(target) ? 'png' : 'jpeg'};base64,${data.toString('base64')}`;
+      blocks.push(item);
+    }
+  const notes = await slideNotes(zip, relationships);
+  if (notes) {
+    const noteBlock = block(`${name}:speaker-notes`, 'paragraph', notes, version, { slide });
+    noteBlock.speakerNotes = true;
+    noteBlock.editBlockReason = '演讲者备注为只读内容';
+    blocks.push(noteBlock);
   }
   return blocks;
 }
@@ -220,7 +240,7 @@ export async function readContent(
 ): Promise<DocumentContent> {
   if (bytes.length > MAX_BYTES) throw new Error('文件超过 20 MB 上限');
   const version = versionOf(bytes);
-  const { blocks, warnings, editable } = await blocksOf(bytes, format, version, options.pages);
+  const { blocks, warnings, editable, extras } = await blocksOf(bytes, format, version, options.pages);
   const targetOffset = options.blockId ? blocks.findIndex((item) => item.id === options.blockId) : -1;
   if (options.blockId && targetOffset < 0) throw new Error('来源定位不存在，请重新读取');
   const offset = targetOffset >= 0 ? targetOffset : Math.max(0, Math.floor(options.offset ?? 0));
@@ -243,5 +263,6 @@ export async function readContent(
     nextOffset: next < blocks.length ? next : undefined,
     warnings,
     editable,
+    ...(extras?.length ? { annotations: extras } : {}),
   };
 }

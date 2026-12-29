@@ -6,8 +6,30 @@ import { resolveInSandbox, isProtectedWritePath } from '../../kernel/sandbox';
 import { assertTenantStorage, invalidateTenantStorage, TenantStorageQuotaError } from '../tenant-quota';
 import { MATERIAL_MAX_BYTES, MaterialError } from '../materials';
 import { requestWorkspace, tenantIdOf, type RouteDeps } from './shared';
-import type { DocumentService } from '../host/adapters/document';
-import type { OcrConfig } from '../host/adapters/document';
+import type { DocumentService, OcrConfig } from '../host/adapters/document';
+import { handlePdfPagesEdit } from './pdf-pages';
+
+type KernelLike = RouteDeps['kernel'];
+
+function capabilitiesPayload(kernel: KernelLike) {
+  const ocr = kernel.config.get<OcrConfig>('document.ocr', {});
+  return {
+    document: Boolean(kernel.plugins.resolveService('service:document')),
+    search: kernel.plugins.list().some((p) => p.manifest.id === 'search' && p.state === 'started'),
+    ocr: {
+      image: Boolean(ocr.command),
+      pdf: Boolean(ocr.command && ocr.pdfCommand),
+      status: ocr.command ? 'configured' : 'not_configured',
+      config: ocr,
+    },
+    maxBytes: MATERIAL_MAX_BYTES,
+    maxAttachments: 10,
+  };
+}
+
+function pdfPagesRoute(deps: RouteDeps, resolveWorkspace: (req: Request) => string) {
+  return (req: Request, res: Response) => handlePdfPagesEdit(req, res, deps, resolveWorkspace(req));
+}
 
 export function registerMaterialRoutes(app: Express, deps: RouteDeps): void {
   const { kernel, store } = deps;
@@ -23,21 +45,7 @@ export function registerMaterialRoutes(app: Express, deps: RouteDeps): void {
   };
   app.get(
     '/api/materials/capabilities',
-    wrap((_req, res) => {
-      const ocr = kernel.config.get<OcrConfig>('document.ocr', {});
-      res.json({
-        document: Boolean(kernel.plugins.resolveService('service:document')),
-        search: kernel.plugins.list().some((p) => p.manifest.id === 'search' && p.state === 'started'),
-        ocr: {
-          image: Boolean(ocr.command),
-          pdf: Boolean(ocr.command && ocr.pdfCommand),
-          status: ocr.command ? 'configured' : 'not_configured',
-          config: ocr,
-        },
-        maxBytes: MATERIAL_MAX_BYTES,
-        maxAttachments: 10,
-      });
-    }),
+    wrap((_req, res) => res.json(capabilitiesPayload(kernel))),
   );
   app.put(
     '/api/document/ocr',
@@ -138,6 +146,7 @@ export function registerMaterialRoutes(app: Express, deps: RouteDeps): void {
     '/api/materials/:id',
     wrap((req, res) => res.json(store.materials.get(String(req.params.id), tenantIdOf(req)))),
   );
+  app.post('/api/materials/:id/pdf-pages', wrap(pdfPagesRoute(deps, workspace)));
   app.get(
     '/api/materials/:id/content',
     wrap((req, res) => {

@@ -450,3 +450,50 @@
     animation: none !important;
   }
 }
+
+/* Wave A 富标注与 PDF 页面工具箱（作用域限定在 .mat-paper 内） */
+.mat-paper .mat-chip {
+  background: var(--mat-wash);
+  border: 1px solid var(--mat-rule);
+  color: var(--mat-ink-2);
+}
+.mat-paper .mat-extras {
+  border-left: 2px solid var(--mat-rule-strong);
+  padding-left: 0.65rem;
+}
+.mat-paper .mat-faint-text,
+.mat-paper .mat-comment-meta time {
+  color: var(--mat-faint);
+}
+.mat-paper .mat-notes,
+.mat-paper .mat-comments {
+  background: var(--mat-wash);
+  border-color: var(--mat-rule);
+  color: var(--mat-ink-2);
+}
+.mat-paper .mat-comment {
+  background: var(--mat-paper);
+  border-color: var(--mat-rule);
+  border-radius: 4px;
+  padding: 4px 8px;
+}
+.mat-paper .mat-comment-meta {
+  color: var(--mat-ink-2);
+}
+.mat-paper .mat-orphan-comments {
+  background: var(--mat-amber-wash);
+  border-color: var(--mat-rule-strong);
+}
+.mat-paper .pdf-toolbox-panel,
+.mat-paper .pdf-toolbox-card {
+  background: var(--mat-wash);
+  border-color: var(--mat-rule);
+}
+.mat-paper .pdf-toolbox-card {
+  background: var(--mat-paper);
+}
+.mat-paper .pdf-toolbox-thumb {
+  background: #ffffff;
+  max-height: 96px;
+  width: auto;
+}

@@ -1,5 +1,6 @@
 import { Table, TableBody, TableCell, TableRow } from '@/components/ui/table';
 import { blockKind, blockMark, type MaterialBlock as MaterialBlockData } from './material-utils';
+import { BlockExtras } from './BlockExtras';
 
 function BlockHead({ block }: { block: MaterialBlockData }) {
   return (
@@ -32,11 +33,18 @@ export function MaterialBlock({ block, continuation }: { block: MaterialBlockDat
       className="mat-block flex flex-col gap-2"
     >
       <BlockHead block={block} />
-      {block.type === 'heading' ? (
-        <h3 className="mat-heading">{block.text}</h3>
+      {block.type === 'heading' || block.headingLevel ? (
+        (block.headingLevel ?? 2) <= 1 ? (
+          <h2 className="mat-heading">{block.text}</h2>
+        ) : (block.headingLevel ?? 2) >= 4 ? (
+          <h4 className="mat-heading">{block.text}</h4>
+        ) : (
+          <h3 className="mat-heading">{block.text}</h3>
+        )
       ) : (
         block.text && <p className="mat-text whitespace-pre-wrap break-words">{block.text}</p>
       )}
+      <BlockExtras block={block} />
       {block.formula && <p className="mat-formula">公式：{block.formula} · 显示缓存值</p>}
       {block.rows && (
         <Table className="mat-table">

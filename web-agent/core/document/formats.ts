@@ -25,5 +25,13 @@ export async function documentJob(job: Record<string, unknown>) {
   if (job.action === 'create') return createContent(job.spec as CreateSpec);
   if (job.action === 'patch-word') return patchWord(bytes, String(job.version), job.patches as Patch[]);
   if (job.action === 'patch') return patchContent(bytes, String(job.format), String(job.version), job.patches as Patch[]);
+  if (job.action === 'pdf-edit') {
+    const { editPdfBytes } = await import('./pdf-pages');
+    return editPdfBytes(job.files as { bytes: Uint8Array; pages?: string }[], job.spec as never);
+  }
+  if (job.action === 'validate-office') {
+    const { validateOffice } = await import('./validate-office');
+    return validateOffice(bytes, String(job.format), (job.options ?? {}) as never);
+  }
   return readContent(bytes, String(job.format), job as { offset?: number; limit?: number; pages?: number[] });
 }
