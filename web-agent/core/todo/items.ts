@@ -12,7 +12,7 @@ import {
   hasDependencyCycleInState,
   hasUnknownBlocker,
   normalizeBlockedByField,
-  withBlockedByDefaults,
+  convergeSnapshot,
 } from './dependency';
 import { cleanupArchivedItem, cleanupSavedTasks, snapshotTasks } from './dependency-maintenance';
 import { fail, ItemError, isItemError } from './errors';
@@ -84,7 +84,7 @@ export class PersonalItems {
     const row = db.prepare('SELECT revision,data FROM workspaces WHERE tenant=?').get(tenant) as
       | { revision: number; data: string }
       | undefined;
-    return row ? { revision: row.revision, data: withBlockedByDefaults(JSON.parse(row.data)) } : { revision: 0, data: blank() };
+    return row ? { revision: row.revision, data: convergeSnapshot(JSON.parse(row.data)) } : { revision: 0, data: blank() };
   }
   private write(db: Database.Database, tenant: string, data: WorkbenchState, revision: number) {
     const raw = JSON.stringify(data);

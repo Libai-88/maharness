@@ -130,7 +130,7 @@ function sanitizeInput(input: unknown, base?: PromptTemplate, keepInputId = fals
       .trim()
       .slice(0, 240),
     content,
-    tags: b.tags === undefined ? (base?.tags ?? []) : cleanTags(b.tags),
+    tags: cleanTags(pick(b.tags, base?.tags)),
     arguments: cleanArgs(pick(b.arguments, base?.arguments), content),
     favorite: Boolean(pick(b.favorite, base?.favorite ?? false)),
     useCount: base?.useCount ?? 0,
@@ -158,6 +158,31 @@ function mergeOneTemplate(all: PromptTemplate[], clean: PromptTemplate, strategy
   if (all.length >= MAX_TEMPLATES) return 'skipped';
   all.push(clean);
   return 'added';
+}
+
+function finiteOr(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function normalizeStoredTemplate(item: unknown, index: number): PromptTemplate | null {
+  if (!item || typeof item !== 'object') return null;
+  const r = item as Record<string, unknown>;
+  const title = typeof r.title === 'string' ? r.title.trim().slice(0, 80) : '';
+  const content = typeof r.content === 'string' ? r.content.trim().slice(0, MAX_CONTENT_CHARS) : '';
+  if (!title || !content) return null;
+  const now = Date.now();
+  return {
+    id: isValidTemplateId(r.id) ? r.id : `pt_stored_${index}`,
+    title,
+    description: typeof r.description === 'string' ? r.description.trim().slice(0, 240) : '',
+    content,
+    tags: cleanTags(r.tags),
+    arguments: cleanArgs(r.arguments, content),
+    favorite: Boolean(r.favorite),
+    useCount: finiteOr(r.useCount, 0),
+    createdAt: finiteOr(r.createdAt, now),
+    updatedAt: finiteOr(r.updatedAt, now),
+  };
 }
 
 export class PromptTemplateLibrary {
@@ -246,8 +271,14 @@ export class PromptTemplateLibrary {
     try {
       const raw = this.storage.read(STORE_KEY);
       if (!raw) return [];
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed?.templates) ? (parsed.templates as PromptTemplate[]) : [];
+      const parsed = JSON.parse(raw) as { templates?: unknown } | null;
+      if (!Array.isArray(parsed?.templates)) return [];
+      const result: PromptTemplate[] = [];
+      for (const item of parsed.templates.slice(0, MAX_TEMPLATES)) {
+        const clean = normalizeStoredTemplate(item, result.length);
+        if (clean && !result.some((t) => t.id === clean.id)) result.push(clean);
+      }
+      return result;
     } catch {
       return [];
     }

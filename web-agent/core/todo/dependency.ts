@@ -1,5 +1,5 @@
 /** 个人事项任务依赖校验：字段格式、存在性、环与阻塞完成保护。 */
-import type { Task, WorkbenchState } from '../../plugins/workbench/model';
+import type { Note, Project, Task, WorkbenchState } from '../../plugins/workbench/model';
 import { hasDependencyCycle, liveBlockers, normalizeDependencies } from '../../plugins/workbench/dependencies';
 import type { PersonalItem } from './items';
 
@@ -41,10 +41,50 @@ export function hasBlockedCompletion(tasks: Task[], previousTasks: Task[]): bool
   });
 }
 
-/** 兼容 blockedBy 引入前落库的旧任务：snapshot 不经过 normalize，需兜底数组默认值。 */
-export function withBlockedByDefaults(data: WorkbenchState): WorkbenchState {
-  if (Array.isArray(data.tasks)) for (const task of data.tasks) if (task && !Array.isArray(task.blockedBy)) task.blockedBy = [];
-  return data;
+function plainMap(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function objectList(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => !!item && typeof item === 'object') : [];
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
+function convergeTasks(value: unknown): Task[] {
+  return objectList(value).map((raw) => {
+    const task = raw as unknown as Task;
+    task.blockedBy = stringList(task.blockedBy);
+    task.tags = stringList(task.tags);
+    task.subs = Array.isArray(task.subs) ? task.subs.filter((sub) => sub && typeof sub === 'object') : [];
+    return task;
+  });
+}
+
+function convergeNotes(value: unknown): Note[] {
+  return objectList(value).map((raw) => {
+    const note = raw as unknown as Note;
+    note.tags = stringList(note.tags);
+    return note;
+  });
+}
+
+/** 兼容旧版或残缺落库快照：保证顶层集合与数组字段为合法容器，避免下游迭代/unshift 崩溃。 */
+export function convergeSnapshot(input: WorkbenchState): WorkbenchState {
+  const raw = plainMap(input) as Partial<WorkbenchState>;
+  return {
+    v: 1,
+    tasks: convergeTasks(raw.tasks),
+    notes: convergeNotes(raw.notes),
+    projects: objectList(raw.projects) as unknown as Project[],
+    diary: plainMap(raw.diary) as WorkbenchState['diary'],
+    diaryTs: plainMap(raw.diaryTs) as WorkbenchState['diaryTs'],
+    tomb: plainMap(raw.tomb) as WorkbenchState['tomb'],
+    bin: (objectList(raw.bin) as unknown as WorkbenchState['bin']).filter((entry) => entry.rec && typeof entry.rec === 'object'),
+    meta: plainMap(raw.meta) as WorkbenchState['meta'],
+  };
 }
 
 export const convergeDependencies = normalizeDependencies;

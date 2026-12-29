@@ -162,6 +162,16 @@ function sanitizeTemplateTasks(input: unknown): TemplateTaskSpec[] {
   return order.map((id) => tasks[Number(id)]!);
 }
 
+function asPlainRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function isPersistedTemplate(value: unknown): value is ItemTemplate {
+  const tpl = value as ItemTemplate | null;
+  const okTask = (s: TemplateTaskSpec) => !!s && typeof s === 'object' && typeof s.title === 'string';
+  return !!tpl && typeof tpl.id === 'string' && Array.isArray(tpl.tasks) && tpl.tasks.every(okTask);
+}
+
 export class WorkbenchTemplateStore {
   readonly file: string;
   private cached?: PersistedExtras;
@@ -172,13 +182,24 @@ export class WorkbenchTemplateStore {
 
   private read(): PersistedExtras {
     if (this.cached) return this.cached;
+    let parsed: unknown = null;
     try {
-      this.cached = JSON.parse(fs.readFileSync(this.file, 'utf8')) as PersistedExtras;
+      parsed = JSON.parse(fs.readFileSync(this.file, 'utf8'));
     } catch {
-      this.cached = { templates: {}, snoozes: {} };
+      parsed = null;
     }
-    this.cached.templates ??= {};
-    this.cached.snoozes ??= {};
+    const root = asPlainRecord(parsed);
+    const templates: Record<string, ItemTemplate[]> = {};
+    for (const [tenant, list] of Object.entries(asPlainRecord(root.templates))) {
+      if (!Array.isArray(list)) continue;
+      const valid = list.filter(isPersistedTemplate);
+      if (valid.length) templates[tenant] = valid;
+    }
+    const snoozes: Record<string, Record<string, number>> = {};
+    for (const [tenant, value] of Object.entries(asPlainRecord(root.snoozes))) {
+      if (value && typeof value === 'object' && !Array.isArray(value)) snoozes[tenant] = value as Record<string, number>;
+    }
+    this.cached = { templates, snoozes };
     return this.cached;
   }
 
@@ -316,15 +337,20 @@ export function applyTemplate(
       title: spec.title,
       note: spec.note ?? '',
       prio: spec.prio ?? 3,
-      due: addDaysToDate(baseDate, spec.offsetDays),
+      due: addDaysToDate(baseDate, Number.isFinite(spec.offsetDays) ? spec.offsetDays : 0),
       dueTime: spec.dueTime ?? '',
       timeZone,
       operationId: `tpl-${batchId}-${idx}`,
     }),
   );
   const result = created.map((item, idx) => {
-    const deps = tpl.tasks[idx]!.relativeBlockers.map((depIdx) => created[depIdx]!.id);
-    return deps.length ? svc.update(tenant, item.id, item.revision, { blockedBy: deps }) : item;
+    const spec = tpl.tasks[idx];
+    const rawDeps = Array.isArray(spec?.relativeBlockers) ? spec.relativeBlockers : [];
+    const deps = rawDeps
+      .filter((depIdx) => Number.isInteger(depIdx) && depIdx >= 0 && depIdx < created.length && depIdx !== idx)
+      .map((depIdx) => created[depIdx]?.id)
+      .filter((id): id is string => !!id);
+    return deps.length ? svc.update(tenant, item.id, item.revision, { blockedBy: [...new Set(deps)] }) : item;
   });
   return { items: result };
 }

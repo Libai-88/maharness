@@ -8,12 +8,22 @@ import { useCallback, useEffect, useState } from 'react';
 
 const READS_KEY = 'maharness-reads';
 
-function loadReads(): Record<string, number> {
+export function parseRailReads(raw: string | null): Record<string, number> {
+  if (!raw) return {};
   try {
-    return JSON.parse(localStorage.getItem(READS_KEY) ?? '{}') as Record<string, number>;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed).filter(([, value]) => typeof value === 'number' && Number.isFinite(value))) as Record<
+      string,
+      number
+    >;
   } catch {
     return {};
   }
+}
+
+function loadReads(): Record<string, number> {
+  return parseRailReads(localStorage.getItem(READS_KEY));
 }
 
 export function useRailReads(activeId: string | null) {

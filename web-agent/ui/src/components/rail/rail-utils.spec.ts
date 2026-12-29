@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseRailReads } from './use-rail-reads';
 import { isUnread, railGroups, railTime, selectionState, sessionPreview, type RailSessionLike } from './rail-utils';
 
 const now = new Date(2026, 11, 18, 20, 0, 0).getTime();
@@ -37,6 +38,16 @@ describe('目录脊纯函数', () => {
     expect(groups.pinned.map((item) => item.id)).toEqual(['p1', 'p2']);
     expect(groups.recent.map((item) => item.id)).toEqual(['n1', 'n2']);
     expect(groups.archived.map((item) => item.id)).toEqual(['a1']);
+  });
+
+  it('localStorage 已读标记脏 JSON（null/数组/非数字值）不会导致未读判断崩溃', () => {
+    expect(parseRailReads('null')).toEqual({});
+    expect(parseRailReads('[1,2]')).toEqual({});
+    expect(parseRailReads('{bad json')).toEqual({});
+    expect(parseRailReads('{"a":5,"b":"bad"}')).toEqual({ a: 5 });
+    expect(() =>
+      isUnread(session({ id: 'a', lastRole: 'assistant' }), { activeId: null, managing: false, reads: parseRailReads('null') }),
+    ).not.toThrow();
   });
 
   it('未读只认对方刚说完且非当前会话', () => {

@@ -57,9 +57,8 @@ export default {
     let cards: TodoCard[] = [];
     try {
       if (existsSync(dataFile)) {
-        const raw = JSON.parse(readFileSync(dataFile, 'utf8')) as { cards?: TodoCard[] };
-        cards = Array.isArray(raw.cards) ? raw.cards : [];
-        // 迁移：旧卡片补全 priority + order 字段
+        const raw = JSON.parse(readFileSync(dataFile, 'utf8')) as { cards?: unknown } | null;
+        cards = (Array.isArray(raw?.cards) ? raw.cards : []).filter((c): c is TodoCard => !!c && typeof c === 'object');
         cards.forEach((c, i) => {
           if (!c.priority) c.priority = 'medium';
           if (typeof c.order !== 'number') c.order = i;
@@ -67,6 +66,7 @@ export default {
         if (cards.length) console.log(`[todo] 已从磁盘恢复 ${cards.length} 张卡片`);
       }
     } catch (err) {
+      cards = [];
       console.warn('[todo] 加载失败（从空开始）:', err instanceof Error ? err.message : String(err));
     }
     const save = () => {

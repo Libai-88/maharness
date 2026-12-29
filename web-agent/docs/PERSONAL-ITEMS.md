@@ -29,7 +29,7 @@
 
 ## 存储与迁移
 
-待办和完整工作台共用待办插件的 `personal-items.sqlite`，个人事项、项目与笔记按租户隔离。读取快照时会为 `blockedBy` 字段引入前落库的旧任务补齐空数组默认值，依赖检查与完成保护对缺失该字段的历史记录同样安全。
+待办和完整工作台共用待办插件的 `personal-items.sqlite`，个人事项、项目与笔记按租户隔离。读取快照时会收敛旧版或残缺快照的顶层集合（tasks/notes/projects/diary 等）与数组字段（blockedBy/tags/subs 等），确保依赖检查、新建与笔记写入不因字段缺失而崩溃。
 
 首次读取 default 工作台时，迁移 `workbench.json` 及文件桥数据；原文件保留，并生成 `.before-items` 备份。损坏输入返回错误。已标记的示例记录不进入个人事项。
 

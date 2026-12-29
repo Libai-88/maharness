@@ -22,12 +22,24 @@ export interface UsageLedger {
 export function createUsageLedger(dataDir: string, usageFile: string): UsageLedger {
   let usage: Record<string, UsageRow> = {};
   try {
-    usage = JSON.parse(readFileSync(usageFile, 'utf-8')) as Record<string, UsageRow>;
+    const parsed = JSON.parse(readFileSync(usageFile, 'utf-8')) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) usage = parsed as Record<string, UsageRow>;
   } catch {
     usage = {};
   }
   let dirty = false;
-  const row = (name: string): UsageRow => (usage[name] ??= { indexShown: 0, reads: 0, bodyTokens: 0 });
+  const row = (name: string): UsageRow => {
+    const cur = usage[name];
+    if (
+      !cur ||
+      typeof cur !== 'object' ||
+      !Number.isFinite(cur.indexShown) ||
+      !Number.isFinite(cur.reads) ||
+      !Number.isFinite(cur.bodyTokens)
+    )
+      usage[name] = { indexShown: 0, reads: 0, bodyTokens: 0 };
+    return usage[name];
+  };
   const flush = () => {
     if (!dirty) return;
     dirty = false;

@@ -16,8 +16,15 @@ export function createEvolveState(ctx: PluginContext, dir: string): EvolveStateS
   const stateFile = join(ctx.paths.data, 'evolve-state.json');
   let state: EvolveState = { toolStats: {}, questions: [] };
   try {
-    const parsed = JSON.parse(readFileSync(stateFile, 'utf-8')) as EvolveState;
-    if (parsed && typeof parsed === 'object') state = { toolStats: parsed.toolStats ?? {}, questions: parsed.questions ?? [] };
+    const parsed = JSON.parse(readFileSync(stateFile, 'utf-8')) as Partial<EvolveState> | null;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const ts = parsed.toolStats;
+      const stats = ts && typeof ts === 'object' && !Array.isArray(ts) ? ts : {};
+      const questions = Array.isArray(parsed.questions)
+        ? parsed.questions.filter((q) => q && typeof q.text === 'string' && typeof q.ts === 'number')
+        : [];
+      state = { toolStats: stats, questions };
+    }
   } catch {
     /* 首次运行无状态文件 */
   }
