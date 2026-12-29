@@ -85,6 +85,9 @@
     "eval:acceptance": "tsx scripts/eval-loop.ts"
   },
   "dependencies": {
+    "@pdfme/common": "^6.2.8",
+    "@pdfme/generator": "^6.2.8",
+    "@pdfme/schemas": "^6.2.8",
     "@xmldom/xmldom": "^0.9.12",
     "better-sqlite3": "^11.10.0",
     "docx": "^9.15.4",
@@ -109,7 +112,8 @@
     "@biomejs/biome": "^2.6.8",
     "@types/better-sqlite3": "^7.6.12",
     "@types/express": "^5.0.0",
-    "@types/node": "^22.10.0"
+    "@types/node": "^22.10.0",
+    "pdfjs-dist": "5.4.296"
   },
   "overrides": {
     "exceljs": {

@@ -33,6 +33,10 @@ export async function documentJob(job: Record<string, unknown>) {
     const { recalculateXlsx } = await import('./xlsx-recalc');
     return recalculateXlsx(bytes);
   }
+  if (job.action === 'pdf-template') {
+    const { renderPdfTemplate } = await import('./pdf-template');
+    return renderPdfTemplate(job.spec as import('./pdf-template').PdfTemplateRequest, job.fontData as Uint8Array);
+  }
   if (job.action === 'validate-office') {
     const { validateOffice } = await import('./validate-office');
     return validateOffice(bytes, String(job.format), (job.options ?? {}) as never);

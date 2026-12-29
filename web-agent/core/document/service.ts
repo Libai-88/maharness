@@ -8,6 +8,7 @@ import type { PdfEditSpec, PdfSourceInput } from './pdf-pages';
 import type { DeepValidateOptions, ValidationIssue } from './validate-rules';
 import type { OcrModelStatus } from './ocr-models';
 import type { XlsxRecalcResult } from './xlsx-recalc';
+import type { PdfTemplateRequest, PdfTemplateOutput } from './pdf-template';
 import { inspectOcrModels, installBuiltinOcrModels } from './ocr-models';
 const workers = new ExecutionPool(2);
 
@@ -23,6 +24,7 @@ export interface DocumentService {
   patch(bytes: Uint8Array, format: string, version: string, patches: Patch[], signal?: AbortSignal): Promise<Buffer>;
   editPdf(files: PdfSourceInput[], spec: PdfEditSpec, signal?: AbortSignal): Promise<{ bytes: Buffer; pageCount: number }>;
   recalcXlsx(bytes: Uint8Array, signal?: AbortSignal): Promise<XlsxRecalcResult>;
+  renderPdfTemplate(spec: PdfTemplateRequest, fontData: Uint8Array, signal?: AbortSignal): Promise<PdfTemplateOutput>;
   validateOffice(
     bytes: Uint8Array,
     format: string,
@@ -99,6 +101,10 @@ export const documentService: DocumentService = {
     workerJob({ action: 'validate-office', bytes, format, options: options ?? {} }, signal),
   recalcXlsx: async (bytes, signal) => {
     const res = await workerJob<{ bytes: Uint8Array; report: XlsxRecalcResult['report'] }>({ action: 'recalc-xlsx', bytes }, signal);
+    return { bytes: Buffer.from(res.bytes), report: res.report };
+  },
+  renderPdfTemplate: async (spec, fontData, signal) => {
+    const res = await workerJob<PdfTemplateOutput>({ action: 'pdf-template', spec, fontData }, signal);
     return { bytes: Buffer.from(res.bytes), report: res.report };
   },
   ocrStatus: (modelDir) => inspectOcrModels(modelDir),

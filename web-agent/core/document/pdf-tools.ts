@@ -5,6 +5,7 @@
  * outputs/<runId>/ 并登记产物；带版本栅栏，源文件在处理期间变化会拒绝交付。
  */
 import type { PluginContext, ToolContext } from '../../kernel/plugin-api';
+import { registerPdfTemplateTool } from './pdf-template-tools';
 import { documentService } from './service';
 import { hashBytes, inputFile, publish } from './io';
 import type { PdfEditSpec } from './pdf-pages';
@@ -83,6 +84,7 @@ const EDIT_PDF_PARAMETERS = {
 };
 
 export function registerPdfEditTool(ctx: PluginContext): void {
+  registerPdfTemplateTool(ctx);
   ctx.register({
     kind: 'tool',
     tool: {

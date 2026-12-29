@@ -90,6 +90,8 @@ Run 创建参数可附加 `materials`。引用参与幂等指纹，保存到任�
 
 XLSX 公式重算：工具 `recalc_xlsx` 或 `POST /api/materials/:id/xlsx-recalc`（阅读器对 `.xlsx` 展示“重算公式（另存副本）”按钮）基于 `fast-formula-parser`（MIT）在 worker 线程中计算并写回 OOXML `<v>` 缓存，不修改原 `<f>` 公式也不覆盖原件；数字/字符串/布尔与真实 Excel 错误码（`t="e"`，`#DIV/0!` 等）按规范写入，引擎未实现函数（如 `XLOOKUP`）、外部工作簿引用、超大区间、循环引用及依赖它们的下游公式不伪造数值，分别计入 `unsupportedCount`/`circularCount` 并保留原缓存值。单次上限 20,000 个公式、20 MB 包体，循环引用与区间面积有硬保护。完成后 `xl/workbook.xml` 写入 `fullCalcOnLoad="1"`。
 
+PDF 批量模板生成（对标 `pdfme` 无头报表/证件生成，Agent 工具 `pdf_template`）：`mode: 'report'` 传 `columns`（1–8 列）、`rows`（1–5000 行，单元格数与列数一致）、可选 `title`/`subtitle`/`pageRows`（默认 18，1–40），自动分页且每页重复表头；`mode: 'pages'` 传 `template`（pdfme JSON，`basePdf` + `schemas`，支持嵌套页组，字段 `type` 仅允许 `text`/`table`/`image`）与 `data`（1–1000 条对象，每条渲染一套模板页），统一强制 `fontName: 'cn'`。`fontPath` 可省略（按顺序只读查找系统字体目录 `NotoSansSC-VF.ttf`、`simhei.ttf`、`Deng.ttf` 等）或指定沙箱内及系统字体目录内的 `.ttf`/`.otf`（1 KB–40 MB，`.ttc` 集合字体明确拒绝）；生成前用 `fontkit` 检查全部 CJK 字符是否有字形（`hasGlyphForCodePoint`），缺字时报出具体缺字清单并中止。所有生成均在 `service:document` 的 worker 线程中执行，返回真实页数（`pdf-lib` 读取 `getPageCount()`）并另存到 `outputs/<runId>/`。
+
 浏览器定位（对标 `playwright-mcp`）：`browser_snapshot` 默认 `mode: 'aria'` 返回 Playwright `ariaSnapshot({ mode: 'ai' })` 生成的带 `[ref=eN]` ARIA 树（`snapshot` 字段，支持 `depth`、`ref` 子树与 `maxChars` 截断），`text` 仍为页面可见正文以兼容既有调用；`browser_click`/`browser_type` 参数 `{ ref, selector }` 至少传一项（`ref` 形如 `"e12"`，经原生 `aria-ref` 选择器引擎定位），`browser_type` 额外支持 `submit: true` 回车提交。ref 无效或失效时返回中文提示重新调用 `browser_snapshot`。
 
 来源链接为 `#material=<id>&version=<sha256>&block=<encodedBlockId>`，PDF 可附加 `&page=2`。DOCX/PPTX 普通文字定位使用包成员及内容块序号；XLSX 使用工作表 ID 与单元格地址；CSV 修改定位为 `row:行号:列号`，均从 1 开始。来源版本变化后必须重新读取。

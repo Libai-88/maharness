@@ -42,7 +42,11 @@ vi.mock('../hooks/useAppCatalog', () => ({
   }),
 }));
 vi.mock('../hooks/useAppEvents', () => ({ useAppEvents: () => undefined }));
-vi.mock('../hooks/use-app-bootstrap', () => ({ bootstrap: async () => undefined }));
+vi.mock('../hooks/use-app-bootstrap', () => ({
+  bootstrap: async () => undefined,
+  useInitialBootstrap: () => undefined,
+  usePreloadSecondaryViews: () => undefined,
+}));
 vi.mock('../hooks/useTraceStats', () => ({ useTraceStats: () => ({ traceStats: null, refreshTraceStats: vi.fn(async () => undefined) }) }));
 
 type CapturedAppViewProps = Record<string, unknown> & { onTraceOpenChange: (open: boolean) => void };

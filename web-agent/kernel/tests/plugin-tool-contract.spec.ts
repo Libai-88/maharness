@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import ts from 'typescript';
 import { createResultTool } from '../../core/chat/result-tool';
 
 const root = join(process.cwd(), 'core');
@@ -21,29 +22,80 @@ function pluginSources(name: string): string[] {
   return out;
 }
 
-function toolBlocks(source: string): { name: string; block: string }[] {
-  const out: { name: string; block: string }[] = [];
-  // 只认行首的 kind 声明：文档字符串里也写着 `ctx.register({ kind: "tool", tool: {...} })`，
-  // 若不加行首锚定，会把说明文字误当工具定义（并抽到没有 sideEffect 的假块）。
-  const re = /^\s*kind:\s*['"]tool['"]/gm;
-  let match: RegExpExecArray | null = re.exec(source);
-  while (match !== null) {
-    const index = match.index;
-    const tail = source.slice(index, index + 1500);
-    match = re.exec(source);
-    const name = /name:\s*['"]([^'"]+)['"]/.exec(tail)?.[1];
-    if (!name) continue;
-    const start = source.indexOf('{', source.indexOf('tool:', index));
-    if (start < 0) continue;
-    let depth = 0;
-    let end = start;
-    for (; end < source.length; end++) {
-      if (source[end] === '{') depth++;
-      else if (source[end] === '}' && --depth === 0) break;
-    }
-    out.push({ name, block: source.slice(start, end + 1) });
+function unwrapExpr(expr: ts.Expression): ts.Expression {
+  let cur = expr;
+  while (ts.isParenthesizedExpression(cur) || ts.isAsExpression(cur) || ts.isSatisfiesExpression(cur)) cur = cur.expression;
+  return cur;
+}
+
+function objProp(obj: ts.ObjectLiteralExpression, key: string): ts.Expression | undefined {
+  for (const prop of obj.properties) {
+    if (ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name) && prop.name.text === key) return prop.initializer;
   }
-  return out;
+  return undefined;
+}
+
+function stringLiteral(expr: ts.Expression | undefined): string | undefined {
+  return expr && (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) ? expr.text : undefined;
+}
+
+/** 支持 `ctx.register({ kind: 'tool', tool: makeTool(...) })`、工厂函数返回值及多行/单行混排，避免正则错位误抽无关块。 */
+function toolBlocks(source: string): { name: string; block: string }[] {
+  const sourceFile = ts.createSourceFile('plugin.ts', source, ts.ScriptTarget.Latest, true);
+  const functions = new Map<string, ts.Node>();
+  const variables = new Map<string, ts.Expression>();
+  for (const stmt of sourceFile.statements) {
+    if (ts.isFunctionDeclaration(stmt) && stmt.name) functions.set(stmt.name.text, stmt);
+    if (ts.isVariableStatement(stmt)) {
+      for (const decl of stmt.declarationList.declarations) {
+        if (!ts.isIdentifier(decl.name) || !decl.initializer) continue;
+        const init = unwrapExpr(decl.initializer);
+        if (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) functions.set(decl.name.text, init);
+        else variables.set(decl.name.text, init);
+      }
+    }
+  }
+  const fromFunction = (node: ts.Node, depth: number): ts.ObjectLiteralExpression | undefined => {
+    const fn = node as ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression;
+    const body = fn.body;
+    if (!body) return undefined;
+    if (!ts.isBlock(body)) {
+      const expr = unwrapExpr(body);
+      return ts.isObjectLiteralExpression(expr) ? expr : undefined;
+    }
+    for (const stmt of body.statements) {
+      if (ts.isReturnStatement(stmt) && stmt.expression) return resolveToolObject(stmt.expression, depth + 1);
+    }
+    return undefined;
+  };
+  const resolveToolObject = (raw: ts.Expression, depth = 0): ts.ObjectLiteralExpression | undefined => {
+    if (depth > 4) return undefined;
+    const expr = unwrapExpr(raw);
+    if (ts.isObjectLiteralExpression(expr)) return expr;
+    if (ts.isIdentifier(expr)) {
+      const fn = functions.get(expr.text);
+      if (fn) return fromFunction(fn, depth);
+      const v = variables.get(expr.text);
+      return v ? resolveToolObject(v, depth + 1) : undefined;
+    }
+    if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression)) {
+      const fn = functions.get(expr.expression.text);
+      if (fn) return fromFunction(fn, depth);
+    }
+    return undefined;
+  };
+  const found = new Map<string, string>();
+  const visit = (node: ts.Node): void => {
+    if (ts.isObjectLiteralExpression(node) && stringLiteral(objProp(node, 'kind')) === 'tool') {
+      const toolExpr = objProp(node, 'tool');
+      const toolObj = toolExpr ? resolveToolObject(toolExpr) : undefined;
+      const name = toolObj ? stringLiteral(objProp(toolObj, 'name')) : undefined;
+      if (name && toolObj) found.set(name, toolObj.getText(sourceFile));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return [...found.entries()].map(([name, block]) => ({ name, block }));
 }
 
 describe('内置工具副作用契约', () => {

@@ -173,3 +173,45 @@
 - `check:quality` 七项全过（lint 0 error、typecheck、boundaries、`complexity` 全过、`framework-audit` `coreSdkImporters=36`、contracts 一致、coverage 21 文件全 ≥70%）；`ui:build` 与包体预算通过（首屏 main gzip 148.42 KB / 预算 153.59 KB）。
 - 后端测试：`xlsx-recalc.spec.ts` 2/2 通过（含 worker 重算、`patch_document` 改 A5 50→100 后重算 SUM 由 150 变 200、`recalc_xlsx` 工具发布与哈希版本栅栏）；`xlsx-recalc-route.spec.ts` 与 `pdf-pages-route.spec.ts`、`materials.spec.ts` 共 10/10 通过（HTTP 另存新材料、原件字节不变、非 XLSX 400 拒绝）；`aria-ref.spec.ts` 与既有浏览器套件 8/8 通过（真实 Chromium ref 输入点击、selector 兼容、非法 ref 与不存在的 ref 报错指引）。
 - UI vitest Wave A/B/C 合计 9/9 通过（含新增 `wave-c-xlsx.spec.tsx` 的重算按钮、报告展示与错误处理）。
+
+### Wave D 实测与纠错记录（pdfme 批量模板 PDF 生成 + 四波端到端真实验收）
+
+**已交付**
+1. **pdfme 无头批量模板 PDF 生成（对标 pdfme / react-pdf，选用 `@pdfme/generator` + `@pdfme/common` + `@pdfme/schemas` 均 `^6.2.8`，MIT）**：
+   - 纯 Node 执行（无 Chromium/浏览器打印开销），位于 `core/document/pdf-template.ts`，通过既有 `documentJob('pdf-template')` 在 `worker_threads` 中运行（`formats.ts` / `service.ts` 挂接），Agent 工具 `pdf_template`（v`1.0.0`）注册于 `pdf-template-tools.ts`（经 `pdf-tools.ts` 的 `registerPdfEditTool` 挂载，避免 `tools.ts` 超 314 行基线）。
+   - **report 模式**：传入 `title/subtitle/columns/rows/colWidths/pageRows`，内置专业表格版式（A4 纵向，左右 16mm 页边距、表宽 178mm、自动分页重复表头，行数 1–5000、列数 1–8、每页 1–40 行），按页切分 `inputs` 交给 pdfme 生成多页 PDF。
+   - **pages 模式**：传入自定义 pdfme JSON `template`（`basePdf` 支持尺寸对象或 ≤16MB base64，`schemas` 严格白名单只放行 `text/table/image` 三种纯数据字段并补齐 `fontName/columnStyles/headStyles/bodyStyles/tableStyles`）+ `data`（1–1000 条记录，JSON 总大小 ≤12MB），适合证书、标签、报告单批量出页。
+   - **中文字体与防“豆腐块”**：`resolveFont` 只放行工作区沙箱或系统字体目录下的 `.ttf`/`.otf`（明确拒绝 `.ttc` 字体集合并给出 `simhei.ttf` 等指引，拒绝越界路径）；写前用 `fontkit` 逐字检查文本 CJK 字形覆盖（缺字直接报错列出缺失字符，绝不静默输出方框）；字体以 `{ data, fallback: true, subset: true }` 子集嵌入结果 PDF；仓库不分发任何系统/商业字体，运行时只读本机 `simhei.ttf` 或 `NotoSansSC-VF.ttf`。产物经 `publish` 另存到 `outputs/<runId>/` 沙箱安全区，不覆盖原件。
+   - 输出报告 `{ path, mode, pages, inputCount, bytes, durationMs }`（页数用 `pdf-lib` 回读真实 PDF 页数，而非仅信引擎估值）。
+2. **Univer Sheets UI 不并入的硬证据（修订早期规划设想）**：原设想评估把 `@univerjs/sheets` UI 整包嵌进前端做表格重算台，实测 `@univerjs/engine-formula` 单包 `dist.unpackedSize` 达 43.69MB 且强绑 Univer DI/rxjs 全家桶；而当前 `check-bundle-budget.mjs` 的全 JS chunk 合计 gzip 预算余量仅 **61.94 KB**（1496.78 KB / 1558.72 KB），整包引入必然击穿预算红线。Wave C 的 `fast-formula-parser`（worker 重算）+ 预览器「重算公式（另存副本）」栏 + 结构化分块查看缓存值已以极小代价闭环，不引入重型电子表格套件。
+3. **devDependency `pdfjs-dist@5.4.296` 精确锁定**：与 `pdf-parse` 内部使用的 pdfjs 版本一致，仅测试用其真实提取 PDF 文本坐标（`transform`），不进前端或生产运行时额外包体。
+
+**与既定规划/直觉不同的真实纠错（全部来自源码探针与真实运行证据）**
+1. **【P0】新增工具漏登 `plugin.json` 权限白名单 → `document` 插件在真实 Kernel 启动即整包拒载**：
+   - 现象：四波真实 Chromium 验收时顶部弹出红横幅「文件预览失败：文档插件未启用，请在插件设置中启用」；`server.log` 记录 `[plugin] 加载失败 document: 插件 document 未获准注册 capability tool:pdf_template`（`kernel/plugin-manifest.ts:226` 按 `permissions.capabilities.tool` 逐个校验注册项，超出即抛错拒载整个插件）。左下角插件运行数缺失 document，OCR 能力状态因依赖 `service:document` 而显示不可用。
+   - 历史欠账根因：不仅 Wave D 的 `pdf_template`，Wave A 的 `edit_pdf_pages` 与 Wave C 的 `recalc_xlsx` 当时也未登记进 `core/document/plugin.json`——**从 Wave A 起 `document` 在真实服务端就已处于拒载状态**。此前所有测试与 Wave A/B/C 门禁全部手动调 mock `ctx` 的 `documentPlugin.onLoad` 或直接调 `documentService`，绕过了真实 Kernel 的插件 manifest 权限校验，因此连续三波未暴露！这是本轮真实验收最大的价值发现。
+   - 修复与防回归：`plugin.json` 的 `permissions.capabilities.tool` 与 `capabilityIndex`（`document.author`）同步补齐 3 个工具，精确 14 个工具双向一一对应。新增 `core/document/tests/document-kernel-load.spec.ts`，用真实 `new Kernel(rootDir, {}, { dataDir, userPluginsDir, corePluginsDir })` + `await kernel.plugins.loadAll()` 断言 `service:document` 非空、14 个工具全部注册进 Kernel capabilities，且 `plugin.json` 权限清单与 `capabilityIndex` 扁平集合严格双向相等，彻底封死 mock ctx 单测盲区。
+2. **【P1】pdfme v6 动态表格布局把低于 `paddingTop` 的静态标题顶到同一行导致叠字**：
+   - 现象：pdfjs 坐标实测标题基线距页顶 21.45mm、副标题基线距页顶 **19.05mm**（副标题反而更高，两排文字叠成一团糊字），表格左缘文字几乎贴到 `x≈0` 页边。
+   - 源码+探针实证根因：pdfme v6 在 `basePdf` 带 `padding` 且模板含 `table` schema 时走 `dynamicTemplate` 动态分页布局（`getPageStartY`/`pageContentHeight` 以 `paddingTop` 为基准），静态字段 `position.y < paddingTop` 会被强制夹到 `paddingTop`（原 `title y=0` 被顶到 `paddingTop=16`，与副标题 `subtitle y=16` 完全同一 `y` 起点，只剩不同字号的 ascent 差导致互相压字）。文本基线实测公式为 `baselineFromTop ≈ position.y + 字形 ascent`（18pt 黑体 ascent 约 5.46mm、10pt 约 3.04mm）；pdfme 内部坐标换算为 `pageHeight - mm2pt(y) - height`（PDF 原点在左下），`position.x/y` 是页面绝对 mm；表格单元格文字自带约 5mm 内边距。
+   - 修复与坐标级回归：标题 `textSchema('title', 16, 9, 18)`、副标题 `textSchema('subtitle', 26, 6, 10)`（无副标题时表格从 y=28 起，有副标题从 y=34 起），表格 `position:{x:16, y}`、`width:178`；自定义 `pages` 模式 `normalizeBasePdf` 默认 `padding` 从 `[10,10,10,10]` 改为 `[0,0,0,0]`（保留 `padding` 键以满足 `checkGenerateProps` 必填校验，同时避免用户自定义小坐标被默认 padding 顶移）。`pdf-template.spec.ts` 新增「report 标题、副标题与表格边距在真实 PDF 坐标中互不重叠」用例，用 pdfjs 真实 `transform` 断言副标题基线低于标题 ≥18pt、首列文字 x 在 44–75pt 之间、末列右缘在页面右边距内。
+   - 附：pdfme v6.2.8 两个必填坑实测——对象版 `basePdf` 缺 `padding` 报 `Invalid input`；`table` schema 缺 `columnStyles` 在 `getTableOptions` 抛 `Cannot read properties of undefined (reading 'alignment')`（引擎已默认补齐全部样式字段）。
+3. **【测试债修复 1】`plugin-tool-contract.spec.ts` 正则抽取器误报 4 个工具缺契约字段**：
+   - 全量后端 `npm test`（2416 项）跑出唯一 2 个失败：「外部内容通道声明 contentTrust=untrusted」报 `read_document`/`ocr_image`/`ocr_pdf`/`browser_snapshot` 缺失、「长耗时工具声明独立 timeoutMs」报前 3 个缺失。核查源码 4 个工具**全部早已声明**这两个字段。
+   - 根因：测试内 `toolBlocks` 用行首锚定正则 `/^\s*kind:\s*['"]tool['"]/gm` 且假设 `tool: { ... }` 字面量、在 `tool:` 后 `indexOf('{')` 抓块。一旦插件写成单行 `ctx.register({ kind: 'tool', tool: ocrImageTool(...) })` 或工厂函数 `readDocumentTool(...)` 返回 `{...}`（经 `as ToolDef` 断言），正则根本匹配不到 `kind`，或 `indexOf('tool:')` 错位抓到无关 `{}`，于是把真实有声明的工具误判为缺失；同时旧抽取器全仓只抓到了 91 个字面量工具，大量工厂注册工具游离在 `sideEffect`/`outputSchema` 契约检查之外。
+   - 修复：改用 `typescript` AST（`ts.createSourceFile`）精准扫描所有 `{ kind: 'tool', tool: ... }` 对象字面量，递归解析本地工厂函数 `return` 对象/箭头函数直接返回对象与变量引用（兼容括号/`as`/`satisfies` 包裹，深度上限 4），实测抽取工具数从 **91 提升到 99 个（unique 99）**，覆盖率只增不减，所有断言阈值原样保留。修复后该测试 4/4 通过。
+4. **【测试债修复 2】UI `stream-subtree-isolation.spec.tsx` 启动 mock 过期**：`App.tsx` 早已调用 `useInitialBootstrap` 与 `usePreloadSecondaryViews`，而测试桩只 mock 了 `bootstrap` 导致渲染直接抛 `No "useInitialBootstrap" export is defined on the mock`。补齐三个导出桩后该文件 5/5 通过（含 Sidebar 回调引用稳定性断言）。
+5. **验收环境 CPU 争抢与预览时序**：真实验收中 XLSX 点击重算后固定 sleep 2.5s 截图时正文仍在 Spinner，单独实测证实并非挂死而是 worker 冷启动加载结构化预览需约 3.9–4.1s（后台全量并发 4 同时运行时更慢）。改为等待 `.mat-blocks` 真实出现重算数值（`1200`/`5000`/`8900`）再截图后，表格 `ƒ` 徽标、公式文本 `B2*C2`/`SUM(D2:D5)`/`IFERROR(VLOOKUP(...))` 与新缓存值全部清晰呈现。
+
+**当前已知边界（诚实记录，不夸大）**
+- XLSX 公式重算引擎 `fast-formula-parser` 不支持现代动态数组函数 `XLOOKUP`/`FILTER`/`LET`（已实测归入 `unsupported` 并保留原缓存不污染下游），不含外部 Office 进程桥（本机无 `soffice`）；OOXML 已写 `fullCalcOnLoad` 让 Excel/WPS 打开时二次重算。
+- PDF 文本水印/批注高阶样式当前英文水印接口保留（pdfme 模板内文字字段支持中文经 `fontName:'cn'` 渲染，PDF 页面工具箱的水印沿用原英文字体渲染路径）。
+- 内置 RapidOCR 模型（约 15.5 MiB）因体积与许可证分发策略不随仓库打包，需用户在「设置 → 高级 → OCR 引擎配置」一键下载或本地目录导入（SHA-256 固定校验）；扫描 PDF 多页 OCR 耗时随页数线性增长，已限默认页数上限与独立 600s 超时。
+- 字体只读使用本机 `.ttf`/`.otf`，`.ttc` 合集（如 `msyh.ttc`）暂不支持直接索引子字体（工具返回明确错误引导改用 `simhei.ttf`）。
+
+**四波最终全量回归与门禁终验（2026-12-29 12:35 前后，四轨全部 exit 0）**
+- 全量后端 `npm test`（`scripts/run-tests.mjs`）：**tests 2416 / suites 339 / pass 2415 / fail 0 / skipped 1**（修复前一轮 2413 pass / 2 fail，2 个失败全部定位为 `toolBlocks` 正则误报并根治后全绿；耗时 378.2s）。
+- `npm run check:quality` 七门禁全过：Biome `lint` 0 error、`tsc -p tsconfig.json` 0 error、`check:boundaries` 通过、`check:complexity` 通过（基线 132 文件未恶化、新文件 0 超标）、`framework-audit --check` 通过（`kernel` 体量未增，`coreSdkImporters` 保持 36）、`check:contracts` 一致、`check:coverage` 21 个关键文件全部 ≥70%（最低 73.20%，最高 100%）。
+- UI 全量 vitest：**77 个测试文件 77 通过、328 项测试 328 全过**（177.4s）。
+- `npm run ui:build` 成功 + `check-bundle-budget.mjs` 通过：首屏 `main` gzip 148.42 KB / 153.59 KB（96.6%），入口 10 个 chunk 373.66 KB / 416.83 KB，全部 86 个 JS chunk 1496.78 KB / 1558.72 KB；`DocxLayoutPreview` 懒加载 chunk 178.27 KB（gzip 53.15 KB）不进首屏入口。
+- 总结验收报告见 `plan/opensource-wave-a-d-acceptance-2026-12-29.md`。
