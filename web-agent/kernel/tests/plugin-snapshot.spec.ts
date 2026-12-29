@@ -10,7 +10,8 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname, relative } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { dirDigest, fileDigest, materialize, pruneSnapshots, SNAPSHOT_SUFFIX } from '../plugin-snapshot';
 import { Kernel } from '../index';
 
@@ -90,13 +91,14 @@ interface Fixture {
   kernel: Kernel;
   pluginsDir: string;
   pluginDir: string;
+  snapRoot: string;
   cleanup: () => void;
 }
 
 /**
  * 建一个只含 tmp-a 插件的内核。rootDir 下另有 shared/ 目录：
- * 插件以 `../../shared/kernel.ts` 跨目录导入它——用于验证快照目录「同层同深度」
- * 未破坏指向插件目录之外的相对路径。
+ * 插件以 `../../shared/kernel.ts` 跨目录导入它——用于验证快照迁到数据目录后，
+ * 跨出插件目录的相对导入经改写仍解析到源树的同一模块实例。
  */
 function setup(): Fixture {
   const rootDir = mkdtempSync(join(tmpdir(), 'mh-snap-k-'));
@@ -132,8 +134,17 @@ function setup(): Fixture {
   );
   writeFileSync(join(pluginDir, 'dep.ts'), 'export const tool = () => "probe";\n');
   writeFileSync(join(pluginDir, 'index.ts'), pluginSource());
-  const kernel = new Kernel(rootDir, {}, { dataDir: join(rootDir, 'data'), userPluginsDir: pluginsDir, corePluginsDir: coreDir });
-  return { kernel, pluginsDir, pluginDir, cleanup: () => rmSync(rootDir, { recursive: true, force: true }) };
+  const dataDir = join(rootDir, 'data');
+  const snapRoot = join(dataDir, 'plugin-snapshots');
+  process.env.MAHARNESS_SNAPSHOT_DIR = snapRoot;
+  const kernel = new Kernel(rootDir, {}, { dataDir, userPluginsDir: pluginsDir, corePluginsDir: coreDir });
+  return {
+    kernel,
+    pluginsDir,
+    pluginDir,
+    snapRoot,
+    cleanup: () => rmSync(rootDir, { recursive: true, force: true }),
+  };
 }
 
 /** 入口：依赖 dep.ts 提供工具名，跨目录依赖 shared/kernel.ts 提供实例标识 */
@@ -157,7 +168,8 @@ describe('plugin-snapshot 集成（loader）', () => {
     await f.kernel.plugins.reload('tmp-a');
     assert.equal(hasTool(f.kernel, 'probe_v2'), true, '新依赖行为应生效');
     assert.equal(hasTool(f.kernel, 'probe'), false, '旧依赖能力应被回收');
-    assert.equal(snapshotCount(f.pluginsDir), 1, '提交后只保留当前快照');
+    assert.equal(snapshotCount(f.snapRoot), 1, '提交后数据目录只保留当前快照');
+    assert.equal(snapshotCount(f.pluginsDir), 0, '源码插件目录不产生快照残留');
     await f.kernel.stop();
     f.cleanup();
   });
@@ -184,7 +196,8 @@ describe('plugin-snapshot 集成（loader）', () => {
     await f.kernel.plugins.reload('tmp-a');
     assert.equal(hasTool(f.kernel, 'probe'), true, '回滚后旧能力仍在');
     assert.equal(f.kernel.plugins.get('tmp-a')?.state, 'started');
-    assert.equal(snapshotCount(f.pluginsDir), 1, '失败版本的快照应被回收');
+    assert.equal(snapshotCount(f.snapRoot), 1, '失败版本的快照应被回收');
+    assert.equal(snapshotCount(f.pluginsDir), 0, '失败版本不在源码目录残留快照');
     await f.kernel.stop();
     f.cleanup();
   });
@@ -192,7 +205,7 @@ describe('plugin-snapshot 集成（loader）', () => {
   test('快照目录不被当作插件重复加载', async () => {
     const f = setup();
     await f.kernel.plugins.loadAll();
-    assert.equal(snapshotCount(f.pluginsDir), 1);
+    assert.equal(snapshotCount(f.snapRoot), 1);
     await f.kernel.plugins.loadAll(); // 第二次全量扫描：快照目录必须被跳过
     assert.deepEqual(
       f.kernel.plugins.list().map((p) => p.manifest.id),
@@ -205,14 +218,64 @@ describe('plugin-snapshot 集成（loader）', () => {
   test('插件目录消失后的孤儿快照在下次扫描时被回收', async () => {
     const f = setup();
     await f.kernel.plugins.loadAll();
-    const orphan = join(f.pluginsDir, 'ghost@0123456789');
-    mkdirSync(orphan, { recursive: true });
-    writeFileSync(join(orphan, 'index.ts'), 'export default {};\n');
+    const legacyOrphan = join(f.pluginsDir, 'ghost@0123456789');
+    mkdirSync(legacyOrphan, { recursive: true });
+    writeFileSync(join(legacyOrphan, 'index.ts'), 'export default {};\n');
+    const dataOrphan = join(f.snapRoot, 'ghost@0123456789');
+    mkdirSync(dataOrphan, { recursive: true });
 
     await f.kernel.plugins.loadAll();
-    assert.equal(existsSync(orphan), false, '无归属的快照应被回收');
-    assert.equal(snapshotCount(f.pluginsDir), 1, '在用的快照不受影响');
+    assert.equal(existsSync(legacyOrphan), false, '源码目录历史孤儿快照被回收');
+    assert.equal(existsSync(dataOrphan), false, '数据快照根下失去归属插件的孤儿快照被回收');
+    assert.equal(snapshotCount(f.snapRoot), 1, '活动插件的快照不被孤儿回收误删');
+    assert.equal(snapshotCount(f.pluginsDir), 0, '源码目录无快照');
     await f.kernel.stop();
     f.cleanup();
+  });
+
+  test('非同级快照重写跨边界 import（含无扩展名/动态 import），不改写内部引用与注释', async () => {
+    const root = tmp();
+    const pluginDir = join(root, 'core', 'demo');
+    mkdirSync(join(pluginDir, 'sub'), { recursive: true });
+    mkdirSync(join(root, 'shared'), { recursive: true });
+    writeFileSync(join(root, 'shared', 'value.ts'), 'export const v = 42;\n');
+    writeFileSync(join(pluginDir, 'local.ts'), 'export const local = 1;\n');
+    writeFileSync(
+      join(pluginDir, 'sub', 'deep.ts'),
+      [
+        "// from '../../fake/commented'",
+        "const doc = 'from ../../fake/string';",
+        "import { v } from '../../../shared/value';",
+        "import { local } from '../local.ts';",
+        "export const load = () => import('../../../shared/value.ts');",
+        "export const asset = new URL('../../../shared', import.meta.url).href;",
+        "export const selfAsset = new URL('./asset.txt', import.meta.url).href;",
+        'export { v, local, doc };',
+      ].join('\n'),
+    );
+    const snapRoot = join(root, 'data', 'plugin-snapshots');
+    const hash = dirDigest(pluginDir);
+    const snap = materialize(pluginDir, hash, snapRoot);
+    assert.equal(snap.dir, join(snapRoot, `demo@${hash}`));
+    assert.ok(existsSync(join(snapRoot, 'node_modules')), '非同级快照根建立宿主 node_modules 解析链接');
+    assert.equal(JSON.parse(readFileSync(join(snapRoot, 'package.json'), 'utf-8')).type, 'module', '快照根声明 ESM 作用域保持模块单例');
+    const out = readFileSync(join(snap.dir, 'sub', 'deep.ts'), 'utf-8');
+    const sharedRel = relative(join(snap.dir, 'sub'), join(root, 'shared', 'value.ts')).replace(/\\/g, '/');
+    const expectedSpec = sharedRel.startsWith('.') ? sharedRel : `./${sharedRel}`;
+    assert.ok(out.includes(`from '${expectedSpec}'`), '无扩展名跨边界静态 import 重算为源目标相对路径');
+    assert.ok(out.includes(`import('${expectedSpec}')`), '动态跨边界 import 重算为源目标相对路径');
+    assert.ok(out.includes("from '../local.ts'"), '插件内相对引用保持原样');
+    const sharedDirUrl = pathToFileURL(join(root, 'shared')).href;
+    assert.ok(out.includes(`new URL('${sharedDirUrl}', import.meta.url)`), '跨边界 new URL(..., import.meta.url) 改写为源目录绝对 URL');
+    assert.ok(out.includes("new URL('./asset.txt', import.meta.url)"), '插件内 new URL 保持指向快照自身目录');
+    assert.ok(out.includes("// from '../../fake/commented'"), '注释内伪 import 不改写');
+    assert.ok(out.includes('from ../../fake/string'), '普通字符串不改写');
+    // 同级 pruneSnapshots 传 snapRoot 时同时清理源码同级旧快照残留
+    const legacy = join(dirname(pluginDir), `demo@${hash}`);
+    mkdirSync(legacy, { recursive: true });
+    pruneSnapshots(pluginDir, [snap.dir], snapRoot);
+    assert.equal(existsSync(legacy), false, '源码同级旧快照残留被清理');
+    assert.equal(existsSync(snap.dir), true, 'keep 中数据目录快照保留');
+    rmSync(root, { recursive: true, force: true });
   });
 });

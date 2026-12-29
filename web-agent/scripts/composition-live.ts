@@ -34,7 +34,7 @@ function hashes() {
   const walk = (dir: string) => {
     for (const item of readdirSync(join(root, dir), { withFileTypes: true })) {
       const path = dir + '/' + item.name;
-      if (item.isDirectory() && !['reports', 'node_modules'].includes(item.name) && !/@[0-9a-f]{10}$/.test(item.name)) walk(path);
+      if (item.isDirectory() && !['reports', 'node_modules', 'data'].includes(item.name)) walk(path);
       else if (item.isFile() && /\.(tsx?|mjs)$/.test(item.name))
         result[path] = createHash('sha256')
           .update(readFileSync(join(root, path)))

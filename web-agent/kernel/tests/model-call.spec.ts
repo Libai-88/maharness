@@ -437,7 +437,7 @@ test('production modules cannot bypass the model dispatcher', () => {
   function scan(directory: string) {
     for (const entry of readdirSync(join(root, directory), { withFileTypes: true })) {
       const name = `${directory}/${entry.name}`;
-      if (entry.isDirectory() && entry.name !== 'tests' && !/@[0-9a-f]{10}$/.test(entry.name)) scan(name);
+      if (entry.isDirectory() && entry.name !== 'tests') scan(name);
       else if (entry.isFile() && entry.name.endsWith('.ts') && !allowed.has(name)) {
         assert.doesNotMatch(readFileSync(join(root, name), 'utf8'), /\b(?:provider|activeProvider|inner)\.chat\s*\(/, name);
       }

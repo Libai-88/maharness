@@ -1,25 +1,37 @@
 /**
  * kernel/plugin-snapshot.ts —— 插件模块图的版本化加载
  *
- * ESM 模块缓存以完整 URL 为键，而插件入口 import 的依赖模块 URL 无法从外部改写：
- * 入口内容变了会重建实例，依赖内容变了却永远命中首次加载的那份。
- *
- * 这里改「加载目录」而不是改 URL：对插件目录取内容聚合哈希，镜像到
- * 同层同级快照 `<parent>/<name>@<hash>/`，入口从快照目录加载。内容一变即换目录名，
- * 整张模块图按内容重建；同层同深度保证插件内的相对导入（含 `../../kernel/*`）
- * 路径关系完全不变——跨目录导入仍指向真实内核文件，内核模块保持进程内单例。
+ * ESM 模块缓存以 URL 为键：内容聚合哈希镜像到 `<snapRoot>/<name>@<hash>/`（运行时传入
+ * `<dataDir>/plugin-snapshots`，脱离源码树）。内容一变即换目录名，整张模块图按内容重建。
+ * 快照不在源同级时：快照根写入 `package.json`（`type: module`）保持 ESM 模块单例（防止 CJS 副本隔离 AsyncLocalStorage）；
+ * 跨出插件边界的相对 import 重算为指向源目标文件的相对路径；跨边界的 `new URL(rel, import.meta.url)` 解析为源位置绝对 URL。
  */
-import { readFileSync, readdirSync, cpSync, rmSync, statSync, existsSync, type Dirent } from 'node:fs';
-import { createHash } from 'node:crypto';
-import { basename, dirname, join, relative } from 'node:path';
+import {
+  readFileSync,
+  writeFileSync,
+  readdirSync,
+  mkdirSync,
+  cpSync,
+  renameSync,
+  rmSync,
+  statSync,
+  existsSync,
+  symlinkSync,
+  lstatSync,
+  unlinkSync,
+  realpathSync,
+  type Dirent,
+} from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const SOURCE_EXT = /\.(ts|tsx|mts|cts|js|mjs|cjs|jsx)$/;
-/** 不进快照、也不进内容哈希的目录名。
- *  `tests` 在列（缺陷 B14）：插件的 spec 只在源码树被执行，运行时快照带着它们只有坏处——
- *  快照副本会被测试 glob 收成"源码测试"，而副本内容取决于上次加载时刻，
- *  于是同一份 spec 可能拿旧实现跑，结果随磁盘残留漂移。 */
+const CODE_EXT = /\.(?:[cm]?[jt]sx?)$/;
+const RESOLVE_EXTS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs', '.jsx', '.json'];
+/** 不进快照、也不进内容哈希的目录名（tests 副本只会在 glob 下用旧实现漂移，缺陷 B14） */
 const SKIP_DIR = new Set(['node_modules', '.git', 'data', 'dist', 'coverage', 'tests']);
-/** 快照目录名：<name>@<10 位十六进制>。扫描与监听据此识别并跳过，避免把快照当作插件重复加载 */
+/** 快照目录名后缀 <name>@<10位hex>：兼容识别与清理历史同级快照 */
 export const SNAPSHOT_SUFFIX = /@[0-9a-f]{10}$/;
 /** 快照体积上限：超过则不落快照，退回入口级热重载并告警（不静默） */
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -34,7 +46,6 @@ export interface Snapshot {
   skipped: boolean;
 }
 
-/** 递归收集目录内的文件（跳过依赖目录、历史快照与深层子树） */
 function walkFiles(dir: string, depth = 0, out: string[] = []): string[] {
   if (depth > MAX_DEPTH) return out;
   let entries: Dirent[];
@@ -52,7 +63,6 @@ function walkFiles(dir: string, depth = 0, out: string[] = []): string[] {
   return out;
 }
 
-/** 单文件内容摘要（不可读返回空串） */
 export function fileDigest(file: string): string {
   try {
     return createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 10);
@@ -61,7 +71,6 @@ export function fileDigest(file: string): string {
   }
 }
 
-/** 目录内源码文件的内容聚合摘要（相对路径 + 内容，顺序稳定） */
 export function dirDigest(dir: string): string {
   const h = createHash('sha256');
   const files = walkFiles(dir)
@@ -90,20 +99,127 @@ function totalBytes(dir: string): number {
   return total;
 }
 
+function resolveTargetFile(abs: string): string {
+  const candidates = [abs, ...RESOLVE_EXTS.map((ext) => abs + ext), ...RESOLVE_EXTS.map((ext) => join(abs, `index${ext}`))];
+  for (const candidate of candidates) {
+    try {
+      if (statSync(candidate).isFile()) return candidate;
+    } catch {
+      /* 尝试下一个候选扩展名 */
+    }
+  }
+  return abs;
+}
+
+/** 把注释掩成空格保持字符下标不变，避免注释中的伪 import 被改写 */
+function maskComments(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, (m) => m.replace(/[^\r\n]/g, ' '));
+}
+
+function rewriteFile(snapFile: string, srcFile: string, pluginDir: string): void {
+  const text = readFileSync(snapFile, 'utf-8');
+  const masked = maskComments(text);
+  const edits: Array<{ start: number; end: number; to: string }> = [];
+  const re = /\b(?:from|import)\s*\(?\s*(['"])(\.[^'"]*)\1/g;
+  const outside = (base: string) => {
+    const rel = relative(pluginDir, base);
+    return rel !== '' && (rel.startsWith('..') || isAbsolute(rel));
+  };
+  for (const m of masked.matchAll(re)) {
+    const spec = m[2];
+    if (!spec || !outside(resolve(dirname(srcFile), spec))) continue; // 插件内部引用走快照自身副本
+    const start = (m.index ?? 0) + m[0].indexOf(spec);
+    const relPath = relative(dirname(snapFile), resolveTargetFile(resolve(dirname(srcFile), spec))).replace(/\\/g, '/');
+    const to = relPath.startsWith('.') ? relPath : `./${relPath}`;
+    edits.push({ start, end: start + spec.length, to });
+  }
+  const urlRe = /\bnew\s+URL\(\s*(['"])(\.\.?\/[^'"]*)\1\s*,\s*import\.meta\.url\s*\)/g;
+  for (const m of masked.matchAll(urlRe)) {
+    const spec = m[2];
+    if (!spec) continue;
+    const base = resolve(dirname(srcFile), spec);
+    if (!outside(base)) continue;
+    const href = pathToFileURL(base).href;
+    const to = spec.endsWith('/') && !href.endsWith('/') ? `${href}/` : href;
+    const start = (m.index ?? 0) + m[0].indexOf(spec);
+    edits.push({ start, end: start + spec.length, to });
+  }
+  edits.sort((a, b) => a.start - b.start);
+  if (!edits.length) return;
+  let out = '';
+  let cursor = 0;
+  for (const e of edits) {
+    out += text.slice(cursor, e.start) + e.to;
+    cursor = e.end;
+  }
+  writeFileSync(snapFile, out + text.slice(cursor), 'utf-8');
+}
+
+function rewriteExternalImports(snapDir: string, pluginDir: string): void {
+  for (const file of walkFiles(snapDir)) {
+    if (CODE_EXT.test(file)) rewriteFile(file, join(pluginDir, relative(snapDir, file)), pluginDir);
+  }
+}
+
+function ensureModulesLink(snapRoot: string): void {
+  mkdirSync(snapRoot, { recursive: true });
+  const pkgFile = join(snapRoot, 'package.json');
+  if (!existsSync(pkgFile)) writeFileSync(pkgFile, '{"type":"module"}\n', 'utf-8');
+  let dir = dirname(fileURLToPath(import.meta.url));
+  let target: string | undefined;
+  for (;;) {
+    const candidate = join(dir, 'node_modules');
+    if (existsSync(candidate)) {
+      target = candidate;
+      break;
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return;
+    dir = parent;
+  }
+  const link = join(snapRoot, 'node_modules');
+  try {
+    const st = lstatSync(link);
+    if (!st.isSymbolicLink()) return;
+    if (existsSync(link) && realpathSync(link) === realpathSync(target)) return;
+    unlinkSync(link);
+  } catch {
+    /* 不存在则创建 */
+  }
+  symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+}
+
 /**
- * 为插件目录生成（或复用）快照目录。
- * 内容未变命中既有快照则不复制；超体积上限返回原目录并置 skipped。
- * 并发安全：同一插件的 reload 由 loader 的生命周期队列串行，不会同时写同一快照目录。
+ * 生成（或复用）插件内容快照：默认同层（兼容直接调用），loader 默认传入跨实例共享的 CAS 缓存根
+ * 使快照脱离源码目录且路径只随内容哈希变化（复用编译缓存）。非同级快照先写临时 staging 再原子 rename 发布，并发安全。
  */
-export function materialize(pluginDir: string, hash: string): Snapshot {
-  const snapDir = join(dirname(pluginDir), `${basename(pluginDir)}@${hash}`);
+export function materialize(pluginDir: string, hash: string, snapRoot = dirname(pluginDir)): Snapshot {
+  const snapDir = join(snapRoot, `${basename(pluginDir)}@${hash}`);
+  if (resolve(snapRoot) !== resolve(dirname(pluginDir))) ensureModulesLink(snapRoot);
   if (existsSync(snapDir)) return { hash, dir: snapDir, skipped: false };
   if (totalBytes(pluginDir) > MAX_BYTES) return { hash, dir: pluginDir, skipped: true };
   try {
-    cpSync(pluginDir, snapDir, {
-      recursive: true,
-      filter: (src) => !SKIP_DIR.has(basename(src)) && !SNAPSHOT_SUFFIX.test(basename(src)),
-    });
+    const external = resolve(snapRoot) !== resolve(dirname(pluginDir));
+    mkdirSync(snapRoot, { recursive: true });
+    const targetDir = external ? join(snapRoot, `.staging-${process.pid}-${randomBytes(4).toString('hex')}`) : snapDir;
+    try {
+      cpSync(pluginDir, targetDir, {
+        recursive: true,
+        filter: (src) => !SKIP_DIR.has(basename(src)) && !SNAPSHOT_SUFFIX.test(basename(src)),
+      });
+      if (external) {
+        rewriteExternalImports(targetDir, pluginDir);
+        try {
+          renameSync(targetDir, snapDir);
+        } catch {
+          if (!existsSync(snapDir)) throw new Error('snapshot rename failed');
+          rmSync(targetDir, { recursive: true, force: true });
+        }
+      }
+    } catch (err) {
+      if (external) rmSync(targetDir, { recursive: true, force: true });
+      throw err;
+    }
     return { hash, dir: snapDir, skipped: false };
   } catch {
     rmSync(snapDir, { recursive: true, force: true });
@@ -111,20 +227,28 @@ export function materialize(pluginDir: string, hash: string): Snapshot {
   }
 }
 
-/** 清理目录下除 keep 之外的全部历史快照（提交后保留当前、回滚时保留旧版） */
-export function pruneSnapshots(pluginDir: string, keep: string[] = []): void {
-  const parent = dirname(pluginDir);
-  const prefix = `${basename(pluginDir)}@`;
-  let entries: string[];
+function pruneInDir(parent: string, prefix: string, keep: Set<string>): void {
+  let names: string[];
   try {
-    entries = readdirSync(parent);
+    names = readdirSync(parent);
   } catch {
     return;
   }
-  for (const name of entries) {
+  for (const name of names) {
     if (!name.startsWith(prefix) || !SNAPSHOT_SUFFIX.test(name)) continue;
     const full = join(parent, name);
-    if (keep.includes(full)) continue;
-    rmSync(full, { recursive: true, force: true });
+    try {
+      if (!keep.has(resolve(full))) rmSync(full, { recursive: true, force: true });
+    } catch {
+      /* 其他实例占用中的快照跳过清理 */
+    }
   }
+}
+
+/** 清理插件除 keep 外的历史快照；传 snapRoot 时同时回收新快照根与源码同级旧残留快照 */
+export function pruneSnapshots(pluginDir: string, keep: string[] = [], snapRoot = dirname(pluginDir)): void {
+  const keepSet = new Set(keep.map((p) => resolve(p)));
+  const prefix = `${basename(pluginDir)}@`;
+  pruneInDir(snapRoot, prefix, keepSet);
+  if (resolve(snapRoot) !== resolve(dirname(pluginDir))) pruneInDir(dirname(pluginDir), prefix, keepSet);
 }

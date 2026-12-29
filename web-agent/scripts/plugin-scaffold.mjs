@@ -133,7 +133,7 @@ const defaultPluginsDir = resolve(dirname(fileURLToPath(import.meta.url)), '..',
 function defaultPluginDirs() {
   if (!existsSync(defaultPluginsDir)) return [];
   return readdirSync(defaultPluginsDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && !/@[0-9a-f]{10}$/.test(entry.name))
+    .filter((entry) => entry.isDirectory())
     .map((entry) => join(defaultPluginsDir, entry.name))
     .filter((dir) => existsSync(join(dir, 'plugin.json')));
 }

@@ -84,7 +84,7 @@ function backupBeforeMigration(db: Database.Database, dbFile: string, current: n
     !existsSync(directory)
       ? []
       : readdirSync(directory, { withFileTypes: true })
-          .filter((entry) => entry.isDirectory() && !/@[0-9a-f]{10}$/.test(entry.name))
+          .filter((entry) => entry.isDirectory())
           .flatMap((entry) => {
             const path = join(directory, entry.name, 'plugin.json');
             return existsSync(path) ? [{ path, manifest: readFileSync(path, 'utf8') }] : [];

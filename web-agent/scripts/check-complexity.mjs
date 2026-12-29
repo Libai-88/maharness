@@ -27,7 +27,7 @@ const args = process.argv.slice(2);
 const updateBaseline = args.includes('--update-baseline');
 const reportOnly = args.includes('--report');
 
-/** 递归收集源文件，跳过依赖、产物与快照目录。 */
+/** 递归收集源文件，跳过依赖、产物与测试目录。 */
 function collect(dir, out = []) {
   const abs = join(ROOT, dir);
   if (!existsSync(abs)) return out;
@@ -36,8 +36,7 @@ function collect(dir, out = []) {
     const full = join(abs, entry);
     const info = statSync(full);
     if (info.isDirectory()) {
-      // `name@hash` 是插件快照，与源目录内容重复
-      if (entry.includes('@') || entry === 'tests' || entry === '__tests__') continue;
+      if (entry === 'tests' || entry === '__tests__') continue;
       collect(relative(ROOT, full), out);
       continue;
     }

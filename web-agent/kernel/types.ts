@@ -119,14 +119,12 @@ export interface CapabilityConflict {
   reason?: 'priority' | 'task_fit' | 'version' | 'plugin_id';
   candidates?: { pluginId: string; priority: number; version?: string }[];
 }
-
 export interface CapabilityResolution {
   selected: string[];
   tools: string[];
   reason: string;
   conflicts: CapabilityConflict[];
 }
-
 export interface RuleDescriptor {
   id: string;
   label: string;
@@ -137,14 +135,12 @@ export interface RuleDescriptor {
   contentHash: string;
   active: boolean;
 }
-
 export interface RuleResolution {
   schemaVersion: 1;
   applied: RuleDescriptor[];
   ignored: RuleDescriptor[];
   conflicts: { left: string; right: string; reason: string; winner: string }[];
 }
-
 /** 用户可见的插件加载诊断；不包含源码、参数或凭据。 */
 export interface PluginDiagnostic {
   id: string;
@@ -152,7 +148,6 @@ export interface PluginDiagnostic {
   message: string;
   suggestion?: string;
 }
-
 /**
  * 前端页面贡献（声明式）——插件在前端拥有自己的一页，而不需要前端为它写代码。
  *
@@ -184,7 +179,6 @@ export interface NavDef {
   /** status 轮询间隔（毫秒，默认 6000；0 = 不轮询） */
   statusIntervalMs?: number;
 }
-
 export interface Plugin {
   id: string;
   name: string;
@@ -194,7 +188,6 @@ export interface Plugin {
   onStop?(ctx: PluginContext): void | Promise<void>; // 热停
   onUnload?(ctx: PluginContext): void | Promise<void>; // 卸载
 }
-
 /** 常用路径投影（Kernel 构造时按 dataDir 覆盖解析；插件持久化文件应写 ctx.paths.data，
  *  而不是源码树——AGENT_DATA_DIR/多实例/测试隔离才不互相污染） */
 export interface PathsLike {
@@ -205,7 +198,6 @@ export interface PathsLike {
   dbFile: string;
   cacheFile: string;
 }
-
 /** 内核最小接口（插件可见范围）：禁止插件触及内核内部实现 */
 export interface KernelLike {
   rootDir: string;
@@ -257,7 +249,6 @@ export interface KernelLike {
     invalidate(tenantId: string): void;
   };
 }
-
 /** 插件运行时上下文：插件与内核通信的唯一句柄
  *  时空可组合性契约（借鉴 Cordis）：插件通过 ctx 做的一切都会留下逆元，
  *  卸载时按 LIFO 自动完全恢复——清理正确性由运行时保证，而非作者勤勉。 */
@@ -277,7 +268,6 @@ export interface PluginBus {
   parallel(e: Event): Promise<void>;
   waterfall<T = unknown>(type: string, ...args: unknown[]): Promise<T>;
 }
-
 export interface PluginContext {
   /** Resources registered here are disposed with this plugin instance. */
   resources?: {
@@ -329,7 +319,6 @@ export interface PluginContext {
   outbound: { record(rec: OutboundRecord): void };
   logger: Logger;
 }
-
 /**
  * 插件私有存储。目录 = <data>/plugins/<pluginId>，插件独占。
  * 写入不受沙箱限制（沙箱管的是 Agent 的文件工具），但目录位置固定——卸载时能被统一处理。
@@ -346,7 +335,6 @@ export interface PluginStorage {
   /** 删除文件 */
   remove(name: string): void;
 }
-
 /** 界外发射记录：EffectScope 管不了的部分（跨出进程独占边界），至少让它可见 */
 export interface OutboundRecord {
   /** 发射类型 */
@@ -356,7 +344,6 @@ export interface OutboundRecord {
   /** 是否可由插件自行补偿（有对应回退动作时为 true） */
   compensable?: boolean;
 }
-
 export interface EventBusLike {
   on(event: string, listener: EventListener, priority?: number): () => void;
   emit(e: Event): void;
@@ -376,7 +363,6 @@ export interface EventBusLike {
     priority?: number,
   ): () => void;
 }
-
 export interface ConfigLike {
   get<T>(key: string, def?: T): T;
   set(key: string, value: unknown): void;
@@ -386,12 +372,10 @@ export interface ConfigLike {
   /** 声明式配置对账：订阅配置键变化（支持 'a.b.*' 通配符），返回退订函数 */
   watch(pattern: string, cb: (key: string, value: unknown) => void): () => void;
 }
-
 export interface TraceLike {
   startStep(partial: TraceStepInit): StepHandle;
   stats(): TraceStats;
 }
-
 export interface CacheLike {
   l2Get(key: string): {
     hit: boolean;
@@ -454,16 +438,13 @@ export interface CacheLike {
   clear(): void;
   stats(): CacheStats;
 }
-
 export interface Logger {
   info(msg: string, meta?: unknown): void;
   warn(msg: string, meta?: unknown): void;
   error(msg: string, meta?: unknown): void;
   debug(msg: string, meta?: unknown): void;
 }
-
 // ============ 能力（插件注册的能力类型） ============
-
 export type Capability =
   | { kind: 'tool'; tool: ToolDef }
   | { kind: 'listener'; event: string; listener: EventListener }
@@ -474,7 +455,6 @@ export type Capability =
   | { kind: 'context'; context: ContextDef }
   | { kind: 'role'; role: RoleDef }
   | { kind: 'api'; api: ApiDef };
-
 /**
  * 角色能力（handoff 移交的目标）：角色 = 专业化分工的 systemPrompt + 工具集。
  * 任何插件可注册角色（万物皆插件：角色也是插件）。执行器识别 handoff_to 工具
@@ -489,7 +469,6 @@ export interface RoleDef {
   /** 角色可用工具集：all=全部（默认）；readonly=只读白名单（侦查/搜索/记忆，不改变世界） */
   tools?: 'all' | 'readonly';
 }
-
 /**
  * API 能力：插件向 Web 前端贡献 REST 端点（「前端是插件的一部分」的数据通道）。
  * 挂载到 /api/plugins/<pluginId>/<mount>/...，热重载后动态取当前实例（无需重启）。
@@ -502,13 +481,11 @@ export interface ApiDef {
   /** 插件自定义响应契约，按 `METHOD /relative-path` 登记。 */
   responses?: Record<string, Record<string, unknown>>;
 }
-
 /** 服务能力：插件对外暴露的实例（如 chat 服务），server 层通过 capability 获取，不依赖插件内部实现 */
 export interface ServiceDef {
   id: string;
   instance: unknown;
 }
-
 // ============ Agent 执行循环（可替换的运行时缝） ============
 //
 // 第一性原理：执行循环是 agent 的「心脏」，但心脏的形态不该由内核垄断。
@@ -544,7 +521,6 @@ export interface PersonaDef {
   activation?: { tools?: string[]; toolPrefixes?: string[]; keywords?: string[] };
 }
 // ---------- 工具 ----------
-
 export interface ToolDef {
   /** Discovery hints never grant execution permissions. */
   discovery?: {
@@ -600,10 +576,8 @@ export interface ToolDef {
   outputSchema: Record<string, unknown>;
   handler(args: unknown, ctx: ToolContext): Promise<ToolResult>;
 }
-
 export type ToolPermission = 'workspace.read' | 'workspace.write' | 'network' | 'process' | 'delegate' | 'admin';
 export type ToolDefV2 = ToolDef & Required<Pick<ToolDef, 'version' | 'permissions' | 'sideEffect' | 'outputSchema'>>;
-
 /** Context Provider：插件不只是 tool provider，也可以是 context provider。
  *  按需向 LLM 注入上下文（区别于无脑塞进 system prompt）：
  *  harness 在每轮 LLM 调用前收集全部 context 能力，按 weight 排序注入，
@@ -625,14 +599,12 @@ export interface ContextDef {
     sandboxRoot?: string;
   }): string | ContextContribution | null;
 }
-
 export interface ContextContribution {
   content: string;
   /** 来源标识（如 memory / skills），供 Trace 解释“谁喂了什么” */
   source?: string;
   confidence?: number;
 }
-
 export interface ToolResult {
   failure?: import('./run').ToolFailure;
   truncated?: boolean;
@@ -655,7 +627,6 @@ export interface ToolResult {
    *  由 handoff_to 工具使用——角色 id 必须存在于角色注册表。 */
   handoff?: { role: string; objective: string };
 }
-
 export interface ToolEvidence {
   artifact?: boolean;
   kind: 'file' | 'url' | 'command' | 'state' | 'content' | 'custom';
@@ -663,7 +634,6 @@ export interface ToolEvidence {
   ref?: string;
   value?: unknown;
 }
-
 export interface ToolWarning {
   kind: 'prompt-injection' | 'sensitive-data';
   severity: 'low' | 'medium' | 'high';
@@ -671,7 +641,6 @@ export interface ToolWarning {
   /** 已脱敏的匹配预览，可直接进入日志/UI */
   preview: string;
 }
-
 export interface ToolContext {
   /** Invoke an authorized tool through the host executor, never its raw handler. */
   invoke?: (name: string, args: unknown, signal?: AbortSignal) => Promise<ToolResult>;
@@ -710,14 +679,12 @@ export interface ToolContext {
   model?: string;
   providerId?: string;
 }
-
 export interface CommandDef {
   name: string;
   description: string;
   timeoutMs?: number;
   handler(args: string[], context?: { signal?: AbortSignal }): Promise<string> | string;
 }
-
 // ---------- LLM Provider（v1 内置 OpenAI 兼容，预留多实现） ----------
 /** 运行时模型能力（由 models 表 + modelCatalog 推断合并而来，选路与预算的事实源） */
 export interface ModelCapability extends CacheCapabilityOverride {
@@ -737,7 +704,6 @@ export interface ModelCapability extends CacheCapabilityOverride {
   privacyTier?: 'local' | 'trusted' | 'external';
   riskLevel?: 'low' | 'medium' | 'high';
 }
-
 export interface ProviderDef {
   id: string; // 如 deepseek
   label: string; // 显示名
@@ -758,7 +724,6 @@ export interface ProviderDef {
   prices?: { in: number; out: number }; // USD / 百万 token，用于成本核算
   chat(messages: LLMMessage[], opts: ChatOptions): AsyncIterable<LLMChunk>;
 }
-
 export interface ProviderCapabilities {
   streaming: boolean;
   toolCalls: boolean;
@@ -766,7 +731,6 @@ export interface ProviderCapabilities {
   vision: boolean;
   cancellation: boolean;
 }
-
 export type ResponseFormat =
   | { type: 'json_object' }
   | {
@@ -775,17 +739,13 @@ export type ResponseFormat =
       schema: Record<string, unknown>;
       strict?: boolean;
     };
-
 // ============ LLM ============
-
 export type LLMRole = 'system' | 'user' | 'assistant' | 'tool';
-
 export interface ToolCall {
   id: string;
   type: 'function';
   function: { name: string; arguments: string }; // arguments 为 JSON 字符串
 }
-
 export interface LLMMessage {
   context?: import('./context').ContextItem;
   role: LLMRole;
@@ -796,7 +756,6 @@ export interface LLMMessage {
   tool_calls?: ToolCall[];
   tool_call_id?: string;
 }
-
 export type LLMChunk =
   | { type: 'delta'; text: string }
   | { type: 'reasoning'; text: string } // 推理模型思考过程（如 deepseek reasoning_content）
@@ -822,7 +781,6 @@ export type LLMChunk =
     }
   | { type: 'model'; model: string }
   | { type: 'done'; reason?: import('./model-response').FinishReason; rawReason?: string; toolCallsTruncated?: boolean };
-
 export interface ChatOptions {
   model: string;
   tools?: ToolDef[]; // 传给 LLM 的工具定义
@@ -840,11 +798,8 @@ export interface ChatOptions {
   settleUsage?: (usage: import('./cache-types').CacheUsageInput) => import('./cache-types').CacheUsageSettlement | undefined;
 }
 // ============ Trace ============
-
 export type StepType = 'llm_call' | 'tool_call' | 'cache_hit' | 'user_msg' | 'system' | 'service_call';
-
 export type StepStatus = 'running' | 'done' | 'error' | 'cancelled';
-
 export interface TraceStepInit {
   traceId: string;
   /** 可选会话维度，供跨重启归档查询与分页使用。 */
@@ -886,7 +841,6 @@ export interface TraceStep extends TraceStepInit, TraceCacheMeta {
   retryDelayMs?: number;
   sideEffectOutcome?: 'none' | 'not_started' | 'applied' | 'unknown';
 }
-
 export interface StepHandle {
   /** 本步骤的 id（span 树）：子任务（子代理/并行）用它挂 parentId 下钻 */
   id: string;
@@ -897,7 +851,6 @@ export interface StepHandle {
   /** 取消收尾 */
   cancel(extra?: Partial<TraceStep>): void;
 }
-
 export interface TraceStats {
   steps: number;
   llmCalls: number;
@@ -909,7 +862,6 @@ export interface TraceStats {
   /** JSONL 异步落盘失败次数（不再静默：首次失败 console.warn，此处累计可观测） */
   writeFailures: number;
 }
-
 /** 一次 run（用户一条消息到终态）的收尾摘要：自进化与统计的唯一事实源 */
 export interface AgentRunSummary {
   traceId: string;
@@ -931,9 +883,7 @@ export interface AgentRunSummary {
   denied: number;
   ts: number;
 }
-
 // ============ 事件契约（类型化事件表，v3.2） ============
-
 /** 内核事件契约：核心事件的 data 形状编译期可查（EventBus.emit/emitAsync 泛型 overload）。
  *  插件自定义事件仍可用 string 事件名（宽松 on/emit，兼容过渡）——
  *  声明在此的事件名 = 内核承诺的契约，data 字段错型即编译报错。 */
@@ -985,9 +935,7 @@ export interface KernelEvents {
    *  自进化（技能提案）、统计持久化、任务后回顾的唯一挂载点。插件只读不改。 */
   'agent.run.finished': AgentRunSummary;
 }
-
 // ============ 缓存 ============
-
 export * from './cache-types';
 export interface Session {
   workspace?: string;

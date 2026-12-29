@@ -207,7 +207,11 @@ describe('插件进程执行边界', () => {
     assert.notEqual(result.data?.pid, process.pid, '工具必须在独立子进程执行');
     assert.equal(result.data?.secret, null, '父进程密钥不得默认透传');
     assert.equal(result.data?.sessionId, 'session-x', '调用上下文应跨界传递');
-    assert.ok(result.data?.cwd.toLowerCase().includes(join('plugins', 'proc')), `cwd 应为插件目录: ${result.data?.cwd}`);
+    const cwdLower = result.data?.cwd.toLowerCase() ?? '';
+    assert.ok(
+      cwdLower.includes('plugin-snapshots') && cwdLower.includes(`${'proc@'}`),
+      `cwd 应为数据目录中的插件快照目录: ${result.data?.cwd}`,
+    );
 
     await f.kernel.plugins.disable('proc');
     assert.equal(toolOf(f.kernel, 'proc_pid'), undefined, '停用后工具应回收');

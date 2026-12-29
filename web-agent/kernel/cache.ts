@@ -21,7 +21,6 @@ import {
 } from './cache-ledger';
 import type { CacheStats, CacheUsageMeta } from './types';
 type EmbeddingFn = (text: string) => Promise<number[]>;
-
 interface L2Entry {
   value: unknown;
   createdAt: number;
@@ -30,7 +29,6 @@ interface L2Entry {
   lastAccess: number; // LRU：淘汰最久未访问
   tenantId?: string; // 租户标记：按租户清理时无需反解哈希键
 }
-
 interface L2Flight {
   key: string;
   promise: Promise<unknown>;
@@ -38,7 +36,6 @@ interface L2Flight {
   waiters: number;
   tenantId: string;
 }
-
 interface L1Entry {
   vector?: number[];
   bigrams: Set<string>; // 内容词 bigram 特征（语义归一化后）
@@ -52,7 +49,6 @@ interface L1Entry {
   tenantId?: string; // 非 default 租户的条目只对同租户可见
   expiresAt: number; // TTL：时效性内容（天气/新闻/用户数据）不永久缓存
 }
-
 const L1_THRESHOLD = 0.95; // 向量余弦相似度命中阈值
 const L1_TTL = 24 * 3600_000; // L1 答案 TTL 24h：时效性内容（天气/新闻/用户数据）不永久缓存
 const MAX_L1_ANSWER = 4000; // 超过该长度的答案不进 L1 缓存
@@ -94,7 +90,6 @@ function isAnswerCacheable(answer: string, question: string): boolean {
   if (trimmed.length < question.length * 0.3) return false;
   return true;
 }
-
 /** 中文功能词（虚词/祈使词）：语义缓存内容词过滤；动词名词保留，多字词整词剔除（借鉴 GPTCache）。 */
 const STOPWORDS_SINGLE = new Set([
   '的',
@@ -198,7 +193,6 @@ const STOPWORDS_MULTI = [
   '给我',
   '或者',
 ];
-
 /** 内容词提取：去标点空格 → 去停用词（先整词后单字）→ 内容词序列（用于 bigram 特征） */
 export function contentWords(text: string): string {
   let norm = text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -209,12 +203,10 @@ export function contentWords(text: string): string {
   }
   return out;
 }
-
 /** 归一化（精确匹配用）：小写 + 去空白标点 */
 export function normalizeText(text: string): string {
   return text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 }
-
 /** 动作方向校验：内容相似但动作不同（写 vs 读）绝不能串答案；动词归一到语义类别后比较集合。 */
 const ACTION_GROUPS: [string, string[]][] = [
   ['query', ['读', '查看', '列出', '查询', '搜索', '查', '打开', '统计', '分析', '比较', '解释', '显示', '浏览', '获取']],
@@ -245,7 +237,6 @@ const ACTION_GROUPS: [string, string[]][] = [
   ['delete', ['删', '删除', '卸载', '移除', '清理', '关闭']],
   ['execute', ['运行', '执行', '修复', '测试']],
 ];
-
 /** 提取文本的动作类别集合（写/读/删/执行），用于命中前的方向校验 */
 export function actionGroups(text: string): Set<string> {
   const norm = contentWords(text);
@@ -255,7 +246,6 @@ export function actionGroups(text: string): Set<string> {
   }
   return out;
 }
-
 /** bigram 集合（对内容词序列） */
 export function bigramSet(text: string): Set<string> {
   const norm = text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -263,7 +253,6 @@ export function bigramSet(text: string): Set<string> {
   for (let i = 0; i < norm.length - 1; i++) set.add(norm.slice(i, i + 2));
   return set;
 }
-
 /** Dice 系数：2×|A∩B| / (|A|+|B|)，0~1 */
 export function dice(a: Set<string>, b: Set<string>): number {
   if (!a.size || !b.size) return 0;
@@ -271,7 +260,6 @@ export function dice(a: Set<string>, b: Set<string>): number {
   for (const x of a) if (b.has(x)) inter++;
   return (2 * inter) / (a.size + b.size);
 }
-
 /** 稳定缓存键：sha256(parts) 前 32 位，前缀 parts[0] 作命名空间（支持按工具批量失效）。
  *  用 JSON.stringify 而非分隔符拼接：part 内含分隔符时不会撞键（["a|b","c"] vs ["a","b|c"]）。
  *  主进程 Cache 与子进程宿主共用这一份；键必须逐字节一致，否则跨进程读写永远 miss。 */
@@ -280,7 +268,6 @@ export function makeCacheKey(parts: string[], scope?: { tenantId?: string }): st
   const scoped = scope?.tenantId ? [ns, `tenant:${scope.tenantId}`, ...parts.slice(1)] : parts;
   return `${ns}:${createHash('sha256').update(JSON.stringify(scoped)).digest('hex').slice(0, 32)}`;
 }
-
 export interface CacheConfig {
   /** 内容词 bigram Dice 命中阈值（默认 0.58，可经 config.json 调整） */
   l1TextThreshold?: number;
@@ -291,7 +278,6 @@ export interface CacheConfig {
   /** L2 工具结果缓存最大条目数（默认 2000） */
   maxL2?: number;
 }
-
 export interface CacheHitMeta {
   key: string;
   namespace: string;
@@ -300,13 +286,11 @@ export interface CacheHitMeta {
   ttlRemainingMs: number;
   hits: number;
 }
-
 export interface L1HitMeta extends CacheHitMeta {
   promptKey: string;
   scope?: string;
   match: 'exact' | 'vector' | 'dice';
 }
-
 export class Cache {
   private l2 = new Map<string, L2Entry>();
   private l2Inflight = new Map<string, L2Flight>();
@@ -320,7 +304,6 @@ export class Cache {
    *  刷屏没有价值，但完全静默又会让人以为缓存在正常工作） */
   private readonly warned = new Set<string>();
   private counter: CacheStats = createCacheCounter();
-
   constructor(
     private embeddingFn?: EmbeddingFn,
     cfg: CacheConfig = {},
@@ -338,7 +321,6 @@ export class Cache {
     this.warned.add(kind);
     console.warn(msg);
   }
-
   /** 运行时更新缓存参数（配置热更新入口） */
   setConfig(cfg: CacheConfig): void {
     if (cfg.l1TextThreshold !== undefined) this.l1TextThreshold = cfg.l1TextThreshold;
@@ -347,7 +329,6 @@ export class Cache {
     if (cfg.maxL2 !== undefined) this.maxL2 = cfg.maxL2;
     if (this.trimCaches()) this.scheduleSave();
   }
-
   /** 容量不变量：无论来自启动加载、热更新还是写入，L1/L2 都不得超过配置上限。 */
   private trimCaches(): boolean {
     const l1 = trimOldest(this.l1, this.maxL1);
@@ -355,7 +336,6 @@ export class Cache {
     return l1 || l2;
   }
   // ---------- 持久化（防抖落盘 / 启动加载） ----------
-
   /** 立即落盘（进程退出前调用；常规写入走防抖） */
   save(): void {
     if (!this.persistFile) return;
@@ -388,7 +368,6 @@ export class Cache {
       console.warn('[cache] 持久化失败（不影响运行）:', err instanceof Error ? err.message : String(err));
     }
   }
-
   /** 启动加载：恢复未过期的 L1/L2 条目（跨重启命中）。
    *  v8 改进：逐条 try/catch——单条损坏不丢失其余；文件损坏时降级为空缓存而非崩溃。 */
   load(): void {
@@ -505,7 +484,6 @@ export class Cache {
       console.warn('[cache] 缓存加载失败（从空开始）:', err instanceof Error ? err.message : String(err));
     }
   }
-
   private scheduleSave(): void {
     if (!this.persistFile) return;
     if (this.saveTimer) clearTimeout(this.saveTimer);
@@ -516,23 +494,18 @@ export class Cache {
     // 防抖落盘不应阻止 CLI/脚本/测试进程退出。
     this.saveTimer.unref?.();
   }
-
   /** L1 始终可用（自研文本相似度）；配置 embedding 后自动升级为向量语义匹配 */
   get l1Enabled(): boolean {
     return true;
   }
-
   /** 运行时注入 embedding 函数（由 LLM provider 插件检测到配置后调用，激活向量语义匹配） */
   setEmbeddingFn(fn: EmbeddingFn): void {
     this.embeddingFn = fn;
   }
-
   makeKey(parts: string[], scope?: { tenantId?: string }): string {
     return makeCacheKey(parts, scope);
   }
-
   // ---------- L2 工具结果缓存 ----------
-
   l2Get(key: string): { hit: boolean; value?: unknown; meta?: CacheHitMeta } {
     const e = this.l2.get(key);
     if (!e) {
@@ -564,7 +537,6 @@ export class Cache {
       },
     };
   }
-
   l2Set(key: string, value: unknown, ttlMs = this.l2TtlMs, tenantId?: string): void {
     const now = Date.now();
     // LRU O(1)：已有 key 先 delete 再 set（移到尾部）；新 key 直接 set。
@@ -583,7 +555,6 @@ export class Cache {
     this.trimCaches();
     this.scheduleSave();
   }
-
   async l2GetOrLoad<T>(
     key: string,
     load: (signal: AbortSignal) => Promise<T>,
@@ -593,7 +564,6 @@ export class Cache {
     const tenantId = opts.tenantId || 'default';
     const cached = this.l2GetForTenant(key, tenantId);
     if (cached.hit) return cached as { hit: true; value: T; meta?: CacheHitMeta };
-
     const flightId = JSON.stringify([tenantId, key]);
     let flight = this.l2Inflight.get(flightId);
     if (!flight) {
@@ -612,7 +582,6 @@ export class Cache {
       this.l2Inflight.set(flightId, flight);
       void promise.catch(() => undefined);
     }
-
     const current = flight;
     current.waiters++;
     try {
@@ -625,7 +594,6 @@ export class Cache {
       }
     }
   }
-
   l2Delete(key: string): void {
     for (const [flightId, flight] of this.l2Inflight) {
       if (flight.key === key) this.cancelL2Flight(flightId);
@@ -633,7 +601,6 @@ export class Cache {
     this.l2.delete(key);
     this.scheduleSave();
   }
-
   /** 按命名空间批量失效（key 前缀 = parts[0]，如写操作后失效 list_dir/read_file，不误伤其他工具）。 */
   l2DeleteNamespace(ns: string): void {
     if (!ns) return;
@@ -650,7 +617,6 @@ export class Cache {
     }
     if (changed) this.scheduleSave();
   }
-
   /** 按租户清理 L2；旧条目无 tenantId 时只随全量清理移除。 */
   l2DeleteTenant(tenantId: string): number {
     if (!tenantId) return 0;
@@ -667,9 +633,7 @@ export class Cache {
     if (removed) this.scheduleSave();
     return removed;
   }
-
   // ---------- L1 语义缓存 ----------
-
   private l1Meta(key: string, entry: L1Entry, match: L1HitMeta['match']): L1HitMeta {
     const now = Date.now();
     const separator = key.lastIndexOf('|');
@@ -685,7 +649,6 @@ export class Cache {
       match,
     };
   }
-
   /**
    * 查询语义缓存：相同/近似问题命中直接返回缓存答案。promptKey（systemPrompt 指纹）隔离缓存空间；
    * scope：全局条目对所有会话可见，会话条目只对本会话可见（防陈旧工具观察串用）。
@@ -801,7 +764,6 @@ export class Cache {
     this.counter.l1Misses++;
     return { hit: false };
   }
-
   /**
    * 回填语义缓存。scope 语义：
    *  - 不传 scope（默认）：答案不依赖工具观察（纯问答），全局可见——任何会话都可复用；
@@ -845,7 +807,6 @@ export class Cache {
     this.trimCaches();
     this.scheduleSave();
   }
-
   /** 失效指定会话的全部 L1 条目（scope 隔离键 = sessionId）：会话内写入文件成功后调用——
    *  依赖旧文件观察的"会话自产"答案一并过期，同一问题重新观察而非复用陈旧事实 */
   l1InvalidateSession(sessionId: string): void {
@@ -859,7 +820,6 @@ export class Cache {
     }
     if (changed) this.scheduleSave();
   }
-
   /** 按租户清理 L1；无 tenantId 的旧全局条目只随全量清理移除。 */
   l1InvalidateTenant(tenantId: string): number {
     if (!tenantId) return 0;
@@ -873,7 +833,6 @@ export class Cache {
     if (removed) this.scheduleSave();
     return removed;
   }
-
   /** 按租户 + 层清理；不传 tenantId 时保持历史全量清理行为。 */
   clearScope(opts: { tenantId?: string; l1?: boolean; l2?: boolean } = {}): { l1: number; l2: number } {
     const includeL1 = opts.l1 !== false;
@@ -894,11 +853,9 @@ export class Cache {
     this.scheduleSave();
     return { l1: includeL1 ? l1 : 0, l2: includeL2 ? l2 : 0 };
   }
-
   clear(): void {
     this.clearScope();
   }
-
   /** L3 prompt 前缀复用统计（估算口径）：由 Agent 循环在每次 LLM 调用前记录与上一轮公共前缀的 token 数。
    *  这是无 provider 反馈时的降级度量；真实命中以 recordProviderCacheHit 为准。 */
   recordPrefixRepeat(tokens: number): void {
@@ -906,7 +863,6 @@ export class Cache {
     this.counter.l3Hits++;
     this.counter.l3Tokens += tokens;
   }
-
   /**
    * L3 真实命中统计（唯一权威口径）：provider usage 归一化后的缓存命中/未命中 token。
    *  - hitTokens：本次请求被前缀缓存命中的输入 token（省下的 prefill 计算）；
@@ -917,20 +873,16 @@ export class Cache {
     recordCacheHit(this, this.counter, hitTokens, missTokens, meta);
     this.scheduleSave();
   }
-
   /** 累计缓存节省成本（按 provider 价格 × 估算 token；由命中方报告） */
   recordSavedCost(cost: number): void {
     if (cost > 0) this.counter.savedCost += cost;
   }
-
   stats(): CacheStats {
     return { ...this.counter, byProvider: snapshotL3Providers(this) };
   }
-
   statsSnapshot(): CacheStats {
     return this.stats();
   }
-
   private l2GetForTenant(key: string, tenantId: string): { hit: boolean; value?: unknown; meta?: CacheHitMeta } {
     const entry = this.l2.get(key);
     if (entry && entry.expiresAt >= Date.now()) {
@@ -942,7 +894,6 @@ export class Cache {
     }
     return this.l2Get(key);
   }
-
   private cancelL2Flight(flightId: string): void {
     const flight = this.l2Inflight.get(flightId);
     if (!flight) return;
@@ -950,7 +901,6 @@ export class Cache {
     flight.controller.abort();
   }
 }
-
 function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return promise;
   if (signal.aborted) return Promise.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
@@ -970,7 +920,6 @@ function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
     );
   });
 }
-
 function cosine(a: number[], b: number[]): number {
   let dot = 0,
     na = 0,

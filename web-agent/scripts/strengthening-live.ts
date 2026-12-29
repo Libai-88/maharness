@@ -69,7 +69,7 @@ function sourceSnapshot() {
     for (const entry of readdirSync(folder, { withFileTypes: true })) {
       const path = join(folder, entry.name);
       if (entry.isDirectory()) {
-        if (!['reports', 'node_modules', 'data', 'dist', 'vendor'].includes(entry.name) && !/@[0-9a-f]{10}$/.test(entry.name)) walk(path);
+        if (!['reports', 'node_modules', 'data', 'dist', 'vendor'].includes(entry.name)) walk(path);
       } else if (/\.(ts|mjs|json|tsx)$/.test(entry.name))
         hashes[path.slice(root.length + 1).replaceAll('\\', '/')] = createHash('sha256').update(readFileSync(path)).digest('hex');
     }

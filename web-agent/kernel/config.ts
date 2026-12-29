@@ -31,7 +31,6 @@ function keyParts(key: string): string[] {
   }
   return parts;
 }
-
 /** 按键路径（a.b.c）写入嵌套对象；中间层不是对象时替换为对象 */
 function writeAtPath(root: Record<string, unknown>, key: string, value: unknown): void {
   const parts = keyParts(key);
@@ -44,7 +43,6 @@ function writeAtPath(root: Record<string, unknown>, key: string, value: unknown)
   }
   node[parts[parts.length - 1]] = value;
 }
-
 /** 按键路径读取（值为显式 null/undefined 时返回 undefined） */
 function readAtPath(root: unknown, key: string): unknown {
   let acc: unknown = root;
@@ -55,7 +53,6 @@ function readAtPath(root: unknown, key: string): unknown {
   }
   return acc;
 }
-
 /** 加载配置时逐键容错：单个非法键不应阻止其余合法配置生效。 */
 function applyConfigEntries(root: Record<string, unknown>, entries: [string, unknown][], source: string): void {
   for (const [key, value] of entries) {
@@ -66,7 +63,6 @@ function applyConfigEntries(root: Record<string, unknown>, entries: [string, unk
     }
   }
 }
-
 export class Config {
   private store: Record<string, unknown>;
   /** 待落盘的**键路径 → 值**（扁平表，不做嵌套合并）：
@@ -76,7 +72,6 @@ export class Config {
   private persistTimer?: NodeJS.Timeout;
   private persistedRevision: string = 'missing';
   private lastPersistError: 'concurrent_write' | 'write_failed' | undefined;
-
   constructor(
     private bus: EventBus,
     defaults: Record<string, unknown> = {},
@@ -100,7 +95,6 @@ export class Config {
       }
     }
   }
-
   /** 读取配置，支持点路径（a.b.c）。
    *  值为显式 null 时同样回退默认值——null 常被用作"显式清空"（config.json 里占位），
    *  与 undefined 一样视为"未设置"，避免把 null 透传给数值/布尔消费方。 */
@@ -108,13 +102,11 @@ export class Config {
     const value = readAtPath(this.store, key);
     return (value === undefined || value === null ? def : value) as T;
   }
-
   /** 运行时修改（最高层），广播 config.changed；**不落盘**（落盘请用 setPersistent） */
   set(key: string, value: unknown): void {
     writeAtPath(this.store, key, value);
     this.bus.emit(EventBus.event('config.changed', { key, value }));
   }
-
   /** 用户显式改动：改内存 + 落盘（防抖合并写，失败只告警不抛）。
    *  未绑定 config 路径时（如测试内的临时内核）等价于 set——只改内存。 */
   setPersistent(key: string, value: unknown): void {
@@ -122,7 +114,6 @@ export class Config {
     this.pending.set(key, value);
     this.schedulePersist();
   }
-
   /**
    * Validate and persist a group of explicit changes before publishing them to runtime watchers.
    * A failed disk commit leaves the supplied changes unapplied.
@@ -133,18 +124,15 @@ export class Config {
       for (const [key, value] of entries) this.set(key, value);
       return true;
     }
-
     const changes = new Map(this.pending);
     for (const [key, value] of entries) changes.set(key, value);
     if (!this.persistValues(changes, expectedRevision)) return false;
-
     if (this.persistTimer) clearTimeout(this.persistTimer);
     this.persistTimer = undefined;
     this.pending.clear();
     for (const [key, value] of entries) this.set(key, value);
     return true;
   }
-
   /** 防抖安排一次落盘 */
   private schedulePersist(): void {
     if (!this.configPath) return;
@@ -156,7 +144,6 @@ export class Config {
     // 不因落盘定时器把事件循环钉住（测试/CLI 场景可正常退出）
     this.persistTimer.unref?.();
   }
-
   /** 立即落盘（把 pending 合并进现有 config.json，保留用户手写的其它键）。
    *  返回是否成功写出。文件损坏时**拒绝覆写**——不销毁用户配置。 */
   persistNow(): boolean {
@@ -166,16 +153,13 @@ export class Config {
     this.pending.clear();
     return true;
   }
-
   /** Last persistence failure, exposed so HTTP callers can distinguish a stale writer. */
   getPersistentFailureCode(): 'concurrent_write' | 'write_failed' | undefined {
     return this.lastPersistError;
   }
-
   getPersistedRevision(): string {
     return this.configPath ? fileRevisionSync(this.configPath) : this.persistedRevision;
   }
-
   private persistValues(values: ReadonlyMap<string, unknown>, expectedRevision?: string): boolean {
     const path = this.configPath;
     if (!path) return false;
@@ -207,7 +191,6 @@ export class Config {
       return false;
     }
   }
-
   /** 读取磁盘上某键的当前值（用于校验"已落盘"；无文件返回 undefined） */
   getPersisted<T>(key: string): T | undefined {
     if (!this.configPath || !existsSync(this.configPath)) return undefined;
@@ -217,19 +200,16 @@ export class Config {
       return undefined;
     }
   }
-
   /** 插件的独立配置命名空间：config.<pluginId>.* */
   section(pluginId: string): Record<string, unknown> {
     return this.get<Record<string, unknown>>(pluginId) ?? {};
   }
-
   /** 生效配置的浅引用（defaults ← config.json ← 运行时 set）。
    *  仅供内核内部需要「看到配置全貌」的场合使用（如依赖签名对通配键取值）；
    *  插件侧仍只应经 get/section 读配置——不对外承诺可写。 */
   snapshot(): Record<string, unknown> {
     return this.store;
   }
-
   /**
    * 声明式配置对账：订阅某配置键的变化（精确键 + 通配符，如 'agent.*'）。
    * 返回退订函数。与 config.changed 事件的区别：按「变了哪个键」分派（最小干预），
@@ -246,7 +226,6 @@ export class Config {
     return off;
   }
 }
-
 /** 常用路径：项目根、数据目录 */
 export function paths(rootDir: string) {
   return {

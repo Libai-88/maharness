@@ -31,7 +31,6 @@ import { installFilesystemGuard } from './plugin-fs-guard';
 import { createSecretBox } from './secret-box';
 import { makeCacheKey } from './cache';
 import { createCacheCounter, recordCacheHit, snapshotL3Providers } from './cache-ledger';
-
 type Send = (message: HostToParent) => void;
 
 const send: Send = (message) => {
@@ -73,7 +72,6 @@ function makeConfig(snapshot: Record<string, unknown>): ConfigLike {
     watch: () => () => undefined,
   };
 }
-
 function makeStorage(dir: string, maxBytes: number, maxFiles: number): PluginStorage {
   mkdirSync(dir, { recursive: true });
   const at = (name: string): string => join(dir, basename(name));
@@ -512,7 +510,6 @@ process.on('message', (raw: unknown) => {
 process.on('disconnect', () => {
   void shutdown('disconnect');
 });
-
 const metricsTimer = setInterval(() => {
   if (!process.connected) return;
   const m = process.memoryUsage();

@@ -11,7 +11,9 @@
     }
   },
   "permissions": {
-    "capabilities": {}
+    "capabilities": {
+      "tool": []
+    }
   },
   "limits": {
     "lifecycleTimeoutMs": 30000

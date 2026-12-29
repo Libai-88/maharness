@@ -28,6 +28,7 @@
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { EventBus } from './bus';
 import { EffectScope } from './scope';
@@ -214,7 +215,6 @@ interface PluginInstance {
   };
   userDisabled?: boolean; // 用户显式停用：重启不得静默撤销该决定
 }
-
 /** 服务绑定：记录提供者身份与提供时刻（服务级调用追踪的数据底座）。
  *  priority 为「可接管」语义的最小实现：同一服务键允许多个提供者并存（不再静默互相覆盖），
  *  优先级最高者生效；生效者卸载时自动回退到次高者——「换实现」不需要先停掉旧的。 */
@@ -230,9 +230,9 @@ interface ProviderBinding {
    *  防止「启动期补发布」把已生效的绑定再次当作新声明发布（重复事件/错误语义）。 */
   published?: boolean;
 }
-
 export class PluginLoader {
   private registry = new Map<string, PluginInstance>();
+  private readonly snapRoot = process.env.MAHARNESS_SNAPSHOT_DIR ?? join(tmpdir(), 'maharness', 'plugin-snapshots');
   private diagnosticLog: PluginDiagnostic[] = [];
   private watcher?: ReturnType<typeof watch>;
   private reloadTimer?: NodeJS.Timeout;
@@ -283,7 +283,6 @@ export class PluginLoader {
   private offConfigWatch?: () => void;
   /** 服务绑定单调序号（提供者标识用，非事实版本，仅供追踪可视化排序） */
   private factSeq = 0;
-
   constructor(
     private bus: EventBus,
     private ctxBase: Omit<
@@ -321,13 +320,11 @@ export class PluginLoader {
     this.publishBuiltin('service:cache', ctxBase.cache);
     this.publishBuiltin('service:trace', ctxBase.trace);
     this.publishBuiltin('service:budget', ctxBase.budget);
-
     // B6：任何配置变更（config.set → config.changed）→ 防抖后依赖驱动重载。
     // 与 watchConfig 的「插件自处理」互补：这里保证「声明了配置依赖的插件」在配置
     // 变化后自动 reload（重跑 onLoad 拿到新值），无需任何插件或调用方显式触发。
     this.ensureConfigWatch();
   }
-
   /** 挂载全局配置监听（幂等）：dispose 退订后，重启需重新挂上。 */
   private ensureConfigWatch(): void {
     if (this.offConfigWatch) return;
@@ -342,7 +339,6 @@ export class PluginLoader {
       }, CONFIG_RELOAD_DEBOUNCE_MS);
     });
   }
-
   /** 登记并立即生效一条内核内置绑定（providerId = 内核本体）。
    *  与插件提供者走完全相同的仲裁与事件路径——内置优先级的「特殊」只在于它先到场。 */
   private publishBuiltin(key: string, value: unknown): void {
@@ -350,7 +346,6 @@ export class PluginLoader {
     this.declareBinding(key, binding);
     this.publish(key, binding);
   }
-
   /** 扫描并加载全部插件（core 在前，用户插件在后，确保依赖顺序），
    *  启动前按 requires 拓扑排序（Kahn）——依赖先于依赖方启动；
    *  生命周期控制：manifest.enabled=false 声明停用、lazy=true 声明惰性加载
@@ -373,8 +368,19 @@ export class PluginLoader {
       }
     }
     this.primeSignatures(); // v3：为已启动插件建立依赖签名快照（智能重载的比对基准）
+    const legacySnap = join(this.ctxBase.paths.data, 'plugin-snapshots');
+    for (const name of resolve(legacySnap) !== resolve(this.snapRoot) && existsSync(legacySnap) ? readdirSync(legacySnap) : []) {
+      if (name.includes('@')) rmSync(join(legacySnap, name), { recursive: true, force: true });
+    }
+    for (const name of process.env.MAHARNESS_SNAPSHOT_DIR && existsSync(this.snapRoot) ? readdirSync(this.snapRoot) : []) {
+      const orphan = name.includes('@') && !this.registry.has(name.split('@')[0] ?? '');
+      if (orphan) rmSync(join(this.snapRoot, name), { recursive: true, force: true });
+    }
   }
-
+  private cleanSnaps(dir: string, keep: string[]): void {
+    if (process.env.MAHARNESS_SNAPSHOT_DIR) pruneSnapshots(dir, keep, this.snapRoot);
+    else pruneSnapshots(dir, keep, dirname(dir)); // 共享 CAS 池不按单实例 keep 删其它 hash，仅清源同级旧残留
+  }
   /** 扫描单个插件目录（dir 下每个子目录 = 一个插件） */
   private async scanDir(root: string): Promise<void> {
     if (!existsSync(root)) return;
@@ -391,13 +397,11 @@ export class PluginLoader {
       await this.register(dir);
     }
   }
-
   /** 孤儿快照：插件目录已不在，其内容快照失去归属（扫描时顺带回收，避免磁盘累积） */
   private pruneOrphanSnapshot(root: string, snapName: string): void {
     const owner = snapName.replace(SNAPSHOT_SUFFIX, '');
     if (!existsSync(join(root, owner))) rmSync(join(root, snapName), { recursive: true, force: true });
   }
-
   /** 按 requires 拓扑排序（Kahn）：入度 0 者先出队，初始队列按注册序（core 目录先于 plugins 目录）。
    *  环检测：成环节点报错并跳过（不阻断其余插件的启动）。 */
   private topoSort(insts: PluginInstance[]): PluginInstance[] {
@@ -429,7 +433,6 @@ export class PluginLoader {
     }
     return out;
   }
-
   /** 注册（解析清单、依赖检查、动态加载入口、onLoad）。已注册则返回现有实例。
    *  失败（import 失败/依赖缺失/清单损坏）时从 registry 移除残骸——不留 state='registered'
    *  空壳被 loadAll 误启动，也不留半初始化实例污染依赖检查。 */
@@ -486,7 +489,7 @@ export class PluginLoader {
       // 回收该插件的历史快照，只留当前内容对应的那一份（缺陷 B14）：
       // 旧实现只在 reload 提交/回滚与卸载时剪枝，进程被中断/回滚失败/换分支留下的
       // 「内容已过期但目录还在」的脏副本会长期驻盘，并被工具链（测试 glob、人工阅读）误当源码。
-      pruneSnapshots(dir, [snap.dir]);
+      this.cleanSnaps(dir, [snap.dir]);
       inst = {
         manifest,
         dir,
@@ -510,12 +513,10 @@ export class PluginLoader {
           provides: manifest.provides,
         }),
       );
-
       // 依赖检查全部后置（v3.4）：注册阶段只解析清单与加载入口——同批次扫描顺序
       // 无保证（readdir 平台相关），requires 指向稍后扫描的插件在本阶段必然未注册，
       // 在此判失败会误删合法插件；"依赖必须存在且已加载"的硬校验统一放在
       // startInternal（启动前置），单个依赖失败只影响该插件自身（loadAll 不阻断）。
-
       // 动态加载入口（从内容快照目录加载：目录内容变即换基址，整张模块图按内容重建）
       if (manifest.execution?.mode === 'process') {
         const processHost = new ProcessPluginHost({
@@ -581,7 +582,6 @@ export class PluginLoader {
       return undefined;
     }
   }
-
   /**
    * 插件目录的内容快照（见 plugin-snapshot）：目录内容变 → 换加载目录 → 整张模块图
    * 按内容重建。目录内无可读源码时退回原目录（不产生快照目录，也不影响启动）。
@@ -589,11 +589,10 @@ export class PluginLoader {
   private snapshotOf(dir: string): Snapshot {
     const hash = dirDigest(dir);
     if (!hash) return { dir, hash: 'no-source', skipped: true };
-    const snap = materialize(dir, hash);
+    const snap = materialize(dir, hash, this.snapRoot);
     if (snap.skipped) console.warn(`[plugin] ${basename(dir)} 体积超过快照上限，本次仅入口级热重载：${dir}`);
     return snap;
   }
-
   /**
    * 入口 URL：版本取快照的内容聚合哈希——目录内容不变 → URL 不变 → 命中 Node ESM 模块缓存，
    * 不产生新模块记录（旧实现 ?t=${Date.now()} 每次都生成新 URL/新模块记录——reload 未变更
@@ -607,7 +606,6 @@ export class PluginLoader {
   private entryUrl(loadDir: string, entry: string, version: string, forceFresh = false): string {
     return `${pathToFileURL(join(loadDir, entry)).href}?v=${version}${forceFresh ? `&r=${this.factVersion}` : ''}`;
   }
-
   /** 执行 onLoad（副作用全部进入实例的 EffectScope——卸载即自动恢复）。
    *  配置 schema 校验前置：manifest.config 声明时，onLoad 前用 config.<id>.* 当前值校验，
    *  不合规 → throw（register 失败清理 / 热重载回滚）——配置错误在进入插件逻辑前暴露。
@@ -628,7 +626,6 @@ export class PluginLoader {
       EventBus.event('plugin.loaded', { id: inst.manifest.id, caps: inst.caps.map((c) => c.kind), provides: [...inst.provides] }),
     );
   }
-
   /** 插件私有存储目录：<data>/plugins/<id> */
   private storageDir(pluginId: string): string {
     return join(this.ctxBase.paths.data, 'plugins', pluginId);
@@ -1640,7 +1637,7 @@ export class PluginLoader {
       if (fresh.state === 'error') throw new Error(fresh.error ?? '新版本启动失败');
       // 提交：替换注册表（旧实例已无副作用残留），回收历史快照（只留当前版本）
       this.registry.set(registryId, fresh);
-      pruneSnapshots(dir, [fresh.loadDir]);
+      this.cleanSnaps(dir, [fresh.loadDir]);
       this.bus.emit(EventBus.event('plugin.reloaded', { id: registryId }));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -1667,7 +1664,7 @@ export class PluginLoader {
           await this.startInternal(rollback);
         }
         this.registry.set(registryId, rollback);
-        pruneSnapshots(dir, [oldLoadDir]); // 失败版本的快照一并回收
+        this.cleanSnaps(dir, [oldLoadDir]); // 失败版本的快照一并回收
         // B3 修复：回滚分支此前没有提交检查（提交分支有），于是「回滚实例自己也没起来」
         // 会被当作回滚成功——最典型的组合是熔断态：startInternal 的熔断分支置
         // state='error' 后**裸 return 不抛**，于是 error 态实例进了注册表、发出
@@ -1974,7 +1971,7 @@ export class PluginLoader {
       }
       // 从注册表移除
       this.registry.delete(id);
-      pruneSnapshots(cur.dir); // 连同内容快照一起清理
+      this.cleanSnaps(cur.dir, []); // 连同内容快照一起清理
       this.applyCleanup(cur); // 私有存储按 manifest.cleanup 处理（数据归属可预期）
       this.bus.emit(EventBus.event('plugin.unloaded', { id }));
     });
@@ -2102,7 +2099,7 @@ export class PluginLoader {
         await this.stop(inst);
         this.registry.delete(inst.manifest.id);
         this.dirMtimes.delete(inst.dir);
-        pruneSnapshots(inst.dir); // 插件目录已删除：连它的内容快照一并清理（不留孤儿）
+        this.cleanSnaps(inst.dir, []); // 插件目录已删除：连它的内容快照一并清理（不留孤儿）
         this.applyCleanup(inst); // 私有存储按 manifest.cleanup 处理
         this.bus.emit(EventBus.event('plugin.unloaded', { id: inst.manifest.id }));
       }

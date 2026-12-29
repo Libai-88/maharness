@@ -26,7 +26,7 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
     return out;
   }
   for (const e of entries) {
-    if (SKIP_DIR.has(e.name) || /@[0-9a-f]{10}$/.test(e.name)) continue;
+    if (SKIP_DIR.has(e.name)) continue;
     const full = join(dir, e.name);
     if (e.isDirectory()) sourceFiles(full, out);
     else if (/\.(ts|tsx|js|mjs)$/.test(e.name)) out.push(full);

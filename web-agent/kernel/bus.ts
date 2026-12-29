@@ -29,12 +29,10 @@ const DEPTH_ERROR = Symbol('bus.depth-error');
 function isDepthError(err: unknown): boolean {
   return !!err && typeof err === 'object' && (err as Record<PropertyKey, unknown>)[DEPTH_ERROR] === true;
 }
-
 /** 是否为 thenable（async 监听器的返回值）——bail 需要据此拒绝「未决 Promise 当短路结果」 */
 function isThenable(v: unknown): v is Promise<unknown> {
   return !!v && (typeof v === 'object' || typeof v === 'function') && typeof (v as { then?: unknown }).then === 'function';
 }
-
 /** bail 遇 async 监听器的告警去重（每种事件名只提醒一次，避免高频派发刷屏） */
 const bailAsyncWarned = new Set<string>();
 function warnOnceBailAsync(type: string): void {
@@ -44,7 +42,6 @@ function warnOnceBailAsync(type: string): void {
     `[bus] bail("${type}") 的监听器返回 Promise（async 监听器无法参与同步短路）：已跳过该监听器继续派发。需要异步短路请改用 serial。`,
   );
 }
-
 export class EventBus {
   /** 按 priority 降序维护的监听表（插入排序：订阅时定位，emit 时零排序开销）。
    *  同 priority 按 seq 升序（先订阅先执行）。 */
@@ -56,7 +53,6 @@ export class EventBus {
    *  截断会静默丢弃后续监听器，且无法阻止无限递归消耗栈/内存。 */
   private depth = 0;
   private readonly MAX_DEPTH = 64;
-
   /** 订阅事件（pattern 支持通配符）。返回取消订阅函数。 */
   on(pattern: string, listener: EventListener, priority = 0): () => void {
     const entry: ListenerEntry = { pattern, listener, priority, seq: ++this.seq };
@@ -69,7 +65,6 @@ export class EventBus {
       if (idx >= 0) this.entries.splice(idx, 1);
     };
   }
-
   /** 同步发布：监听器抛错被记录，不影响其他监听器。
    *  递归深度超限时抛错（由调用方决定如何呈现——打断事件风暴优先于静默）。
    *  深度错误带 DEPTH_ERROR 标记：在监听器错误隔离（console.error）之外向上传播给
@@ -100,13 +95,11 @@ export class EventBus {
     }
     if (depthError) throw depthError;
   }
-
   /* ============================================================
      v3 五语义派发：serial / bail / parallel / waterfall / onPhase
      与 emit/on/priority/通配符完全兼容。设计目标：让插件能
      「短路」「并发」「中间件化」任何事件，而不仅是广播。
      ============================================================ */
-
   /** 收集某事件所有匹配监听器的裸回调（内部共享） */
   private listenersOf(type: string): EventListener[] {
     const out: EventListener[] = [];
@@ -115,7 +108,6 @@ export class EventBus {
     }
     return out;
   }
-
   /** 异步串行 + 短路：顺序 await，首个返回非 null/undefined/false 立即短路返回。
    *  用于「从多个提供者中取一个结果」的链式场景。
    *  错误策略：单个监听器抛错【隔离并继续下一个】（与 emit 一致）——派发语义是
@@ -139,7 +131,6 @@ export class EventBus {
       this.depth--;
     }
   }
-
   /** 同步短路：同步版本的首个非空返回。
    *  错误策略同 serial（监听器抛错隔离并继续）。
    *  **async 监听器不参与短路**：其返回值是未决 Promise，按真值判定会「立即短路并
@@ -170,7 +161,6 @@ export class EventBus {
       this.depth--;
     }
   }
-
   /** 并发执行：Promise.allSettled，错误聚合成 AggregateError（不中途放弃其它监听器）。
    *  错误策略与 serial/bail/waterfall 不同且有意为之：并发派发的语义是「等所有监听器
    *  跑完并知道谁失败了」，因此不静默隔离，而是聚合成 AggregateError 交调用方处置。 */
@@ -189,7 +179,6 @@ export class EventBus {
       this.depth--;
     }
   }
-
   /**
    * 洋葱式中间件（v3，兼容旧 hook 监听器）：
    *  - 事件的 data 保持原对象（旧监听器用 e.data 读改写，天然兼容、字节级不破坏）；
@@ -239,7 +228,6 @@ export class EventBus {
       this.depth--;
     }
   }
-
   /** 声明式三阶段钩子：before(value)/after(result, value)/rewrite(value) 注入到 waterfall 链。
    *  以 on 注册一个实监听器：before 前置、rewrite 改写 data、after 收尾。 */
   onPhase(
@@ -269,7 +257,6 @@ export class EventBus {
     };
     return this.on(pattern, listener, priority);
   }
-
   /** 异步发布：等待所有监听器（含 async）完成后返回，用于生命周期等关键路径。
    *  与 emit 共享递归深度计数；单个监听器超时未完成告警一次（不中断）。
    *  类型化重载同 emit（KernelEvents 契约内的事件 data 编译期检查）。 */
@@ -293,7 +280,6 @@ export class EventBus {
       this.depth--;
     }
   }
-
   /** 慢监听器观察：超过 ASYNC_LISTENER_WARN_MS 仍未完成时 console.warn 一次，不中断 */
   private watchSlowListener(p: Promise<unknown>, en: ListenerEntry, type: string): Promise<void> {
     let timer: NodeJS.Timeout | undefined = setTimeout(() => {
@@ -306,13 +292,11 @@ export class EventBus {
       if (timer) clearTimeout(timer);
     }) as Promise<void>;
   }
-
   /** 监听器错误隔离时的例外出口：深度保护错误必须继续上抛——
    *  它代表「事件风暴」而非某个插件的故障，静默隔离会让递归链无限消耗栈与内存。 */
   private rethrowIfDepth(err: unknown): void {
     if (isDepthError(err)) throw err;
   }
-
   /** 进入一次分发：递归深度超限抛错（打断递归链，如 config.set ↔ config.changed 死循环）。
    *  错误附带 DEPTH_ERROR 标记——emit 识别后向上传播给调用方（不被监听器隔离吞掉）。 */ private enter(type: string): void {
     if (++this.depth > this.MAX_DEPTH) {
@@ -324,7 +308,6 @@ export class EventBus {
       throw err;
     }
   }
-
   /** 事件工厂 */
   static event<T>(type: string, data?: T, traceId?: string): Event<T> {
     return { type, data, traceId, ts: Date.now() };

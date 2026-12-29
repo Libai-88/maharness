@@ -57,7 +57,7 @@ function sourceHashes() {
   function visit(directory: string) {
     for (const entry of readdirSync(join(root, directory), { withFileTypes: true })) {
       const path = `${directory}/${entry.name}`;
-      if (entry.isDirectory() && !['reports', 'node_modules'].includes(entry.name) && !/@[0-9a-f]{10}$/.test(entry.name)) visit(path);
+      if (entry.isDirectory() && !['reports', 'node_modules', 'data'].includes(entry.name)) visit(path);
       else if (entry.isFile() && /\.(tsx?|mjs)$/.test(entry.name))
         hashes[path] = createHash('sha256')
           .update(readFileSync(join(root, path)))
