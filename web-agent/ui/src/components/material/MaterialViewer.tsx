@@ -10,6 +10,9 @@ import './material-theme.css';
 
 const PdfPreview = lazy(() => import('../PdfPreview'));
 const PdfPagesPanel = lazy(() => import('./PdfPagesPanel'));
+const DocxLayoutPreview = lazy(() => import('./DocxLayoutPreview'));
+
+type DocxMode = 'layout' | 'blocks';
 
 function useMaterialPreview(material: Material, focusBlock?: string) {
   const [content, setContent] = useState<DocumentContent>();
@@ -50,7 +53,6 @@ function useMaterialPreview(material: Material, focusBlock?: string) {
   return { content, error, loading, root, more };
 }
 
-/** 读取 .mat-paper 内当前选区长度（按 8000 字截断口径），用于「已选 N 字」读数 */
 function useSelectedChars(root: RefObject<HTMLDivElement | null>) {
   const [selectedChars, setSelectedChars] = useState(0);
   useEffect(() => {
@@ -84,6 +86,60 @@ function PdfToolboxSection({ material, onCreated }: { material: Material; onCrea
   );
 }
 
+function DocxModeBar({ mode, onChange }: { mode: DocxMode; onChange: (next: DocxMode) => void }) {
+  return (
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        className="rounded border px-2.5 py-1 text-xs"
+        aria-pressed={mode === 'layout'}
+        onClick={() => onChange('layout')}
+      >
+        原版式预览
+      </button>
+      <button
+        type="button"
+        className="rounded border px-2.5 py-1 text-xs"
+        aria-pressed={mode === 'blocks'}
+        onClick={() => onChange('blocks')}
+      >
+        结构化分块
+      </button>
+    </div>
+  );
+}
+
+function ViewerBlocks({
+  show,
+  hasError,
+  content,
+  loading,
+  onMore,
+}: {
+  show: boolean;
+  hasError: boolean;
+  content?: DocumentContent;
+  loading: boolean;
+  onMore: () => Promise<void>;
+}) {
+  if (!show || hasError) return null;
+  if (content) return <MaterialPaper content={content} loading={loading} onMore={() => void onMore()} />;
+  return (
+    <div className="mat-loading grid min-h-24 flex-1 place-items-center">
+      <Spinner />
+    </div>
+  );
+}
+
+function PreviewErrorAlert({ error }: { error: string }) {
+  return (
+    <Alert variant="destructive" className="mat-error">
+      <AlertTitle>文件预览失败</AlertTitle>
+      <AlertDescription>{error}。可重新选择当前版本，或在本地应用中打开文件。</AlertDescription>
+    </Alert>
+  );
+}
+
 export default function MaterialViewer({
   material,
   focusBlock,
@@ -98,8 +154,12 @@ export default function MaterialViewer({
   embedded?: boolean;
 }) {
   const [created, setCreated] = useState<Material | null>(null);
+  const [docxMode, setDocxMode] = useState<DocxMode>('layout');
   const materialId = material.id;
-  useEffect(() => setCreated(null), [materialId]);
+  useEffect(() => {
+    setCreated(null);
+    setDocxMode('layout');
+  }, [materialId]);
   const active = created ?? material;
   const { content, error, loading, root, more } = useMaterialPreview(active, focusBlock);
   const selectedChars = useSelectedChars(root);
@@ -117,23 +177,26 @@ export default function MaterialViewer({
     >
       {active.format === 'pdf' && <PdfToolboxSection material={active} onCreated={setCreated} />}
       <MaterialActions material={active} embedded={embedded} onUse={onUse ? applySelection : undefined} selectedChars={selectedChars} />
-      {error && (
-        <Alert variant="destructive" className="mat-error">
-          <AlertTitle>文件预览失败</AlertTitle>
-          <AlertDescription>{error}。可重新选择当前版本，或在本地应用中打开文件。</AlertDescription>
-        </Alert>
-      )}
+      {active.format === 'docx' && <DocxModeBar mode={docxMode} onChange={setDocxMode} />}
+      {error && <PreviewErrorAlert error={error} />}
+
       {active.format === 'pdf' && (
         <Suspense fallback={<Spinner />}>
           <PdfPreview key={`${active.id}:${page}`} material={active} initialPage={page} />
         </Suspense>
       )}
-      {!content && !error && (
-        <div className="mat-loading grid min-h-24 flex-1 place-items-center">
-          <Spinner />
-        </div>
+      {active.format === 'docx' && docxMode === 'layout' && (
+        <Suspense fallback={<Spinner />}>
+          <DocxLayoutPreview material={active} />
+        </Suspense>
       )}
-      {content && <MaterialPaper content={content} loading={loading} onMore={() => void more()} />}
+      <ViewerBlocks
+        show={active.format !== 'docx' || docxMode === 'blocks'}
+        content={content}
+        loading={loading}
+        hasError={Boolean(error && !content)}
+        onMore={() => more()}
+      />
     </div>
   );
 }

@@ -8,18 +8,24 @@ import { MATERIAL_MAX_BYTES, MaterialError } from '../materials';
 import { requestWorkspace, tenantIdOf, type RouteDeps } from './shared';
 import type { DocumentService, OcrConfig } from '../host/adapters/document';
 import { handlePdfPagesEdit } from './pdf-pages';
+import { handleOcrModelsInstall, handlePutOcrConfig, resolveOcrModelsDir } from './ocr-models';
 
 type KernelLike = RouteDeps['kernel'];
 
 function capabilitiesPayload(kernel: KernelLike) {
   const ocr = kernel.config.get<OcrConfig>('document.ocr', {});
+  const modelDir = resolveOcrModelsDir(kernel, ocr);
+  const doc = kernel.plugins.resolveService('service:document') as DocumentService | undefined;
+  const builtinInstalled = modelDir && doc?.ocrStatus ? doc.ocrStatus(modelDir).installed : false;
   return {
-    document: Boolean(kernel.plugins.resolveService('service:document')),
+    document: Boolean(doc),
     search: kernel.plugins.list().some((p) => p.manifest.id === 'search' && p.state === 'started'),
     ocr: {
-      image: Boolean(ocr.command),
-      pdf: Boolean(ocr.command && ocr.pdfCommand),
-      status: ocr.command ? 'configured' : 'not_configured',
+      image: Boolean(ocr.command) || builtinInstalled,
+      pdf: Boolean((ocr.command && ocr.pdfCommand) || builtinInstalled),
+      status: ocr.command || builtinInstalled ? 'configured' : 'not_configured',
+      engine: ocr.engine ?? 'auto',
+      builtin: { installed: Boolean(builtinInstalled), modelDir: modelDir ?? null },
       config: ocr,
     },
     maxBytes: MATERIAL_MAX_BYTES,
@@ -29,6 +35,14 @@ function capabilitiesPayload(kernel: KernelLike) {
 
 function pdfPagesRoute(deps: RouteDeps, resolveWorkspace: (req: Request) => string) {
   return (req: Request, res: Response) => handlePdfPagesEdit(req, res, deps, resolveWorkspace(req));
+}
+
+function ocrModelsInstallRoute(kernel: KernelLike) {
+  return (req: Request, res: Response) => handleOcrModelsInstall(req, res, kernel);
+}
+
+function putOcrConfigRoute(kernel: KernelLike) {
+  return (req: Request, res: Response) => handlePutOcrConfig(req, res, kernel);
 }
 
 export function registerMaterialRoutes(app: Express, deps: RouteDeps): void {
@@ -47,27 +61,8 @@ export function registerMaterialRoutes(app: Express, deps: RouteDeps): void {
     '/api/materials/capabilities',
     wrap((_req, res) => res.json(capabilitiesPayload(kernel))),
   );
-  app.put(
-    '/api/document/ocr',
-    wrap((req, res) => {
-      const role = (req as Request & { apiRole?: string }).apiRole;
-      if (role && role !== 'admin') throw new MaterialError(403, 'USER_AUTHORIZATION_REQUIRED', 'OCR 配置需要管理员授权');
-      const { command, args, pdfCommand, pdfArgs } = req.body ?? {};
-      if (
-        typeof command !== 'string' ||
-        typeof pdfCommand !== 'string' ||
-        !Array.isArray(args) ||
-        !Array.isArray(pdfArgs) ||
-        [...args, ...pdfArgs].some((v) => typeof v !== 'string') ||
-        command.length > 2000 ||
-        pdfCommand.length > 2000 ||
-        JSON.stringify(req.body).length > 16000
-      )
-        throw new MaterialError(400, 'INVALID_OCR_CONFIG', 'OCR 命令和参数格式无效');
-      kernel.config.setPersistent('document.ocr', { command: command.trim(), args, pdfCommand: pdfCommand.trim(), pdfArgs });
-      res.json({ ok: true });
-    }),
-  );
+  app.put('/api/document/ocr', wrap(putOcrConfigRoute(kernel)));
+  app.post('/api/document/ocr/models/install', wrap(ocrModelsInstallRoute(kernel)));
   app.post(
     '/api/materials/register',
     wrap((req, res) => {

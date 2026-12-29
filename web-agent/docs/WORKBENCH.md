@@ -54,15 +54,17 @@ XLSX 不提供公式计算引擎；公式显示已有缓存值，修改后标记
 
 公开文献发现使用 Crossref 题录检索及现有联网搜索。DOI 核验使用 DOI 内容协商，逐字段展示标题、作者顺序、年份、期刊与 DOI 的差异。结果包含来源、检索时间和核验状态，并可导出 BibTeX。多候选需要选择，无法取得题录表示未核验；题录匹配不等于论文结论已核验。只有摘要时，判断限于摘要。检索不保证付费全文或全部数据库覆盖，本地阅读不依赖联网成功。
 
-## 可选 OCR
+## OCR（内置 RapidOCR 优先，兼容外部命令）
 
-设置中的“文件与资料处理”显示文件、联网和 OCR 状态。OCR 使用本机已有的外部引擎，不自动下载程序或模型。
+设置中的“文件与资料处理”显示文件、联网和 OCR 状态，并提供内置中文 OCR 模型管理卡片。
 
-- 图片命令为本机可执行文件，将文本写到标准输出；参数不经过 shell 解释，`{file}` 替换为图片路径。
-- 扫描 PDF 另需页面渲染命令，`{input}` 为 PDF 路径，`{outDir}` 为临时图片目录。
-- 参数填写为 JSON 字符串数组。配置保存后，附加图片或扫描 PDF，并要求“识别这个文件中的文字”进行试识别。
+- **内置 RapidOCR 模型（默认推荐）**：模型未安装时不会自动下载。点击“一键下载内置模型（约 16 MB）”后，后端仅从 RapidAI 官方 ModelScope 仓库下载 PP-OCRv4 det/cls/rec 模型与 `ppocr_keys_v1.txt` 字典，逐文件做固定 SHA-256 校验后原子落盘；也可填写本地模型目录路径离线导入，哈希不符的文件会被拒绝且不残留 `.part` 半截文件。
+- 模型保存在本机数据盘（默认 `<数据目录>/ocr-models`，可用 `document.ocr.modelDir` 指定到 D 盘等目录），不占用 C 盘系统临时目录持久存储。推理放在持久 fork 子进程中执行（`onnxruntime-node` 与 `@napi-rs/canvas` 原生模块不在 `worker_threads` 反复加载），模型会话跨任务复用、串行队列、120 秒空闲自动回收，崩溃或超时后下次调用自动重建；ONNX 单算子线程数限制为 2，给桌面和其他应用留足 CPU 余量。
+- 安装模型后，`ocr_image` 与 `ocr_pdf`（`ocr_pdf` 直接通过 PDF 渲染生成页面图像，无需外部 `pdfCommand`）开箱可用，返回 `engine: 'builtin-rapidocr'` 与带四点框坐标的行级 `lines`。配置 `document.ocr.engine` 为 `builtin` 强制内置、`external` 强制外部、`auto`（默认）优先内置。
+- **外部命令（完整保留）**：图片命令将文本写到标准输出，参数不经过 shell 解释，`{file}` 替换为图片路径；扫描 PDF 外部流水线另需 `pdfCommand`（`{input}` 为 PDF 路径，`{outDir}` 为临时图片目录）。参数填写为 JSON 字符串数组。未安装内置模型且未配外部命令时返回明确“OCR 未配置”错误。
+- DOCX 阅读器支持“原版式预览”（`docx-preview` 懒加载渲染，HTML 经 DOMPurify 清洗、剥离外部资源与脚本，放进无 `allow-scripts` 权限的 sandbox iframe 并注入严格 CSP）与“结构化分块”切换。PDF 阅读器支持 PDF 页面工具箱（合并/重排/旋转/删除/提取/英文水印/页码，另存新材料副本，不覆盖原件）。
 
-“已配置”表示命令配置存在，实际运行仍受本机程序、语言模型和权限影响。执行支持超时与取消，PDF 临时目录在结束后清理。
+## 文件与插件契约
 
 ## 文件与插件契约
 
@@ -79,7 +81,9 @@ Run 创建参数可附加 `materials`。引用参与幂等指纹，保存到任�
 | `GET /api/materials/:id/preview?version=...&offset=0&limit=60&block=...` | 读取分页内容或聚焦来源块 |
 | `GET /api/materials/:id/content?version=...` | 受控下载指定版本 |
 | `GET /api/materials/capabilities` | 文件、联网、OCR 状态和大小限制 |
-| `PUT /api/document/ocr` | 管理员保存可选 OCR 命令配置 |
+| `PUT /api/document/ocr` | 管理员保存可选 OCR 命令配置（合并保留已有 modelDir/engine） |
+| `POST /api/document/ocr/models/install` | 下载或从本地 `sourceDir` 导入内置 RapidOCR 模型（SHA-256 校验） |
+| `POST /api/materials/:id/pdf-pages` | 执行 PDF 页面合并/重排/旋转/删除/提取/水印/页码并另存新材料副本 |
 
 预览与 Agent 工具共用 `service:document`，由 `document` 插件注册。`read_document_content` 返回版本、来源锚点、范围和限制；`create_document` 接收结构化内容；`patch_document` 接收版本、定位、预期原文和新内容，返回另存文件与实际修改摘要。`read_document`、`ocr_image` 和 `ocr_pdf` 保留兼容调用。
 

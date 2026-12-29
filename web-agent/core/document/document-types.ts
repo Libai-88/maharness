@@ -1,8 +1,8 @@
 /**
  * core/document/document-types.ts —— 办公深度读取的可选扩展字段。
  *
- * 通过 TypeScript 模块增强挂到既有 DocumentBlock / DocumentContent 上（全部是可选字段），
- * 不修改 kernel 源码行数，也不改变既有块 ID、修改定位与安全契约。
+ * 采用纯本地结构接口（不依赖内核模块路径、不改 kernel 源码行数），
+ * 读取侧通过 `DocumentBlock & BlockExtrasFields` 交叉类型承载，序列化输出后字段保持向后兼容。
  */
 export interface DocumentLink {
   text: string;
@@ -26,17 +26,16 @@ export interface DocumentComment {
   blockId?: string;
 }
 
-declare module '../../kernel/material' {
-  interface DocumentBlock {
-    headingLevel?: number;
-    links?: DocumentLink[];
-    notes?: DocumentNote[];
-    comments?: DocumentComment[];
-    /** true 表示该块来自 PPTX 演讲者备注（只读展示）。 */
-    speakerNotes?: boolean;
-  }
-  interface DocumentContent {
-    /** 未能映射到具体段落的批注（如整页批注），单独列出以免丢失。 */
-    annotations?: DocumentComment[];
-  }
+export interface BlockExtrasFields {
+  headingLevel?: number;
+  links?: DocumentLink[];
+  notes?: DocumentNote[];
+  comments?: DocumentComment[];
+  /** true 表示该块来自 PPTX 演讲者备注（只读展示）。 */
+  speakerNotes?: boolean;
+}
+
+export interface ContentExtrasFields {
+  /** 未能映射到具体段落的批注（如整页批注），单独列出以免丢失。 */
+  annotations?: DocumentComment[];
 }

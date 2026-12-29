@@ -52,6 +52,7 @@ const API_CONTRACT_ENTRIES: readonly Omit<ApiContractEntry, 'schema'>[] = [
   obj('POST', '/api/experience/findings/:id/evolve', '由人类提交已达标体验问题到自进化提案'),
   obj('GET', '/api/materials/capabilities', '文件处理与 OCR 能力状态'),
   obj('PUT', '/api/document/ocr', '配置可选 OCR 引擎'),
+  obj('POST', '/api/document/ocr/models/install', '下载或导入内置 RapidOCR 中文模型（SHA-256 校验）'),
   obj('POST', '/api/materials/import', '导入受限二进制文件'),
   obj('POST', '/api/materials/register', '登记工作区文件引用'),
   obj('POST', '/api/materials/artifact', '登记任务产物引用'),

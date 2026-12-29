@@ -2,13 +2,13 @@
  * core/document/io.ts —— 文档工具的沙箱读取、原子另存与产物登记原语。
  *
  * 从 tools.ts 原样抽出共享，供 read/patch/pdf/pdf-template 等工具统一复用；
- * 路径防护直接使用 kernel/sandbox 的 isDeniedReadPath / isProtectedWritePath，不另造简化规则。
+ * 路径防护使用 core-sdk/content 的 isDeniedReadPath / isProtectedWritePath，不另造简化规则。
  */
 import { link, mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, extname, join, relative } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import type { ToolContext } from '../../kernel/plugin-api';
-import { isDeniedReadPath, isProtectedWritePath } from '../../kernel/sandbox';
+import { isDeniedReadPath, isProtectedWritePath } from '../../kernel/core-sdk/content';
 import { isUnrestricted, resolveToolPath } from '../tools-fs/sdk';
 
 const MAX_BYTES = 20 * 1024 * 1024;

@@ -1,4 +1,5 @@
 import type { MaterialCapabilities } from '../../material-api';
+import OcrBuiltinModels from './OcrBuiltinModels';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field';
@@ -6,7 +7,17 @@ import { Input } from '@/components/ui/input';
 
 type Status = 'ready' | 'warn' | 'off' | 'pending';
 
+function ocrCapabilityLabel(state: MaterialCapabilities | undefined, available: boolean) {
+  if (!available) return { value: '未配置', status: 'off' as Status };
+  const builtin = Boolean(state?.ocr.builtin?.installed);
+  const external = Boolean(state?.ocr.config.command);
+  if (builtin && !external) return { value: '内置 RapidOCR 已就绪', status: 'ready' as Status };
+  return { value: '已配置，待实际识别确认', status: 'warn' as Status };
+}
+
 function capabilityText(state: MaterialCapabilities | undefined) {
+  const img = ocrCapabilityLabel(state, Boolean(state?.ocr.image));
+  const pdf = ocrCapabilityLabel(state, Boolean(state?.ocr.pdf));
   return [
     {
       label: '文档',
@@ -18,16 +29,8 @@ function capabilityText(state: MaterialCapabilities | undefined) {
       value: state ? (state.search ? '已启用' : '未启用') : '检测中',
       status: (state ? (state.search ? 'ready' : 'off') : 'pending') as Status,
     },
-    {
-      label: '图片 OCR',
-      value: state?.ocr.image ? '已配置，待实际识别确认' : '未配置',
-      status: (state?.ocr.image ? 'warn' : 'off') as Status,
-    },
-    {
-      label: '扫描 PDF',
-      value: state?.ocr.pdf ? '已配置，待实际识别确认' : '未配置',
-      status: (state?.ocr.pdf ? 'warn' : 'off') as Status,
-    },
+    { label: '图片 OCR', value: img.value, status: img.status },
+    { label: '扫描 PDF', value: pdf.value, status: pdf.status },
   ];
 }
 
@@ -141,6 +144,7 @@ export interface DocumentCapabilityProps {
   setPdfCommand: (value: string) => void;
   setPdfArgs: (value: string) => void;
   onSave: () => void;
+  onRefreshOcr?: () => Promise<void>;
 }
 
 function OcrConfigCard(props: DocumentCapabilityProps) {
@@ -150,10 +154,11 @@ function OcrConfigCard(props: DocumentCapabilityProps) {
     <Card className="settings-card settings-document-card">
       <CardHeader>
         <CardTitle>OCR 引擎配置</CardTitle>
-        <CardDescription>只有使用本机外部 OCR 引擎时才需要填写；未配置时文档阅读与联网能力仍正常工作。</CardDescription>
+        <CardDescription>安装内置中文模型后即可直接识别图片和扫描 PDF；也可在下方填写本机外部 OCR 命令覆盖。</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {state && <CapabilityGrid state={state} />}
+        <OcrBuiltinModels state={state} onRefresh={props.onRefreshOcr} />
         <OcrPanel
           command={props.command}
           args={props.args}

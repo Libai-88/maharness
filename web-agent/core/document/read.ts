@@ -6,7 +6,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { DocumentBlock, DocumentContent } from '../../kernel/core-sdk/content';
-import './document-types';
+import type { BlockExtrasFields, DocumentComment } from './document-types';
 import { csvRows } from './csv';
 import { MAX_BYTES, elements, loadBook, packageOf, paragraphs, part, protectedPackage, textOf } from './ooxml';
 import { extractDocxExtras, headingLevelOf, slideNotes } from './office-extras';
@@ -21,11 +21,13 @@ export function block(
   text: string,
   version: string,
   extra: Partial<DocumentBlock['anchor']> = {},
-): DocumentBlock {
+): RichBlock {
   return { id, type, text, anchor: { version, blockId: id, ...extra } };
 }
 
-type Blocks = { blocks: DocumentBlock[]; warnings: string[]; editable: boolean; extras?: DocumentContent['annotations'] };
+export type RichBlock = DocumentBlock & BlockExtrasFields;
+export type RichDocumentContent = Omit<DocumentContent, 'blocks'> & { blocks: RichBlock[]; annotations?: DocumentComment[] };
+type Blocks = { blocks: RichBlock[]; warnings: string[]; editable: boolean; extras?: DocumentComment[] };
 
 function docxBlockType(node: ReturnType<typeof paragraphs>[number]): DocumentBlock['type'] {
   if (headingLevelOf(node) || elements(node, 'pStyle').some((p) => /heading|标题/i.test(p.getAttribute('w:val') ?? ''))) return 'heading';
@@ -36,7 +38,7 @@ async function readDocx(zip: Awaited<ReturnType<typeof packageOf>>, bytes: Buffe
   const doc = await part(zip, 'word/document.xml');
   const { default: mammoth } = await import('mammoth');
   const semantic = await mammoth.extractRawText({ buffer: bytes });
-  const blocks: DocumentBlock[] = [];
+  const blocks: RichBlock[] = [];
   const warnings = semantic.messages.map((message) => message.message).slice(0, 5);
   const fields = wordFields(doc);
   const protection = await wordProtection(zip);
@@ -70,7 +72,7 @@ async function readDocx(zip: Awaited<ReturnType<typeof packageOf>>, bytes: Buffe
 
 async function readXlsx(bytes: Buffer, version: string): Promise<Blocks> {
   const book = await loadBook(bytes);
-  const blocks: DocumentBlock[] = [];
+  const blocks: RichBlock[] = [];
   let cells = 0;
   for (const sheet of book.worksheets) {
     sheet.eachRow((row) => {
@@ -97,7 +99,7 @@ type Zip = Awaited<ReturnType<typeof packageOf>>;
 async function readSlide(zip: Zip, name: string, index: number, version: string): Promise<DocumentBlock[]> {
   const slide = index + 1;
   const doc = await part(zip, name);
-  const blocks: DocumentBlock[] = [];
+  const blocks: RichBlock[] = [];
   paragraphs(doc, 'pptx').forEach((node, at) => {
     const text = elements(node, 'p')
       .map((p) => textOf(p))
@@ -148,7 +150,7 @@ async function readPptx(zip: Zip, version: string): Promise<Blocks> {
     if (!/^slides\/slide\d+\.xml$/.test(target)) throw new Error('不支持的幻灯片关系');
     return `ppt/${target}`;
   });
-  const blocks: DocumentBlock[] = [];
+  const blocks: RichBlock[] = [];
   for (const [index, name] of names.entries()) blocks.push(...(await readSlide(zip, name, index, version)));
   return { blocks, warnings: ['内容预览，不代表原始版式；组合对象不支持定点修改'], editable: true };
 }
@@ -156,7 +158,7 @@ async function readPptx(zip: Zip, version: string): Promise<Blocks> {
 async function readPdf(bytes: Buffer, version: string, pages?: number[]): Promise<Blocks> {
   const { PDFParse } = await import('pdf-parse');
   const parser = new PDFParse({ data: bytes });
-  const blocks: DocumentBlock[] = [];
+  const blocks: RichBlock[] = [];
   const warnings: string[] = [];
   try {
     const text = await parser.getText(pages?.length ? { partial: pages } : {});
@@ -177,7 +179,7 @@ async function readPdf(bytes: Buffer, version: string, pages?: number[]): Promis
   } finally {
     await parser.destroy();
   }
-  warnings.push('扫描件需要配置 OCR 后识别；PDF 不支持直接编辑');
+  warnings.push('扫描件可使用 ocr_pdf 内置中文识别（首次需在设置页安装模型，或配置外部 OCR）；PDF 合并/重排/旋转/页码可用 edit_pdf_pages');
   return { blocks, warnings, editable: false };
 }
 
@@ -237,7 +239,7 @@ export async function readContent(
   bytes: Buffer,
   format: string,
   options: { offset?: number; limit?: number; pages?: number[]; blockId?: string } = {},
-): Promise<DocumentContent> {
+): Promise<RichDocumentContent> {
   if (bytes.length > MAX_BYTES) throw new Error('文件超过 20 MB 上限');
   const version = versionOf(bytes);
   const { blocks, warnings, editable, extras } = await blocksOf(bytes, format, version, options.pages);
@@ -246,7 +248,7 @@ export async function readContent(
   const offset = targetOffset >= 0 ? targetOffset : Math.max(0, Math.floor(options.offset ?? 0));
   const limit = Math.max(1, Math.min(200, Math.floor(options.limit ?? 60)));
   let used = 0;
-  const selected: DocumentBlock[] = [];
+  const selected: RichBlock[] = [];
   for (const value of blocks.slice(offset, offset + limit)) {
     if (used >= 40_000) break;
     const clipped = clip(value, used);
@@ -255,7 +257,7 @@ export async function readContent(
     selected.push(clipped.value);
   }
   const next = offset + selected.length;
-  return {
+  const result: RichDocumentContent = {
     format,
     version,
     blocks: selected,
@@ -265,4 +267,5 @@ export async function readContent(
     editable,
     ...(extras?.length ? { annotations: extras } : {}),
   };
+  return result;
 }

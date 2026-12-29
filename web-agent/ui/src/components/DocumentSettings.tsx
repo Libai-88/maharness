@@ -75,6 +75,9 @@ export default function DocumentSettings({ mode = 'summary' }: { mode?: 'summary
       setPdfCommand={setPdfCommand}
       setPdfArgs={setPdfArgs}
       onSave={() => void save()}
+      onRefreshOcr={async () => {
+        setState(await materialApi.capabilities());
+      }}
     />
   );
 }

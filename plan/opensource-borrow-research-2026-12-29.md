@@ -125,3 +125,27 @@
 - 后端 node:test 63/63 通过（含真实 `Store(':memory:')` + Express + `documentService` 的 PDF 工具箱端到端：双文件合并后页宽序列与页数正确、原件字节不变、新材料可 preview、跨租户 404、非 PDF 与非法 operation 400）；UI vitest 4/4 通过。
 - `ui:build`（vite build）成功，`check-bundle-budget.mjs` 通过（首屏 `main` gzip 148.41 KB < 预算 153.59 KB，PDF 工具箱独立懒加载 chunk）。
 - 待 Wave D 统一补项：真实浏览器实机截图验收（Wave A/B UI 合并后在真实 Chromium 中统一截图）、全量 `npm test` 与 `check:coverage`。
+
+### Wave B —— 已完成（2026-12-29，本地 Windows 实测）
+
+**交付范围**
+- **内置 RapidOCR 中文 OCR（对标 RapidOCR / PaddleOCR 本地轻量部署）**：
+  - 模型清单与安装器（`ocr-models.ts`）：RapidAI 官方 ModelScope tag `v3.10.0` 的 PP-OCRv4 mobile det/cls/rec + `ppocr_keys_v1.txt`（共 16,215,256 字节，约 15.5 MiB），固定官方 SHA-256 校验、流式写 `.part` 临时文件后原子 `rename`；支持从本地 `sourceDir` 离线导入与哈希不匹配拒绝且不残留任何损坏/半截文件；不自动下载、模型默认落 `<数据盘 data>/ocr-models`。
+  - 纯 TypeScript 前后处理（`ocr-geometry.ts` / `ocr-image.ts`）：凸包 + 旋转卡壳 `minAreaRect`、外法线 `unclip`、四点顺序、单应矩阵四点透视裁剪、扫描线多边形均值 DB 后处理（无需 OpenCV/pyclipper 原生依赖）、`@napi-rs/canvas` 图像解码与白底合成、`preprocessDet`（32 倍数缩放 + ImageNet mean/std）、`Cls` 180° 方向分类（阈值 0.9）、动态宽度 `Rec` 批 6 与 CTC 贪心解码（6625 字符表）。图片像素上限 5000 万防解压炸弹。
+  - 推理与宿主隔离（`ocr-engine.ts` / `ocr-process.mjs` / `ocr-host.ts`）：持久 `fork` 子进程 + 模块级单 session 缓存 + 串行 Promise 队列 + 120s 空闲回收（`timer.unref`）+ 超时/abort/崩溃 SIGKILL 下次自动重建 + `process.on('disconnect')` 防孤儿；`intraOpNumThreads: 2` 预留 CPU。`ocr_pdf` 复用 `pdf-parse` 的 `PDFParse.getScreenshot` 直接渲染图片型 PDF，无需外部 `pdfCommand` 或 LibreOffice。
+  - 双引擎路由与兼容（`ocr-tools.ts` `ocr_image`/`ocr_pdf` 升 `2.1.0`）：内置成功返回 `engine: 'builtin-rapidocr'`、四点框 `lines` 及兼容旧消费者的 `text/chars/pages/rendered`；完整保留外部命令流水线与超时/取消语义，模型未装且外部未配时报 `OCR 未配置`。
+  - HTTP 与设置页：`POST /api/document/ocr/models/install`（契约已登记），修复了原 `PUT /api/document/ocr` 全量覆盖导致抹掉 `modelDir`/`engine` 的缺陷；`capabilities` 在内置模型就绪时同步点亮 `ocr.image`/`ocr.pdf`；设置页新增“一键下载内置模型”与本地目录导入卡片及就绪状态文案。
+- **DOCX 原版式预览（对标 docx-preview / Office 阅读器）**：阅读器新增“原版式预览 | 结构化分块”切换；`docx-preview`（Apache-2.0，独立懒加载 chunk 178 KB / gzip 53 KB，不进首屏入口）渲染页眉页脚、分页、脚注尾注与批注；经 `DOMPurify` + 外链 `img src`/CSS `url()`/`@import` 剥离生成 srcDoc，置于仅 `sandbox="allow-same-origin"`（无 `allow-scripts`）的 iframe 并注入 `default-src 'none'; script-src 'none'; connect-src 'none'` CSP，iframe 自适应内容高度。
+
+**与既定规划/直觉不同的真实纠错（按证据修订）**
+1. **未装 sharp / canvas 原生新包**：`node_modules` 已有的 `pdf-parse` 依赖自带 `@napi-rs/canvas`（`loadImage` 解码 + PNG 编码），且 `PDFParse.getScreenshot` 可直接栅格化扫描 PDF 页面，因此不需要新装 `sharp` 或外部 Poppler。
+2. **OCR 推理放持久 fork 子进程而非 worker_threads**：`core/document/service.ts` 已记录 PDF.js 原生 canvas 绑定在 `worker_threads` 反复 terminate 不稳定；同理原生 `onnxruntime-node` 会话放在持久 fork 子进程既避免每次重载模型（二次识别亚秒级），又能在崩溃/超时时整体 kill 隔离，父测试进程退出不悬挂（`child.unref()` + 显式 `closeBuiltinOcr()`）。
+3. **RapidOCR v3.10 模型与参数细节实测**：三个 ONNX 输入名均为 `'x'`，rec 输出为未 argmax 的 softmax 张量 `[N,120,6625]`；字典按官方 `CTCLabelDecode` 规则构造为 `['blank', ...lines, ' ']` 共 6625 个；det 默认 `limit_type='max'`、`limit_side_len=736`，`thresh=0.3/box_thresh=0.5/unclip_ratio=1.6`；mean/std 均为 0.5，故 canvas RGB 与官方 BGR 归一化结果完全等价（实测中文 5 行识别，编号 `FC851-2`、日期 `2026-12-29` 置信度 0.9992）。
+4. **Wave A 遗留直连 kernel 导入被 `check:boundaries` 拦出并修复**：Wave A 的 `document-types.ts`（`declare module '../../kernel/material'`）、`io.ts`（`kernel/sandbox`）与 `service.ts`/`tools.ts` 的 `kernel/material` 违反 `dependency-boundary.spec.ts` 白名单（`core/` 只允许 `kernel/plugin-api` 与五个 `core-sdk` 域入口）。已改为 `core-sdk` 域入口、`plugin-api` 类型导入及本地 `RichBlock`/`RichDocumentContent` 结构化交叉类型（不再全局模块增强）；`io.ts` 与 `ocr-host.ts` 分配 2 个名额后 `coreSdkImporters` 精确为 36（等于基线不恶化），另为 OCR 子进程环境把 `buildProcessEnv` 从 `core-sdk/plugins`（`plugin-process` 已转导出）导入。同时给 `ocr-host.ts` 子进程加 `unref()` 并导出 `closeBuiltinOcr()`，避免 node:test 等空闲 120s 才退出。
+5. **UI 复杂度与 a11y 门禁**：Biome 会把内联 JSX/属性展开导致函数超 60 行，`OcrBuiltinModels`/`MaterialViewer`/`DocxLayoutPreview` 拆出模块级子组件后全部达标；无 role 的 `div` 不能放 `aria-label`，也不用 `role="group"`（`useSemanticElements`）。
+
+**实测门禁与测试证据**
+- 后端 `tsc --noEmit` 与 UI `tsc -p ui/tsconfig.json` 均 0 error；`npm run check:quality` 七项全过（lint 0 error、typecheck、boundaries 7/7、complexity 新增 0 超标、framework-audit `coreSdkImporters=36`、contracts 一致、coverage 21 文件全 ≥70%）。
+- 后端文档/材料全量 node:test 65/65 通过（30.1s）：含真实本地模型导入路由 + `capabilities` 点亮 + 哈希复核、篡改哈希拒绝零残留、`ocr_image` 对微软雅黑中文图无需外部命令识别出 `FC851-2` 与 `2026-12-29` 且二次复用会话、`ocr_pdf` 免外部命令识别纯图片型 PDF 成功（图片/PDF 首次冷启动含模型加载约 2.2s / 1.6s），以及原有外部 OCR 命令全部兼容用例。
+- UI vitest Wave A+B 7/7 通过（脚本/外链图片/CSS 远程资源清洗、CSP 与无脚本 iframe、OCR 一键安装/本地导入/失败提示）；`ui:build` 成功，`check-bundle-budget.mjs` 通过（首屏 main gzip 148.42 KB / 预算 153.59 KB）。
+- 待 Wave D 统一补项：真实 Chromium 浏览器实机截图验收与全仓 `npm test` 全量回归。

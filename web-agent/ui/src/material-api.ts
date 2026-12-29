@@ -72,7 +72,16 @@ export interface MaterialCapabilities {
     image: boolean;
     pdf: boolean;
     status: string;
-    config: { command?: string; args?: string[]; pdfCommand?: string; pdfArgs?: string[] };
+    engine?: string;
+    builtin?: { installed: boolean; modelDir: string | null };
+    config: {
+      command?: string;
+      args?: string[];
+      pdfCommand?: string;
+      pdfArgs?: string[];
+      engine?: 'auto' | 'builtin' | 'external';
+      modelDir?: string;
+    };
   };
 }
 async function checked(response: Response) {
@@ -86,6 +95,12 @@ export const materialApi = {
   capabilities: () => api<MaterialCapabilities>('/api/materials/capabilities'),
   configureOcr: (config: MaterialCapabilities['ocr']['config']) =>
     api('/api/document/ocr', { method: 'PUT', body: JSON.stringify(config) }),
+  installOcrModels: (sourceDir?: string) =>
+    api<{ ok: boolean; status: { installed: boolean; modelDir: string } }>('/api/document/ocr/models/install', {
+      method: 'POST',
+      body: JSON.stringify(sourceDir ? { sourceDir } : {}),
+      timeoutMs: 180_000,
+    }),
   register: (path: string, session?: string, workspaceId?: string) =>
     api<Material>(
       `/api/materials/register${session ? `?session=${encodeURIComponent(session)}` : workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''}`,

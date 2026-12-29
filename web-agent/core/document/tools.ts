@@ -1,6 +1,6 @@
 import { basename, resolve } from 'node:path';
 import type { PluginContext, ToolContext } from '../../kernel/plugin-api';
-import type { DocumentContent } from '../../kernel/material';
+import type { RichDocumentContent as DocumentContent } from './read';
 import { documentService } from './service';
 import type { CreateSpec, Patch } from './formats';
 import { registerDraftTools } from './drafts';

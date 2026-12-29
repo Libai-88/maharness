@@ -1,11 +1,13 @@
 import { Worker } from 'node:worker_threads';
 import { fork } from 'node:child_process';
-import type { DocumentContent } from '../../kernel/material';
+import type { RichDocumentContent } from './read';
+export type { DocumentContent } from '../../kernel/core-sdk/content';
 import { ExecutionPool } from '../../kernel/core-sdk/runtime';
 import type { CreateSpec, Patch, WordPatchResult } from './formats';
 import type { PdfEditSpec, PdfSourceInput } from './pdf-pages';
 import type { DeepValidateOptions, ValidationIssue } from './validate-rules';
-import './document-types';
+import type { OcrModelStatus } from './ocr-models';
+import { inspectOcrModels, installBuiltinOcrModels } from './ocr-models';
 const workers = new ExecutionPool(2);
 
 export interface DocumentService {
@@ -15,7 +17,7 @@ export interface DocumentService {
     format: string,
     options?: { offset?: number; limit?: number; pages?: number[]; blockId?: string },
     signal?: AbortSignal,
-  ): Promise<DocumentContent>;
+  ): Promise<RichDocumentContent>;
   create(spec: CreateSpec, signal?: AbortSignal): Promise<Buffer>;
   patch(bytes: Uint8Array, format: string, version: string, patches: Patch[], signal?: AbortSignal): Promise<Buffer>;
   editPdf(files: PdfSourceInput[], spec: PdfEditSpec, signal?: AbortSignal): Promise<{ bytes: Buffer; pageCount: number }>;
@@ -25,6 +27,8 @@ export interface DocumentService {
     options?: DeepValidateOptions,
     signal?: AbortSignal,
   ): Promise<{ issues: ValidationIssue[]; warnings: ValidationIssue[] }>;
+  ocrStatus?(modelDir: string): OcrModelStatus;
+  installOcrModels?(modelDir: string, sourceDir?: string): Promise<OcrModelStatus>;
 }
 export async function workerJob<T>(job: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   signal?.throwIfAborted();
@@ -91,4 +95,6 @@ export const documentService: DocumentService = {
   },
   validateOffice: (bytes, format, options, signal) =>
     workerJob({ action: 'validate-office', bytes, format, options: options ?? {} }, signal),
+  ocrStatus: (modelDir) => inspectOcrModels(modelDir),
+  installOcrModels: (modelDir, sourceDir) => installBuiltinOcrModels(modelDir, sourceDir),
 };
