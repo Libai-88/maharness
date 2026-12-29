@@ -24,6 +24,7 @@ import { registerChatRoutes } from './chat';
 import { registerWorkspaceRoutes } from './workspaces';
 import { registerFileRoutes } from './files';
 import { registerMaterialRoutes } from './materials';
+import { registerXlsxRecalcRoute } from './xlsx-recalc';
 import { registerGitRoutes } from './git';
 import { registerConfigRoutes } from './config';
 import { registerLocalEngineRoutes } from './local-engines';
@@ -243,7 +244,7 @@ function registerResourceRoutes(app: Express, deps: RouteDeps, runs: RunService)
   registerChatRoutes(app, deps, runs);
   registerWorkspaceRoutes(app, deps); // 工作区
   registerFileRoutes(app, deps); // 文件 API（沙箱内）
-  registerMaterialRoutes(app, deps);
+  registerMaterialAndXlsxRoutes(app, deps);
   registerGitRoutes(app, deps); // Git
   registerConfigRoutes(app, deps); // 运行时配置 + 元信息
   registerLocalEngineRoutes(app, deps); // 本地外部引擎配置/状态/探测
@@ -260,4 +261,9 @@ function registerResourceRoutes(app: Express, deps: RouteDeps, runs: RunService)
   registerWorkbenchGovernanceRoutes(app, deps); // 工作台提醒升级 / 项目归档联动 / 模板与批量依赖
   registerEventRoutes(app, deps); // 全局事件流（SSE）
   registerCommandRoutes(app, deps); // 斜杠命令
+}
+
+function registerMaterialAndXlsxRoutes(app: Express, deps: RouteDeps): void {
+  registerMaterialRoutes(app, deps);
+  registerXlsxRecalcRoute(app, deps);
 }

@@ -11,6 +11,7 @@ const DEFAULT_MAX_CHARS = 8_000;
 const MAX_CHARS = 40_000;
 import { discoverBrowserExecutable, MAX_NETWORK_ENTRIES, openBrowserPage, type BrowserSession } from './page';
 import { registerBrowserActions, registerBrowserClose } from './actions';
+import { registerAriaBrowserTools } from './aria-tools';
 import { registerBrowserConsole } from './console-tool';
 import { registerBrowserEvidence } from './evidence';
 import { registerBrowserExtended } from './extended';
@@ -242,51 +243,6 @@ function registerBrowserOpen(ctx: PluginContext, deps: BrowserDeps): void {
     },
   });
 }
-function registerBrowserSnapshot(ctx: PluginContext, deps: BrowserDeps): void {
-  ctx.register({
-    kind: 'tool',
-    tool: {
-      version: '2.0.0',
-      permissions: ['workspace.read'],
-      name: 'browser_snapshot',
-      risk: 'low',
-      costHint: 'low',
-      sideEffect: 'read',
-      contentTrust: 'untrusted',
-      limits: `返回正文 ≤ ${deps.maxChars} 字符`,
-      output: '{url, title, text, truncated}',
-      outputSchema: {
-        type: 'object',
-        required: ['url', 'title', 'text', 'truncated'],
-        properties: { url: { type: 'string' }, title: { type: 'string' }, text: { type: 'string' }, truncated: { type: 'boolean' } },
-      },
-      description: '读取当前页面 URL、标题和可见正文（innerText），用于观察渲染结果与页面状态。',
-      parameters: {
-        type: 'object',
-        properties: { maxChars: { type: 'integer', minimum: 500, maximum: MAX_CHARS } },
-      },
-      async handler(args: { maxChars?: number }, tctx: ToolContext) {
-        const page = deps.sessions.get(deps.sessionKey(tctx))?.page;
-        if (!page) return { ok: false, error: '浏览器未打开，请先 browser_open' };
-        const limit = Math.min(MAX_CHARS, Math.max(500, Math.floor(Number(args.maxChars) || deps.maxChars)));
-        try {
-          // biome-ignore lint/performance/useDomNodeTextContent: 需要可见文本；textContent 会把隐藏节点也拼进来
-          const text = (await page.locator('body').innerText({ timeout: 10_000 })).trim();
-          const truncated = text.length > limit;
-          const url = page.url();
-          const title = await page.title();
-          return {
-            ok: true,
-            data: { url, title, text: truncated ? text.slice(0, limit) : text, truncated },
-            evidence: [{ kind: 'url', label: title || url, ref: url }],
-          };
-        } catch (err) {
-          return { ok: false, error: `读取页面失败: ${err instanceof Error ? err.message : String(err)}` };
-        }
-      },
-    },
-  });
-}
 function registerBrowserNetwork(ctx: PluginContext, deps: BrowserDeps): void {
   ctx.register({
     kind: 'tool',
@@ -387,86 +343,6 @@ function registerBrowserDownload(ctx: PluginContext, deps: BrowserDeps): void {
           };
         } catch (err) {
           return { ok: false, error: `下载失败: ${err instanceof Error ? err.message : String(err)}` };
-        }
-      },
-    },
-  });
-}
-function registerBrowserClick(ctx: PluginContext, deps: BrowserDeps): void {
-  ctx.register({
-    kind: 'tool',
-    tool: {
-      version: '2.0.0',
-      permissions: ['network'],
-      name: 'browser_click',
-      risk: 'medium',
-      costHint: 'low',
-      sideEffect: 'external',
-      approval: true,
-      outputSchema: {
-        type: 'object',
-        required: ['selector', 'url', 'title'],
-        properties: { selector: { type: 'string' }, url: { type: 'string' }, title: { type: 'string' } },
-      },
-      description: '点击当前页面的元素（CSS/文本 selector）。点击后建议 browser_snapshot 核对状态。',
-      parameters: {
-        type: 'object',
-        properties: { selector: { type: 'string', description: 'Playwright selector，如 button[type=submit] 或 text=登录' } },
-        required: ['selector'],
-      },
-      async handler(args: { selector?: string }, tctx: ToolContext) {
-        const page = deps.sessions.get(deps.sessionKey(tctx))?.page;
-        if (!page) return { ok: false, error: '浏览器未打开，请先 browser_open' };
-        const selector = String(args.selector ?? '').trim();
-        if (!selector) return { ok: false, error: '缺少 selector' };
-        try {
-          await page.locator(selector).first().click({ timeout: 10_000 });
-          return { ok: true, data: { selector, url: page.url(), title: await page.title() } };
-        } catch (err) {
-          return { ok: false, error: `点击失败: ${err instanceof Error ? err.message : String(err)}` };
-        }
-      },
-    },
-  });
-}
-function registerBrowserType(ctx: PluginContext, deps: BrowserDeps): void {
-  ctx.register({
-    kind: 'tool',
-    tool: {
-      version: '2.0.0',
-      permissions: ['network'],
-      name: 'browser_type',
-      risk: 'medium',
-      costHint: 'low',
-      sideEffect: 'external',
-      approval: true,
-      outputSchema: {
-        type: 'object',
-        required: ['selector', 'length'],
-        properties: { selector: { type: 'string' }, length: { type: 'integer' } },
-      },
-      description: '在当前页面输入文本（fill）。用于表单/搜索框。',
-      parameters: {
-        type: 'object',
-        properties: {
-          selector: { type: 'string' },
-          text: { type: 'string' },
-        },
-        required: ['selector', 'text'],
-      },
-      async handler(args: { selector?: string; text?: string }, tctx: ToolContext) {
-        const page = deps.sessions.get(deps.sessionKey(tctx))?.page;
-        if (!page) return { ok: false, error: '浏览器未打开，请先 browser_open' };
-        const selector = String(args.selector ?? '').trim();
-        if (!selector) return { ok: false, error: '缺少 selector' };
-        try {
-          await page
-            .locator(selector)
-            .first()
-            .fill(String(args.text ?? ''), { timeout: 10_000 });
-          return { ok: true, data: { selector, length: String(args.text ?? '').length } };
-        } catch (err) {
-          return { ok: false, error: `输入失败: ${err instanceof Error ? err.message : String(err)}` };
         }
       },
     },
@@ -619,19 +495,17 @@ export default {
         priority: 6,
         content: [
           '浏览器使用规则：',
-          '需要交互或读取渲染结果时用 browser_open + browser_snapshot；等待动态内容用 browser_wait_for，排查报错用 browser_console；多标签用 browser_tabs，对话框用 browser_dialog；交互动作由审批边界拦截。',
+          '需要交互或读取渲染结果时用 browser_open + browser_snapshot（默认返回带 [ref=eN] 的 ARIA 树），点击/输入优先传 ref 参数（如 e12）精确定位、无需猜 CSS selector；等待动态内容用 browser_wait_for，排查报错用 browser_console；多标签用 browser_tabs，对话框用 browser_dialog；交互动作由审批边界拦截。',
           'browser_upload 与 browser_evaluate 属于高风险外发/执行能力，必须经用户审批；evaluate 禁止读取本地文件，upload 仅允许沙箱内非敏感文件。',
           '默认禁止私网地址；任务结束用 browser_close 释放会话。',
         ].join('\n'),
       },
     });
     registerBrowserOpen(ctx, deps);
-    registerBrowserSnapshot(ctx, deps);
+    registerAriaBrowserTools(ctx, deps);
     registerBrowserNetwork(ctx, deps);
     registerBrowserConsole(ctx, deps);
     registerBrowserDownload(ctx, deps);
-    registerBrowserClick(ctx, deps);
-    registerBrowserType(ctx, deps);
     registerBrowserPress(ctx, deps);
     registerBrowserActions(ctx, deps);
     registerBrowserExtended(ctx, deps);

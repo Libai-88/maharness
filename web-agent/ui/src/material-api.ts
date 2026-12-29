@@ -11,6 +11,15 @@ export interface Material extends MaterialRef {
   workspace: string;
   createdAt: number;
 }
+
+export interface XlsxRecalcSummary {
+  formulaCount: number;
+  updated: number;
+  errorCount: number;
+  unsupportedCount: number;
+  circularCount: number;
+  durationMs: number;
+}
 export interface DocumentLink {
   text: string;
   href: string;
@@ -194,6 +203,11 @@ export const materialApi = {
     api<{ material: Material; pageCount: number }>(`/api/materials/${encodeURIComponent(materialId)}/pdf-pages`, {
       method: 'POST',
       body: JSON.stringify(body),
+    }),
+  recalcXlsx: (materialId: string, version?: string) =>
+    api<{ material: Material; report: XlsxRecalcSummary }>(`/api/materials/${encodeURIComponent(materialId)}/xlsx-recalc`, {
+      method: 'POST',
+      body: JSON.stringify(version ? { version } : {}),
     }),
   async blob(material: MaterialRef) {
     return (

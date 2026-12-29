@@ -29,6 +29,10 @@ export async function documentJob(job: Record<string, unknown>) {
     const { editPdfBytes } = await import('./pdf-pages');
     return editPdfBytes(job.files as { bytes: Uint8Array; pages?: string }[], job.spec as never);
   }
+  if (job.action === 'recalc-xlsx') {
+    const { recalculateXlsx } = await import('./xlsx-recalc');
+    return recalculateXlsx(bytes);
+  }
   if (job.action === 'validate-office') {
     const { validateOffice } = await import('./validate-office');
     return validateOffice(bytes, String(job.format), (job.options ?? {}) as never);

@@ -84,8 +84,13 @@ Run 创建参数可附加 `materials`。引用参与幂等指纹，保存到任�
 | `PUT /api/document/ocr` | 管理员保存可选 OCR 命令配置（合并保留已有 modelDir/engine） |
 | `POST /api/document/ocr/models/install` | 下载或从本地 `sourceDir` 导入内置 RapidOCR 模型（SHA-256 校验） |
 | `POST /api/materials/:id/pdf-pages` | 执行 PDF 页面合并/重排/旋转/删除/提取/水印/页码并另存新材料副本 |
+| `POST /api/materials/:id/xlsx-recalc` | 重算 XLSX 公式缓存值并另存新材料副本，返回完整重算报告 |
 
 预览与 Agent 工具共用 `service:document`，由 `document` 插件注册。`read_document_content` 返回版本、来源锚点、范围和限制；`create_document` 接收结构化内容；`patch_document` 接收版本、定位、预期原文和新内容，返回另存文件与实际修改摘要。`read_document`、`ocr_image` 和 `ocr_pdf` 保留兼容调用。
+
+XLSX 公式重算：工具 `recalc_xlsx` 或 `POST /api/materials/:id/xlsx-recalc`（阅读器对 `.xlsx` 展示“重算公式（另存副本）”按钮）基于 `fast-formula-parser`（MIT）在 worker 线程中计算并写回 OOXML `<v>` 缓存，不修改原 `<f>` 公式也不覆盖原件；数字/字符串/布尔与真实 Excel 错误码（`t="e"`，`#DIV/0!` 等）按规范写入，引擎未实现函数（如 `XLOOKUP`）、外部工作簿引用、超大区间、循环引用及依赖它们的下游公式不伪造数值，分别计入 `unsupportedCount`/`circularCount` 并保留原缓存值。单次上限 20,000 个公式、20 MB 包体，循环引用与区间面积有硬保护。完成后 `xl/workbook.xml` 写入 `fullCalcOnLoad="1"`。
+
+浏览器定位（对标 `playwright-mcp`）：`browser_snapshot` 默认 `mode: 'aria'` 返回 Playwright `ariaSnapshot({ mode: 'ai' })` 生成的带 `[ref=eN]` ARIA 树（`snapshot` 字段，支持 `depth`、`ref` 子树与 `maxChars` 截断），`text` 仍为页面可见正文以兼容既有调用；`browser_click`/`browser_type` 参数 `{ ref, selector }` 至少传一项（`ref` 形如 `"e12"`，经原生 `aria-ref` 选择器引擎定位），`browser_type` 额外支持 `submit: true` 回车提交。ref 无效或失效时返回中文提示重新调用 `browser_snapshot`。
 
 来源链接为 `#material=<id>&version=<sha256>&block=<encodedBlockId>`，PDF 可附加 `&page=2`。DOCX/PPTX 普通文字定位使用包成员及内容块序号；XLSX 使用工作表 ID 与单元格地址；CSV 修改定位为 `row:行号:列号`，均从 1 开始。来源版本变化后必须重新读取。
 

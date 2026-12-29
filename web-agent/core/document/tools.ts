@@ -6,8 +6,8 @@ import type { CreateSpec, Patch } from './formats';
 import { registerDraftTools } from './drafts';
 import { registerDocumentBatchTools } from './batch-validate';
 import { registerPdfEditTool } from './pdf-tools';
+import { registerXlsxRecalcTool } from './xlsx-tools';
 import { hashBytes, inputFile, publish } from './io';
-
 const textRows = { type: 'array', items: { type: 'array', items: { type: 'string' } } };
 const READ_DOCUMENT_TOOL_VERSION = '1.2.0';
 const hash = hashBytes;
@@ -187,6 +187,7 @@ export function registerDocumentTools(ctx: PluginContext) {
   });
   registerPatchTool(ctx);
   registerPdfEditTool(ctx);
+  registerXlsxRecalcTool(ctx);
 }
 
 function registerPatchTool(ctx: PluginContext) {

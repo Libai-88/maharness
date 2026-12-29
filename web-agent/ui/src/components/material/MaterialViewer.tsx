@@ -6,6 +6,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { MaterialActions } from './MaterialActions';
 import { MaterialPaper } from './MaterialPaper';
 import { clampQuote } from './material-utils';
+import XlsxRecalcBar from './XlsxRecalcBar';
 import './material-theme.css';
 
 const PdfPreview = lazy(() => import('../PdfPreview'));
@@ -131,6 +132,26 @@ function ViewerBlocks({
   );
 }
 
+function ViewerToolbars({
+  active,
+  docxMode,
+  onDocxMode,
+  onCreated,
+}: {
+  active: Material;
+  docxMode: DocxMode;
+  onDocxMode: (mode: DocxMode) => void;
+  onCreated: (m: Material) => void;
+}) {
+  return (
+    <>
+      {active.format === 'pdf' && <PdfToolboxSection material={active} onCreated={onCreated} />}
+      {active.format === 'xlsx' && <XlsxRecalcBar material={active} onCreated={onCreated} />}
+      {active.format === 'docx' && <DocxModeBar mode={docxMode} onChange={onDocxMode} />}
+    </>
+  );
+}
+
 function PreviewErrorAlert({ error }: { error: string }) {
   return (
     <Alert variant="destructive" className="mat-error">
@@ -175,9 +196,8 @@ export default function MaterialViewer({
       data-testid="material-viewer"
       data-embedded={embedded ? '1' : undefined}
     >
-      {active.format === 'pdf' && <PdfToolboxSection material={active} onCreated={setCreated} />}
+      <ViewerToolbars active={active} docxMode={docxMode} onDocxMode={setDocxMode} onCreated={setCreated} />
       <MaterialActions material={active} embedded={embedded} onUse={onUse ? applySelection : undefined} selectedChars={selectedChars} />
-      {active.format === 'docx' && <DocxModeBar mode={docxMode} onChange={setDocxMode} />}
       {error && <PreviewErrorAlert error={error} />}
 
       {active.format === 'pdf' && (

@@ -59,6 +59,7 @@ const API_CONTRACT_ENTRIES: readonly Omit<ApiContractEntry, 'schema'>[] = [
   obj('GET', '/api/materials/:id', '读取文件引用'),
   obj('GET', '/api/materials/:id/preview', '分页读取结构化文件内容'),
   obj('POST', '/api/materials/:id/pdf-pages', 'PDF 页面合并/重排/旋转/水印整理并另存为新材料'),
+  obj('POST', '/api/materials/:id/xlsx-recalc', 'XLSX 公式重算写回缓存值并另存为新材料'),
   { method: 'GET', path: '/api/materials/:id/content', response: 'binary', description: '下载指定版本文件' },
   obj('GET', '/api/health', '进程存活与版本'),
   obj('GET', '/api/ready', '就绪检查'),
