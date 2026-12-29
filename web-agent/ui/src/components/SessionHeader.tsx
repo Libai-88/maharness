@@ -4,12 +4,13 @@
  * 从 AppView 的 header 拆出：项目名、流式状态和连接状态都是纯展示，
  * 不该占用 AppView 主函数的行数与圈复杂度。
  */
+import { memo } from 'react';
 import SessionBranchMenu from './SessionBranchMenu';
 import SessionStatusOrb from './SessionStatusOrb';
 import type { Session } from '../types';
 import { AGENT_NAME, sys } from '../voice';
 
-export default function SessionHeader({
+function SessionHeader({
   session,
   projectName,
   liveState,
@@ -67,3 +68,5 @@ export default function SessionHeader({
     </div>
   );
 }
+
+export default memo(SessionHeader);

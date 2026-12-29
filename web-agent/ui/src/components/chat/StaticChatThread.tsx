@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { memo, useMemo, useRef } from 'react';
 import { useViewActions, ViewNotice } from './view-actions';
 import {
   MessageScroller,
@@ -19,9 +19,9 @@ import type { ChatThreadProps } from './chat-thread-types';
 import { noop, useFreshTimeline, useMaterialCapabilities } from './chat-thread-hooks';
 import { markerRowContent, runRowContent, userRowContent, type TimelineRenderProps } from './chat-timeline-rows';
 
-function StaticMarker({ item }: { item: ChatMarkerItem }) {
+const StaticMarker = memo(function StaticMarker({ item }: { item: ChatMarkerItem }) {
   return <MessageScrollerItem messageId={item.id}>{markerRowContent(item)}</MessageScrollerItem>;
-}
+});
 
 function staticTurnItems(item: ChatTurn, render: TimelineRenderProps) {
   const user = userRowContent(item, render);
@@ -54,7 +54,7 @@ interface ItemsProps {
   capabilities: ReturnType<typeof useMaterialCapabilities>;
 }
 
-function StaticTimelineItems(props: ItemsProps) {
+const StaticTimelineItems = memo(function StaticTimelineItems(props: ItemsProps) {
   const { timeline, hasEarlierMessages, loadingEarlierMessages, onLoadEarlierMessages, render } = props;
   return (
     <MessageScrollerContent
@@ -84,7 +84,7 @@ function StaticTimelineItems(props: ItemsProps) {
       {timeline.flatMap((item) => (item.kind === 'marker' ? [<StaticMarker key={item.id} item={item} />] : staticTurnItems(item, render)))}
     </MessageScrollerContent>
   );
-}
+});
 
 export default function StaticChatThread(props: ChatThreadProps) {
   const { timeline, onDraft, canResend, onResend, modelTag, squad, pattedId, onPat, onQuote, onRemove, streaming } = props;
@@ -96,18 +96,10 @@ export default function StaticChatThread(props: ChatThreadProps) {
   const landingTarget = jumpRequest?.anchorId ?? focusAnchorId ?? null;
   const landingKey = jumpRequest ? `jump:${jumpRequest.nonce}` : focusAnchorId ? `focus:${focusAnchorId}` : null;
   const freshKeys = useFreshTimeline(timeline);
-  const render: TimelineRenderProps = {
-    freshKeys,
-    canResend,
-    onResend,
-    modelTag,
-    squad,
-    pattedId,
-    onPat,
-    onQuote,
-    onRemove,
-    onViewAction: handleViewAction,
-  };
+  const render = useMemo<TimelineRenderProps>(
+    () => ({ freshKeys, canResend, onResend, modelTag, squad, pattedId, onPat, onQuote, onRemove, onViewAction: handleViewAction }),
+    [freshKeys, canResend, onResend, modelTag, squad, pattedId, onPat, onQuote, onRemove, handleViewAction],
+  );
   return (
     <MessageScrollerProvider defaultScrollPosition="end">
       <MessageScroller className="min-h-0 flex-1">

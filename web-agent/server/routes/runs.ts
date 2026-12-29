@@ -15,6 +15,34 @@ import { tenantIdOf } from './shared';
 import { parseRunPreferences, type RunPreferenceInput } from './run-preferences';
 import { agentMode, explicitNumber, flag, harnessProfile, messageText, positiveInteger, resolveAcceptance, text } from './run-input';
 
+function listRunsResponse(req: Request, res: Response, deps: RouteDeps): void {
+  const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
+  if (req.query.activeOnly === '1') {
+    res.json(deps.store.runs.activeRootSummaries(tenantIdOf(req), sessionId));
+    return;
+  }
+  const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : NaN;
+  const runs = deps.store.runs.list(tenantIdOf(req), sessionId, {
+    rootOnly: req.query.rootOnly === '1',
+    limit: Number.isFinite(rawLimit) ? rawLimit : undefined,
+  });
+  if (req.query.summary !== '1') {
+    res.json(runs);
+    return;
+  }
+  res.json(
+    runs.map(({ id, sessionId: sid, parentId, objective, status, origin, updatedAt }) => ({
+      id,
+      sessionId: sid,
+      parentId,
+      objective,
+      status,
+      origin,
+      updatedAt,
+    })),
+  );
+}
+
 function runModeInput(
   body: {
     harnessProfile?: unknown;
@@ -101,24 +129,7 @@ export function registerRunRoutes(app: Express, deps: RouteDeps, service: RunSer
   );
   app.get(
     '/api/v2/runs',
-    wrap((req, res) => {
-      const runs = deps.store.runs.list(tenantIdOf(req), typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined);
-      if (req.query.summary !== '1') {
-        res.json(runs);
-        return;
-      }
-      res.json(
-        runs.map(({ id, sessionId, parentId, objective, status, origin, updatedAt }) => ({
-          id,
-          sessionId,
-          parentId,
-          objective,
-          status,
-          origin,
-          updatedAt,
-        })),
-      );
-    }),
+    wrap((req, res) => listRunsResponse(req, res, deps)),
   );
   app.get(
     '/api/v2/runs/:id',

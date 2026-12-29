@@ -71,8 +71,28 @@ function drainEvents(run: RunRecord, deps: RouteDeps, res: Response, after: numb
   }
 }
 
+/** 终态检查走 status 列点查（极简 mock 未提供 status 时回退 service.get），避免每次 drain 解析整条 RunRecord。 */
+function runFinished(run: RunRecord, deps: RouteDeps, service: RunService): boolean {
+  const runs = deps.store.runs;
+  const status = typeof runs.status === 'function' ? runs.status(run.id, run.tenantId) : service.get(run.id, run.tenantId).status;
+  return !status || RUN_TERMINAL.has(status);
+}
+
+function runStreamStep(
+  state: { disposed: boolean; cursor: number },
+  run: RunRecord,
+  deps: RouteDeps,
+  service: RunService,
+  res: Response,
+): void {
+  if (state.disposed || res.writableEnded || res.destroyed || res.writableNeedDrain) return;
+  const result = drainEvents(run, deps, res, state.cursor);
+  state.cursor = result.cursor;
+  if (!result.blocked && runFinished(run, deps, service)) res.end();
+}
+
 export function streamRunEvents(req: Request, res: Response, run: RunRecord, deps: RouteDeps, service: RunService): void {
-  let after = parseCursor(req);
+  const state = { disposed: false, cursor: parseCursor(req) };
   const shutdown = () => {
     cleanup();
     res.end();
@@ -89,14 +109,14 @@ export function streamRunEvents(req: Request, res: Response, run: RunRecord, dep
     'X-Maharness-Stream-Id': run.id,
   });
   res.write('retry: 2000\n\n');
-  let disposed = false;
   const drain = () => {
-    if (disposed || res.writableEnded || res.destroyed || res.writableNeedDrain) return;
-    // Bounded batches and drain notifications keep slow readers from growing server memory.
-    const result = drainEvents(run, deps, res, after);
-    after = result.cursor;
-    if (result.blocked) return;
-    if (RUN_TERMINAL.has(service.get(run.id, run.tenantId).status)) res.end();
+    try {
+      runStreamStep(state, run, deps, service, res);
+    } catch {
+      // 读库/序列化异常时完整释放心跳与订阅，让客户端按游标自愈重连，绝不泄漏定时器吊死进程。
+      cleanup();
+      res.end();
+    }
   };
   const unsubscribe = service.subscribe(run.id, drain);
   const heartbeat = setInterval(() => {
@@ -104,8 +124,8 @@ export function streamRunEvents(req: Request, res: Response, run: RunRecord, dep
   }, 15_000);
   res.on('drain', drain);
   function cleanup(): void {
-    if (disposed) return;
-    disposed = true;
+    if (state.disposed) return;
+    state.disposed = true;
     res.off('drain', drain);
     unsubscribe();
     clearInterval(heartbeat);

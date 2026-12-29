@@ -143,26 +143,42 @@ export function takeMessagesHandler(
   };
 }
 
-/** onCheckpoint：落检查点并按需记录能力解析。 */
+type CheckpointMeta = Pick<RunCheckpoint, 'enabledTools' | 'releasedTools' | 'selectedCapabilities' | 'capabilityConflicts'>;
+
+function checkpointMetaOf(checkpoint: Partial<CheckpointMeta> | undefined): CheckpointMeta {
+  return {
+    enabledTools: checkpoint?.enabledTools,
+    releasedTools: checkpoint?.releasedTools,
+    selectedCapabilities: checkpoint?.selectedCapabilities,
+    capabilityConflicts: checkpoint?.capabilityConflicts,
+  };
+}
+
+/** onCheckpoint：落检查点并按需记录能力解析。复用闭包内的上一检查点元数据，避免每次保存 4 次全量 SELECT/parse。 */
 export function checkpointHandler(
   repo: RunRepo,
   record: RunRecord,
   modelHistory: (history: LLMMessage[]) => LLMMessage[],
   account: RunAccount,
+  initialCheckpoint?: RunCheckpoint,
 ): CheckpointFn {
+  let cachedMeta: CheckpointMeta | undefined = initialCheckpoint ? checkpointMetaOf(initialCheckpoint) : undefined;
   return (turn, history, evidence, step) => {
-    repo.saveCheckpoint(record.id, {
+    if (!cachedMeta) cachedMeta = checkpointMetaOf(repo.checkpoint(record.id));
+    const checkpoint: RunCheckpoint = {
       history: modelHistory(history),
       turn: step?.phase === 'tool_pending' ? turn - 1 : turn,
       costUsd: account.managed ? record.cost : (evidence?.costUsd ?? record.cost),
       toolResults: evidence?.toolResults ?? [],
-      enabledTools: evidence?.enabledTools ?? repo.checkpoint(record.id)?.enabledTools,
-      releasedTools: evidence?.releasedTools ?? repo.checkpoint(record.id)?.releasedTools,
-      selectedCapabilities: evidence?.selectedCapabilities ?? repo.checkpoint(record.id)?.selectedCapabilities,
-      capabilityConflicts: evidence?.capabilityConflicts ?? repo.checkpoint(record.id)?.capabilityConflicts,
+      enabledTools: evidence?.enabledTools ?? cachedMeta.enabledTools,
+      releasedTools: evidence?.releasedTools ?? cachedMeta.releasedTools,
+      selectedCapabilities: evidence?.selectedCapabilities ?? cachedMeta.selectedCapabilities,
+      capabilityConflicts: evidence?.capabilityConflicts ?? cachedMeta.capabilityConflicts,
       pending: step?.phase === 'tool_pending',
       pendingTool: step?.phase === 'tool_pending' ? step.pendingTool : undefined,
-    });
+    };
+    repo.saveCheckpoint(record.id, checkpoint);
+    cachedMeta = checkpointMetaOf(checkpoint);
     if (evidence?.selectedCapabilities?.length) {
       const resolution = {
         selected: evidence.selectedCapabilities,

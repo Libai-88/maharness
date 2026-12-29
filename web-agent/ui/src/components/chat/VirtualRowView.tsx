@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { VirtualRow } from '../../chat/virtual-rows';
 import { Button } from '@/components/ui/button';
 import { renderVirtualRow, type TimelineRenderProps } from './chat-timeline-rows';
@@ -36,4 +37,4 @@ function VirtualRowView({ row, top, render, registerRow, loadingEarlierMessages,
   );
 }
 
-export default VirtualRowView;
+export default memo(VirtualRowView);

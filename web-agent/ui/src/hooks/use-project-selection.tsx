@@ -4,7 +4,7 @@
  * 从 App 拆出：选择项目后“跳到该项目最近会话，或清空到空白页”这段分支最占行数，
  * 连同项目名/技能工作区/会话过滤一起收在这里。
  */
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { Session } from '../types';
 import type { MainTab } from '../components/sidebar-tabs';
 import type { WorkspaceInfo } from '../workspace-types';
@@ -186,16 +186,54 @@ export function useProjectSelection({
     onProjectScopeChange,
   });
 
-  const projectViewProps = {
-    sessions: selectedProject ? sessions.filter((session) => sessionInProject(session, selectedProject)) : sessions,
+  const projectViewProps = useProjectViewProps({
+    selectedProject,
+    sessionProject,
+    sessions,
     projectId,
     projects,
-    projectName: sessionProject ? workspaceLabel(sessionProject) : selectedProject ? workspaceLabel(selectedProject) : undefined,
-    skillsWorkspaceId: selectedProject?.id ?? sessionProject?.id,
-    skillsWorkspaceName: selectedProject ? workspaceLabel(selectedProject) : sessionProject ? workspaceLabel(sessionProject) : undefined,
-    projectPicker: <ProjectPicker projects={projects} selected={projectId} onSelect={selectProject} onAdd={addProject} />,
-    onSelectProject: selectProject,
-  };
-
+    selectProject,
+    addProject,
+  });
   return { selectProject, addProject, projectViewProps };
+}
+
+function useProjectViewProps({
+  selectedProject,
+  sessionProject,
+  sessions,
+  projectId,
+  projects,
+  selectProject,
+  addProject,
+}: {
+  selectedProject?: WorkspaceInfo;
+  sessionProject?: WorkspaceInfo;
+  sessions: Session[];
+  projectId: string;
+  projects: WorkspaceInfo[];
+  selectProject: (id: string) => void;
+  addProject: (project: WorkspaceInfo) => void;
+}) {
+  const filteredSessions = useMemo(
+    () => (selectedProject ? sessions.filter((session) => sessionInProject(session, selectedProject)) : sessions),
+    [selectedProject, sessions],
+  );
+  const projectPicker = useMemo(
+    () => <ProjectPicker projects={projects} selected={projectId} onSelect={selectProject} onAdd={addProject} />,
+    [addProject, projectId, projects, selectProject],
+  );
+  return useMemo(
+    () => ({
+      sessions: filteredSessions,
+      projectId,
+      projects,
+      projectName: sessionProject ? workspaceLabel(sessionProject) : selectedProject ? workspaceLabel(selectedProject) : undefined,
+      skillsWorkspaceId: selectedProject?.id ?? sessionProject?.id,
+      skillsWorkspaceName: selectedProject ? workspaceLabel(selectedProject) : sessionProject ? workspaceLabel(sessionProject) : undefined,
+      projectPicker,
+      onSelectProject: selectProject,
+    }),
+    [filteredSessions, projectId, projectPicker, projects, selectProject, selectedProject, sessionProject],
+  );
 }

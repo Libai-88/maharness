@@ -3,7 +3,7 @@ import { SPRING_SETTLE } from '../../motion/tokens';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import Markdown from '../Markdown';
+import Markdown from '../MarkdownLazy';
 import RunFiles from '../RunFiles';
 import { RunMeta } from '../RunControls';
 import { activeRun, runLabels, runsApi, type RunInfo } from '../../run-api';

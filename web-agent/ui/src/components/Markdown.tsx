@@ -26,9 +26,12 @@ function SourceLink({ href, children, node: _node, ...props }: ComponentProps<'a
   );
 }
 
+const MARKDOWN_COMPONENTS = { a: SourceLink };
+const MARKDOWN_PLUGINS = { code: streamdownCode };
+
 export default memo(function Markdown({ text }: { text: string }) {
   return (
-    <Streamdown className="text-[15px] leading-[1.75]" components={{ a: SourceLink }} plugins={{ code: streamdownCode }}>
+    <Streamdown className="text-[15px] leading-[1.75]" components={MARKDOWN_COMPONENTS} plugins={MARKDOWN_PLUGINS}>
       {text}
     </Streamdown>
   );

@@ -152,28 +152,67 @@ function contextRetention(id: string, scopedIds: Set<string>): 'ephemeral' | 'su
   return scopedIds.has(id) ? 'ephemeral' : 'summarize';
 }
 
-/** Context Provider 注入：追加到末尾，前缀稳定；总预算控制，超限丢弃低权重。 */
-function injectContextProviders(kernel: KernelLike, ctx: ContextStage): void {
-  const { opts, traceId, turn, systemPrompt, scratchpad, hookMeta, trace } = ctx;
-  const { llmCtx } = ctx;
-  for (let i = llmCtx.history.length - 1; i >= 0; i--)
-    if (llmCtx.history[i].context?.source.startsWith('task-plugin-context:')) llmCtx.history.splice(i, 1);
-  const scopedContexts = opts.scopedCapabilities?.('context') ?? [];
-  const scopedIds = new Set(scopedContexts.map((cap) => cap.context.id));
-  const ctxProviders = [...(turn === 0 ? kernel.plugins.capabilities('context') : []), ...scopedContexts]
-    .map((c) => c.context)
-    .sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0));
+interface DesiredContextItem {
+  id: string;
+  tokens: number;
+  summary: string;
+  message: LLMMessage;
+}
+
+function contextMetaEqual(a: LLMMessage['context'], b: LLMMessage['context']): boolean {
+  return a?.id === b?.id && a?.source === b?.source && a?.scope === b?.scope && a?.trust === b?.trust && a?.retention === b?.retention;
+}
+
+function buildDesiredContextItems(
+  providers: ContextProviderLike[],
+  scopedIds: Set<string>,
+  input: ContextContentInput,
+): DesiredContextItem[] {
+  const out: DesiredContextItem[] = [];
   let ctxTokens = 0;
-  for (const cp of ctxProviders) {
-    try {
-      const contribution = cp.contentFn({ history: llmCtx.history, systemPrompt, scratchpad, ...hookMeta });
-      if (!contribution) continue;
-      const { content, source } = contributionParts(contribution);
-      if (!content) continue;
-      const t = estimateTokens(content);
-      if (t > Math.min(CONTEXT_PROVIDER_BUDGET - ctxTokens, cp.maxTokens ?? Number.POSITIVE_INFINITY)) continue;
-      ctxTokens += t;
-      llmCtx.history.push({
+  for (const cp of providers) {
+    const item = tryBuildContextItem(cp, scopedIds, input, ctxTokens);
+    if (!item) continue;
+    ctxTokens += item.tokens;
+    out.push(item);
+  }
+  return out;
+}
+
+interface ContextProviderLike {
+  id: string;
+  description?: string;
+  maxTokens?: number;
+  contentFn: (input: ContextContentInput) => string | { content?: string; source?: string } | null;
+}
+
+interface ContextContentInput {
+  history: LLMMessage[];
+  systemPrompt: string;
+  scratchpad: Record<string, unknown>;
+  sessionId?: string;
+  tenantId?: string;
+  sandboxRoot?: string;
+}
+
+function tryBuildContextItem(
+  cp: ContextProviderLike,
+  scopedIds: Set<string>,
+  input: ContextContentInput,
+  usedTokens: number,
+): DesiredContextItem | null {
+  try {
+    const contribution = cp.contentFn(input);
+    if (!contribution) return null;
+    const { content, source } = contributionParts(contribution);
+    if (!content) return null;
+    const t = estimateTokens(content);
+    if (t > Math.min(CONTEXT_PROVIDER_BUDGET - usedTokens, cp.maxTokens ?? Number.POSITIVE_INFINITY)) return null;
+    return {
+      id: cp.id,
+      tokens: t,
+      summary: `${cp.id}${source ? `/${source}` : ''} 注入 ${t} tokens${cp.description ? `（${cp.description.slice(0, 40)}）` : ''}`,
+      message: {
         role: 'user',
         content,
         context: {
@@ -183,14 +222,78 @@ function injectContextProviders(kernel: KernelLike, ctx: ContextStage): void {
           trust: 'reference',
           retention: contextRetention(cp.id, scopedIds),
         },
-      });
-      const cStep = trace.startStep({ traceId, turn, parentId: opts.parentStepId, type: 'system', name: 'context-inject' });
-      cStep.finish({
-        outputSummary: `${cp.id}${source ? `/${source}` : ''} 注入 ${t} tokens${cp.description ? `（${cp.description.slice(0, 40)}）` : ''}`,
-      });
-    } catch {
-      /* context provider 自身异常不影响主循环 */
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 原位放置 context：未变化的 provider 保留原槽位与原对象引用，保住前缀缓存。 */
+function placeContextItems(
+  history: LLMMessage[],
+  desired: DesiredContextItem[],
+): { next: LLMMessage[]; changed: DesiredContextItem[]; touched: boolean } {
+  const byId = new Map(desired.map((d) => [d.id, d]));
+  const used = new Set<string>();
+  const changed: DesiredContextItem[] = [];
+  const next: LLMMessage[] = [];
+  let touched = false;
+
+  for (const message of history) {
+    if (!message.context?.source.startsWith('task-plugin-context:')) {
+      next.push(message);
+      continue;
     }
+    const exact = byId.get(message.context.id.replace(/^context:/, ''));
+    const candidate =
+      exact && !used.has(exact.id) ? exact : desired.find((d) => !used.has(d.id) && d.message.context?.source === message.context?.source);
+    if (!candidate) {
+      touched = true; // provider 已移除或本轮超预算，清理旧槽位
+      continue;
+    }
+    used.add(candidate.id);
+    if (message.content === candidate.message.content && contextMetaEqual(message.context, candidate.message.context)) {
+      next.push(message);
+    } else {
+      next.push(candidate.message);
+      changed.push(candidate);
+      touched = true;
+    }
+  }
+
+  for (const item of desired) {
+    if (used.has(item.id)) continue;
+    used.add(item.id);
+    next.push(item.message);
+    changed.push(item);
+    touched = true;
+  }
+  return { next, changed, touched };
+}
+
+/** Context Provider 注入：原位稳定锚点 + 内容未变零替换，保住前缀缓存；超预算丢弃低权重。 */
+function injectContextProviders(kernel: KernelLike, ctx: ContextStage): void {
+  const { opts, traceId, turn, systemPrompt, scratchpad, hookMeta, trace } = ctx;
+  const { llmCtx } = ctx;
+  const scopedContexts = opts.scopedCapabilities?.('context') ?? [];
+  const scopedIds = new Set(scopedContexts.map((cap) => cap.context.id));
+  const ctxProviders = [...(turn === 0 ? kernel.plugins.capabilities('context') : []), ...scopedContexts]
+    .map((c) => c.context)
+    .sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0));
+  const desired = buildDesiredContextItems(ctxProviders, scopedIds, {
+    history: llmCtx.history,
+    systemPrompt,
+    scratchpad,
+    sessionId: hookMeta.sessionId,
+    tenantId: hookMeta.tenantId,
+    sandboxRoot: hookMeta.sandboxRoot,
+  });
+  const placed = placeContextItems(llmCtx.history, desired);
+  if (placed.touched) llmCtx.history.splice(0, llmCtx.history.length, ...placed.next);
+  for (const item of placed.changed) {
+    const cStep = trace.startStep({ traceId, turn, parentId: opts.parentStepId, type: 'system', name: 'context-inject' });
+    cStep.finish({ outputSummary: item.summary });
   }
 }
 

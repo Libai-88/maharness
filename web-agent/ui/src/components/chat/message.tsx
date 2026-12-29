@@ -4,7 +4,7 @@ import type { ChatMessage } from '../../types';
 import { MessageView, StoppedMarker, type MessageViewProps } from './MessageView';
 import { AGENT_NAME, money } from '../../voice';
 import type { ChatPart, ChatRun } from '../../chat/model';
-import Markdown from '../Markdown';
+import Markdown from '../MarkdownLazy';
 import { Zap as IconBolt, Check as IconCheck, Coins as IconCoin, Copy as IconCopy, TriangleAlert as IconWarn } from 'lucide-react';
 import { Alert, AlertAction, AlertTitle } from '@/components/ui/alert';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
@@ -52,10 +52,6 @@ function CopyButton({ text }: { text: string }) {
       {copied ? <IconCheck size={12} /> : <IconCopy size={12} />}
     </Button>
   );
-}
-
-function MessageContentText({ text }: { text: string }) {
-  return <Markdown text={text} />;
 }
 
 function VerificationPart({ part }: { part: Extract<ChatPart, { kind: 'verification' }> }) {
@@ -121,7 +117,7 @@ function FailurePart({
   );
 }
 
-export function UserMessage({
+export const UserMessage = memo(function UserMessage({
   message,
   canResend,
   onResend,
@@ -149,7 +145,7 @@ export function UserMessage({
       </MessageContent>
     </Message>
   );
-}
+});
 
 function AssistantFooter({ run, text }: { run: ChatRun; text?: string }) {
   return (
@@ -188,7 +184,7 @@ export const AssistantRun = memo(function AssistantRun({
   modelTag: string;
   squad?: { total: number; done: number; failed: number; running: Record<string, string> };
   patted?: boolean;
-  onPat?: () => void;
+  onPat?: (id: string) => void;
   onQuote?: (message: ChatMessage) => void;
   onRemove?: (id: string) => void;
   onViewAction?: MessageViewProps['onAction'];
@@ -202,7 +198,7 @@ export const AssistantRun = memo(function AssistantRun({
 
   return (
     <Message align="start" className={cn('chat-assistant-turn min-w-0')}>
-      <AssistantAvatar patted={patted} onPat={onPat} />
+      <AssistantAvatar patted={patted} onPat={onPat} patId={run.message.id} />
       <MessageContent className="min-w-0">
         <MessageHeader className="chat-assistant-head gap-2">
           <span className="chat-assistant-name text-[13px] font-medium text-foreground">{AGENT_NAME}</span>
@@ -236,7 +232,7 @@ export const AssistantRun = memo(function AssistantRun({
                 aria-label={`${AGENT_NAME}的消息，按 Enter 打开操作菜单`}
                 className="chat-assistant-body w-full outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
               >
-                <MessageContentText text={text.text} />
+                <Markdown text={text.text} />
               </BubbleContent>
             </MessageMenu>
           </Bubble>

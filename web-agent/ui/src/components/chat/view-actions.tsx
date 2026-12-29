@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { ViewAction } from '../../generated/ui';
 import { isSafeOpenUrl } from '../../genui/spec';
@@ -96,26 +96,30 @@ export function useViewActions(onDraft?: (text: string) => void) {
     [],
   );
 
-  const notifyView = (text: string) => {
+  const onDraftRef = useRef(onDraft);
+  useEffect(() => {
+    onDraftRef.current = onDraft;
+  }, [onDraft]);
+
+  const notifyView = useCallback((text: string) => {
     setViewNotice(text);
     if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
     noticeTimer.current = window.setTimeout(() => setViewNotice(null), 1600);
-  };
+  }, []);
 
-  const withinRateLimit = () => {
-    const now = Date.now();
-    const recent = actionLog.current.filter((time) => now - time < 60_000);
-    if (recent.length >= 20 || (recent.length > 0 && now - recent[recent.length - 1] < 500)) {
-      notifyView('操作太频繁，请稍后再试');
-      return false;
-    }
-    actionLog.current = [...recent, now];
-    return true;
-  };
-
-  const handleViewAction = (action: ViewAction, values?: Record<string, unknown>) => {
-    if (withinRateLimit()) runViewAction(action, values, notifyView, onDraft);
-  };
+  const handleViewAction = useCallback(
+    (action: ViewAction, values?: Record<string, unknown>) => {
+      const now = Date.now();
+      const recent = actionLog.current.filter((time) => now - time < 60_000);
+      if (recent.length >= 20 || (recent.length > 0 && now - recent[recent.length - 1] < 500)) {
+        notifyView('操作太频繁，请稍后再试');
+        return;
+      }
+      actionLog.current = [...recent, now];
+      runViewAction(action, values, notifyView, onDraftRef.current);
+    },
+    [notifyView],
+  );
 
   return { viewNotice, handleViewAction };
 }

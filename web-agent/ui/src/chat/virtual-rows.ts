@@ -9,23 +9,45 @@ export type VirtualRow =
   | { key: string; kind: 'user'; messageId: string; scrollAnchor: true; turn: ChatTurn }
   | { key: string; kind: 'run'; messageId: string; scrollAnchor: false; turn: ChatTurn; run: ChatRun };
 
+const HEADER_ROW: VirtualRow = { key: 'load-earlier', kind: 'header', messageId: 'load-earlier', scrollAnchor: false };
+let prevRows = new Map<string, VirtualRow>();
+
+function sameVirtualRow(prev: VirtualRow, next: VirtualRow): boolean {
+  if (prev.kind !== next.kind || prev.messageId !== next.messageId) return false;
+  if (prev.kind === 'marker' && next.kind === 'marker') return prev.marker === next.marker;
+  if (prev.kind === 'user' && next.kind === 'user') return prev.turn.user === next.turn.user;
+  if (prev.kind === 'run' && next.kind === 'run') return prev.run === next.run && prev.turn.user === next.turn.user;
+  return prev.kind === 'header';
+}
+
+function reuseVirtualRow(from: Map<string, VirtualRow>, into: Map<string, VirtualRow>, candidate: VirtualRow): VirtualRow {
+  const prev = from.get(candidate.key);
+  const result = prev && sameVirtualRow(prev, candidate) ? prev : candidate;
+  into.set(candidate.key, result);
+  return result;
+}
+
 /** 把聊天时间线拍平成虚拟行；一行一个可独立定位/测量的消息块。 */
 export function buildVirtualRows(timeline: ChatTimelineItem[], hasEarlierMessages: boolean): VirtualRow[] {
   const rows: VirtualRow[] = [];
-  if (hasEarlierMessages) rows.push({ key: 'load-earlier', kind: 'header', messageId: 'load-earlier', scrollAnchor: false });
+  const nextRows = new Map<string, VirtualRow>();
+  const from = prevRows;
+  const keep = (candidate: VirtualRow): VirtualRow => reuseVirtualRow(from, nextRows, candidate);
+  if (hasEarlierMessages) rows.push(HEADER_ROW);
   for (const item of timeline) {
     if (item.kind === 'marker') {
-      rows.push({ key: `marker:${item.id}`, kind: 'marker', messageId: item.id, scrollAnchor: false, marker: item });
+      rows.push(keep({ key: `marker:${item.id}`, kind: 'marker', messageId: item.id, scrollAnchor: false, marker: item }));
       continue;
     }
     if (item.user) {
-      rows.push({ key: `user:${item.user.id}`, kind: 'user', messageId: item.user.id, scrollAnchor: true, turn: item });
+      rows.push(keep({ key: `user:${item.user.id}`, kind: 'user', messageId: item.user.id, scrollAnchor: true, turn: item }));
     }
     for (const run of item.runs) {
       const messageId = anchorMessageId(run.message);
-      rows.push({ key: `run:${run.id}`, kind: 'run', messageId, scrollAnchor: false, turn: item, run });
+      rows.push(keep({ key: `run:${run.id}`, kind: 'run', messageId, scrollAnchor: false, turn: item, run }));
     }
   }
+  prevRows = nextRows;
   return rows;
 }
 

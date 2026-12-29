@@ -74,6 +74,8 @@ export class RunService {
     this.modelPool = new ExecutionPool(env.executionSlots ?? 16);
     // 广播前刷新活动记录快照：订阅者看到的事件与记录必须同源
     this.journal = new RunJournal((event) => {
+      // delta/reasoning 只追加日志不改 runs_v2 行，无需每帧 SELECT + JSON.parse 整条记录
+      if (event.type === 'delta' || event.type === 'reasoning') return;
       const active = this.active.get(event.runId);
       if (active) Object.assign(active.record, this.env.store.runs.get(event.runId, active.record.tenantId));
     });

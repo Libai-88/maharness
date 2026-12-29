@@ -142,13 +142,25 @@ async function settleFinishedRun(
 
 function waitForRetry(signal: AbortSignal | undefined, attempt: number): Promise<void> {
   return new Promise<void>((resolve) => {
-    const stop = () => {
+    let settled = false;
+    const cleanup = () => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', stop);
+      if (typeof window !== 'undefined') window.removeEventListener('online', onOnline);
+    };
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       resolve();
     };
-    const timer = setTimeout(stop, Math.min(10000, 1000 * 2 ** Math.min(attempt, 3)));
+    const stop = () => finish();
+    const onOnline = () => finish();
+    // 退避 1s → 2s → 4s 封顶（持续自愈，不给后台仍在运行的任务判死刑）；网络恢复 online 立即唤醒
+    const delayMs = attempt <= 1 ? 1000 : Math.min(4000, 1000 * 2 ** Math.min(attempt - 1, 2));
+    const timer = setTimeout(stop, delayMs);
     signal?.addEventListener('abort', stop, { once: true });
+    if (typeof window !== 'undefined') window.addEventListener('online', onOnline);
     if (signal?.aborted) stop();
   });
 }
@@ -180,11 +192,6 @@ async function openAttempt(
   return { lease: store.beginStream(surface, id, streamId, nextAfter), body: response.body };
 }
 
-function reportDisconnected(error: unknown, store: RunProjectionStore, surface: ProjectionSurface, handlers: Partial<ChatHandlers>): void {
-  if (!store.isCurrent(surface)) return;
-  handlers.onError?.(`订阅已断开，任务仍保存在任务列表：${error instanceof Error ? error.message : String(error)}`, 'network');
-}
-
 /** 带单写者/位置游标/会话读栅栏的运行事件订阅；断线自动从已应用游标续传。 */
 export async function subscribeRunWithProjection(
   id: string,
@@ -207,15 +214,12 @@ export async function subscribeRunWithProjection(
         lease = attempt.lease;
         if ((await pumpStream(id, attempt.body, lease, handlers, deps, store, progress)) === 'stop') return;
         if ((await settleFinishedRun(id, handlers, deps, store, lease, progress)) === 'done') return;
-      } catch (error) {
+      } catch {
         if (signal?.aborted) return;
         progress.errors += 1;
-        if (progress.errors >= 8) {
-          reportDisconnected(error, store, surface, handlers);
-          return;
-        }
       }
-      handlers.onStatus?.('正在重新连接任务…');
+      if (!store.isCurrent(surface)) return;
+      handlers.onStatus?.('连接暂时中断，正在自动重连（任务在后台继续运行）…');
       await waitForRetry(signal, progress.errors);
     }
   } finally {

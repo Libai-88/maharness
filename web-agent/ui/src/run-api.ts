@@ -131,6 +131,10 @@ export const runsApi = {
   setPluginDevelopment: (grant: PluginGrant, revision: number) =>
     api<WorkspacePermission>('/api/v2/workspace/plugin-development', { method: 'PUT', body: JSON.stringify({ ...grant, revision }) }),
   list: (sessionId?: string) => api<RunInfo[]>(`/api/v2/runs${sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ''}`),
+  /** 切会话只需最新一条根任务（完整 RunInfo），替代旧拉取 500 条全量列表再 find。 */
+  latestRoot: (sessionId: string) => api<RunInfo[]>(`/api/v2/runs?sessionId=${encodeURIComponent(sessionId)}&rootOnly=1&limit=1`),
+  activeSummaries: (sessionId?: string) =>
+    api<RunSummary[]>(`/api/v2/runs?activeOnly=1${sessionId ? `&sessionId=${encodeURIComponent(sessionId)}` : ''}`),
   summaries: () => api<RunSummary[]>('/api/v2/runs?summary=1'),
   get: (id: string) => api<RunInfo>(`/api/v2/runs/${id}`),
   evidence: (id: string) => api<{ pack: RunEvidencePack; goal?: GoalClosureWire }>(`/api/v2/runs/${id}/evidence`),

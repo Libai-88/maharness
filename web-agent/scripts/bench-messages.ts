@@ -30,9 +30,12 @@ function parseNumber(raw: string | undefined, fallback: number, min: number): nu
 
 function parseArgs(argv: string[]): Options {
   const get = (name: string): string | undefined => {
-    const exact = argv.find((arg) => arg === `--${name}`);
-    if (exact) return '1';
-    return argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
+    const prefix = `--${name}=`;
+    const inline = argv.find((arg) => arg.startsWith(prefix));
+    if (inline) return inline.slice(prefix.length);
+    const idx = argv.indexOf(`--${name}`);
+    const next = idx >= 0 ? argv[idx + 1] : undefined;
+    return next !== undefined && !next.startsWith('--') ? next : undefined;
   };
   return {
     messages: parseNumber(get('messages'), 5_000, 4),

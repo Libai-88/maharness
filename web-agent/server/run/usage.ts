@@ -21,7 +21,7 @@ export interface AccountDeps {
   readonly modelPool: ExecutionPool;
   readonly checkpoint: () => RunCheckpoint;
   readonly attemptId: string;
-  /** 当前输入轮次：循环里的 onModelInput 会更新它，模型输入记录用它兜底。 */
+  /** 当前输入轮次：模型输入账本回调会更新它，模型输入记录用它兜底。 */
   readonly turn: { current: number };
   readonly plugins: () => TaskPluginSession | undefined;
   readonly signal: AbortSignal;
@@ -174,8 +174,9 @@ export class RunAccount {
           );
         });
       },
-      input: (call, messages, tools, tokenizer) =>
-        repo.saveModelInput(record.id, {
+      input: (call, messages, tools, tokenizer) => {
+        this.deps.turn.current = call.turn ?? this.deps.turn.current;
+        return repo.saveModelInput(record.id, {
           turn: call.turn ?? this.deps.turn.current,
           providerId: call.providerId,
           model: call.model,
@@ -189,7 +190,8 @@ export class RunAccount {
             attemptId: this.deps.attemptId,
             resumedFromTurn: this.deps.checkpoint().turn,
           },
-        }),
+        });
+      },
       finish: (call) => {
         const events = repo.transaction(() => {
           if (!repo.finishModelCall(call)) return [];

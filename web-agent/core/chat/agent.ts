@@ -71,7 +71,7 @@ export { assessToolApproval } from './tool-approval';
  *  支持 signal 的工具据此真正中断；fs 类不响应 signal 的工具仍会跑完——JS 无法强杀）。 */
 /** 跨轮推进量：由主循环与模型阶段共同维护。 */
 interface RunProgress {
-  lastHistory: { role?: string; content?: string | null }[] | null;
+  lastHistory: { role?: string; content?: string | null; tool_calls?: LLMMessage['tool_calls']; tool_call_id?: string }[] | null;
   runReasoning: string;
   truncationsWithoutSave: number;
   continuedAnswer: string;

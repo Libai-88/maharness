@@ -49,8 +49,14 @@ const requested = Math.trunc(Number(process.env.TEST_CONCURRENCY) || 4);
 const concurrency = Math.max(1, Math.min(8, requested));
 const coverage = process.argv.includes('--coverage') ? ['--experimental-test-coverage'] : [];
 console.log(`[test] test-concurrency=${concurrency}${coverage.length ? ' coverage=on' : ''}`);
-const res = spawnSync(process.execPath, ['--import', 'tsx', '--test', ...coverage, `--test-concurrency=${concurrency}`, ...files], {
-  stdio: 'inherit',
-  cwd: ROOT,
-});
+// 每个测试 120s 超时、整轮 15min 硬超时：避免单个死等 Promise 把全量测试永久挂起且无退出码。
+const res = spawnSync(
+  process.execPath,
+  ['--import', 'tsx', '--test', '--test-timeout=120000', ...coverage, `--test-concurrency=${concurrency}`, ...files],
+  {
+    stdio: 'inherit',
+    cwd: ROOT,
+    timeout: 15 * 60 * 1000,
+  },
+);
 process.exit(res.status ?? 1);

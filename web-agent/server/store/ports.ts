@@ -57,6 +57,7 @@ export type RunEnvironmentStore = Pick<
     | 'create'
     | 'update'
     | 'append'
+    | 'appendStreamEvent'
     | 'active'
     | 'children'
     | 'checkpoint'

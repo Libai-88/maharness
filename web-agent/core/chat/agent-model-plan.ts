@@ -79,14 +79,21 @@ export function startLlmStep(
 /** L3 前缀复用统计：与上一轮调用共享的公共前缀 token，并刷新快照。 */
 export function recordPrefixReuse(
   cache: { recordPrefixRepeat: (tokens: number) => void },
-  progress: { lastHistory: { role?: string; content?: string | null }[] | null },
+  progress: {
+    lastHistory: { role?: string; content?: string | null; tool_calls?: LLMMessage['tool_calls']; tool_call_id?: string }[] | null;
+  },
   sendHistory: LLMMessage[],
 ): void {
   if (progress.lastHistory) {
     const shared = sharedPrefixTokens(progress.lastHistory, sendHistory);
     if (shared > 0) cache.recordPrefixRepeat(shared);
   }
-  progress.lastHistory = sendHistory.map((m) => ({ role: m.role, content: m.content }));
+  progress.lastHistory = sendHistory.map((m) => ({
+    role: m.role,
+    content: m.content,
+    tool_calls: m.tool_calls,
+    tool_call_id: m.tool_call_id,
+  }));
 }
 
 export interface SendHistoryInput {

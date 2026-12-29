@@ -58,7 +58,7 @@ export function runRowContent(turn: ChatTurn, run: ChatRun, p: TimelineRenderPro
         modelTag={p.modelTag}
         squad={p.squad}
         patted={p.pattedId === run.message.id}
-        onPat={() => p.onPat(run.message.id)}
+        onPat={p.onPat}
         onQuote={p.onQuote}
         onRemove={p.onRemove}
         onViewAction={p.onViewAction}

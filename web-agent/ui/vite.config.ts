@@ -28,6 +28,9 @@ export default defineConfig({
     rollupOptions: {
       input: { main: path.resolve(__dirname, 'index.html'), todo: path.resolve(__dirname, 'todo.html'), workbench: path.resolve(__dirname, 'workbench.html') },
       output: {
+        // 只把显式匹配的模块放进 manualChunks：默认 false 会把 recharts 的依赖 clsx
+        // 吸进 vendor-charts，迫使全站所有 clsx 消费者静态引用整包图表（约 105 KB gzip）。
+        onlyExplicitManualChunks: true,
         // vendor 分 chunk：第三方库拆出独立文件（缓存友好 + 首屏并行加载）。
         // 函数形式精确匹配：object 形式 ['react-dom'] 只匹配包入口，
         // 而 react-dom 实际经 react-dom/client 深层导入（main.tsx/sonner）——
@@ -37,9 +40,12 @@ export default defineConfig({
           if (!id.includes('node_modules')) return undefined;
           if (/node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'vendor-react';
           if (/node_modules[\\/]motion(-dom|-utils)?[\\/]/.test(id) || /node_modules[\\/]framer-motion[\\/]/.test(id)) return 'vendor-motion';
-          if (/node_modules[\\/](@shikijs[\\/](core|primitive|engine-javascript|vscode-textmate)|shiki[\\/]dist[\\/](core|engine-javascript))[\\/]/.test(id)) return 'vendor-shiki';
-          if (/node_modules[\\/]streamdown[\\/]/.test(id)) return 'vendor-streamdown';
-          if (/node_modules[\\/](dompurify|marked|react-markdown|remark|rehype|unified|hast|mdast|micromark|remend)[\\/]/.test(id)) return 'vendor-markdown';
+          // streamdown 与 remark 内部存在跨包循环引用，手工拆 vendor-streamdown 或 vendor-shiki 会改变模块初始化拓扑序触发 TDZ；
+          // 交由 Rollup 按 Markdown 动态 import 自然分块（shiki 各语言包保持独立懒加载，真实 Chromium 已验证无 TDZ）。
+          // 只拆纯叶子单向依赖的解析器（marked、parse5+entities 不反向引用 streamdown/remark，无环）与首屏 dompurify，控制单块体积。
+          if (/node_modules[\\/]marked[\\/]/.test(id)) return 'vendor-marked';
+          if (/node_modules[\\/](parse5|entities)[\\/]/.test(id)) return 'vendor-html-parse';
+          if (/node_modules[\\/]dompurify[\\/]/.test(id)) return 'vendor-sanitize';
           if (/node_modules[\\/](recharts|react-smooth|victory-vendor|d3-[^\\/]+|internmap|decimal.js-light)[\\/]/.test(id)) return 'vendor-charts';
           // 生成式 UI 引擎只在 ?view=ui-lab / 未来视图消息里懒加载，单独成 chunk，
           // 既不进首屏，也让「引擎体积」在构建输出里可被直接验收。

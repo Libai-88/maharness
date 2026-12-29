@@ -8,6 +8,9 @@ import type { LLMMessage, ToolResult } from '../kernel/types';
 import { defaultWriteQueue } from './store/write-queue';
 import { applyUsageDelta, type RunUsageDelta } from './run/usage-delta';
 import { saveEvidenceArtifacts } from './run/evidence-artifacts';
+import { HistoryArchiver } from './run-history-archive';
+import * as rq from './store/run-queries';
+import type { RunListOptions } from './store/run-queries';
 
 export interface ModelToolCheck {
   status: 'confirmed' | 'not_confirmed';
@@ -97,7 +100,10 @@ export const RUN_SCHEMA = `
 
 /** State and its public event commit together; subscribers only observe committed facts. */
 export class RunRepository {
-  constructor(private readonly db: Database.Database) {}
+  private readonly historyArchiver: HistoryArchiver;
+  constructor(private readonly db: Database.Database) {
+    this.historyArchiver = new HistoryArchiver(db);
+  }
   /** 预算计算只在已存在的 run 上发生；记录缺失说明调用方传错了 id */
   private require(id: string, tenantId: string): RunRecord {
     const record = this.get(id, tenantId);
@@ -392,12 +398,10 @@ export class RunRepository {
       | undefined;
     return row ? JSON.parse(row.record) : undefined;
   }
-  list(tenantId: string, sessionId?: string): RunRecord[] {
-    const rows = this.db
-      .prepare(`SELECT record FROM runs_v2 WHERE tenant_id=? ${sessionId ? 'AND session_id=?' : ''} ORDER BY rowid DESC LIMIT 500`)
-      .all(...(sessionId ? [tenantId, sessionId] : [tenantId])) as { record: string }[];
-    return rows.map((row) => JSON.parse(row.record));
-  }
+  list = (tenantId: string, sessionId?: string, options?: RunListOptions) => rq.listRunRecords(this.db, tenantId, sessionId, options);
+  status = (id: string, tenantId: string): RunStatus | undefined => rq.selectRunStatus(this.db, id, tenantId);
+  activeRootSummaries = (tenantId: string, sessionId?: string) => rq.selectActiveRootSummaries(this.db, tenantId, sessionId);
+  appendStreamEvent = (record: RunRecord, type: string, data: Record<string, unknown>) => rq.appendStreamEvent(this, record, type, data);
   byRequest(tenantId: string, sessionId: string, requestKey: string): RunRecord | undefined {
     const row = this.db
       .prepare('SELECT record FROM runs_v2 WHERE tenant_id=? AND session_id=? AND request_key=?')
@@ -468,19 +472,7 @@ export class RunRepository {
     });
   }
   archiveHistory(runId: string, messages: LLMMessage[]): void {
-    this.transaction(() => {
-      for (const message of messages) {
-        message.context ??= {
-          id: randomUUID(),
-          source: message.role === 'tool' ? 'tool-observation' : 'conversation',
-          scope: 'history',
-          trust:
-            message.role === 'tool' ? 'untrusted' : message.role === 'system' ? 'core' : message.role === 'user' ? 'user' : 'reference',
-          retention: 'summarize',
-        };
-        this.db.prepare('INSERT OR IGNORE INTO run_history_v2 VALUES(?,?,?)').run(runId, message.context.id, JSON.stringify(message));
-      }
-    });
+    this.historyArchiver.archive(runId, messages);
   }
   searchHistory(runId: string, query: string, offset = 0, limit = 10) {
     const rows = this.db

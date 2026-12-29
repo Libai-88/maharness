@@ -7,7 +7,7 @@ import { MessageAvatar } from '@/components/ui/message';
 import { cn } from '@/lib/utils';
 import { useStickerSrc } from '@/sticker';
 
-export default function AssistantAvatar({ patted, onPat }: { patted?: boolean; onPat?: () => void }) {
+export default function AssistantAvatar({ patted, onPat, patId = '' }: { patted?: boolean; onPat?: (id: string) => void; patId?: string }) {
   const sticker = useStickerSrc();
   const src = sticker || BRAND_MARK_SRC;
   const custom = Boolean(sticker && sticker !== BRAND_MARK_SRC);
@@ -19,7 +19,7 @@ export default function AssistantAvatar({ patted, onPat }: { patted?: boolean; o
         'chat-assistant-avatar mt-0.5 size-7 min-w-7 self-start rounded-full bg-card transition-transform group-has-data-[slot=message-footer]/message:translate-y-0',
         patted && 'animate-bounce',
       )}
-      onDoubleClick={onPat}
+      onDoubleClick={onPat ? () => onPat(patId) : undefined}
       title="双击拍一拍"
     >
       <Avatar size="sm" className="size-full">

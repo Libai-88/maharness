@@ -7,7 +7,7 @@ import ComposerQuoteBar from './ComposerQuoteBar';
 import ComposerTray from './ComposerTray';
 import QueueHint from './QueueHint';
 import ShortcutHints from './ShortcutHints';
-import { lazy, Suspense, useId, useState, type ReactNode } from 'react';
+import { lazy, memo, Suspense, useId, useState, type ReactNode } from 'react';
 import { money } from '../../voice';
 import { Coins as IconCoin, Blocks as IconPlugin, ArrowUp as IconSend, Settings2 as IconSettings } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -73,7 +73,7 @@ interface Props {
   onConfirmInference?: (objective: string, acceptance: string) => void;
 }
 
-export default function ChatComposer({
+function ChatComposer({
   top,
   blocking,
   details,
@@ -288,3 +288,5 @@ export default function ChatComposer({
     </div>
   );
 }
+
+export default memo(ChatComposer);

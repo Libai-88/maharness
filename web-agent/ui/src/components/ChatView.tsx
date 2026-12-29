@@ -3,21 +3,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './chat/chat-theme.css';
 import type { RunInfo } from '../run-api';
-import type { ApprovalItem, ChatMessage, PlanState, TodoCard } from '../types';
+import type { ApprovalItem, ChatMessage, ModelInfo, PlanState, TodoCard } from '../types';
 import { buildChatTimeline } from '../chat/model';
 import { buildSessionOutline } from '../chat/outline';
 import SessionOutline from './chat/SessionOutline';
 import ChatBanners from './chat/ChatBanners';
-import ChatWaitingArea from './chat/ChatWaitingArea';
-import GoalPlanTrace from './chat/GoalPlanTrace';
 import { useCards } from '../hooks/useCards';
 import { useChatComposer } from '../hooks/useChatComposer';
 import ChatThread from './chat/ChatThread';
 import { MessageActionsContext } from './chat/message-actions';
 import MessageEditDialog from './chat/MessageEditDialog';
 import { useMessageBranchEdit } from './chat/use-message-branch-edit';
-import LegacyCheckpoint from './LegacyCheckpoint';
 import ChatComposer from './chat/ChatComposer';
+import { useComposerSlots } from './chat/use-composer-slots';
+
+const EMPTY_TODOS: TodoCard[] = [];
+const EMPTY_MODELS: ModelInfo[] = [];
+const NOOP_RUN_CHANGED = () => undefined;
 
 interface Props {
   initialMaterial?: { material: Material; quote?: string };
@@ -84,10 +86,10 @@ export default function ChatView({
   approvals,
   onApproval,
   plan,
-  todos = [],
+  todos = EMPTY_TODOS,
   modelLabel = '',
   modelTag = '',
-  models = [],
+  models = EMPTY_MODELS,
   onSelectModel,
   selectedModelId,
   chatPrefs,
@@ -121,6 +123,21 @@ export default function ChatView({
     pendingInference,
     activeRunId: activeRun?.id,
     onQueueSupplement,
+  });
+  const composerSlots = useComposerSlots({
+    sessionKey,
+    streaming,
+    onSend,
+    runControls,
+    runDetails,
+    plan,
+    todos,
+    approvals,
+    cards,
+    nowTick,
+    onApproval,
+    onCardRespond,
+    setInput: composer.setInput,
   });
   useEffect(() => {
     if (initialMaterial) {
@@ -230,7 +247,7 @@ export default function ChatView({
           loadingEarlierMessages={loadingEarlierMessages}
           onLoadEarlierMessages={onLoadEarlierMessages}
           onSend={onSend}
-          onDraft={(value) => composer.setInput((previous) => [previous.trim(), value].filter(Boolean).join('\n\n'))}
+          onDraft={composerSlots.onDraft}
           canResend={!streaming}
           onResend={resend}
           modelTag={modelTag}
@@ -254,7 +271,7 @@ export default function ChatView({
         composer={composer}
         streaming={streaming}
         run={activeRun}
-        onRunChanged={onRunChanged ?? (() => undefined)}
+        onRunChanged={onRunChanged ?? NOOP_RUN_CHANGED}
         hasModels={hasModels}
         sessionCost={sessionCost}
         models={models}
@@ -266,25 +283,9 @@ export default function ChatView({
         onStop={onStop}
         pendingInference={pendingInference}
         onConfirmInference={onConfirmInference}
-        top={
-          <>
-            <LegacyCheckpoint sessionId={sessionKey} disabled={streaming} onSend={onSend} />
-            {runControls}
-          </>
-        }
-        blocking={
-          approvals.length > 0 || cards.length > 0 ? (
-            <ChatWaitingArea approvals={approvals} cards={cards} nowTick={nowTick} onApproval={onApproval} onCardRespond={onCardRespond} />
-          ) : undefined
-        }
-        details={
-          runDetails || plan || todos.length > 0 ? (
-            <>
-              {runDetails}
-              {(plan || todos.length > 0) && <GoalPlanTrace plan={plan} todos={todos} />}
-            </>
-          ) : undefined
-        }
+        top={composerSlots.top}
+        blocking={composerSlots.blocking}
+        details={composerSlots.details}
       />
       <MessageEditDialog
         message={editingMessage}

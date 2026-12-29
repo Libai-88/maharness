@@ -2,7 +2,6 @@
 import type {
   ApprovalItem,
   BridgeInfo,
-  BusEvent,
   CheckpointInfo,
   CommandInfo,
   LockSkill,
@@ -119,79 +118,8 @@ export type ErrorKind =
 /** retry 事件由 App 侧 onRetry handler 处理：App 持有 rAF 合帧缓冲，
  *  能在 retry 时刻算出含未冲刷增量的精确截断边界（retryMarks 状态传给展示层） */
 
-// ---------- 全局事件订阅（Trace 实时面板） ----------
-
-/** 全局事件订阅（Trace 实时面板 / plan / todo / 审批 / provider 健康）。
- *  onState 把"这条常驻连接到底通不通"告诉调用方——断线时界面该有反应，
- *  而不是"实时"灯常亮、数据其实早就不动了。断线后主动重建 EventSource，
- *  避免浏览器在离线恢复后只保留一个已经失效的重连状态。 */
-export function subscribeEvents(onEvent: (e: BusEvent) => void, onState?: (s: 'open' | 'down') => void): () => void {
-  let es: EventSource | undefined;
-  let retryTimer: ReturnType<typeof setTimeout> | undefined;
-  let stopped = false;
-  let retryMs = 1_000;
-  const clearRetry = (): void => {
-    if (retryTimer !== undefined) {
-      clearTimeout(retryTimer);
-      retryTimer = undefined;
-    }
-  };
-  const connect = (): void => {
-    if (stopped) return;
-    clearRetry();
-    const next = new EventSource('/api/events');
-    es = next;
-    next.addEventListener('open', () => {
-      if (stopped || es !== next) return;
-      retryMs = 1_000;
-      onState?.('open');
-    });
-    next.addEventListener('error', () => {
-      if (stopped || es !== next) return;
-      onState?.('down');
-      next.close();
-      es = undefined;
-      retryTimer = setTimeout(() => {
-        retryTimer = undefined;
-        connect();
-      }, retryMs);
-      retryMs = Math.min(retryMs * 2, 15_000);
-    });
-    next.addEventListener('event', (ev) => {
-      if (stopped || es !== next) return;
-      try {
-        onEvent(JSON.parse((ev as MessageEvent).data) as BusEvent);
-      } catch {
-        /* 忽略 */
-      }
-    });
-  };
-  const reconnectOnline = (): void => {
-    if (stopped) return;
-    es?.close();
-    es = undefined;
-    retryMs = 1_000;
-    connect();
-  };
-  const markOffline = (): void => {
-    if (!stopped) {
-      onState?.('down');
-      es?.close();
-      es = undefined;
-    }
-  };
-  window.addEventListener('online', reconnectOnline);
-  window.addEventListener('offline', markOffline);
-  connect();
-  return () => {
-    stopped = true;
-    clearRetry();
-    es?.close();
-    es = undefined;
-    window.removeEventListener('online', reconnectOnline);
-    window.removeEventListener('offline', markOffline);
-  };
-}
+// ---------- 全局事件订阅（共享单物理连接多路扇出） ----------
+export { subscribeEvents } from './events-stream';
 
 // ---------- 会话 ----------
 

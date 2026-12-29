@@ -1,14 +1,5 @@
-/**
- * kernel/loop.ts —— Agent 执行循环的契约（内核与循环实现之间的接口）
- *
- * 第一性原理：**循环的形态由实现决定，循环的接口由内核承诺**。
- * 把接口留在 core/chat 内部，内核就无法在不反向依赖插件的前提下声明
- * 「谁来提供循环」；把它放进内核，插件替换循环才是真正的可替换——
- * 任何实现（ReAct / Reflexion / 两段式 / 带验证器的循环）只要满足本契约即可接管
- * `service:runner`，顶层对话、子代理、并行三条路径无需改动。
- *
- * 本文件只放【形状】（类型与常量），不放行为：行为归默认实现（core/chat/agent.ts）。
- */
+/** kernel/loop.ts —— Agent 执行循环契约：循环形态由实现决定，接口由内核承诺，插件替换 `service:runner` 即可接管。
+ * 本文件只放【形状】（类型与常量），行为归默认实现（core/chat/agent.ts）。 */
 import type {
   AgentRunSummary,
   KernelLike,
@@ -24,11 +15,7 @@ import type { TaskContract } from './task-verifier';
 export type { ClassifiedError, ErrorCategory } from './error-policy';
 export type { TaskContract, TaskCriterion, TaskVerificationResult } from './task-verifier';
 
-/**
- * 钩子管线运行上下文（agent.* 事件负载）
- * 监听器通过改写字段影响流程：history（注入上下文/记忆）、tools、scratchpad（跨轮共享）、
- * blocked（拦截）、tool.args（改写参数）、result（改写结果）。约定俗成，不触碰内核。
- */
+/** 钩子管线运行上下文（agent.* 事件负载）：监听器可改写 history / tools / scratchpad / blocked / tool.args / result 影响流程。 */
 export interface AgentHookCtx {
   traceId: string;
   turn: number;
@@ -102,9 +89,7 @@ export type AgentEvent =
     }
   | { type: 'budget_hit'; cost: number; budget: number }
   | { type: 'handoff'; role: string; objective: string }
-  /** provider 重试（内层瞬态重试 / 外层切换备用）：重试前执行器已清空上次失败流的
-   *  半截状态（C1），前端收到本事件应作废当前流式渲染、从零重新累积。
-   *  reason 让人话提示能对上现实：同线路重试 / 换线路 / 叙述化纠偏，三者观感不同。 */
+  /** provider 重试（内层瞬态重试 / 外层换备用）：前端收到应作废当前流式渲染、从零重新累积；reason 区分重试方式。 */
   | { type: 'retry'; reason: 'attempt' | 'failover' | 'narration'; detail?: string }
   /** kind 让前端能区分"用户自己按了停止"与"真出错了"——aborted 不该画成红色报错 */
   | {
@@ -186,11 +171,9 @@ export interface RunOptions {
   provider: ProviderDef;
   model: string;
   messages: LLMMessage[]; // 会话历史（含最新用户消息）
-  /** 稳定上下文：进入请求头部（system prompt 之后、历史之前）——必须同会话字节稳定。
-   *  运行时时钟、按任务激活的 persona 等易变内容不得放这里，请用 ephemeralContext。 */
+  /** 稳定上下文（system prompt 之后、历史之前）：同会话必须字节稳定；时钟/persona 等易变内容用 ephemeralContext。 */
   contextMessages?: LLMMessage[];
-  /** 每次模型请求时追加到发送序列尾部的临时上下文（如时钟、激活 persona、meter）。
-   *  只进本次请求副本：不写回 history、不进 checkpoint、不进 onHistorySync。 */
+  /** 每轮追加到发送序列尾部的临时上下文：只进请求副本，不写回 history / checkpoint / onHistorySync。 */
   ephemeralContext?: (ctx: EphemeralContextInput) => LLMMessage[];
   /** @deprecated 会改写历史前部前缀；内置路由已改用 ephemeralContext，仅保留给旧插件兼容。 */
   toolContext?: (activeTools: readonly string[]) => LLMMessage[];
@@ -201,28 +184,24 @@ export interface RunOptions {
   traceId: string;
   /** 本次 run 的起点（毫秒时间戳）；meter 用它算已用时间，缺省不显示。 */
   startedAt?: number;
-  /** L1 会话级缓存作用域（如 session.id）：跨多次 run 的同一会话共享"会话自产答案"；
-   *  缺省用 traceId——子代理/独立循环天然隔离（每次 traceId 唯一）。 */
+  /** L1 会话级缓存作用域（如 session.id），跨 run 共享会话自产答案；缺省 traceId（子代理天然隔离）。 */
   scope?: string;
-  /** 当前会话 ID：透传给工具（ToolContext.sessionId），工具可把状态挂到具体会话 */
+  /** 当前会话 ID：透传给工具（ToolContext.sessionId）。 */
   sessionId?: string;
-  /** Prompt 缓存谱系 ID：routing key / epoch 只跟谱系走，不跟前缀指纹走。
-   *  缺省取 sessionId（再缺省 traceId）；子代理/分支应显式传入自己的谱系。 */
+  /** Prompt 缓存谱系 ID：routing key / epoch 只跟谱系走；缺省 sessionId（再缺省 traceId），子代理/分支显式传入。 */
   promptCacheLineage?: string;
-  /** 当前租户：透传给工具，用于缓存与数据作用域。缺省按 default 处理。 */
+  /** 当前租户：透传给工具用于缓存与数据作用域，缺省 default。 */
   tenantId?: string;
-  /** 当前 principal 角色：DB token 的 admin/member/readonly；缺省视为本机管理员。 */
+  /** 当前 principal 角色（admin/member/readonly），缺省视为本机管理员。 */
   principalRole?: 'admin' | 'member' | 'readonly';
   signal?: AbortSignal;
   maxTurns?: number;
   harnessProfile?: 'guided' | 'freehand'; // 模型面档位：缺省 guided；freehand 只收敛工具面/提示，不改变审批与沙箱。
-  /** 备用 provider（失败恢复）：主 provider 重试后仍失败时依次尝试，LLM 不必面对 error 500 */
+  /** 备用 provider（主 provider 重试仍失败时依次尝试）。 */
   fallbackProviders?: ProviderDef[];
-  /** 父 Trace 步骤 id（span 树）：子代理/并行等子任务的全部步骤挂到调用方工具步骤下，
-   *  跨 traceId 可从父轨迹下钻（OpenAI tracing 的 span 层级）。由工具执行时 ToolContext.stepId 传入。 */
+  /** 父 Trace span id：子任务步骤挂到调用方工具步骤下（由 ToolContext.stepId 传入，支持跨 traceId 下钻）。 */
   parentStepId?: string;
-  /** 本任务成本硬上限（美元）：累计成本 ≥ 该值时熔断——不再发起新 LLM 调用，保留已完成结果。
-   *  harness 管理认知资源的硬边界（软边界是 server 侧的成本警告注入）。 */
+  /** 成本硬上限（美元）：累计 ≥ 该值即熔断新 LLM 调用并保留已完成结果（软边界是 server 成本警告注入）。 */
   costBudget?: number;
   /** 显式验收结果独立于模型回答完成状态；预算和期限仍为执行边界。 */
   task?: TaskContract;
@@ -241,12 +220,11 @@ export interface RunOptions {
     release?(key: string): void;
     complete(key: string, result: ToolResult): void;
   };
-  /** 上下文压缩回调（M1 循环内预算检查）：每轮 before_llm 后估算 history，
-   *  超 context.maxTokens 时调用，返回压缩后的消息序列（由 server 注入 compactHistory
-   *  等实现）；缺失时维持现状（不在 run 内压缩，由 server 组装侧兜底）。 */
+  /** 上下文压缩说明（对应 compactFn）：每轮 before_llm 后超 context.maxTokens 时压缩；缺省不在 run 内压缩，由 server 兜底。 */
   contextWindow?: number;
   /** 归一化思考强度；auto/未设置时不下发，协议适配器按能力忽略。 */
   reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
+  /** 压缩回调（contextWindow 为预算依据）：超限即调用返回压缩序列；缺省不在 run 内压缩（由 server 组装侧兜底）。 */
   compactFn?: (
     history: LLMMessage[],
     maxTokens?: number,
@@ -258,8 +236,7 @@ export interface RunOptions {
   onBeforeMutation?: (turn: number) => void | Promise<void>;
   /** 本轮 checkpoint 落盘前调用（工作区快照 end 清单）；失败不应阻断 checkpoint。 */
   onSnapshotEnd?: (turn: number) => void | Promise<void>;
-  /** 断点回调（checkpoint）：每轮工具执行完（下轮 LLM 调用前）触发，携带完整历史
-   *  （含工具回填，字节级可恢复）。server 层持久化；resume 用该历史继续——中断不白跑。 */
+  /** 断点回调：每轮工具执行完（下轮 LLM 前）触发，携带字节级可恢复完整历史供 resume 续跑，持久化失败不阻断。 */
   onCheckpoint?: (
     turn: number,
     history: LLMMessage[],
@@ -291,8 +268,7 @@ export interface AgentLoop {
   approveApproval(approvalId: string, approved: boolean): boolean;
 }
 
-/** 执行循环工厂：`service:runner` 的契约。
- *  工厂而非单例——子代理/并行需要独立循环实例（独立 traceId/history/scratchpad）。 */
+/** 执行循环工厂契约：工厂而非单例——子代理/并行需要独立循环实例（独立 traceId/history/scratchpad）。 */
 export type RunnerFactory = (kernel: KernelLike, bus: PluginBus) => AgentLoop;
 
 /** 服务键常量：键名是契约的一部分，字符串散落各处会漂移 */
@@ -309,22 +285,12 @@ export const SERVICE_KEYS = {
   providerGateway: 'service:provider-gateway',
 } as const;
 
-/**
- * 解析执行循环工厂（`service:runner` 的绑定值就是工厂本身）。
- *
- * 这是「循环可替换」的唯一取用口——顶层对话、子代理、并行三条路径都经此拿工厂
- * 再造循环，因此替换一次即全局生效，不会出现「顶层换了、子代理还在跑旧循环」的割裂。
- * 返回 undefined 表示没有插件提供循环（如对话引擎插件被停用）：调用方据此降级报错，
- * 而不是崩溃或静默用旧实现。
- */
+/** 解析执行循环工厂（`service:runner` 绑定值）：顶层、子代理、并行唯一取用口，替换一次即全局生效； *  无插件提供时返回 undefined，由调用方降级报错而非静默沿用旧实现。 */
 export function resolveRunnerFactory(kernel: KernelLike): RunnerFactory | undefined {
   return kernel.plugins.resolveService(SERVICE_KEYS.runner) as RunnerFactory | undefined;
 }
 
-/**
- * 造一个执行循环实例（工厂 + 内核/总线一步到位）。
- * 调用方只需 `const loop = makeRunner(kernel)`；无提供者时返回 undefined（调用方降级）。
- */
+/** 造执行循环实例（工厂 + 内核/总线）：无提供者返回 undefined；bus 缺省取内核总线实体。 */
 export function makeRunner(kernel: KernelLike, bus?: PluginBus): AgentLoop | undefined {
   const factory = resolveRunnerFactory(kernel);
   if (!factory) return undefined;

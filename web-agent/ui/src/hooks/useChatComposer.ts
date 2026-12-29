@@ -4,6 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { commandsApi } from '../api';
 import type { ChatMessage, CommandInfo } from '../types';
 import { AGENT_NAME } from '../voice';
+import { filterCommands } from '../chat/composer-storage';
+import { handleComposerKey } from '../chat/composer-keyboard';
+import { useComposerDraftHistory } from './useComposerDraftHistory';
 import { useComposerImages } from './useComposerImages';
 import { useComposerUpload } from './useComposerUpload';
 import { useQueueSupplement } from './useQueueSupplement';
@@ -35,14 +38,8 @@ function sentAttachments(
   return [refs, undefined, command || images.length === 0 ? undefined : images];
 }
 
-function filterCommands(input: string, commands: CommandInfo[]): CommandInfo[] {
-  if (!input.startsWith('/')) return [];
-  const query = input.slice(1).toLowerCase();
-  return commands.filter((command) => !query || command.name.startsWith(query));
-}
-
 export function useChatComposer({ onSend, onStop, streaming, sessionKey, pendingInference, activeRunId, onQueueSupplement }: Options) {
-  const [input, setInput] = useState('');
+  const { input, setInput, consumeInput, historyKeyDown } = useComposerDraftHistory(sessionKey);
   const { materials, setMaterials, addMaterial, uploadFiles, uploading, uploads, runUpload, scheduleTileRemoval, removeUpload } =
     useComposerUpload(sessionKey, setInput);
   const { images, addImages, removeImage, resetImages } = useComposerImages(sessionKey);
@@ -53,9 +50,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
   const [cmdIdx, setCmdIdx] = useState(0);
   const [quote, setQuote] = useState<{ author: string; text: string } | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const [inputHist, setInputHist] = useState<string[]>([]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const histIdxRef = useRef(-1);
   useEffect(() => {
     commandsApi
       .list()
@@ -88,11 +83,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
         if (attachmentsStayForNextTurn(materials, images)) return;
         const queued = !quote ? text : `【引用 ${quote.author}】\n${quote.text}\n\n${text}`;
         if (!(await enqueue(queued))) return;
-        if (textOverride === undefined) {
-          setInputHist((previous) => [text, ...previous].slice(0, 30));
-          histIdxRef.current = -1;
-        }
-        setInput('');
+        consumeInput(textOverride === undefined && text ? text : null);
         setQuote(null);
         setCmdOpen(false);
         setEmojiOpen(false);
@@ -100,11 +91,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
       }
       if (!sessionKey && !text.startsWith('/')) return;
       const full = text.startsWith('/') || !quote ? text : `【引用 ${quote.author}】\n${quote.text}\n\n${text}`; // 命令不带引用
-      if (textOverride === undefined && text) {
-        setInputHist((previous) => [text, ...previous].slice(0, 30));
-        histIdxRef.current = -1;
-      }
-      setInput('');
+      consumeInput(textOverride === undefined && text ? text : null);
       setQuote(null);
       setCmdOpen(false);
       setEmojiOpen(false);
@@ -112,7 +99,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
       setMaterials([]);
       if (!text.startsWith('/')) resetImages();
     },
-    [enqueue, images, input, onSend, queueMode, quote, resetImages, streaming, sessionKey, materials, uploading],
+    [consumeInput, enqueue, images, input, onSend, queueMode, quote, resetImages, streaming, sessionKey, materials, uploading],
   );
 
   const quoteMessage = useCallback((message: ChatMessage) => {
@@ -138,108 +125,101 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
         setCmdOpen(false);
       }
     },
-    [submit],
+    [setInput, submit],
   );
 
   const onKeyDown = useCallback(
-    (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-      if (cmdOpen && matched.length > 0) {
-        const selected = matched[Math.min(cmdIdx, matched.length - 1)];
-        if (event.key === 'ArrowDown') {
-          event.preventDefault();
-          setCmdIdx((index) => (index + 1) % matched.length);
-          return;
-        }
-        if (event.key === 'ArrowUp') {
-          event.preventDefault();
-          setCmdIdx((index) => (index - 1 + matched.length) % matched.length);
-          return;
-        }
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          setCmdOpen(false);
-          return;
-        }
-        if (event.key === 'Tab') {
-          event.preventDefault();
-          applyCommand(selected, false);
-          return;
-        }
-        if (event.key === 'Enter' && !event.shiftKey) {
-          event.preventDefault();
-          applyCommand(selected);
-          return;
-        }
-      }
-      if (event.key === 'Enter' && !event.shiftKey) {
-        event.preventDefault();
-        submit();
-        return;
-      }
-      if (event.key === 'ArrowUp' && !input && inputHist.length > 0) {
-        event.preventDefault();
-        histIdxRef.current = Math.min(histIdxRef.current + 1, inputHist.length - 1);
-        setInput(inputHist[histIdxRef.current]);
-      } else if (event.key === 'ArrowDown' && histIdxRef.current >= 0) {
-        event.preventDefault();
-        histIdxRef.current -= 1;
-        setInput(histIdxRef.current >= 0 ? inputHist[histIdxRef.current] : '');
-      }
-      if (event.key === 'Escape') {
-        if (emojiOpen) {
-          event.preventDefault();
-          setEmojiOpen(false);
-          return;
-        }
-        if (streaming) {
-          event.preventDefault();
-          onStop();
-        }
-      }
-    },
-    [applyCommand, cmdIdx, cmdOpen, emojiOpen, input, inputHist, matched, onStop, streaming, submit],
+    (event: React.KeyboardEvent<HTMLTextAreaElement>) =>
+      handleComposerKey(event, {
+        cmdOpen,
+        matched,
+        cmdIdx,
+        applyCommand,
+        setCmdIdx,
+        setCmdOpen,
+        historyKeyDown,
+        emojiOpen,
+        setEmojiOpen,
+        submit,
+        streaming,
+        onStop,
+      }),
+    [applyCommand, cmdIdx, cmdOpen, emojiOpen, historyKeyDown, matched, onStop, streaming, submit],
   );
   const text = input.trim();
   const canSubmit = queueMode
     ? !!text && !text.startsWith('/') && !queueing && !uploading && materials.length + images.length === 0
     : (!!sessionKey || text.startsWith('/')) && (!!text || images.length > 0) && !streaming && !uploading;
-  return {
-    sessionKey,
-    canSubmit,
-    queueMode,
-    queueing,
-    queuedNotice,
-    materials,
-    setMaterials,
-    addMaterial,
-    uploadFiles,
-    uploading,
-    uploads,
-    runUpload,
-    scheduleTileRemoval,
-    removeUpload,
-    images,
-    addImages,
-    removeImage,
-    input,
-    setInput,
-    inferenceAcceptance,
-    setInferenceAcceptance,
-    commands,
-    cmdOpen,
-    setCmdOpen,
-    cmdIdx,
-    setCmdIdx,
-    quote,
-    setQuote,
-    emojiOpen,
-    setEmojiOpen,
-    inputRef,
-    matched,
-    submit,
-    quoteMessage,
-    applyCommand,
-    onKeyDown,
-  };
+  return useMemo(
+    () => ({
+      sessionKey,
+      canSubmit,
+      queueMode,
+      queueing,
+      queuedNotice,
+      materials,
+      setMaterials,
+      addMaterial,
+      uploadFiles,
+      uploading,
+      uploads,
+      runUpload,
+      scheduleTileRemoval,
+      removeUpload,
+      images,
+      addImages,
+      removeImage,
+      input,
+      setInput,
+      inferenceAcceptance,
+      setInferenceAcceptance,
+      commands,
+      cmdOpen,
+      setCmdOpen,
+      cmdIdx,
+      setCmdIdx,
+      quote,
+      setQuote,
+      emojiOpen,
+      setEmojiOpen,
+      inputRef,
+      matched,
+      submit,
+      quoteMessage,
+      applyCommand,
+      onKeyDown,
+    }),
+    [
+      sessionKey,
+      canSubmit,
+      queueMode,
+      queueing,
+      queuedNotice,
+      materials,
+      setMaterials,
+      addMaterial,
+      uploadFiles,
+      uploading,
+      uploads,
+      runUpload,
+      scheduleTileRemoval,
+      removeUpload,
+      images,
+      addImages,
+      removeImage,
+      input,
+      setInput,
+      inferenceAcceptance,
+      commands,
+      cmdOpen,
+      cmdIdx,
+      quote,
+      emojiOpen,
+      matched,
+      submit,
+      quoteMessage,
+      applyCommand,
+      onKeyDown,
+    ],
+  );
 }

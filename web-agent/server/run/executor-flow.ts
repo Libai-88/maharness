@@ -63,6 +63,7 @@ export function buildRunnerInput(
   ctx: ExecutionContext,
 ): RunOptions {
   const { options, account, modelHistory, cp } = ctx;
+  const persistCheckpoint = checkpointHandler(repo, record, modelHistory, account, cp);
   return {
     ...options,
     modelCallsManaged: true,
@@ -91,9 +92,6 @@ export function buildRunnerInput(
     acquireExecution: (signal) => runtime.pool.acquire(record.rootId, signal),
     availableBudget: () => (record.budgetPolicy === 'enforce' ? repo.availableBudget(record) : undefined),
     delegate: (request, signal) => runtime.delegate(record.id, record.tenantId, request, signal),
-    onModelInput: (input) => {
-      account.setTurn(input.turn);
-    },
     ...(record.harnessProfile === 'freehand' || runtime.env.historyArchive === false
       ? {}
       : { historyArchive: historyArchiveOf(repo, record, modelHistory) }),
@@ -106,8 +104,7 @@ export function buildRunnerInput(
       complete: (key, result) => runtime.env.store.completeToolEffect(record.id, key, result),
     },
     takeMessages: takeMessagesHandler(runtime, repo, record, modelHistory, cp),
-    onCheckpoint: (turn, history, evidence, step) =>
-      saveCheckpoint(options, checkpointHandler(repo, record, modelHistory, account), turn, history, evidence, step),
+    onCheckpoint: (turn, history, evidence, step) => saveCheckpoint(options, persistCheckpoint, turn, history, evidence, step),
     onUsage: (usage) => account.recordUsage(usage),
     onUsageStatus: (status) => account.recordUsageStatus(status),
   };
@@ -127,6 +124,12 @@ function taskOf(record: RunRecord): RunOptions['task'] {
 }
 
 /** 单个事件的副作用：状态推进、交付结算、错误落账、验收结果、事件发布。 */
+function appendStreamOrUpdate(repo: RunsRepo, record: RunRecord, type: string, data: Record<string, unknown>) {
+  // 生产 RunRepository 走 appendStreamEvent（delta 不全行重写）；测试极简 mock 仅有 update 时安全回退。
+  if (typeof repo.appendStreamEvent === 'function') return repo.appendStreamEvent(record, type, data);
+  return repo.update(record, {}, type, data);
+}
+
 export function consumeEvent(
   runtime: ExecutorRuntime,
   repo: RunsRepo,
@@ -155,7 +158,7 @@ export function consumeEvent(
   }
   if (event.type !== 'assistant_done') {
     const { type, ...data } = event;
-    runtime.publish(repo.update(record, {}, type, data as unknown as Record<string, unknown>));
+    runtime.publish(appendStreamOrUpdate(repo, record, type, data as unknown as Record<string, unknown>));
   }
 }
 

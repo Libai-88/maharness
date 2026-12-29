@@ -1,7 +1,6 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import RunControls from './RunControls';
-import RunDetails from './RunDetails';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { useRunSlots } from './use-run-slots';
 import { APP_VERSION, sys } from '../voice';
 import { useMaterialAttach } from '../hooks/use-material-attach';
 import { useMaterialHash } from '../hooks/use-material-hash';
@@ -113,6 +112,16 @@ export default function AppView(props: Props) {
     </div>
   );
   const tabTitle = tabTitleOf(settingsOpen, activePluginNav, activeTab);
+  const handleMaterialAttached = useCallback(() => setPendingFile(undefined), [setPendingFile]);
+  const { runControls, runDetails } = useRunSlots({
+    run: props.currentRun,
+    sessionId: activeId ?? undefined,
+    onChanged: props.onRunChanged,
+    onResume: props.onResume,
+    onNewTask: props.onNewTask,
+    onOpenMaterial: setViewing,
+    onUseMaterial: handleUseMaterial,
+  });
   return (
     <TooltipProvider>
       <SidebarProvider
@@ -257,33 +266,14 @@ export default function AppView(props: Props) {
                   <div className="flex min-w-0 flex-1 flex-col">
                     <ChatView
                       initialMaterial={pendingFile}
-                      onMaterialAttached={() => setPendingFile(undefined)}
+                      onMaterialAttached={handleMaterialAttached}
                       outlineSlot={outlineSlot}
                       focusMessageId={props.focusMessageId}
                       activeRun={props.currentRun}
                       onQueueSupplement={props.onQueueSupplement}
                       onRunChanged={props.onRunChanged}
-                      runControls={
-                        props.currentRun && (
-                          <RunControls
-                            key={props.currentRun.id}
-                            run={props.currentRun}
-                            onChanged={props.onRunChanged}
-                            onResume={props.onResume}
-                            onNew={props.onNewTask}
-                          />
-                        )
-                      }
-                      runDetails={
-                        props.currentRun ? (
-                          <RunDetails
-                            run={props.currentRun}
-                            sessionId={activeId ?? undefined}
-                            onOpen={(material) => setViewing({ material })}
-                            onUse={handleUseMaterial}
-                          />
-                        ) : undefined
-                      }
+                      runControls={runControls}
+                      runDetails={runDetails}
                       messages={messages}
                       hasEarlierMessages={props.hasEarlierMessages}
                       loadingEarlierMessages={props.loadingEarlierMessages}

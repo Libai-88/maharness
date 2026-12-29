@@ -1,6 +1,7 @@
 import type { ChatMessage, TaskVerificationInfo, ToolStep } from '../types';
 import { shouldShowDivider, withJoins } from '../replay';
 import { chatTime, sys } from '../voice';
+import { cachedMarker, cachedRun, cachedTurn } from './timeline-cache';
 
 export type ChatPart =
   | { kind: 'narration'; id: string; paragraphs: string[]; streaming: boolean }
@@ -147,71 +148,53 @@ export function resolveAnchorMessageId(timeline: ChatTimelineItem[], messageId?:
   return null;
 }
 
+function pushTurn(timeline: ChatTimelineItem[], user: ChatMessage | undefined, runs: ChatRun[]): void {
+  if (!user && !runs.length) return;
+  const id = user ? `turn:${user.id}` : `turn:assistant:${runs[0].message.id}`;
+  timeline.push(cachedTurn({ kind: 'turn', id, ...(user ? { user } : {}), runs }));
+}
+
 export function buildChatTimeline(messages: ChatMessage[], statusText?: string | null): ChatTimelineItem[] {
   const timeline: ChatTimelineItem[] = [];
-  const nodes = withJoins(messages);
-  let currentTurn: ChatTurn | null = null;
+  let currentUser: ChatMessage | undefined;
+  let currentRuns: ChatRun[] = [];
   let previousTs: number | undefined;
+  const flush = () => {
+    pushTurn(timeline, currentUser, currentRuns);
+    currentUser = undefined;
+    currentRuns = [];
+  };
 
-  for (const node of nodes) {
+  for (const node of withJoins(messages)) {
     const ts = node.kind === 'msg' ? node.msg.ts : node.ts;
     if (shouldShowDivider(previousTs, ts) && ts) {
-      timeline.push({
-        kind: 'marker',
-        id: `time:${ts}`,
-        marker: 'time',
-        content: chatTime(ts),
-        ts,
-      });
+      timeline.push(cachedMarker({ kind: 'marker', id: `time:${ts}`, marker: 'time', content: chatTime(ts), ts }));
     }
-
     if (node.kind === 'join') {
-      timeline.push({
-        kind: 'marker',
-        id: `join:${node.key}`,
-        marker: 'join',
-        content: `${node.member} 加入了协作`,
-        member: node.member,
-        ts: node.ts,
-      });
-      currentTurn = null;
+      flush();
+      timeline.push(
+        cachedMarker({
+          kind: 'marker',
+          id: `join:${node.key}`,
+          marker: 'join',
+          content: `${node.member} 加入了协作`,
+          member: node.member,
+          ts: node.ts,
+        }),
+      );
     } else if (node.msg.role === 'system') {
-      timeline.push({
-        kind: 'marker',
-        id: `system:${node.msg.id}`,
-        marker: 'system',
-        content: node.msg.content,
-        ts: node.msg.ts,
-      });
-      currentTurn = null;
+      flush();
+      timeline.push(
+        cachedMarker({ kind: 'marker', id: `system:${node.msg.id}`, marker: 'system', content: node.msg.content, ts: node.msg.ts }),
+      );
     } else if (node.msg.role === 'user') {
-      currentTurn = {
-        kind: 'turn',
-        id: `turn:${node.msg.id}`,
-        user: node.msg,
-        runs: [],
-      };
-      timeline.push(currentTurn);
+      flush();
+      currentUser = node.msg;
     } else {
-      if (!currentTurn) {
-        currentTurn = {
-          kind: 'turn',
-          id: `turn:assistant:${node.msg.id}`,
-          runs: [],
-        };
-        timeline.push(currentTurn);
-      }
-      currentTurn.runs.push({
-        id: `run:${node.msg.id}`,
-        message: node.msg,
-        parts: buildParts(node.msg, statusText),
-        streaming: !!node.msg.streaming,
-        cached: !!node.msg.cached,
-      });
+      currentRuns.push(cachedRun(node.msg, statusText, buildParts));
     }
-
     if (ts) previousTs = ts;
   }
-
+  flush();
   return timeline;
 }

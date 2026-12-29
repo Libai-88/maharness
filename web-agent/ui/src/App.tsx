@@ -13,7 +13,7 @@ import { useSessionViewReset } from './hooks/useSessionViewReset';
 import { useAppHandlers } from './hooks/use-app-handlers';
 import { useSessionLoad } from './hooks/use-session-load';
 import { useRunControl } from './hooks/use-run-control';
-import { bootstrap } from './hooks/use-app-bootstrap';
+import { useInitialBootstrap, usePreloadSecondaryViews } from './hooks/use-app-bootstrap';
 import { useStreamBuffer } from './hooks/use-stream-buffer';
 import { useAppDerived } from './hooks/use-app-derived';
 import { useTraceStats } from './hooks/useTraceStats';
@@ -29,7 +29,8 @@ import type { ChatMessage, PlanState, TodoCard } from './types';
 import { resolveSessionModel } from './chat/modelSelection';
 import { useChatSend } from './hooks/use-chat-send';
 import { useChatPrefs } from './hooks/use-chat-prefs';
-import { preloadSecondaryViews, splitModelId, viewFromLocation, writeViewLocation } from './app-shell';
+import { useStableAppCallbacks } from './hooks/use-stable-app-callbacks';
+import { splitModelId, viewFromLocation, writeViewLocation } from './app-shell';
 import type { MainTab } from './components/sidebar-tabs';
 
 export type { Brand, Theme } from './app-shell';
@@ -157,33 +158,19 @@ export default function App() {
   });
   useAppNavigation({ activeTab, settingsOpen, setActiveTab, setSettingsOpen, setActiveId, activeIdRef, sessionsRef });
   const { pendingStreamRef, queueStreamText, flushStreamBuffer } = useStreamBuffer(setMessages);
-  // 初始加载
-  useEffect(() => {
-    void loadAll();
-  }, []);
-  // ---- 审批：状态机已抽到 hooks/useApprovals.ts（三个挂起来源 + 超时撤卡 + 回答）----
-
-  // 次要视图 chunk 预取：首屏渲染完成后 idle 时拉取，首次切 Tab 无加载等待
-  useEffect(() => {
-    if (typeof window.requestIdleCallback === 'function') {
-      const id = window.requestIdleCallback(preloadSecondaryViews, { timeout: 2500 });
-      return () => window.cancelIdleCallback(id);
-    }
-    const t = window.setTimeout(preloadSecondaryViews, 1500);
-    return () => window.clearTimeout(t);
-  }, []);
-  const loadAll = () =>
-    bootstrap({
-      projectId,
-      settingsOpen,
-      activeTab,
-      loadCatalog,
-      setSessions,
-      setSessionPage,
-      hydrateProjects,
-      switchSessionScope,
-      setActiveId,
-    });
+  // 初始加载（仅首屏一次）与次要视图 idle 预取
+  useInitialBootstrap({
+    projectId,
+    settingsOpen,
+    activeTab,
+    loadCatalog,
+    setSessions,
+    setSessionPage,
+    hydrateProjects,
+    switchSessionScope,
+    setActiveId,
+  });
+  usePreloadSecondaryViews();
 
   const selectModel = useCallback(
     async (id: string) => {
@@ -313,12 +300,28 @@ export default function App() {
     onProjectScopeChange: switchSessionScope,
   });
 
+  const stableCallbacks = useStableAppCallbacks({
+    loadMoreSessions,
+    selectSession,
+    createSession,
+    deleteSession,
+    archiveSession,
+    pinSession,
+    renameSession,
+    batchDelete,
+    batchArchive,
+    onRunChanged: () => refreshRun(currentRunRef, setCurrentRun),
+    onQueueSupplement: (text) => queueSupplement(currentRunRef, text, setCurrentRun),
+    onSend: (text, materials, requestKey, images) => void send(text, undefined, materials, requestKey, images),
+    onSelectModel: (id) => void selectModel(id),
+  });
+
   return (
     <AppView
       {...projectViewProps}
+      {...stableCallbacks}
       hasMoreSessions={sessionPage.hasMore}
       loadingMoreSessions={loadingMoreSessions}
-      onLoadMoreSessions={() => void loadMoreSessions()}
       hasEarlierMessages={paging.page.hasMore}
       loadingEarlierMessages={paging.loadingEarlier}
       onLoadEarlierMessages={() => void paging.loadEarlier()}
@@ -349,8 +352,6 @@ export default function App() {
         writeViewLocation('chat', activeIdRef.current);
         void send(message, id);
       }}
-      onRunChanged={() => refreshRun(currentRunRef, setCurrentRun)}
-      onQueueSupplement={(text) => queueSupplement(currentRunRef, text, setCurrentRun)}
       budgetHit={budgetHit}
       sessionCost={sessionCost}
       streamStatus={streamStatus}
@@ -372,21 +373,9 @@ export default function App() {
       activePluginNav={activePluginNav}
       pendingInference={pendingInference}
       onTab={onTab}
-      onSelectSession={(id) => void selectSession(id)}
       onSelectSearchHit={openSearchHit}
-      onCreateSession={() => void createSession()}
-      onDeleteSession={(id) => void deleteSession(id)}
-      onArchiveSession={(id, archived) => void archiveSession(id, archived)}
-      onPinSession={(id, pinned) => void pinSession(id, pinned)}
-      onRenameSession={(id, title) => void renameSession(id, title)}
-      onBatchDelete={(ids) => void batchDelete(ids)}
-      onBatchArchive={(ids) => void batchArchive(ids)}
       onToggleSettings={toggleSettings}
       onSetSessionMode={(mode) => void setSessionMode(mode)}
-      onSelectModel={(id) => void selectModel(id)}
-      onSend={(text, materials, requestKey, images) => {
-        void send(text, undefined, materials, requestKey, images);
-      }}
       onStop={stop}
       onResume={resumeTask}
       onApproval={respondApproval}

@@ -19,7 +19,6 @@ import {
   classifyError,
   countMessageTokens,
   describeModelInput,
-  estimateTokens,
   isContextOverflowError,
   modelOutputBudget,
   shouldRetry,
@@ -54,7 +53,9 @@ export interface AttemptContext {
   systemPrompt: string;
   runStats: RunStats;
   meter: RunMeter;
-  progress: { lastHistory: { role?: string; content?: string | null }[] | null };
+  progress: {
+    lastHistory: { role?: string; content?: string | null; tool_calls?: LLMMessage['tool_calls']; tool_call_id?: string }[] | null;
+  };
   trace: { startStep: (init: TraceStepInit) => Pick<StepHandle, 'finish'> };
   sync: { count: number };
   reportUsageStatus: (status: 'reported' | 'estimated' | 'unknown') => void;
@@ -115,23 +116,27 @@ function prepareAttemptRequest(
   });
   if (state.cacheChangeHint) state.cacheChangeHint = undefined;
   ctx.cachePlanRef.current = cachePlan;
-  opts.onModelInput?.({
-    diagnostics: {
+  const turn = (opts.turnOffset ?? 0) + ctx.turn;
+  if (opts.onModelInput) {
+    const diagnostics = {
       ...describeModelInput(state.sendHistory, effectiveSchemas, state.activeProvider.tokenizer),
       capabilityRevision: opts.capabilityRevision?.(),
-    },
-    usage: {
-      inputTokens: countMessageTokens(state.sendHistory, state.activeProvider.tokenizer) + estimateTokens(JSON.stringify(effectiveSchemas)),
-      window,
-      outputReserve: outputBudget.limit,
-      outputLimitSource: outputBudget.source,
-    },
-    turn: (opts.turnOffset ?? 0) + ctx.turn,
-    providerId: state.activeProvider.id,
-    model: chainModel,
-    messages: state.sendHistory,
-    tools: effectiveSchemas,
-  });
+    };
+    opts.onModelInput({
+      diagnostics,
+      usage: {
+        inputTokens: diagnostics.messageTokens + diagnostics.toolTokens,
+        window,
+        outputReserve: outputBudget.limit,
+        outputLimitSource: outputBudget.source,
+      },
+      turn,
+      providerId: state.activeProvider.id,
+      model: chainModel,
+      messages: state.sendHistory,
+      tools: effectiveSchemas,
+    });
+  }
   return { window, outputBudget, supportsToolChoice, effectiveTools, effectiveSchemas, cachePlan };
 }
 

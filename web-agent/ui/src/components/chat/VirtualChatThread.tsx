@@ -33,22 +33,17 @@ export default function VirtualChatThread({
   const anchors = useMemo(() => outlineEntries.map((entry) => entry.anchorId), [outlineEntries]);
   const scroll = useVirtualChatScroll(rows, { outlineAnchors: anchors, onOutlineActiveChange });
   const focusAnchorId = resolveAnchorMessageId(timeline, focusMessageId);
-  const landing = {
-    targetId: jumpRequest?.anchorId ?? focusAnchorId ?? null,
-    requestKey: jumpRequest ? `jump:${jumpRequest.nonce}` : focusAnchorId ? `focus:${focusAnchorId}` : null,
-  };
-  const render: TimelineRenderProps = {
-    freshKeys,
-    canResend,
-    onResend,
-    modelTag,
-    squad,
-    pattedId,
-    onPat,
-    onQuote,
-    onRemove,
-    onViewAction: handleViewAction,
-  };
+  const landing = useMemo(
+    () => ({
+      targetId: jumpRequest?.anchorId ?? focusAnchorId ?? null,
+      requestKey: jumpRequest ? `jump:${jumpRequest.nonce}` : focusAnchorId ? `focus:${focusAnchorId}` : null,
+    }),
+    [jumpRequest, focusAnchorId],
+  );
+  const render = useMemo<TimelineRenderProps>(
+    () => ({ freshKeys, canResend, onResend, modelTag, squad, pattedId, onPat, onQuote, onRemove, onViewAction: handleViewAction }),
+    [freshKeys, canResend, onResend, modelTag, squad, pattedId, onPat, onQuote, onRemove, handleViewAction],
+  );
   return (
     <>
       <VirtualRowsViewport
