@@ -240,7 +240,7 @@
 | Ollama /api/chat NDJSON 协议回放（本机未装 Ollama，回放替代并如实标注） | ✅ 通过 | Ollama 流式 NDJSON 解析重组一致 |
 | Gemini generateContent SSE 协议回放（末尾无换行） | ✅ 通过 | geminiStream 协议归一一致 |
 
-原始汇总数据保存在本地不入库目录：`web-agent/evals/reports/provider-compat-*.json`（`evals/reports/` 已在 `.gitignore` 中排除，完整工具参数与判定轨迹一并留存）。
+原始汇总数据保存在本地不入库目录：`web-agent/evals/reports/provider-compat-2026-12-30.json`（主表 7 目标完整数组）与 `provider-compat-first7.json`（附录 A 单目标完整数组），`evals/reports/` 已在 `.gitignore` 中排除。落盘字段含逐题结果、`reason`/`failureCodes`、轮数/耗时、原生工具调用计数、schema/JSON 失败计数、参数修复标签，以及单题原始响应拼接串的 SHA-256（`responseSha256`）与目标级综合 SHA-256（`combinedSha256`）；原始响应正文未另存大文件，凭哈希可对复跑响应做一致性比对。
 
 ## 附录 A：上游凭据吊销期间实测存档（完整逐题 JSON 可复核，不计入主表 ≥5 端点统计口径）
 

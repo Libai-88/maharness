@@ -216,7 +216,7 @@ Wave 6 所有波次必须服务以下 5 个可量化指标。任何波次若不�
 
 ---
 
-### Wave 6.3｜跨模型普适性与工具调用鲁棒性（打破头部模型滤镜）——开发完成并实机验证（2026-12-30）
+### Wave 6.3｜跨模型普适性与工具调用鲁棒性（打破头部模型滤镜）——已完成并发布 v0.18.0（2026-12-30）
 
 **专精开源对标**：LiteLLM（协议/参数/错误码归一与退避治理）、Pi `pi-ai`（多供应商消息与工具调用格式转换）、opencode（provider 兼容层）。严格遵守宪章 1.2 第 7 条：**同一验收口径，不按模型强弱降标准；差异只体现在协议适配、显式修复审计与路由/重试预算**。
 
@@ -517,7 +517,7 @@ flowchart TD
 
 **远端 CI 复核结果与跨平台测试修复（2026-12-30 补录，属「先补未完成工作」硬账）**
 - `ca24291c` 推送后实测：E2E `52739690952` **success**、CodeQL `52739690892` **success**，但 **CI `52739690990` failure**（失败步骤为 Ubuntu「单元测试（kernel + server）」，2454 例中 2 败），导致 Release `52740253904` 按 `workflow_run` 条件 **skipped**（版本停留在 v0.17.0）。此前第 513 行仅记录了本地 Windows 全量通过，未及时核实远端 Ubuntu 结果，本次如实纠正。
-- 两个失败均为**测试平台假设错误而非产品逻辑缺陷**：① `wave61-sandbox-closure.spec.ts` 硬断言 `resL1.sandboxLevel === 'L1'`，但 `process-runner.ts` 的 `useNative` 明确限定 `process.platform === 'win32'`，非 Windows 按设计回退 L0；② 同文件 `runRipgrep` 测试未探测环境是否安装 `rg`（GitHub `ubuntu-latest` 镜像无 `rg` 时按契约返回 `null`）。已修复测试：L1 断言改为按平台期望（`win32 ? 'L1' : 'L0'`）；`runRipgrep` 先测外部取消拒绝，再用 `spawnSync('rg', ['--version'])` 探测——无 `rg` 时**实机验证 `runRipgrep` 优雅返回 `null` 不抛错**并 `t.diagnostic` 注明跳过实机截断断言，有 `rg` 时照常验证 limit 截断。本地该文件 5/5 通过；修复将随 Wave 6.3 提交一并推送以解锁 CI 与自动发版闭环（Wave 6.1 尾项版本号随 Wave 6.3 feat 合并进入下一 minor 发版，不重复占号）。
+- 两个失败均为**测试平台假设错误而非产品逻辑缺陷**：① `wave61-sandbox-closure.spec.ts` 硬断言 `resL1.sandboxLevel === 'L1'`，但 `process-runner.ts` 的 `useNative` 明确限定 `process.platform === 'win32'`，非 Windows 按设计回退 L0；② 同文件 `runRipgrep` 测试未探测环境是否安装 `rg`（GitHub `ubuntu-latest` 镜像无 `rg` 时按契约返回 `null`）。已修复测试：L1 断言改为按平台期望（`win32 ? 'L1' : 'L0'`）；`runRipgrep` 先测外部取消拒绝，再用 `spawnSync('rg', ['--version'])` 探测——无 `rg` 时**实机验证 `runRipgrep` 优雅返回 `null` 不抛错**并 `t.diagnostic` 注明跳过实机截断断言，有 `rg` 时照常验证 limit 截断。本地该文件 5/5 通过；修复随 Wave 6.3 提交 `ed611b17` 一并推送解锁 CI 与自动发版闭环（Wave 6.1 尾项 feat `ca24291c` 已随 Wave 6.3 合并发布进 **`v0.18.0`**，CHANGELOG 同时列出两项 feat，不单独占版本号）。**远端闭环实测确认（2026-12-30 20:29 +08:00）**：`ed611b17` 的 CI `52747050623` **success**（含 Ubuntu 单元测试全量通过、Playwright UI 回归与生产依赖可启动性全绿），E2E `52747050591` **success**，CodeQL `52747050690` **success**；Release `52749884298` 由 `workflow_run` 自动触发并 **success**（39s 完成，含源码包/UI/SBOM/RELEASE.json/SHA256SUMS/SLSA 来源证明），semantic-release 发布 **`v0.18.0`** 为 Latest（release commit `ee713d4c`，本地已 fast-forward 同步）。
 - 遗留 Go 重编项：本机仍无 Go 工具链且按用户偏好不下载安装，`sandbox-helper.exe` 重编仍保持源码已修、二进制待重编状态，不作虚假「已完成」声称。
 
 ### Wave 6.2 Code-Mode 脚本内工具编排（2026-12-30）
@@ -586,4 +586,6 @@ flowchart TD
 **本地质量门禁与测试汇总（2026-12-30 实测）**
 - 后端全量 `npm test`（第二次复跑确认）：**2658 例（2657 pass / 0 fail / 1 skipped，exit 0）**；`test:security` **422/422 通过**；`selftest` **90/90 通过**；`eval:ci` **30/30 通过**（安全阻断 100% 4/4，完成率 41.7% 与离线回放基线一致）。
 - UI 全量 Vitest **81 文件 / 344 例全部通过**（含新增 `provider-tool-capability.spec.tsx` 3 例）；后端与 UI `typecheck` 0 错；`npm run lint` 0 error；`check:complexity`、`check:boundaries`、`check:framework`（`coreSdkImporters` 保持 36 未增）、`check:contracts`、`check:coverage`（`providers.ts` 81.98% ≥ 基线 81.93%）、`check:threat-model`、`check:doc-facts` 全部通过。
+
+**远端 CI / E2E / CodeQL / Release 闭环（2026-12-30 全部实测确认）**：推送 `ed611b17` 后，远端 CI `52747050623` **success**（12:10:04Z–12:28Z 约 18 分钟，Ubuntu 单元测试与 Playwright UI 回归全绿，确认 Wave 6.1 Linux 沙箱测试修复生效）、E2E `52747050591` **success**、CodeQL `52747050690` **success**；Release `52749884298` 由 `workflow_run` 自动触发并 **success**（39s），semantic-release 发布 **`v0.18.0`**（tag 与 GitHub Release 已设为 Latest，附 SLSA 来源证明；release commit `ee713d4c`，本地已 fast-forward 同步）。Wave 6.1 尾项 feat `ca24291c` 一并在本版发布。非阻塞外部事项：MAGPIE 中 WorkBuddy 账号 refresh token 于 19:55:36 被上游吊销，需用户在 MAGPIE「Providers → WorkBuddy → Sign in again」手动重登后，`workbuddy/hy4.1-flash` 才能恢复在线调用。下一波按依赖顺序进入 **Wave 6.4 开放生态互操作**（Wave 6.0/6.1/6.2/6.3 均已完成发版）。
 
