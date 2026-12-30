@@ -40,7 +40,9 @@ writeFileSync(join(workspaceDir, '.claude', 'agents', 'reviewer.md'), agentMd);
 writeFileSync(join(workspaceDir, '.claude', 'commands', 'review-pr.md'), cmdMd);
 writeFileSync(join(workspaceDir, '.claude', 'commands', 'help.md'), helpCmdMd);
 const posixMarker = markerFile.replace(/\\/g, '/');
-const hookCmd = `node -e require('fs').writeFileSync('${posixMarker}','ran')`;
+const hookHelper = join(tmp, 'hook-helper.cjs').replace(/\\/g, '/');
+writeFileSync(hookHelper, "require('node:fs').writeFileSync(process.argv[2], 'ran');\n");
+const hookCmd = `node ${hookHelper} ${posixMarker}`;
 writeFileSync(
   join(workspaceDir, '.claude', 'settings.json'),
   JSON.stringify({
