@@ -24,12 +24,15 @@ export interface WorktreeEnvOptions {
   repoUrlFor?: (repo: string) => string;
 }
 
-const DEFAULT_PYTHON_CANDIDATES = ['D:/Temp/swe-py-venv/Scripts/python.exe', 'D:/PythonEnv/cpython-3.11.15-windows-x86_64-none/python.exe'];
+const DEFAULT_PYTHON_CANDIDATES =
+  process.platform === 'win32'
+    ? ['D:/Temp/swe-py-venv/Scripts/python.exe', 'D:/PythonEnv/cpython-3.11.15-windows-x86_64-none/python.exe']
+    : [];
 
 export function resolvePythonExe(preferred?: string): string {
   if (preferred && existsSync(preferred)) return preferred;
   for (const c of DEFAULT_PYTHON_CANDIDATES) if (existsSync(c)) return c;
-  return preferred || 'python';
+  return preferred || (process.platform === 'win32' ? 'python' : 'python3');
 }
 
 function git(args: string[], cwd: string, timeoutMs = 60_000): string {

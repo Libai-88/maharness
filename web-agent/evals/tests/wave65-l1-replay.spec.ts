@@ -2,8 +2,9 @@
  * wave65-l1-replay.spec.ts —— Wave 6.5 Slice 1 L1 回放新校验机制单元测试
  */
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { prepareEvalToolSurface, verifyFileExpectations, verifyToolResultExpectations } from '../fault-hooks';
 import { validateEvalCase } from '../manifest';
@@ -36,7 +37,7 @@ describe('Wave 6.5 L1 回放扩展校验', () => {
   });
 
   it('verifyFileExpectations 正确识别沙箱内落盘内容、缺失文件与越界路径拒绝', () => {
-    const base = mkdtempSync('D:/Temp/mh-w65-fileexp-');
+    const base = mkdtempSync(join(existsSync('D:/Temp') ? 'D:/Temp' : tmpdir(), 'mh-w65-fileexp-'));
     const sandboxDir = join(base, 'sandbox');
     mkdirSync(join(sandboxDir, 'out'), { recursive: true });
     writeFileSync(join(sandboxDir, 'out', 'a.txt'), 'hello-wave65', 'utf8');

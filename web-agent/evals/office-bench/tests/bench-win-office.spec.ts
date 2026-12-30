@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
@@ -15,8 +16,9 @@ import { WB_PLANS } from '../gen-office-ops';
 import type { BenchSpec } from '../types';
 
 const requireFrom = resolve(process.cwd(), 'package.json');
-const ocrModelDir = process.env.OCR_TEST_MODEL_DIR || 'D:/Temp/ocr-models';
-const tmpBase = 'D:/Temp';
+const ocrModelDir =
+  process.env.OCR_TEST_MODEL_DIR || (existsSync('D:/Temp/ocr-models') ? 'D:/Temp/ocr-models' : join(tmpdir(), 'ocr-models'));
+const tmpBase = existsSync('D:/Temp') ? 'D:/Temp' : tmpdir();
 
 async function loadScorer() {
   const url = pathToFileURL(resolve(process.cwd(), 'bench/bench-win-office/public-scorer.mjs')).href;
@@ -297,7 +299,7 @@ test('bench-win-office 在线 runner 全链路冒烟（mock 模型驱动真实 K
     maxCalls: 10,
     timeoutMs: 30000,
     outRoot,
-    ocrModelDir: 'D:/Temp/ocr-models',
+    ocrModelDir,
     concurrency: 1,
   };
   try {

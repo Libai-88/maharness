@@ -15,7 +15,7 @@ import {
   toDottedTestLabel,
 } from '../django-runner';
 
-const DATA_PATH = 'D:/Temp/swe-bench-verified-all.json';
+const DATA_PATH = existsSync('D:/Temp') ? 'D:/Temp/swe-bench-verified-all.json' : join(tmpdir(), 'swe-bench-verified-all.json');
 
 function tinyRaw(id: string, repo: string, diff: string): Record<string, unknown> {
   return {
@@ -340,6 +340,16 @@ test('pytest 分支标签保留：纯函数名（sympy）与含空格参数化 n
     ),
     false,
   );
+  // 与端到端集成测试一致：仅在有真实可用 pytest 解释器时执行子进程判分（纯标签匹配断言在上面已强制执行）
+  const pytestPython = [resolvePythonExe(), 'python3', 'python'].find((exe) => {
+    try {
+      execFileSync(exe, ['-m', 'pytest', '--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  if (!pytestPython) return;
   const dir = mkdtempSync(join(tmpdir(), 'swe-bare-fn-'));
   try {
     writeFileSync(join(dir, 'test_demo.py'), 'def test_short_name():\n    assert True\n');
@@ -355,7 +365,7 @@ test('pytest 分支标签保留：纯函数名（sympy）与含空格参数化 n
       failToPass: ['test_short_name'],
       passToPass: ['test_param[(x, y)]'],
     };
-    const r = runSweGrade(dir, inst, resolvePythonExe(), 30000);
+    const r = runSweGrade(dir, inst, pytestPython, 30000);
     // 真实 pytest 运行：短函数名 test_short_name 通过，而 P2P test_param 不存在（未过） => failed，绝不可是 infra 或 resolved
     assert.equal(r.outcome, 'failed');
     assert.deepEqual(r.failToPassPassed, ['test_short_name']);

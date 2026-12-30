@@ -8,6 +8,7 @@ import 'dotenv/config';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import express from 'express';
 import { Kernel } from '../../kernel';
@@ -351,7 +352,7 @@ async function main() {
     maxCalls: Number(flag('--max-calls', '24')),
     timeoutMs: Number(flag('--timeout', '300000')),
     outRoot: resolve(flag('--out', 'evals/reports/bench-win-office')),
-    ocrModelDir: flag('--ocr-model-dir', 'D:/Temp/ocr-models'),
+    ocrModelDir: flag('--ocr-model-dir', existsSync('D:/Temp/ocr-models') ? 'D:/Temp/ocr-models' : join(tmpdir(), 'ocr-models')),
     concurrency: Number(flag('--concurrency', '4')),
     only: flag('--only', ''),
   };

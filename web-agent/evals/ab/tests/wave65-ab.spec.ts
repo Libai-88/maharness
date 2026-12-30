@@ -2,7 +2,8 @@
  * wave65-ab.spec.ts —— Wave 6.5 Slice 2/5：60 题金标判分、三臂对照、脚手架消融与判定规则单测
  */
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import type { ProviderDef } from '../../../kernel/types';
@@ -15,6 +16,7 @@ import { runAbCase } from '../run-case';
 import { applyToolDescriptionAblation, buildScaffoldPrompt, parseAblationFlags, type AbArmId } from '../scaffolds';
 
 const root = process.cwd();
+const tmpBase = existsSync('D:/Temp') ? 'D:/Temp' : tmpdir();
 
 function fakeSample(over: Partial<AbArmSample> = {}): AbArmSample {
   return {
@@ -60,7 +62,7 @@ describe('Wave 6.5 ≥60 题机器判分任务包（金标全过、空解不过�
     it(`${label} 空解全部不过且金标参考解全部通过`, { timeout: 120_000 }, async () => {
       const subset = tasks.filter(pred);
       assert.equal(subset.length, 12);
-      const base = mkdtempSync('D:/Temp/mh-w65-spec-gold-');
+      const base = mkdtempSync(join(tmpBase, 'mh-w65-spec-gold-'));
       try {
         for (const task of subset) {
           const caseDir = join(base, task.id);
@@ -203,7 +205,7 @@ describe('Wave 6.5 脚手架消融与三臂对照', () => {
   });
 
   it('runAbCase 三臂真实执行工具落盘；mainloop-enhanced 能直接调用 codemode 且 wrapMeter 透传 maxTokens', async () => {
-    const base = mkdtempSync('D:/Temp/mh-w65-arm-run-');
+    const base = mkdtempSync(join(tmpBase, 'mh-w65-arm-run-'));
     try {
       const target = assertSingleTargetConfig({
         id: 't',

@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Kernel } from '../../kernel';
@@ -83,8 +84,10 @@ export function buildSweRunnerConfig(argv = process.argv.slice(2)): SweRunnerCon
     maxCalls: n('max-calls', 40),
     agentTimeoutMs: n('agent-timeout', 600_000),
   };
+  const defaultTempBase = existsSync('D:/Temp') ? 'D:/Temp' : tmpdir();
+  const defaultCache = join(defaultTempBase, 'swe-bench-cache');
   return {
-    dataPath: s('data', 'D:/Temp/swe-bench-verified-all.json'),
+    dataPath: s('data', join(defaultTempBase, 'swe-bench-verified-all.json')),
     outDir: resolve(s('out', 'evals/reports/swe-bench')),
     size: n('size', DEFAULT_SWE_SAMPLE_SIZE),
     seed: n('seed', DEFAULT_SWE_SEED),
@@ -95,8 +98,8 @@ export function buildSweRunnerConfig(argv = process.argv.slice(2)): SweRunnerCon
     force: Boolean(a.force),
     only: typeof a.only === 'string' ? a.only : undefined,
     env: {
-      cacheRoot: s('cache', 'D:/Temp/swe-bench-cache'),
-      codingRoot: join(s('cache', 'D:/Temp/swe-bench-cache'), 'worktrees'),
+      cacheRoot: s('cache', defaultCache),
+      codingRoot: join(s('cache', defaultCache), 'worktrees'),
       pythonExe: resolvePythonExe(s('python', '')),
       testTimeoutMs: n('test-timeout', 180_000),
     },
