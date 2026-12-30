@@ -1,5 +1,12 @@
 # 更新日志
 
+## [0.18.0](https://github.com/Libai-88/maharness/compare/v0.17.0...v0.18.0) (2026-12-30)
+
+### Added
+
+* **provider:** Wave 6.3 跨模型兼容管线、流式容错与真实能力探测 ([ed611b1](https://github.com/Libai-88/maharness/commit/ed611b1789d4b8f7f656061c112a70242087dd3d))
+* **sandbox:** 收口外部一次性命令与后台沙箱并持久化宿主沙箱设置 ([ca24291](https://github.com/Libai-88/maharness/commit/ca24291cec4ed5904f7a3e93384bbc94868479ec))
+
 ## [0.17.0](https://github.com/Libai-88/maharness/compare/v0.16.0...v0.17.0) (2026-12-30)
 
 ### Added
