@@ -8,8 +8,8 @@ import { openInExplorer, type RouteDeps } from './shared';
 import { stopAllWarmups } from './warmup';
 import { DEFAULT_CONTEXT_TOKENS } from '../../kernel/config';
 import { persistCacheL3, readCacheL3Config } from './config-l3';
-import { configuredContextPreset, configuredReasoningChoice } from '../usecases/model-defaults';
-import { applyModelPreferenceChanges } from './config-prefs';
+import { configuredContextPreset } from '../usecases/model-defaults';
+import { applyModelPreferenceChanges, readAgentConfig } from './config-prefs';
 
 export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
   const { kernel } = deps;
@@ -44,12 +44,7 @@ export function registerConfigRoutes(app: Express, deps: RouteDeps): void {
         warmup: kernel.config.get<'off' | 'light' | 'auto'>('cache.warmup', 'auto'),
         l3: readCacheL3Config(kernel.config),
       },
-      agent: {
-        maxTurns: kernel.config.get<number>('agent.maxTurns', 30),
-        reasoningEffort: configuredReasoningChoice(kernel.config),
-        modelRouting: kernel.config.get<Record<string, string>>('agent.modelRouting', {}),
-        fallbackProviders: kernel.config.get<string[]>('agent.fallbackProviders', []),
-      },
+      agent: readAgentConfig(kernel.config),
       checkpoint: {
         retentionDays: kernel.config.get<number>('checkpoint.retentionDays', 30),
       },

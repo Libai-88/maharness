@@ -103,6 +103,7 @@
     "pdf-parse": "^2.4.5",
     "playwright-core": "^1.63.0",
     "pptxgenjs": "^4.0.1",
+    "quickjs-emscripten": "0.32.0",
     "tree-sitter-wasms": "^0.1.13",
     "tsx": "^4.19.0",
     "typescript": "^5.9.3",

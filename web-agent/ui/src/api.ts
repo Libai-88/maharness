@@ -318,29 +318,8 @@ export const fileApi = {
 export { gitApi, type GitStatus } from './git-api';
 
 /** 运行时配置（上下文管理 / 缓存参数 / 思维链预算与语言 / 模型路由） */
-export interface RoutingTarget {
-  value: string;
-  label: string;
-  vision: boolean;
-  tools: boolean;
-  reasoning: boolean;
-  contextWindow: number;
-}
-
-export interface RuntimeConfig {
-  revision?: string;
-  context: { preset?: import('./types').ContextPreset; maxTokens: number };
-  cache: import('./cache-types').RuntimeCacheConfig;
-  agent: {
-    maxTurns: number;
-    reasoningEffort?: import('./types').ReasoningEffortChoice;
-    fallbackProviders?: string[];
-    modelRouting: Record<string, string>;
-  };
-  provider: { circuitBreakerThreshold: number; circuitBreakerResetMs: number };
-  routingTargets?: RoutingTarget[];
-  taskTypes?: string[];
-}
+import type { RuntimeConfig } from './config-types';
+export type { RoutingTarget, RuntimeConfig } from './config-types';
 let latestConfigRevision: string | undefined;
 
 export const configApi = {

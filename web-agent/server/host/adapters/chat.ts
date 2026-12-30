@@ -25,6 +25,7 @@ export {
 } from '../../../core/chat/mode-policy';
 
 /** Server's single explicit adapter to the chat plugin's implementation. */
+export { createCodeModeTool } from '../../../core/code-mode/tool';
 export function discoverProviders(): ReturnType<typeof discoverEnvProviders> {
   return discoverEnvProviders();
 }
@@ -43,7 +44,7 @@ export {
   normalizeDisabledTools,
   readDisabledTools,
   setDisabledTools,
+  type ToolProfile,
 } from '../../../core/chat/tool-governance';
-export type { ToolProfile } from '../../../core/chat/tool-governance';
 export { providerRateLimitSnapshot } from '../../../core/chat/provider-rate-limit';
 export { subagentCostSnapshot } from '../../../core/subagent/cost-ledger';

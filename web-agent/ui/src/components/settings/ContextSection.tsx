@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Notice, SettingsHeading } from '../settings-common';
+import CodeModeCard from './CodeModeCard';
 import type { ContextSettings } from './useContextSettings';
 import { useContextSettings } from './useContextSettings';
 
@@ -203,9 +204,12 @@ export default function ContextSection() {
       {!settings.cfg && !settings.error && <Skeleton className="h-32" />}
       {settings.cfg && <AutoSummaryCard settings={settings} />}
       <details data-testid="context-advanced-params" className="rounded-xl border border-border/70 bg-card px-4 py-3">
-        <summary className="cursor-pointer select-none text-sm text-muted-foreground">高级参数：手动指定上下文上限与单次任务轮数</summary>
+        <summary className="cursor-pointer select-none text-sm text-muted-foreground">
+          高级参数：上下文上限、单次任务轮数与 Code-Mode 脚本编排
+        </summary>
         <div className="flex flex-col gap-4 pt-4">
           <CapacityCard settings={settings} />
+          {settings.cfg && <CodeModeCard settings={settings} />}
         </div>
       </details>
     </>
