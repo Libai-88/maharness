@@ -3,6 +3,8 @@
  * 显式缓存通过 cachedContent 引用；400 降级会释放远程资源并回落自动缓存重试。
  */
 import { estimateTokens, ModelResponseError, normalizeFinishReason } from '../../kernel/core-sdk/model';
+// 共享第一方 model SDK 原语转口：供 openai-stream-parser 复用同一 ModelResponseError 类引用且不新增 core-sdk 依赖文件数
+export { estimateTokens, ModelResponseError, normalizeFinishReason };
 import type { ChatOptions, LLMChunk, LLMMessage } from '../../kernel/plugin-api';
 import {
   buildGeminiBody,
@@ -17,6 +19,8 @@ import type { ExplicitCacheRuntime } from './cache/explicit-runtime';
 import { degradeGeminiHints } from './cache/request-hints';
 import { postWithCacheRetry } from './cache/provider-request';
 import { providerRequestSignal } from './request-signal';
+import { SseLineDecoder } from './sse-lines';
+import { extractSseDataPayload } from './openai-stream-parser';
 
 async function openGeminiStream(
   providerId: string,
@@ -62,31 +66,35 @@ function chunkText(chunk: LLMChunk): string {
   return chunk.type === 'tool_call' ? chunk.toolCall.function.arguments : '';
 }
 
+function* reduceGeminiLine(line: string, st: ReturnType<typeof createGeminiState>): Generator<LLMChunk> {
+  const payload = extractSseDataPayload(line);
+  if (!payload || payload === '[DONE]') return;
+  let json: Record<string, unknown>;
+  try {
+    json = JSON.parse(payload) as Record<string, unknown>;
+  } catch {
+    return;
+  }
+  yield* reduceGeminiChunk(json, st);
+}
+
 async function* parseGeminiSse(body: ReadableStream<Uint8Array>, st: ReturnType<typeof createGeminiState>): AsyncGenerator<LLMChunk> {
   const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buf = '';
+  const decoder = new SseLineDecoder();
   try {
-    while (!st.finishReason) {
+    // 收到 finishReason 后仍继续读至连接结束或 [DONE]，避免丢失网关最后补发的独立 usage chunk；
+    // 行缓冲统一交给 SseLineDecoder，流结束时 flush 无换行的最后一行。
+    while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      const lines = buf.split('\n');
-      buf = lines.pop() ?? '';
+      const lines = done ? decoder.finish() : decoder.push(value);
       for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith('data:')) continue;
-        const payload = trimmed.slice(5).trim();
-        if (!payload || payload === '[DONE]') continue;
-        let json: Record<string, unknown>;
-        try {
-          json = JSON.parse(payload) as Record<string, unknown>;
-        } catch {
-          continue;
+        if (extractSseDataPayload(line)?.trim() === '[DONE]') {
+          yield* flushGeminiTail(decoder.finish(), st);
+          return;
         }
-        yield* reduceGeminiChunk(json, st);
-        if (st.finishReason) break;
+        yield* reduceGeminiLine(line, st);
       }
+      if (done) break;
     }
   } finally {
     await reader.cancel().catch(() => {
@@ -94,6 +102,10 @@ async function* parseGeminiSse(body: ReadableStream<Uint8Array>, st: ReturnType<
     });
     reader.releaseLock();
   }
+}
+
+function* flushGeminiTail(lines: string[], st: ReturnType<typeof createGeminiState>): Generator<LLMChunk> {
+  for (const line of lines) yield* reduceGeminiLine(line, st);
 }
 
 export async function* geminiStream(

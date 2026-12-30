@@ -389,6 +389,8 @@ export interface ProviderToolCheck {
   status: 'confirmed' | 'not_confirmed' | 'unknown';
   checkedAt?: number;
   reason?: string;
+  streamingToolCalls?: boolean;
+  parallelToolCalls?: boolean;
 }
 
 /** /api/providers 列表项（密钥永远只给掩码）。 */

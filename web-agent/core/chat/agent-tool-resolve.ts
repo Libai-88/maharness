@@ -4,6 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { CATALOG_MANAGER_TOOLS, catalogToolEnabled } from './agent-runtime';
+import { repairToolArgs, unwrapToolArgsBySchema } from './tool-args-normalize';
 import { isToolDisabled } from './tool-governance';
 import type { ToolCall, ToolDef, ToolSideEffect } from '../../kernel/plugin-api';
 
@@ -11,6 +12,8 @@ export interface ResolvedToolCall {
   tool?: ToolDef;
   args: unknown;
   argsError: string | null;
+  argsErrorCode?: string;
+  argsRepaired?: string[];
   resultId: string;
   /** 事件/账本/历史展示用名称：解包后为目标工具名。 */
   displayName?: string;
@@ -42,6 +45,7 @@ function notEnabled(
     tool,
     args,
     argsError,
+    ...(argsError && argsError.includes('TOOL_ARGS_INVALID_JSON') ? { argsErrorCode: 'TOOL_ARGS_INVALID_JSON' } : {}),
     resultId,
     displayName,
     ...(viaManageTools ? { viaManageTools: true } : {}),
@@ -53,9 +57,18 @@ function notEnabled(
 }
 
 /** 网关调用：校验目标授权与启用状态，返回解包后的工具与参数。 */
-function resolveGatewayCall(input: ResolveToolInput, direct: ToolDef, args: Record<string, unknown>, resultId: string): ResolvedToolCall {
+function resolveGatewayCall(
+  input: ResolveToolInput,
+  direct: ToolDef,
+  args: Record<string, unknown>,
+  resultId: string,
+  outerRepaired: string[] = [],
+): ResolvedToolCall {
   const targetName = typeof args.name === 'string' ? args.name.trim() : '';
-  const gatewayArgs = args.arguments;
+  const rawGatewayArgs = args.arguments;
+  const argStr = typeof rawGatewayArgs === 'string' ? rawGatewayArgs : null;
+  const parsedGateway = argStr !== null ? repairToolArgs(argStr) : null;
+  const gatewayArgs = parsedGateway?.ok ? parsedGateway.args : rawGatewayArgs;
   if (!targetName || !isPlainObject(gatewayArgs)) {
     return { tool: direct, args, argsError: 'manage_tools call 需要非空 name 与对象 arguments', resultId };
   }
@@ -70,10 +83,13 @@ function resolveGatewayCall(input: ResolveToolInput, direct: ToolDef, args: Reco
       error: { code: 'TOOL_NOT_AUTHORIZED', message: `工具「${targetName}」不存在或未授权，无法调用` },
     };
   }
+  const unwrapped = unwrapToolArgsBySchema(target.parameters as Record<string, unknown> | undefined, gatewayArgs);
+  const repaired = [...outerRepaired, ...(parsedGateway?.repaired ?? []).map((l) => `arguments:${l}`), ...unwrapped.repaired];
+  const withRepair = repaired.length ? { argsRepaired: repaired } : {};
   if (!catalogToolEnabled(input.toolDefs, targetName)) {
-    return notEnabled(target, gatewayArgs, null, resultId, targetName, true);
+    return { ...notEnabled(target, unwrapped.value, null, resultId, targetName, true), ...withRepair };
   }
-  return { tool: target, args: gatewayArgs, argsError: null, resultId, displayName: targetName, viaManageTools: true };
+  return { tool: target, args: unwrapped.value, argsError: null, resultId, displayName: targetName, viaManageTools: true, ...withRepair };
 }
 
 function missingTool(
@@ -100,30 +116,37 @@ function missingTool(
 
 /** 解析工具调用；manage_tools({action:'call'}) 在此解包为目标工具 + 目标参数。 */
 export function resolveTool(input: ResolveToolInput): ResolvedToolCall {
-  let args: unknown = {};
-  let argsError: string | null = null;
-  try {
-    args = JSON.parse(input.tc.function.arguments || '{}');
-  } catch {
-    args = { _raw: input.tc.function.arguments };
-    argsError = '工具参数不是合法 JSON';
-  }
-  const resultId = input.opts.runId ? randomUUID() : input.tc.id;
   const callName = input.tc.function.name;
-  if (isToolDisabled(callName))
-    return { args, argsError, resultId, displayName: callName, error: { code: 'TOOL_DISABLED', message: `工具 ${callName} 已被全局禁用` } };
   const direct = input.issuedTools.find((t) => t.name === callName);
+  const parsed = repairToolArgs(input.tc.function.arguments, direct?.parameters as Record<string, unknown> | undefined);
+  const args = parsed.args;
+  const argsError = parsed.argsError;
+  const argsErrorCode = parsed.errorCode;
+  const resultId = input.opts.runId ? randomUUID() : input.tc.id;
+  const meta = {
+    ...(argsErrorCode ? { argsErrorCode } : {}),
+    ...(parsed.repaired.length ? { argsRepaired: parsed.repaired } : {}),
+  };
+  if (isToolDisabled(callName))
+    return {
+      args,
+      argsError,
+      ...meta,
+      resultId,
+      displayName: callName,
+      error: { code: 'TOOL_DISABLED', message: `工具 ${callName} 已被全局禁用` },
+    };
   if (direct?.name === 'manage_tools' && !argsError && isPlainObject(args) && args.action === 'call') {
-    const via = resolveGatewayCall(input, direct, args, resultId);
+    const via = resolveGatewayCall(input, direct, args, resultId, parsed.repaired);
     const targetName = via.displayName ?? via.tool?.name ?? '';
     if (isToolDisabled(targetName)) return { ...via, error: { code: 'TOOL_DISABLED', message: `工具 ${targetName} 已被全局禁用` } };
     return via;
   }
-  if (!direct) return missingTool(input, callName, args, argsError, resultId);
+  if (!direct) return { ...missingTool(input, callName, args, argsError, resultId), ...meta };
   if (!catalogToolEnabled(input.toolDefs, direct.name)) {
-    return notEnabled(direct, args, argsError, resultId, direct.name);
+    return { ...notEnabled(direct, args, argsError, resultId, direct.name), ...meta };
   }
-  return { tool: direct, args, argsError, resultId };
+  return { tool: direct, args, argsError, resultId, ...meta };
 }
 
 export function permissionDenied(input: ResolveToolInput, tool: ToolDef, effect: ToolSideEffect, viaManageTools = false): boolean {

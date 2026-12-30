@@ -386,10 +386,13 @@ export const modelsApi = { list: () => api<ModelInfo[]>('/api/models') };
 export const providersApi = {
   list: () => api<ProviderInfo[]>('/api/providers'),
   checkTools: (id: string, model?: string) =>
-    apiLong<{ status: 'confirmed' | 'not_confirmed' | 'unknown'; checkedAt?: number; reason?: string }>(
-      `/api/providers/${encodeURIComponent(id)}/tool-check`,
-      { method: 'POST', body: JSON.stringify({ model }) },
-    ),
+    apiLong<{
+      status: 'confirmed' | 'not_confirmed' | 'unknown';
+      checkedAt?: number;
+      reason?: string;
+      streamingToolCalls?: boolean;
+      parallelToolCalls?: boolean;
+    }>(`/api/providers/${encodeURIComponent(id)}/tool-check`, { method: 'POST', body: JSON.stringify({ model }) }),
   diagnose: (id: string) => apiLong<ProviderDiagnostic>(`/api/providers/${encodeURIComponent(id)}/diagnose`),
   create: (form: ProviderForm) => api<ProviderInfo>('/api/providers', { method: 'POST', body: JSON.stringify(form) }),
   update: (id: string, form: Partial<ProviderForm> & { enabled?: boolean; expectedUpdatedAt?: number }) =>

@@ -2,17 +2,46 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { ProviderRow } from './db';
 import type { ProviderStore } from './store/ports';
 
+export interface ModelToolCheck {
+  status: 'confirmed' | 'not_confirmed';
+  checkedAt: number;
+  fingerprint: string;
+  reason?: string;
+  /** 流式工具调用真实探测（true/false 为已实测；undefined 为未探测或传输失败） */
+  streamingToolCalls?: boolean;
+  /** 并行工具调用真实探测（语义同上） */
+  parallelToolCalls?: boolean;
+}
+
 export function modelCheckFingerprint(provider: Pick<ProviderRow, 'baseUrl' | 'protocol' | 'apiKey'>): string {
   return createHash('sha256')
     .update(JSON.stringify([provider.baseUrl, provider.protocol, provider.apiKey]))
     .digest('hex');
 }
 
+export interface ToolCheckView {
+  status: 'confirmed' | 'not_confirmed' | 'unknown';
+  checkedAt?: number;
+  reason?: string;
+  streamingToolCalls?: boolean;
+  parallelToolCalls?: boolean;
+}
+
 /** 原生工具调用的持久化判定视图：指纹不一致时视为未检测（模型或地址换过）。 */
-export function toolCheckView(store: Pick<ProviderStore, 'runs'>, provider: ProviderRow, model: string) {
+export function toolCheckView(
+  store: { runs: Pick<ProviderStore['runs'], 'modelToolCheck'> },
+  provider: Pick<ProviderRow, 'id' | 'baseUrl' | 'protocol' | 'apiKey'>,
+  model: string,
+): ToolCheckView {
   const check = store.runs.modelToolCheck(provider.id, model);
   return check?.fingerprint === modelCheckFingerprint(provider)
-    ? { status: check.status, checkedAt: check.checkedAt, reason: check.reason }
+    ? {
+        status: check.status,
+        checkedAt: check.checkedAt,
+        reason: check.reason,
+        ...(typeof check.streamingToolCalls === 'boolean' ? { streamingToolCalls: check.streamingToolCalls } : {}),
+        ...(typeof check.parallelToolCalls === 'boolean' ? { parallelToolCalls: check.parallelToolCalls } : {}),
+      }
     : { status: 'unknown' as const };
 }
 

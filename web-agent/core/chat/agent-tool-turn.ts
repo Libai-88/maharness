@@ -141,6 +141,7 @@ function storeObservation(input: ToolTurnInput, tc: ToolCall, call: Executed, fi
       truncated: true,
       resultRef: call.resultId,
       length: rawResult.length,
+      ...resultMetaPart(finalResult),
     });
   }
   input.history.push({ role: 'tool', tool_call_id: tc.id, content: content + notes });
@@ -232,8 +233,24 @@ type TurnState = {
 
 type Emitted = { stored: boolean; halted: boolean; handoff?: { role: string; objective: string } };
 
+type AuditedToolResult = ToolResult & { meta?: Record<string, unknown> };
+
+function attachArgsRepaired(result: ToolResult, repaired?: string[]): ToolResult {
+  if (!repaired?.length) return result;
+  const prevMeta = (result as AuditedToolResult).meta;
+  return {
+    ...result,
+    meta: { ...(prevMeta && typeof prevMeta === 'object' ? prevMeta : {}), argsRepaired: [...repaired] },
+  } as AuditedToolResult;
+}
+
+function resultMetaPart(result: ToolResult): Record<string, unknown> {
+  const meta = (result as AuditedToolResult).meta;
+  return meta ? { meta } : {};
+}
+
 async function* runExecuted(input: ToolTurnInput, tc: ToolCall, call: Executed): AsyncGenerator<AgentEvent, Emitted> {
-  const hooked = await applyHooks(input, call);
+  const hooked = attachArgsRepaired(await applyHooks(input, call), call.argsRepaired);
   const safety = scanSafety(input, call.tool, hooked);
   const output = validateOutput(call.tool, safety.result, call.effectiveSideEffect);
   finishStep(input, call, withoutView(output.result));

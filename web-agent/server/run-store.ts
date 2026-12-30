@@ -11,13 +11,8 @@ import { saveEvidenceArtifacts } from './run/evidence-artifacts';
 import { HistoryArchiver } from './run-history-archive';
 import * as rq from './store/run-queries';
 import type { RunListOptions } from './store/run-queries';
+import type { ModelToolCheck } from './model-tool-check';
 
-export interface ModelToolCheck {
-  status: 'confirmed' | 'not_confirmed';
-  checkedAt: number;
-  fingerprint: string;
-  reason?: string;
-}
 export interface RunArtifact {
   id: string;
   runId: string;

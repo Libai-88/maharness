@@ -1,4 +1,5 @@
 import { discoverProviders as discoverEnvProviders } from '../../../core/chat/provider';
+import { extractSseDataPayload } from '../../../core/chat/openai-stream-parser';
 import { APPROVAL_TIMEOUT } from '../../../core/chat/approvals';
 import {
   getProviderHealth as coreGetProviderHealth,
@@ -30,7 +31,7 @@ export function discoverProviders(): ReturnType<typeof discoverEnvProviders> {
   return discoverEnvProviders();
 }
 
-export { APPROVAL_TIMEOUT };
+export { APPROVAL_TIMEOUT, extractSseDataPayload };
 const getProviderHealth = coreGetProviderHealth;
 const noteProviderFailure = coreNoteProviderFailure;
 const noteProviderSuccess = coreNoteProviderSuccess;

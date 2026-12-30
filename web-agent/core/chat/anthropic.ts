@@ -184,6 +184,16 @@ export function createStreamState(): AnthropicStreamState {
   };
 }
 
+function reduceToolJsonDelta(st: AnthropicStreamState, index: unknown, partialJson: string): void {
+  const key = Number(index ?? 0);
+  let acc = st.tools.get(key);
+  if (!acc) {
+    acc = { id: '', name: '', json: '' };
+    st.tools.set(key, acc);
+  }
+  acc.json += partialJson;
+}
+
 /** Anthropic SSE 事件 → maharness LLMChunk（纯归约，不产生副作用） */
 export function reduceEvent(json: Record<string, unknown>, st: AnthropicStreamState): LLMChunk[] {
   const out: LLMChunk[] = [];
@@ -204,10 +214,7 @@ export function reduceEvent(json: Record<string, unknown>, st: AnthropicStreamSt
     const d = (json.delta ?? {}) as Record<string, unknown>;
     if (d.type === 'text_delta' && typeof d.text === 'string') out.push({ type: 'delta', text: d.text });
     else if (d.type === 'thinking_delta' && typeof d.thinking === 'string') out.push({ type: 'reasoning', text: d.thinking });
-    else if (d.type === 'input_json_delta' && typeof d.partial_json === 'string') {
-      const acc = st.tools.get(Number(json.index ?? 0));
-      if (acc) acc.json += d.partial_json;
-    }
+    else if (d.type === 'input_json_delta' && typeof d.partial_json === 'string') reduceToolJsonDelta(st, json.index, d.partial_json);
     return out;
   }
   if (type === 'content_block_stop') {
@@ -241,6 +248,25 @@ export function reduceEvent(json: Record<string, unknown>, st: AnthropicStreamSt
     const e = (json.error ?? {}) as Record<string, unknown>;
     st.errored = `${String(e.type ?? 'error')}: ${String(e.message ?? '')}`;
     return out;
+  }
+  return out;
+}
+
+/** 流结束时兜底：若非标准网关漏发 content_block_stop，补发已收到 name 的残留工具块，避免丢工具调用。 */
+export function flushRemainingAnthropicTools(st: AnthropicStreamState): LLMChunk[] {
+  const out: LLMChunk[] = [];
+  const pending = [...st.tools.entries()].sort((a, b) => a[0] - b[0]);
+  st.tools.clear();
+  for (const [, acc] of pending) {
+    if (!acc.name.trim()) continue;
+    out.push({
+      type: 'tool_call',
+      toolCall: {
+        id: acc.id || `call_${Math.random().toString(36).slice(2, 10)}`,
+        type: 'function',
+        function: { name: acc.name, arguments: acc.json || '{}' },
+      },
+    });
   }
   return out;
 }

@@ -235,6 +235,27 @@ describe('Anthropic 原生端点端到端', () => {
     assert.equal((lastRequest?.body.messages as LLMMessage[] | undefined)?.length, 1);
   });
 
+  it('baseUrl 带 /v1 后缀时去重拼成 /v1/messages（Wave 6.3 实机矩阵抓出的双前缀 404）', async () => {
+    const base = await startMock();
+    httpStatus = 200;
+    sseFrames = [
+      'data: {"type":"message_start","message":{"usage":{"input_tokens":3}}}\n\n',
+      'data: {"type":"content_block_start","index":0,"content_block":{"type":"text"}}\n\n',
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}\n\n',
+      'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}\n\n',
+      'data: {"type":"message_stop"}\n\n',
+    ];
+    const p = createProvider({
+      id: 'anth-v1',
+      baseUrl: `${base}/v1`,
+      apiKey: 'sk-test',
+      model: 'claude-sonnet-4-5',
+      protocol: 'anthropic',
+    });
+    await collect(p, [sys, user('hi')], 'claude-sonnet-4-5');
+    assert.equal(lastRequest?.path, '/v1/messages');
+  });
+
   it('原生工具调用：tool_use 块转成 tool_call 供执行器接管', async () => {
     const base = await startMock();
     sseFrames = [

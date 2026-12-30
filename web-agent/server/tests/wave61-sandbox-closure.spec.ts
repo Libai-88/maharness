@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { configureSandboxSettingsPersistence, getSandboxHostSettings, updateSandboxHostSettings } from '../../sandbox/host-service';
 import { buildBackgroundSandboxSpawn, runSandboxedProcess } from '../../sandbox/process-runner';
 import { setBackgroundSandboxEnabled, isBackgroundSandboxEnabled } from '../../core/powershell/processes';
@@ -120,7 +121,8 @@ describe('Wave 6.1 尾项收口：外部命令与后台沙箱统一收口 + 设�
       },
     });
     assert.equal(resL1.code, 0);
-    assert.equal(resL1.sandboxLevel, 'L1');
+    // L1 原生 OS 沙箱按设计仅在 win32 启用（process-runner.ts useNative 判定），其他平台回退 L0 但同样完整交付输出
+    assert.equal(resL1.sandboxLevel, process.platform === 'win32' ? 'L1' : 'L0');
     assert.deepEqual(linesL1, ['a1', 'a2']);
   });
 
@@ -142,17 +144,26 @@ describe('Wave 6.1 尾项收口：外部命令与后台沙箱统一收口 + 设�
     assert.equal(legacyOk.stdout, 'legacy-ok');
   });
 
-  it('runRipgrep 接入沙箱执行器并保持 limit 截断与取消语义', { timeout: 30_000 }, async () => {
+  it('runRipgrep 接入沙箱执行器并保持 limit 截断与取消语义', { timeout: 30_000 }, async (t) => {
     const dir = mktemp();
     updateSandboxHostSettings({ processSandboxEnabled: true, defaultLevel: 'L1' });
     writeFileSync(join(dir, 'sample-a.txt'), 'alpha_needle\nbeta_needle\ngamma_needle\n', 'utf8');
-    const out = await runRipgrep(dir, { pattern: 'needle', limit: 1 });
-    assert.ok(out);
-    assert.equal(out?.truncated, true);
-    assert.ok((out?.matches.length ?? 0) <= 2);
 
     const ctrl = new AbortController();
     ctrl.abort(new Error('caller-cancelled'));
     await assert.rejects(runRipgrep(dir, { pattern: 'needle', limit: 50 }, ctrl.signal), /caller-cancelled/);
+
+    // 未安装 ripgrep 的环境（如 Linux CI runner）：runRipgrep 按契约优雅降级返回 null 而不抛错
+    const rgAvailable = spawnSync('rg', ['--version'], { stdio: 'ignore' }).status === 0;
+    if (!rgAvailable) {
+      assert.equal(await runRipgrep(dir, { pattern: 'needle', limit: 1 }), null);
+      t.diagnostic('当前环境未安装 rg，已验证缺失降级返回 null，跳过实机截断断言');
+      return;
+    }
+
+    const out = await runRipgrep(dir, { pattern: 'needle', limit: 1 });
+    assert.ok(out);
+    assert.equal(out?.truncated, true);
+    assert.ok((out?.matches.length ?? 0) <= 2);
   });
 });

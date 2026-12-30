@@ -17,6 +17,7 @@ import {
 } from './agent-runtime';
 import { permissionDenied, resolveTool, type ResolvedToolCall } from './agent-tool-resolve';
 import { invalidArgumentMessage, normalizeToolArgs } from './agent-tool-args';
+import { toolArgsFailureCode } from './tool-args-normalize';
 import type { RunMeter, RunStats } from './agent-support';
 import type { ApprovalBoard } from './approvals';
 import type { ToolExecutor } from './tool-executor';
@@ -87,6 +88,7 @@ interface ToolBase {
   policyApproved?: boolean;
   forceApproval?: boolean;
   forceApprovalReason?: string;
+  argsRepaired?: string[];
 }
 
 export type ToolCallOutcome =
@@ -102,6 +104,7 @@ export type ToolCallOutcome =
       effectiveSideEffect: ToolSideEffect;
       managedDelegation: boolean;
       effectStarted: boolean;
+      argsRepaired?: string[];
       policyApproved?: boolean;
       forceApproval?: boolean;
       forceApprovalReason?: string;
@@ -116,6 +119,7 @@ export type ToolCallOutcome =
       effectiveSideEffect: ToolSideEffect;
       tStep: StepHandle;
       executor: ToolExecutor;
+      argsRepaired?: string[];
     };
 
 type BaseOutcome = { kind: 'skip' } | { kind: 'base'; base: ToolBase };
@@ -166,6 +170,7 @@ async function* announceTool(input: ToolCallSlot, resolved: ResolvedToolCall): A
       resultId,
       effectiveSideEffect: effectiveToolSideEffect(tool, args),
       ...(resolved.viaManageTools ? { viaManageTools: true } : {}),
+      ...(resolved.argsRepaired?.length ? { argsRepaired: resolved.argsRepaired } : {}),
     },
   };
 }
@@ -178,11 +183,7 @@ async function* invalidArguments(
   resultId: string,
 ): AsyncGenerator<AgentEvent, BaseOutcome> {
   const { opts, traceId, turn, history, noteToolCall, runStats } = input;
-  const failure = {
-    code: argsError === '工具参数不是合法 JSON' ? 'TOOL_ARGS_JSON' : 'TOOL_ARGS_SCHEMA',
-    retryable: false,
-    outcome: 'not_started' as const,
-  };
+  const failure = { code: toolArgsFailureCode(argsError), retryable: false, outcome: 'not_started' as const };
   opts.toolJournal?.finish(resultId, { ok: false, error: argsError, failure });
   input.trace
     .startStep({ traceId, turn, type: 'system', name: 'tool-args-invalid', parentId: opts.parentStepId })
@@ -385,6 +386,7 @@ export async function* runToolPreflight(input: ToolCallSlot): AsyncGenerator<Age
     effectiveSideEffect: checked.base.effectiveSideEffect,
     managedDelegation: claim.managedDelegation,
     effectStarted: claim.effectStarted,
+    ...(checked.base.argsRepaired?.length ? { argsRepaired: checked.base.argsRepaired } : {}),
     policyApproved: checked.base.policyApproved,
     forceApproval: checked.base.forceApproval,
     forceApprovalReason: checked.base.forceApprovalReason,

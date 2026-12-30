@@ -11,6 +11,7 @@ import type { Kernel } from '../../kernel';
 import { getProviderHealth, isAuthError, LLMHttpError, noteProviderFailure, noteProviderSuccess } from '../host/adapters/chat';
 import type { ProviderStore } from '../store/ports';
 import { buildModelToolCheck, modelCheckFingerprint, toolCheckView } from '../model-tool-check';
+import { finalizeAndSaveToolCheck } from '../model-tool-capabilities';
 import { assertProviderBaseUrl, fetchWithPublicRedirects, maskKey } from '../http/security';
 import { getCacheAdmin, getChatRuntime, refreshChatProviders } from '../http/chat-service';
 import { UsecaseError } from './error';
@@ -331,13 +332,13 @@ export async function checkToolCall(deps: ProviderDeps, id: string, body: Record
       throw new UsecaseError(502, `工具调用检测失败（HTTP ${response.status}），未改变既有能力判定`);
     }
     const confirmed = probe.confirm(await readProbeJson(response));
-    const check = {
+    const base = {
       status: confirmed ? ('confirmed' as const) : ('not_confirmed' as const),
       checkedAt: Date.now(),
       fingerprint: modelCheckFingerprint(provider),
       ...(confirmed ? {} : { reason: '此次检测未返回有效原生工具调用；可核对模型与协议后重试' }),
     };
-    store.runs.saveModelToolCheck(provider.id, model, check);
+    await finalizeAndSaveToolCheck(store, provider, model, base, (u, i) => fetchWithPublicRedirects(u, i));
     // 探测结果要立即进入运行时工具面，而不是只停在设置页。
     refreshChatProviders(deps.kernel, store);
     return toolCheckView(store, provider, model);

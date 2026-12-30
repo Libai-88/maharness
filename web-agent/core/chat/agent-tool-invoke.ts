@@ -254,5 +254,6 @@ export async function* runToolInvoke(kernel: KernelLike, input: ToolCallSlot, re
     effectiveSideEffect: ready.effectiveSideEffect,
     tStep,
     executor,
+    ...(ready.argsRepaired?.length ? { argsRepaired: ready.argsRepaired } : {}),
   };
 }
