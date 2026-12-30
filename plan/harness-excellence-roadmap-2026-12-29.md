@@ -237,7 +237,7 @@ Wave 6 所有波次必须服务以下 5 个可量化指标。任何波次若不�
 
 ---
 
-### Wave 6.4｜开放生态互操作：接全网生态，不做围墙花园
+### Wave 6.4｜开放生态互操作：接全网生态，不做围墙花园（本地实现与门禁已完成，远端闭环进行中）
 
 **专精开源对标**：Claude Code（`agents` / `commands` 导入与 ACP 集成趋势）、Pi 包生态（npm/git 直装扩展）、ACP 官方协议（Zed 主导的 Agent Client Protocol）。
 
@@ -588,4 +588,25 @@ flowchart TD
 - UI 全量 Vitest **81 文件 / 344 例全部通过**（含新增 `provider-tool-capability.spec.tsx` 3 例）；后端与 UI `typecheck` 0 错；`npm run lint` 0 error；`check:complexity`、`check:boundaries`、`check:framework`（`coreSdkImporters` 保持 36 未增）、`check:contracts`、`check:coverage`（`providers.ts` 81.98% ≥ 基线 81.93%）、`check:threat-model`、`check:doc-facts` 全部通过。
 
 **远端 CI / E2E / CodeQL / Release 闭环（2026-12-30 全部实测确认）**：推送 `ed611b17` 后，远端 CI `52747050623` **success**（12:10:04Z–12:28Z 约 18 分钟，Ubuntu 单元测试与 Playwright UI 回归全绿，确认 Wave 6.1 Linux 沙箱测试修复生效）、E2E `52747050591` **success**、CodeQL `52747050690` **success**；Release `52749884298` 由 `workflow_run` 自动触发并 **success**（39s），semantic-release 发布 **`v0.18.0`**（tag 与 GitHub Release 已设为 Latest，附 SLSA 来源证明；release commit `ee713d4c`，本地已 fast-forward 同步）。Wave 6.1 尾项 feat `ca24291c` 一并在本版发布。非阻塞外部事项：MAGPIE 中 WorkBuddy 账号 refresh token 于 19:55:36 被上游吊销，需用户在 MAGPIE「Providers → WorkBuddy → Sign in again」手动重登后，`workbuddy/hy4.1-flash` 才能恢复在线调用。下一波按依赖顺序进入 **Wave 6.4 开放生态互操作**（Wave 6.0/6.1/6.2/6.3 均已完成发版）。
+
+### Wave 6.4｜开放生态互操作落地记录与实测纠错日志（第 27 条起）
+
+**三大交付落地摘要（详见 `web-agent/docs/ACP-SERVER.md`、`web-agent/docs/OPEN-ECOSYSTEM.md`）**
+1. **Claude Code `.claude` 导入器**：`server/claude-import/`（`template.ts`/`sources.ts`/`service.ts`）+ `/api/claude-import/preview|import|hooks/approve|hooks/run` 与 UI 卡片。agents 转本地 persona **默认停用（`enabled:0`）**并映射工具白名单，源文件只读不动、哈希留档；commands 支持 `$ARGUMENTS`/`$1` 展开与无占位追加，冲突改名（如 `help`→`c-help`），斜杠分发返回 `send_prompt` 走真实对话而非系统提示气泡；hooks 解析自 `settings.json` 但 `autoExecute=false`、绝不自动挂生命周期后台执行，须逐条显式批准（绑定命令文本 SHA-256，篡改即失效）后仅经手动试运行接口在 Wave 6.1 L1 沙箱执行。
+2. **ACP Server（stdio JSON-RPC）**：`server/acp/`（`stdio-jsonrpc.ts`/`updates.ts`/`agent-server.ts`/`cli.ts`）+ CLI 子命令 `maharness acp`（`bin/maharness.js`）。支持 `initialize`/`authenticate`（严格 token 比对）/`session/new`/`session/load`（历史重放 `user_message_chunk`）/`session/prompt`（`agent_message_chunk`、`agent_thought_chunk`、`tool_call`、`tool_call_update`）/`session/cancel`（返回 `stopReason:'cancelled'` 且会话后续可继续用）与反向 `session/request_permission`（IDE 内批准写文件）。独立子进程联调脚本 `scripts/acp-client-e2e.ts` 模拟真实 ACP 客户端在真实 `startServer()` 宿主（仅模型端点为本地脚本化 OpenAI SSE）上跑通「读文件 + IDE 审批写文件落盘核验 + 慢流中途取消 + 取消后恢复对话 + `session/load` 重放」全部里程碑，**正式关闭旧 roadmap 中「与 ACP 客户端联调的端到端脚本」联调残留**（已在 `feature-maturity-roadmap-2026-12-27.md` 精确勾销该项，未把未做的 SDK 事件订阅示例混入）。文档已给出 Zed/JetBrains `agent_servers` 配置示例。
+3. **npm / git / 本地 `.tgz` 插件包安装协议**：`server/plugin-package/` + `/api/plugin-packages/*` 与 UI 安装向导。npm 默认国内镜像 `https://registry.npmmirror.com`（可切换官方源，拒绝远端明文 HTTP 与内嵌凭据），下载 tarball 强制 SRI（SHA-512/SHA-256）与大小上限核验；支持 git `clone --depth 1` 与本地 `.tgz`；`maharness.pluginDir` 定位子目录插件。供应链铁律：**直接解包 `.tgz` 进 staging，绝不执行任何 `preinstall`/`postinstall` 等生命周期脚本**（也不拉取第三方 npm 依赖，插件须自包含），安装前后静态列出 `package.json` 根目录及 `pluginDir` 子目录的 `scripts` 并显著警告。安装前强制经 `scanSkillDirectory` 风险扫描（`curl | sh` 等标 high）、权限差异对比、TOCTOU 暂存哈希复核与 staging 审批；启用阶段采用原子替换 + **激活失败回滚旧目录备份并重新注册**，成功后写 `plugin-packages-lock.json`（版本、integrity、registryUrl、权限快照、时间戳）。内置插件 id 冲突直接拒绝。UI 落地在插件页 `PluginOpenEcosystemSection`（薄状态组件 + 纯展示壳组件 + 纯控制器函数模块，消除 Biome JSX 换行导致的函数跨度超标，无循环 import）。
+
+**Wave 6.4 实测纠错日志**
+27. **ACP 联调抓出两个真实协议/安全 bug**：① `session/load` 原实现只读响应体的 `body.messages`，而真实宿主 `/api/sessions/:id/messages` 返回的是**消息数组**，导致历史重放恒为空——已兼容 `Array.isArray(body) ? body : body.messages`；② `handleAuthenticate` 原为 `if (supplied !== undefined && supplied !== this.opts.token)`，客户端**故意不传 `token` 字段即可绕过鉴权**——已改为 `if (supplied !== this.opts.token)` 严格相等拒绝（`undefined` 同样拒绝）。
+28. **按需工具面机制决定审批链路调法**：`standard` 模式下 `write_file`/`read_file` 不在默认启用工具面中，模型直接发 `write_file` 或仅 `manage_tools({action:'call'})` 都会收到「工具未启用/未释放」。E2E 脚本化模型必须两步：`manage_tools({action:'enable', names:[...]})` → `manage_tools({action:'call', name, arguments})`，且由 `manage_tools` 透传子工具审批门；配合 `kernel.config.set('tools.writeRequiresApproval', true)` 与普通文件 `reports/acp-approved.txt`（避开 `.env` 特殊黑名单策略），稳定触发 `session/request_permission` 且绝不触碰项目真实 `.env`。
+29. **测试脚本指令匹配与 Windows 转义踩坑**：① 宿主会在 user 消息后追加 `role:'user'` 的上下文注入消息，只看「最后一条 user 消息」或拼接全部 user 消息会漏指令/重复命中首轮暗号；改为三条 prompt 用互不重叠唯一暗号并从后往前找最后一条含 `E2E_` 的 user 消息。② Windows `cmd` 下 `node -e "..."` 内嵌双引号转义不稳定，hook 试运行测试改用不含空格的单表达式 `node -e require('fs').writeFileSync(...)` 一次稳定通过。
+30. **Biome 格式化与 AST 复杂度口径**：`check-complexity.mjs` 的 `functionLines` 是函数 AST 首尾行跨度（**含内部 JSX 换行**），Biome 把多 prop JSX 拆成一行一个 prop 极易把组件撑到 60 行以上、把带 `&&`/`??` 的链式条件撑过复杂度 15。有效解法是拆「薄状态主组件 + 纯展示壳文件 + 纯函数控制器」而非绕过门禁；Biome 在 PowerShell 下不能传未展开的 glob（报 `fs/cantRead`），须传显式文件列表。
+31. **Biome `noUnsafeOptionalChaining` 报错与 mock kernel 回归**：① `(delta[0]?.update as Record<string, unknown>).sessionUpdate` 括号后链式访问被 `noUnsafeOptionalChaining` 判为 error（lint 要求 0 error，存量 `noNonNullAssertion` 为 warning），改为括号外也用 `?.` 后 `biome check . --diagnostic-level=error` 0 error、warnings 保持基线 1360。② `commands.ts` 函数顶部新增 `kernel.paths.data` 使 `commands.spec.ts` 中无 `paths` 字段的 mock kernel 抛出 3 个 TypeError——全量 `npm test` 抓出后改为 `kernel.paths?.data ?? ''` 安全兜底并复测 13/13 通过。**教训：改既有公共路由函数顶部读取 kernel 新属性时，必须考虑单元测试的轻量 mock 对象并非完整 Kernel 实例。**
+32. **插件包原子性与供应链测试加固**：安装器改为保留 `previous-install-backup` 直到 `kernel.plugins` 启用成功后清理，启用失败自动删半成品、恢复旧目录备份并重新 `register`（拆出 `activateWithRollback` 与 `buildLockEntry` 控制复杂度）；`staging-review` 同时合并 `pluginDir` 子目录的 `package.json` `scripts` 防藏 `postinstall`。测试用手写 USTAR header + `gzipSync` 构造含 `../../`、盘符、绝对路径、symlink 的恶意 `.tgz`，本地起两个 mock npm registry 验证 npmmirror/官方源切换、SRI 篡改拒绝、恶意 `postinstall` 0 执行（marker 文件不存在）、`curl | sh` high 风险门禁与 staging TOCTOU 拒绝。
+
+**Wave 6.4 本地质量门禁与测试汇总（2026-12-30 实测）**
+- 后端全量 `npm test`：**2674 例（2673 pass / 0 fail / 1 skipped，exit 0，较 Wave 6.3 净增 16 例全过）**，含独立子进程 ACP stdio E2E 测试（`wave64-acp-e2e.spec.ts` 5 例）、Claude 导入测试（`wave64-claude-import.spec.ts` 5 例）、插件包供应链测试（`wave64-plugin-packages.spec.ts` 6 例）。仓库根 `node --test .release/*.test.mjs` **6/6 通过**。
+- `test:security` **422/422 通过**；`selftest` 通过（exit 0）；`eval:ci` 通过（exit 0，未改评测脚本与基线）；`check:coverage` **全部达标**（exit 0）。
+- UI 全量 Vitest **82 文件 / 347 例全部通过**（含新增 `wave64-open-ecosystem.spec.tsx` 3 例）；后端与 UI `typecheck` 0 错；`npm run lint`（`biome check .`）**0 error**（warnings 维持基线 1360 未增）；`npm run build`（含 `check:bundle`）、`check:complexity`、`check:boundaries`、`check:framework`（`coreSdkImporters` 保持 36 未增）、`check:contracts`、`check:threat-model`、`check:doc-facts` 全部通过。
+- 远端 CI / E2E / CodeQL / Release 闭环结果见下方发版后回填。
 

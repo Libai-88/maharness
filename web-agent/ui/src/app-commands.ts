@@ -12,6 +12,7 @@ interface Deps {
   setSel: (next: { provider: string; model: string } | null) => void;
   createSession: () => Promise<unknown>;
   resetSessionView: () => void;
+  sendPrompt?: (text: string) => Promise<void>;
 }
 
 const modeName = (mode: string) => (mode === 'plan' ? '计划模式' : mode === 'goal' ? '目标模式' : '普通聊天');
@@ -38,6 +39,10 @@ const handlers: Record<string, (data: ActionData, deps: Deps) => void | Promise<
   },
   set_mode: handleMode,
   set_model: handleModel,
+  send_prompt: async (data, deps) => {
+    if (data.text && deps.sendPrompt) await deps.sendPrompt(data.text);
+    else if (data.text) deps.systemMsg(data.text);
+  },
 };
 
 export interface CommandDeps {
@@ -47,6 +52,7 @@ export interface CommandDeps {
   setSel: Deps['setSel'];
   createSession: () => Promise<unknown>;
   resetSessionView: () => void;
+  sendText?: (text: string) => Promise<void>;
 }
 
 /** 斜杠命令：交给后端解析后按 action 回放，输出统一走系统消息气泡。 */
@@ -64,7 +70,16 @@ export async function runSlashCommand(text: string, sid: string, deps: CommandDe
       return;
     }
     const handler = handlers[result.data?.action ?? ''];
-    await handler?.(result.data ?? {}, { ...deps, systemMsg } as unknown as Deps);
+    const merged: Deps = {
+      activeId: deps.activeId,
+      systemMsg,
+      setSessions: deps.setSessions,
+      setSel: deps.setSel,
+      createSession: deps.createSession,
+      resetSessionView: deps.resetSessionView,
+      ...(deps.sendText ? { sendPrompt: deps.sendText } : {}),
+    };
+    await handler?.(result.data ?? {}, merged);
   } catch (err) {
     systemMsg(sys.commandFailed(err instanceof Error ? err.message : String(err)));
   }

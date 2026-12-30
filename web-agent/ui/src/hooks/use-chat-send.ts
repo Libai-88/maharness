@@ -108,7 +108,7 @@ async function refreshAfterSend(deps: ChatSendDeps) {
   }
 }
 
-async function runSlash(deps: ChatSendDeps, sid: string, text: string): Promise<void> {
+async function runSlash(deps: ChatSendDeps, sid: string, text: string, sendText: (t: string) => Promise<void>): Promise<void> {
   await runSlashCommand(text.trim(), sid, {
     activeId: deps.activeId,
     setMessages: deps.setMessages,
@@ -116,6 +116,7 @@ async function runSlash(deps: ChatSendDeps, sid: string, text: string): Promise<
     setSel: deps.setSel,
     createSession: deps.createSession,
     resetSessionView: deps.resetSessionView,
+    sendText,
   });
 }
 
@@ -129,11 +130,11 @@ async function dispatchSend(
   images?: string[],
   branchSessionId?: string,
   allowWhileLoading = false,
-) {
+): Promise<void> {
   const sid = branchSessionId ?? sendTarget(text, deps.activeId) ?? (images?.length && deps.activeId ? deps.activeId : null);
   deps.setPendingInference(null);
   if ((deps.streaming && !allowWhileLoading) || sid === null) return;
-  if (text.trim().startsWith('/')) return runSlash(deps, sid, text);
+  if (text.trim().startsWith('/')) return runSlash(deps, sid, text, (r) => dispatchSend(deps, handlers, r));
   const key = requestKey ?? crypto.randomUUID();
   const attached = images?.length ? images : undefined;
   const userMsg: ChatMessage = {

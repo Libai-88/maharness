@@ -31,6 +31,18 @@ if (['exec', 'run'].includes(process.argv[2])) {
   await new Promise(() => {});
 }
 
+// ACP 子命令：把 maharness 作为标准 ACP Server 暴露给 Zed / JetBrains（stdout 纯净走 JSON-RPC）
+if (process.argv[2] === 'acp') {
+  const child = spawn(process.execPath, [join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs'), join(root, 'server', 'acp', 'cli.ts'), ...process.argv.slice(3)], {
+    cwd: root,
+    env: { ...process.env, MAHARNESS_NO_OPEN: '1' },
+    stdio: 'inherit',
+    windowsHide: true,
+  });
+  child.on('exit', (code) => process.exit(code ?? 1));
+  await new Promise(() => {});
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** 健康探测：返回 /api/health 的 JSON（服务不可达/异常 → null） */

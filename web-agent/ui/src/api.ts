@@ -433,6 +433,8 @@ export const pluginsApi = {
     api<{ ok: boolean; state: string }>(`/api/plugins/${id}/actions`, { method: 'POST', body: JSON.stringify({ action }) }),
   open: (id: string) => api<{ ok: boolean; path: string }>(`/api/plugins/${id}/open`, { method: 'POST' }),
 };
+import { claudeImportApi, pluginPackagesApi } from './open-ecosystem-api';
+export { claudeImportApi, pluginPackagesApi };
 
 /** 插件声明的前端标签页（声明式导航）：前端遍历它生成导航，不硬编码任何插件页面 */
 export const navApi = {

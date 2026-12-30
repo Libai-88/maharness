@@ -3,7 +3,7 @@ import PluginToolbar from './plugins/PluginToolbar';
 import PluginDiagnostics from './plugins/PluginDiagnostics';
 import PluginGroup from './plugins/PluginGroup';
 import PluginsEmpty from './plugins/PluginsEmpty';
-import PluginBlueprint from './plugins/PluginBlueprint';
+import PluginOpenEcosystemSection from './plugins/PluginOpenEcosystemSection';
 import PluginSheet from './plugins/PluginSheet';
 import PluginConfirm from './plugins/PluginConfirm';
 import { isPluginRunning, type PluginAction } from './plugins/plugin-utils';
@@ -68,7 +68,7 @@ export default function PluginsView({ plugins, diagnostics, onAction }: Props) {
         {catalog.filtered.length === 0 && (
           <PluginsEmpty keyword={catalog.keyword ? catalog.query.trim() : ''} onClear={catalog.clearSearch} />
         )}
-        <PluginBlueprint />
+        <PluginOpenEcosystemSection />
       </div>
       <PluginSheet
         selected={selected}

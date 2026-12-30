@@ -65,6 +65,8 @@ import { loadPromptRules } from '../../kernel/rules';
 import { runtimeClockContext } from '../runtime-context';
 import { activationTools, resolveRoleSurface } from './role-surface';
 import { configuredReasoningChoice, resolveReasoningEffort } from '../usecases/model-defaults';
+import { registerClaudeImportRoutes } from './claude-import';
+import { registerPluginPackageRoutes } from './plugin-packages';
 import {
   authorizationContextOf,
   buildContextMessages,
@@ -75,9 +77,7 @@ import {
   resolveContextWindow,
   resolveRunSurface,
 } from './run-assembly';
-
 export { refreshChatProviders, refreshChatPersonas } from './shared';
-
 export {
   buildReadinessSnapshot,
   buildStorageSnapshot,
@@ -85,7 +85,6 @@ export {
 } from './health';
 export type { ReadinessChecks, ReadinessSnapshot, StorageSnapshot, StorageStatus } from './health';
 export { STORAGE_CAPACITY_THRESHOLDS } from './health';
-
 export function registerRoutes(
   app: Express,
   kernel: Kernel,
@@ -251,6 +250,8 @@ function registerResourceRoutes(app: Express, deps: RouteDeps, runs: RunService)
   registerLocalEngineRoutes(app, deps); // 本地外部引擎配置/状态/探测
   registerLspServerRoutes(app, deps); // LSP 服务器配置/预设/握手测试
   registerPluginRoutes(app, deps); // 插件管理 + 能力注册表
+  registerPluginPackageRoutes(app, deps);
+  registerClaudeImportRoutes(app, deps);
   registerTraceRoutes(app, deps); // Trace 观测
   registerStatsRoutes(app, deps); // 统计
   registerApprovalRoutes(app, deps); // 审批
