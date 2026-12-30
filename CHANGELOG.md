@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.17.0](https://github.com/Libai-88/maharness/compare/v0.16.0...v0.17.0) (2026-12-30)
+
+### Added
+
+* **code-mode:** add sandboxed QuickJS script tool orchestration (Wave 6.2) ([6c93ade](https://github.com/Libai-88/maharness/commit/6c93ade78e990f48aa14375d56029d65155756ab))
+
 ## [0.16.0](https://github.com/Libai-88/maharness/compare/v0.15.0...v0.16.0) (2026-12-30)
 
 ### Added
