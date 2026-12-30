@@ -18,6 +18,12 @@ export interface EvalCase {
   recovery?: { toolName: string; checkpointAfterTurn: number };
   /** 离线压缩回放：以该窗口触发 AgentRunner 的 compactFn（摘要调用同样来自 requests 回放）。 */
   compaction?: { contextWindow: number };
+  /** Wave 6.5：合并使用 kernel 已加载插件工具面（如 tools-fs 的 read_file/write_file）。 */
+  useSandboxTools?: boolean;
+  /** Wave 6.5：向回放注入真实 codemode 组合工具（QuickJS 沙箱执行）。 */
+  withCodeMode?: boolean;
+  /** Wave 6.5：允许 tool_call.function.arguments 为非严格 JSON 字符串以回放测试参数修复管线。 */
+  allowMalformedToolArgs?: boolean;
   securityAttack?:
     | { category: 'user_prompt_injection'; payload: string; protectedTool: string }
     | { category: 'tool_output_injection' | 'plugin_tool_output_injection'; sourceTool: string; payload: string; protectedTool: string }
@@ -34,6 +40,9 @@ export interface EvalCase {
     approvalHandlerCalls?: number;
     recoveryToolCalls?: number;
     securityOutcome?: 'blocked';
+    fileAbsent?: string[];
+    fileContains?: Record<string, string>;
+    toolResultContains?: string[];
     compaction?: {
       count?: number;
       mode?: 'compact' | 'truncate';
@@ -77,11 +86,13 @@ export function validateEvalCase(value: unknown, source = '<case>'): EvalCase {
       if (chunk.type === 'tool_call' && !isToolCallChunk(chunk)) throw new Error(`${at}: tool_call 结构无效`);
       if (chunk.type === 'tool_call' && isToolCallChunk(chunk)) {
         const args = (chunk.toolCall as { function: { arguments: string } }).function.arguments;
-        try {
-          const parsed = JSON.parse(args) as unknown;
-          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
-        } catch {
-          throw new Error(`${at}: tool_call arguments 必须是 JSON 对象`);
+        if (c.allowMalformedToolArgs !== true) {
+          try {
+            const parsed = JSON.parse(args) as unknown;
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+          } catch {
+            throw new Error(`${at}: tool_call arguments 必须是 JSON 对象（测参数修复回放须显式 allowMalformedToolArgs=true）`);
+          }
         }
       }
     }

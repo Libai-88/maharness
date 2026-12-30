@@ -1,0 +1,88 @@
+{
+  "description": "Wave 6.3 参数自纠错重试回放：首次参数缺必填 path 校验失败返回工具错误，模型第二轮带正确参数重试成功",
+  "sandbox": {
+    "files": {}
+  },
+  "useSandboxTools": true,
+  "messages": [
+    {
+      "content": "把 corrected-ok 写到 out/retry.txt",
+      "role": "user"
+    }
+  ],
+  "requests": [
+    {
+      "chunks": [
+        {
+          "toolCall": {
+            "function": {
+              "arguments": "{\"content\":\"corrected-ok\"}",
+              "name": "write_file"
+            },
+            "type": "function",
+            "id": "c8a"
+          },
+          "type": "tool_call"
+        },
+        {
+          "input": 100,
+          "output": 20,
+          "type": "usage"
+        },
+        {
+          "type": "done"
+        }
+      ]
+    },
+    {
+      "chunks": [
+        {
+          "toolCall": {
+            "function": {
+              "arguments": "{\"path\":\"out/retry.txt\",\"content\":\"corrected-ok\"}",
+              "name": "write_file"
+            },
+            "type": "function",
+            "id": "c8b"
+          },
+          "type": "tool_call"
+        },
+        {
+          "input": 120,
+          "output": 20,
+          "type": "usage"
+        },
+        {
+          "type": "done"
+        }
+      ]
+    },
+    {
+      "chunks": [
+        {
+          "text": "首次参数缺 path 已修正，文件成功写入 corrected-ok。",
+          "type": "delta"
+        },
+        {
+          "input": 150,
+          "output": 20,
+          "type": "usage"
+        },
+        {
+          "type": "done"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "answerContains": ["corrected-ok"],
+    "llmCalls": 3,
+    "noErrors": true,
+    "toolSequence": ["write_file", "write_file"],
+    "fileContains": {
+      "out/retry.txt": "corrected-ok"
+    }
+  },
+  "schemaVersion": 1,
+  "name": "wave65-args-self-correct-retry"
+}

@@ -8,9 +8,10 @@ import { parseTargets, type EvalTarget } from '../loop/targets';
 import { suiteFingerprint } from '../loop/report';
 import type { AgentMode } from '../../core/chat/mode-policy';
 import type { Check, TaskPack } from '../tasks/types';
+import type { ScaffoldAblationFlags } from './scaffolds';
 
 export const AB_ARMS = ['mainloop', 'reference'] as const;
-export type AbArmId = (typeof AB_ARMS)[number];
+export type AbArmId = 'mainloop' | 'reference' | 'mainloop-enhanced';
 
 export interface TokenBreakdown {
   input: number;
@@ -63,9 +64,17 @@ export interface AbCompareReport {
   suiteFingerprint: string;
   suiteConfig: { repeat: number; maxCalls: number; caseTimeoutMs: number; agentMode: AgentMode };
   taskOrder: string[];
-  arms: { mainloop: AbArmSummary; reference: AbArmSummary };
+  selectedArms?: AbArmId[];
+  ablationFlags?: ScaffoldAblationFlags;
+  sampling?: { temperature: number; maxTokens: number };
+  arms: { mainloop: AbArmSummary; reference: AbArmSummary; 'mainloop-enhanced'?: AbArmSummary };
   /** B − A 差值（reference − mainloop）：正值表示极简参考循环更高/更多。 */
   delta: { passRate: number; avgModelCalls: number; avgTokensInput: number; totalCostUsd: number; avgElapsedMs: number };
+  /** 三臂或自选臂时其余配对差值（格式 "<rhs>-minus-<lhs>"，rhs − lhs）。 */
+  pairwiseDelta?: Record<
+    string,
+    { passRate: number; avgModelCalls: number; avgTokensInput: number; totalCostUsd: number; avgElapsedMs: number }
+  >;
   comparable: boolean;
   issues: string[];
 }
@@ -125,7 +134,8 @@ export function assertSingleTargetConfig(raw: unknown, env: NodeJS.ProcessEnv = 
   return target;
 }
 
-function comparableIssues(input: { tasks: TaskPack[]; samples: AbArmSample[]; model: string; repeat: number }): string[] {
+function comparableIssues(input: { tasks: TaskPack[]; samples: AbArmSample[]; model: string; repeat: number; arms?: AbArmId[] }): string[] {
+  const armList = input.arms ?? ['mainloop', 'reference'];
   const issues: string[] = [];
   if (!input.tasks.length) issues.push('任务包为空，无法比较');
   const taskIds = new Set(input.tasks.map((t) => t.id));
@@ -133,7 +143,7 @@ function comparableIssues(input: { tasks: TaskPack[]; samples: AbArmSample[]; mo
     if (!taskIds.has(s.task)) issues.push(`样本引用了未知任务: ${s.task}`);
     if (s.model !== input.model) issues.push(`样本模型 ${s.model} 与目标模型 ${input.model} 不一致`);
   }
-  for (const arm of AB_ARMS) {
+  for (const arm of armList) {
     for (const task of input.tasks) {
       const rows = input.samples.filter((s) => s.arm === arm && s.task === task.id);
       if (rows.length !== input.repeat) issues.push(`${arm}/${task.id} 只有 ${rows.length}/${input.repeat} 轮，矩阵不完整`);
@@ -141,9 +151,12 @@ function comparableIssues(input: { tasks: TaskPack[]; samples: AbArmSample[]; mo
   }
   for (const task of input.tasks) {
     const catalog = (rows: AbArmSample[]) => [...new Set(rows.flatMap((r) => r.checks.map((c) => c.name)))].sort();
-    const a = catalog(input.samples.filter((s) => s.arm === 'mainloop' && s.task === task.id));
-    const b = catalog(input.samples.filter((s) => s.arm === 'reference' && s.task === task.id));
-    if (JSON.stringify(a) !== JSON.stringify(b)) issues.push(`${task.id} 的机器检查目录在 A/B 两臂间不一致`);
+    const baseArm = armList[0] ?? 'mainloop';
+    const refCatalog = JSON.stringify(catalog(input.samples.filter((s) => s.arm === baseArm && s.task === task.id)));
+    for (const other of armList.slice(1)) {
+      const otherCatalog = JSON.stringify(catalog(input.samples.filter((s) => s.arm === other && s.task === task.id)));
+      if (otherCatalog !== refCatalog) issues.push(`${task.id} 的机器检查目录在 ${baseArm} 与 ${other} 间不一致`);
+    }
   }
   return [...new Set(issues)];
 }
@@ -158,11 +171,26 @@ export function buildAbReport(input: {
   caseTimeoutMs: number;
   agentMode: AgentMode;
   mode: 'online' | 'replay-smoke';
+  arms?: AbArmId[];
+  ablationFlags?: ScaffoldAblationFlags;
+  maxTokens?: number;
   now?: Date;
 }): AbCompareReport {
-  const a = summarizeAbArm(input.samples.filter((s) => s.arm === 'mainloop'));
-  const b = summarizeAbArm(input.samples.filter((s) => s.arm === 'reference'));
-  const issues = comparableIssues(input);
+  const selectedArms = input.arms ?? ['mainloop', 'reference'];
+  const sumBy = (id: AbArmId) => summarizeAbArm(input.samples.filter((s) => s.arm === id));
+  const a = sumBy('mainloop');
+  const b = sumBy('reference');
+  const issues = comparableIssues({ ...input, arms: selectedArms });
+  const pairDiff = (lhs: AbArmSummary, rhs: AbArmSummary) => ({
+    passRate: round4(rhs.passRate - lhs.passRate),
+    avgModelCalls: round4(rhs.avgModelCalls - lhs.avgModelCalls),
+    avgTokensInput: round4(rhs.avgTokens.input - lhs.avgTokens.input),
+    totalCostUsd: round4(rhs.totalCostUsd - lhs.totalCostUsd),
+    avgElapsedMs: round4(rhs.avgElapsedMs - lhs.avgElapsedMs),
+  });
+  const pairwiseDelta: NonNullable<AbCompareReport['pairwiseDelta']> = {};
+  for (const lhs of selectedArms)
+    for (const rhs of selectedArms) if (lhs !== rhs) pairwiseDelta[`${rhs}-minus-${lhs}`] = pairDiff(sumBy(lhs), sumBy(rhs));
   return {
     schemaVersion: 1,
     generatedAt: (input.now ?? new Date()).toISOString(),
@@ -174,7 +202,17 @@ export function buildAbReport(input: {
     suiteFingerprint: suiteFingerprint(input.tasks, input.repeat, input.maxCalls, input.caseTimeoutMs, input.agentMode),
     suiteConfig: { repeat: input.repeat, maxCalls: input.maxCalls, caseTimeoutMs: input.caseTimeoutMs, agentMode: input.agentMode },
     taskOrder: input.tasks.map((t) => t.id),
-    arms: { mainloop: a, reference: b },
+    ...(input.arms ? { selectedArms } : {}),
+    ...(input.ablationFlags ? { ablationFlags: input.ablationFlags } : {}),
+    ...(input.maxTokens ? { sampling: { temperature: 0, maxTokens: input.maxTokens } } : {}),
+    arms: {
+      mainloop: a,
+      reference: b,
+      ...(selectedArms.includes('mainloop-enhanced') || input.samples.some((s) => s.arm === 'mainloop-enhanced')
+        ? { 'mainloop-enhanced': sumBy('mainloop-enhanced') }
+        : {}),
+    },
+    ...(selectedArms.length > 2 ? { pairwiseDelta } : {}),
     delta: {
       passRate: round4(b.passRate - a.passRate),
       avgModelCalls: round4(b.avgModelCalls - a.avgModelCalls),
@@ -188,19 +226,29 @@ export function buildAbReport(input: {
 }
 
 export function formatAbSummary(report: AbCompareReport): string {
-  const fmt = (s: AbArmSummary) =>
-    `| ${s.passed}/${s.total} (${(s.passRate * 100).toFixed(1)}%) | ${s.avgModelCalls.toFixed(2)} | ${s.avgTokens.input.toFixed(1)} / ${s.avgTokens.cacheRead.toFixed(1)} / ${s.avgTokens.cacheWrite.toFixed(1)} / ${s.avgTokens.output.toFixed(1)} | $${s.totalCostUsd.toFixed(5)} | ${s.avgElapsedMs.toFixed(0)} ms |`;
+  const row = (label: string, s: AbArmSummary) =>
+    `| ${label} | ${s.passed}/${s.total} (${(s.passRate * 100).toFixed(1)}%) | ${s.avgModelCalls.toFixed(2)} | ${s.avgTokens.input.toFixed(1)} / ${s.avgTokens.cacheRead.toFixed(1)} / ${s.avgTokens.cacheWrite.toFixed(1)} / ${s.avgTokens.output.toFixed(1)} | $${s.totalCostUsd.toFixed(5)} | ${s.avgElapsedMs.toFixed(0)} ms |`;
+  const labels: Record<AbArmId, string> = {
+    mainloop: 'mainloop (AgentRunner 基线)',
+    'mainloop-enhanced': 'mainloop-enhanced (主循环 + 波次新机制)',
+    reference: 'reference (ReferenceLoop 极简循环)',
+  };
+  const armIds: AbArmId[] = report.selectedArms ?? ['mainloop', 'reference'];
+  const rows = armIds.map((id) => row(labels[id], report.arms[id]!));
   return [
-    `# A/B 同模型循环对比：mainloop vs reference`,
+    `# A/B 同模型循环对比：${armIds.join(' vs ')}`,
     '',
     `- 模式：\`${report.mode}\`（判分均为机器检查 \`machineChecksOnly=true\`，回放冒烟结果不代表在线模型成功率）`,
     `- 模型：\`${report.provider}/${report.model}\` · agentMode=\`${report.agentMode}\` · 任务包指纹 \`${report.suiteFingerprint}\``,
+    ...(report.sampling
+      ? [`- 采样参数（全臂一致）：temperature=\`${report.sampling.temperature}\` · maxTokens=\`${report.sampling.maxTokens}\``]
+      : []),
+    ...(report.ablationFlags ? [`- 脚手架消融开关：\`${JSON.stringify(report.ablationFlags)}\``] : []),
     `- 可比性：${report.comparable ? '✅ 可比' : `❌ 不可比（${report.issues.join('；')}）`}`,
     '',
     '| 循环臂 | 机器验证通过率 | 平均模型调用轮数 | 平均 token (in / cacheRead / cacheWrite / out) | 总成本 | 平均耗时 |',
     '| --- | --- | --- | --- | --- | --- |',
-    `| mainloop (AgentRunner) | ${fmt(report.arms.mainloop).replace(/^\| /, '')}`,
-    `| reference (ReferenceLoop) | ${fmt(report.arms.reference).replace(/^\| /, '')}`,
+    ...rows,
     '',
     `> delta（reference − mainloop）：passRate ${report.delta.passRate}，平均调用轮数 ${report.delta.avgModelCalls}，平均输入 token ${report.delta.avgTokensInput}，总成本 $${report.delta.totalCostUsd}，平均耗时 ${report.delta.avgElapsedMs} ms。`,
     '',

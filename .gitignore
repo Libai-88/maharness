@@ -40,3 +40,6 @@ web-agent/test-results/
 .release/node_modules/
 release-assets/
 release-inputs/
+
+# 基准打包产物等本地构建产物（不入库）
+/dist/

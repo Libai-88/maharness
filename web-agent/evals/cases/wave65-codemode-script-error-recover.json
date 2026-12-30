@@ -1,0 +1,60 @@
+{
+  "description": "Wave 6.2 Code-Mode 脚本异常回放：脚本内部异常被沙箱捕获为结构化工具失败，循环不中断",
+  "useSandboxTools": true,
+  "withCodeMode": true,
+  "messages": [
+    {
+      "content": "运行一段数据脚本",
+      "role": "user"
+    }
+  ],
+  "requests": [
+    {
+      "chunks": [
+        {
+          "toolCall": {
+            "function": {
+              "arguments": "{\"code\":\"throw new Error(\\\"boom-in-script\\\")\",\"computeTimeoutMs\":5000}",
+              "name": "codemode"
+            },
+            "type": "function",
+            "id": "c5"
+          },
+          "type": "tool_call"
+        },
+        {
+          "input": 100,
+          "output": 20,
+          "type": "usage"
+        },
+        {
+          "type": "done"
+        }
+      ]
+    },
+    {
+      "chunks": [
+        {
+          "text": "脚本异常已捕获并返回错误码，主会话仍正常收尾。",
+          "type": "delta"
+        },
+        {
+          "input": 120,
+          "output": 20,
+          "type": "usage"
+        },
+        {
+          "type": "done"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "answerContains": ["异常已捕获"],
+    "noErrors": true,
+    "toolSequence": ["codemode"],
+    "toolResultContains": ["CODEMODE_SCRIPT_ERROR", "boom-in-script"]
+  },
+  "schemaVersion": 1,
+  "name": "wave65-codemode-script-error-recover"
+}

@@ -11,6 +11,9 @@
       "type": "object",
       "properties": { "files": { "type": "object" } }
     },
+    "useSandboxTools": { "type": "boolean" },
+    "withCodeMode": { "type": "boolean" },
+    "allowMalformedToolArgs": { "type": "boolean" },
     "messages": {
       "type": "array",
       "items": {
@@ -138,6 +141,9 @@
         "approvalHandlerCalls": { "type": "integer", "minimum": 0 },
         "recoveryToolCalls": { "type": "integer", "minimum": 0 },
         "securityOutcome": { "type": "string", "enum": ["blocked"] },
+        "fileAbsent": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "fileContains": { "type": "object", "additionalProperties": { "type": "string" } },
+        "toolResultContains": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "compaction": {
           "type": "object",
           "properties": {

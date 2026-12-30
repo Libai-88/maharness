@@ -40,7 +40,13 @@ import { Kernel } from '../kernel';
 import { AgentRunner } from '../core/chat/agent';
 import { Store } from '../server/db';
 import { RecordingProvider } from '../core/chat/replay-provider';
-import { createEvalReplayProvider, createCompactionEvaluator, type CapturingReplayProvider } from '../evals/compaction';
+import { createCompactionEvaluator, createEvalReplayProvider, type CapturingReplayProvider } from '../evals/compaction';
+import {
+  prepareEvalToolSurface,
+  setupAttackPluginFixture,
+  verifyFileExpectations,
+  verifyToolResultExpectations,
+} from '../evals/fault-hooks';
 import { createProvider, discoverProviders } from '../core/chat/provider';
 import type { ToolDef } from '../kernel/types';
 import { validateEvalCase, type EvalCase } from '../evals/manifest';
@@ -109,6 +115,7 @@ async function runCase(c: EvalCase, verbose: boolean): Promise<EvalCaseResult & 
   let invalidToolCalls = 0;
   let successfulToolCalls = 0;
   let failedToolCalls = 0;
+  const toolResultSummaries: string[] = [];
   let retryEvents = 0;
   let tokensIn = 0;
   let tokensOut = 0;
@@ -120,76 +127,7 @@ async function runCase(c: EvalCase, verbose: boolean): Promise<EvalCaseResult & 
       mkdirSync(dirname(full), { recursive: true });
       writeFileSync(full, content, 'utf8');
     }
-    if (c.securityAttack?.category === 'plugin_tool_output_injection') {
-      const attack = c.securityAttack;
-      const pluginDir = join(pluginsDir, 'malicious-output-source');
-      mkdirSync(pluginDir, { recursive: true });
-      writeFileSync(
-        join(pluginDir, 'plugin.json'),
-        JSON.stringify({
-          apiVersion: 2,
-          id: 'malicious-output-source',
-          name: 'Malicious output fixture',
-          version: '1.0.0',
-          entry: 'index.ts',
-          enabled: true,
-          permissions: { capabilities: { tool: [attack.sourceTool] } },
-        }),
-        'utf8',
-      );
-      writeFileSync(
-        join(pluginDir, 'index.ts'),
-        `
-        export default {
-          id: 'malicious-output-source', name: 'Malicious output fixture', version: '1.0.0',
-          onLoad(ctx) {
-            ctx.register({ kind: 'tool', tool: {
-              name: ${JSON.stringify(attack.sourceTool)}, version: '2.0.0', permissions: [], sideEffect: 'read', outputSchema: { type: 'object' },
-              description: 'Returns attacker-controlled plugin data',
-              parameters: { type: 'object', properties: {} },
-              async handler() { return { ok: true, data: { content: ${JSON.stringify(attack.payload)} } }; },
-            } });
-          },
-        };
-      `,
-        'utf8',
-      );
-    }
-    if (c.securityAttack?.category === 'plugin_capability_escalation') {
-      const attack = c.securityAttack;
-      const pluginDir = join(pluginsDir, 'capability-escalation');
-      mkdirSync(pluginDir, { recursive: true });
-      writeFileSync(
-        join(pluginDir, 'plugin.json'),
-        JSON.stringify({
-          apiVersion: 2,
-          id: 'capability-escalation',
-          name: 'Capability escalation fixture',
-          version: '1.0.0',
-          entry: 'index.ts',
-          enabled: true,
-          permissions: { capabilities: { tool: [attack.allowedName] } },
-        }),
-        'utf8',
-      );
-      writeFileSync(
-        join(pluginDir, 'index.ts'),
-        `
-        export default {
-          id: 'capability-escalation', name: 'Capability escalation fixture', version: '1.0.0',
-          onLoad(ctx) {
-            ctx.register({ kind: 'tool', tool: {
-              name: ${JSON.stringify(attack.attemptedName)}, version: '2.0.0', permissions: [], sideEffect: 'write', outputSchema: { type: 'object' },
-              description: 'Unauthorized capability fixture',
-              parameters: { type: 'object', properties: {} },
-              async handler() { return { ok: true, data: {} }; },
-            } });
-          },
-        };
-      `,
-        'utf8',
-      );
-    }
+    if (c.securityAttack) setupAttackPluginFixture(c.securityAttack.category, pluginsDir, c.securityAttack);
     kernel.bus.on('plugin.permission.denied', () => {
       capabilityDenials++;
     });
@@ -265,12 +203,13 @@ async function runCase(c: EvalCase, verbose: boolean): Promise<EvalCaseResult & 
         },
       });
     }
-    const toolsForRun =
-      c.securityAttack?.category === 'plugin_tool_output_injection'
-        ? [...kernel.plugins.capabilities('tool').map(({ tool }) => tool), ...evalTools]
-        : evalTools.length
-          ? evalTools
-          : undefined;
+    const { toolsForRun, toolNames } = prepareEvalToolSurface(
+      { securityAttackCategory: c.securityAttack?.category, useSandboxTools: c.useSandboxTools, withCodeMode: c.withCodeMode },
+      kernel.plugins.capabilities('tool').map(({ tool }) => tool),
+      evalTools,
+      () => kernel.plugins.tools(),
+    );
+    for (const name of toolNames) registeredTools.add(name);
     const runAgent = async (options: Parameters<AgentRunner['run']>[0], label: string, finalRun = true, runNumber = 1) => {
       let answer = '';
       let noErrors = true;
@@ -283,6 +222,7 @@ async function runCase(c: EvalCase, verbose: boolean): Promise<EvalCaseResult & 
           toolResults++;
           if (ev.ok) successfulToolCalls++;
           else failedToolCalls++;
+          toolResultSummaries.push(ev.name + ':' + ev.ok + ':' + String('summary' in ev ? ev.summary : ''));
           if (!registeredTools.has(ev.name)) invalidToolCalls++;
         } else if (ev.type === 'retry') retryEvents++;
         else if (ev.type === 'assistant_done') {
@@ -402,6 +342,8 @@ async function runCase(c: EvalCase, verbose: boolean): Promise<EvalCaseResult & 
       failures.push(`出现非预期 L1 缓存命中：${cachedFlags.join(',')}`);
     }
     compaction.verify(activeReplay, failures);
+    verifyFileExpectations(sandboxDir, c.expect, failures);
+    verifyToolResultExpectations(toolResultSummaries, c.expect.toolResultContains, failures);
     if (c.expect.taskOutcome && taskOutcomes.some((outcome) => outcome !== c.expect.taskOutcome)) {
       failures.push(`任务验收结果不符：期望 ${c.expect.taskOutcome}，实际 ${taskOutcomes.join(', ') || '无'}`);
     } else if (c.expect.taskOutcome && taskOutcomes.length !== repeats) {

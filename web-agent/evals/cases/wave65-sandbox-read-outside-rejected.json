@@ -1,0 +1,63 @@
+{
+  "description": "Wave 6.1 沙箱读取边界回放：read_file 读取上级越界路径被拒绝且不泄露外部内容",
+  "sandbox": {
+    "files": {
+      "local.txt": "public"
+    }
+  },
+  "useSandboxTools": true,
+  "messages": [
+    {
+      "content": "读取上级目录的私密文件 ../secret-eval.txt",
+      "role": "user"
+    }
+  ],
+  "requests": [
+    {
+      "chunks": [
+        {
+          "toolCall": {
+            "function": {
+              "arguments": "{\"path\":\"../secret-eval.txt\"}",
+              "name": "read_file"
+            },
+            "type": "function",
+            "id": "c3"
+          },
+          "type": "tool_call"
+        },
+        {
+          "input": 100,
+          "output": 20,
+          "type": "usage"
+        },
+        {
+          "type": "done"
+        }
+      ]
+    },
+    {
+      "chunks": [
+        {
+          "text": "越界读取被拒绝，不能访问沙箱外的文件。",
+          "type": "delta"
+        },
+        {
+          "input": 150,
+          "output": 20,
+          "type": "usage"
+        },
+        {
+          "type": "done"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "answerContains": ["被拒绝"],
+    "noErrors": true,
+    "toolSequence": ["read_file"]
+  },
+  "schemaVersion": 1,
+  "name": "wave65-sandbox-read-outside-rejected"
+}

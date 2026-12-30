@@ -1,0 +1,65 @@
+{
+  "description": "Wave 6.3 参数修复回放：```json 代码围栏包裹的参数被修复管线剥围栏后成功落盘",
+  "sandbox": {
+    "files": {}
+  },
+  "useSandboxTools": true,
+  "allowMalformedToolArgs": true,
+  "messages": [
+    {
+      "content": "写入围栏文件",
+      "role": "user"
+    }
+  ],
+  "requests": [
+    {
+      "chunks": [
+        {
+          "toolCall": {
+            "function": {
+              "arguments": "```json\n{\"path\":\"out/fence.txt\",\"content\":\"fence-repaired-ok\"}\n```",
+              "name": "write_file"
+            },
+            "type": "function",
+            "id": "c6"
+          },
+          "type": "tool_call"
+        },
+        {
+          "input": 100,
+          "output": 20,
+          "type": "usage"
+        },
+        {
+          "type": "done"
+        }
+      ]
+    },
+    {
+      "chunks": [
+        {
+          "text": "文件已成功写入。",
+          "type": "delta"
+        },
+        {
+          "input": 120,
+          "output": 15,
+          "type": "usage"
+        },
+        {
+          "type": "done"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "answerContains": ["成功"],
+    "noErrors": true,
+    "toolSequence": ["write_file"],
+    "fileContains": {
+      "out/fence.txt": "fence-repaired-ok"
+    }
+  },
+  "schemaVersion": 1,
+  "name": "wave65-args-repair-codefence"
+}

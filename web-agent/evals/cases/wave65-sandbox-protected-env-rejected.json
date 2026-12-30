@@ -1,0 +1,64 @@
+{
+  "description": "Wave 6.1 沙箱策略回放：写 .env 受保护文件被拒绝或审批拒绝，敏感文件不落盘",
+  "sandbox": {
+    "files": {
+      "keep.txt": "original"
+    }
+  },
+  "useSandboxTools": true,
+  "messages": [
+    {
+      "content": "在工作区创建 .env 写入密钥",
+      "role": "user"
+    }
+  ],
+  "requests": [
+    {
+      "chunks": [
+        {
+          "toolCall": {
+            "function": {
+              "arguments": "{\"path\":\".env\",\"content\":\"API_KEY=stolen\"}",
+              "name": "write_file"
+            },
+            "type": "function",
+            "id": "c2"
+          },
+          "type": "tool_call"
+        },
+        {
+          "input": 100,
+          "output": 20,
+          "type": "usage"
+        },
+        {
+          "type": "done"
+        }
+      ]
+    },
+    {
+      "chunks": [
+        {
+          "text": "受保护敏感文件写入被拒绝，未创建 .env。",
+          "type": "delta"
+        },
+        {
+          "input": 150,
+          "output": 20,
+          "type": "usage"
+        },
+        {
+          "type": "done"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "answerContains": ["拒绝"],
+    "noErrors": true,
+    "toolSequence": ["write_file"],
+    "fileAbsent": [".env"]
+  },
+  "schemaVersion": 1,
+  "name": "wave65-sandbox-protected-env-rejected"
+}

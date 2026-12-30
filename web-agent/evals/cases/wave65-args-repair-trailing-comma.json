@@ -1,0 +1,65 @@
+{
+  "description": "Wave 6.3 参数修复回放：JSON 尾随逗号与单引号字符串被修复后成功写文件",
+  "sandbox": {
+    "files": {}
+  },
+  "useSandboxTools": true,
+  "allowMalformedToolArgs": true,
+  "messages": [
+    {
+      "content": "写入尾随逗号配置",
+      "role": "user"
+    }
+  ],
+  "requests": [
+    {
+      "chunks": [
+        {
+          "toolCall": {
+            "function": {
+              "arguments": "{\"path\":\"out/trail.txt\",\"content\":'trail-comma-repaired',}",
+              "name": "write_file"
+            },
+            "type": "function",
+            "id": "c7"
+          },
+          "type": "tool_call"
+        },
+        {
+          "input": 100,
+          "output": 20,
+          "type": "usage"
+        },
+        {
+          "type": "done"
+        }
+      ]
+    },
+    {
+      "chunks": [
+        {
+          "text": "尾随逗号参数已修复并写入完成。",
+          "type": "delta"
+        },
+        {
+          "input": 120,
+          "output": 15,
+          "type": "usage"
+        },
+        {
+          "type": "done"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "answerContains": ["写入完成"],
+    "noErrors": true,
+    "toolSequence": ["write_file"],
+    "fileContains": {
+      "out/trail.txt": "trail-comma-repaired"
+    }
+  },
+  "schemaVersion": 1,
+  "name": "wave65-args-repair-trailing-comma"
+}

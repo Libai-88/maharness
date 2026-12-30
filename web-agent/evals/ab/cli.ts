@@ -16,8 +16,10 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isAgentMode, type AgentMode } from '../../core/chat/mode-policy';
 import { TASKS } from '../tasks';
+import { WAVE65_TASKS } from '../tasks/suite-wave65';
+import { isAbArmId, parseAblationFlags, type AbArmId, type ScaffoldAblationFlags } from './scaffolds';
 import type { TaskPack } from '../tasks/types';
-import { assertSingleTargetConfig, buildAbReport, formatAbSummary, type AbArmId, type AbCompareReport } from './metrics';
+import { assertSingleTargetConfig, buildAbReport, formatAbSummary, type AbCompareReport } from './metrics';
 import { runAbCase } from './run-case';
 import { abReplayProvider, abSmokeTask } from './replay-fixture';
 
@@ -38,13 +40,43 @@ export function parseAbArgs(argv: string[]) {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+  const suite = (arg('--suite') ?? 'core').toLowerCase();
+  const pool: TaskPack[] = suite === 'wave65' ? WAVE65_TASKS : suite === 'all' ? [...TASKS, ...WAVE65_TASKS] : TASKS;
   const tasks: TaskPack[] = replay
     ? [abSmokeTask()]
     : casesFilter.length
-      ? TASKS.filter((t) => casesFilter.includes(t.id))
-      : TASKS.slice(0, 3);
+      ? pool.filter((t) => casesFilter.includes(t.id))
+      : suite === 'core' && !suiteExplicit(argv)
+        ? TASKS.slice(0, 3)
+        : pool;
   if (!tasks.length) throw new Error(`没有匹配的任务：${casesFilter.join(',')}`);
-  return { replay, repeat, maxCalls, caseTimeoutMs, agentMode: modeRaw as AgentMode, tasks };
+  const armsRaw = (arg('--arms') ?? 'mainloop,reference')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  for (const a of armsRaw) if (!isAbArmId(a)) throw new Error(`未知 A/B 臂: ${a}`);
+  if (!armsRaw.length) throw new Error('--arms 不能为空');
+  const ablationFlags: ScaffoldAblationFlags = parseAblationFlags(arg('--ablation'));
+  const concurrency = Math.min(16, Math.max(1, Number(arg('--concurrency') ?? 1) || 1));
+  const maxTokens = Math.max(256, Number(arg('--max-tokens') ?? 4096) || 4096);
+  const requireComparable = argv.includes('--require-comparable');
+  return {
+    replay,
+    repeat,
+    maxCalls,
+    caseTimeoutMs,
+    agentMode: modeRaw as AgentMode,
+    tasks,
+    arms: armsRaw as AbArmId[],
+    ablationFlags,
+    concurrency,
+    maxTokens,
+    requireComparable,
+  };
+}
+
+function suiteExplicit(argv: string[]): boolean {
+  return argv.includes('--suite') || argv.includes('--cases');
 }
 
 function loadOnlineTarget(argv: string[]) {
@@ -86,32 +118,48 @@ export async function runAbSuite(opts: {
         apiKey: 'replay-not-a-real-key',
       })
     : loadOnlineTarget(opts.argv);
-  const samples = [];
+  const jobs: { arm: AbArmId; task: TaskPack; r: number }[] = [];
+  for (const arm of cfg.arms) for (const task of cfg.tasks) for (let r = 0; r < cfg.repeat; r++) jobs.push({ arm, task, r });
+  const samples: import('./metrics').AbArmSample[] = new Array(jobs.length);
   const scratchRoot = mkdtempSync(join(tmpdir(), 'mh-ab-scratch-'));
+  const started = Date.now();
+  let cursor = 0;
+  const runOne = async (idx: number) => {
+    const { arm, task, r } = jobs[idx]!;
+    const runDir = join(scratchRoot, `${arm}-${task.id}-${r}`);
+    const { sample, trace } = await runAbCase({
+      root,
+      target,
+      arm,
+      task,
+      maxCalls: cfg.maxCalls,
+      caseTimeoutMs: cfg.caseTimeoutMs,
+      agentMode: cfg.agentMode,
+      dir: runDir,
+      ablationFlags: cfg.ablationFlags,
+      maxTokens: cfg.maxTokens,
+      ...(cfg.replay ? { providerFactory: abReplayProvider } : {}),
+    });
+    samples[idx] = sample;
+    writeFileSync(join(outputDir, 'traces', `${arm}__${task.id}__${r}.jsonl`), `${trace.map((e) => JSON.stringify(e)).join('\n')}\n`);
+    const doneCount = samples.filter(Boolean).length;
+    log(
+      `[eval:ab] (${doneCount}/${jobs.length}) ${arm} ${task.id}#${r + 1}: passed=${sample.passed} status=${sample.status} calls=${sample.modelCalls} tokens=${sample.tokens.input}/${sample.tokens.output} elapsed=${sample.elapsedMs}ms totalElapsed=${Date.now() - started}ms`,
+    );
+    // 实时刷新部分样本快照，长时间跑批中途也可审计已完成进度
+    writeFileSync(
+      join(outputDir, 'partial-samples.json'),
+      JSON.stringify({ completed: doneCount, total: jobs.length, samples: samples.filter(Boolean) }, null, 2),
+    );
+  };
   try {
-    for (const arm of ['mainloop', 'reference'] as AbArmId[]) {
-      for (const task of cfg.tasks) {
-        for (let r = 0; r < cfg.repeat; r++) {
-          const runDir = join(scratchRoot, `${arm}-${task.id}-${r}`);
-          const { sample, trace } = await runAbCase({
-            root,
-            target,
-            arm,
-            task,
-            maxCalls: cfg.maxCalls,
-            caseTimeoutMs: cfg.caseTimeoutMs,
-            agentMode: cfg.agentMode,
-            dir: runDir,
-            ...(cfg.replay ? { providerFactory: abReplayProvider } : {}),
-          });
-          samples.push(sample);
-          writeFileSync(join(outputDir, 'traces', `${arm}__${task.id}__${r}.jsonl`), `${trace.map((e) => JSON.stringify(e)).join('\n')}\n`);
-          log(
-            `[eval:ab] ${arm} ${task.id}#${r + 1}: passed=${sample.passed} calls=${sample.modelCalls} tokens=${sample.tokens.input}/${sample.tokens.output} cost=$${sample.costUsd} elapsed=${sample.elapsedMs}ms`,
-          );
-        }
+    const workers = Array.from({ length: Math.min(cfg.concurrency, jobs.length) }, async () => {
+      while (cursor < jobs.length) {
+        const idx = cursor++;
+        await runOne(idx);
       }
-    }
+    });
+    await Promise.all(workers);
   } finally {
     try {
       rmSync(scratchRoot, { recursive: true, force: true, maxRetries: 5 });
@@ -130,6 +178,9 @@ export async function runAbSuite(opts: {
     caseTimeoutMs: cfg.caseTimeoutMs,
     agentMode: cfg.agentMode,
     mode: cfg.replay ? 'replay-smoke' : 'online',
+    arms: cfg.arms,
+    ablationFlags: Object.keys(cfg.ablationFlags).length ? cfg.ablationFlags : undefined,
+    maxTokens: cfg.maxTokens !== 4096 ? cfg.maxTokens : undefined,
   });
   writeFileSync(join(outputDir, 'report.json'), JSON.stringify(report, null, 2));
   const summary = formatAbSummary(report);

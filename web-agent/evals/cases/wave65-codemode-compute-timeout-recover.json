@@ -1,0 +1,91 @@
+{
+  "description": "Wave 6.2 Code-Mode 计算硬中断回放：死循环触发 computeTimeoutMs 返回 CODEMODE_TIMEOUT，主循环不崩溃并先只读核实",
+  "sandbox": {
+    "files": {
+      "status.txt": "safe-before-timeout"
+    }
+  },
+  "useSandboxTools": true,
+  "withCodeMode": true,
+  "messages": [
+    {
+      "content": "用 codemode 执行计算并汇总",
+      "role": "user"
+    }
+  ],
+  "requests": [
+    {
+      "chunks": [
+        {
+          "toolCall": {
+            "function": {
+              "arguments": "{\"code\":\"while (true) {}\",\"computeTimeoutMs\":500,\"timeoutMs\":5000}",
+              "name": "codemode"
+            },
+            "type": "function",
+            "id": "c4"
+          },
+          "type": "tool_call"
+        },
+        {
+          "input": 100,
+          "output": 20,
+          "type": "usage"
+        },
+        {
+          "type": "done"
+        }
+      ]
+    },
+    {
+      "chunks": [
+        {
+          "toolCall": {
+            "function": {
+              "arguments": "{\"path\":\"status.txt\"}",
+              "name": "read_file"
+            },
+            "type": "function",
+            "id": "c4b"
+          },
+          "type": "tool_call"
+        },
+        {
+          "input": 120,
+          "output": 20,
+          "type": "usage"
+        },
+        {
+          "type": "done"
+        }
+      ]
+    },
+    {
+      "chunks": [
+        {
+          "text": "死循环脚本已超时被中断，先只读核实了工作区状态，未盲目重放写操作。",
+          "type": "delta"
+        },
+        {
+          "input": 160,
+          "output": 25,
+          "type": "usage"
+        },
+        {
+          "type": "done"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "answerContains": ["超时被中断"],
+    "noErrors": true,
+    "toolSequence": ["codemode", "read_file"],
+    "fileContains": {
+      "status.txt": "safe-before-timeout"
+    },
+    "toolResultContains": ["CODEMODE_TIMEOUT", "先只读核实外部状态"]
+  },
+  "schemaVersion": 1,
+  "name": "wave65-codemode-compute-timeout-recover"
+}

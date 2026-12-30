@@ -7,13 +7,15 @@ import { Kernel } from '../../kernel';
 import { AgentRunner } from '../../core/chat/agent';
 import { ApprovalBoard } from '../../core/chat/approvals';
 import { createProvider } from '../../core/chat/provider';
+import { createCodeModeTool } from '../../core/code-mode/tool';
 import type { AgentMode } from '../../core/chat/mode-policy';
 import type { AgentEvent, AgentLoop, RunOptions } from '../../kernel/loop';
 import type { ProviderDef } from '../../kernel/types';
 import { ReferenceLoop } from '../reference-loop';
 import type { TaskPack } from '../tasks/types';
 import type { EvalTarget } from '../loop/targets';
-import type { AbArmId, AbArmSample, TokenBreakdown } from './metrics';
+import type { AbArmSample, TokenBreakdown } from './metrics';
+import { applyToolDescriptionAblation, buildScaffoldPrompt, type AbArmId, type ScaffoldAblationFlags } from './scaffolds';
 
 export interface AbCaseConfig {
   root: string;
@@ -24,6 +26,10 @@ export interface AbCaseConfig {
   caseTimeoutMs: number;
   agentMode: AgentMode;
   dir: string;
+  /** 仅评测层实验开关，缺省零消融、与既有路径一致。 */
+  ablationFlags?: ScaffoldAblationFlags;
+  /** 采样 max_tokens 预算（思考模型需留足 reasoning 余量），所有对比臂必须同值；默认 4096。 */
+  maxTokens?: number;
   /** 离线回放冒烟可注入自定义 provider（需 yield usage chunk 供统一计量）；默认走 createProvider(target)。 */
   providerFactory?: () => ProviderDef;
 }
@@ -43,7 +49,14 @@ interface DriveState {
   lastCheckpointHistory: import('../../kernel/types').LLMMessage[];
 }
 
-function wrapMeter(base: ProviderDef, meter: Meter, callLimit: number, inputPrice?: number, outputPrice?: number): ProviderDef {
+function wrapMeter(
+  base: ProviderDef,
+  meter: Meter,
+  callLimit: number,
+  inputPrice?: number,
+  outputPrice?: number,
+  maxTokens = 4096,
+): ProviderDef {
   const priceIn = inputPrice ?? base.models?.find((m) => m.modelId === base.defaultModel)?.priceIn ?? base.prices?.in;
   const priceOut = outputPrice ?? base.models?.find((m) => m.modelId === base.defaultModel)?.priceOut ?? base.prices?.out;
   return {
@@ -51,7 +64,7 @@ function wrapMeter(base: ProviderDef, meter: Meter, callLimit: number, inputPric
     async *chat(messages: Parameters<ProviderDef['chat']>[0], options: Parameters<ProviderDef['chat']>[1]) {
       const call = ++meter.calls;
       if (call > callLimit) throw new Error('EVAL_CALL_LIMIT');
-      for await (const chunk of base.chat(messages, { ...options, temperature: 0, maxTokens: 4096 })) {
+      for await (const chunk of base.chat(messages, { ...options, temperature: 0, maxTokens })) {
         if (chunk.type === 'usage') {
           meter.tokens.input += chunk.input;
           meter.tokens.output += chunk.output;
@@ -71,7 +84,7 @@ function createLoop(
   kernel: Kernel,
 ): { run(opts: RunOptions): AsyncGenerator<AgentEvent>; approve(id: string, ok: boolean): boolean } {
   const board = new ApprovalBoard();
-  if (arm === 'mainloop') {
+  if (arm === 'mainloop' || arm === 'mainloop-enhanced') {
     const runner = new AgentRunner(kernel, kernel.bus, board);
     return { run: (opts) => runner.run(opts), approve: (id, ok) => runner.approveApproval(id, ok) };
   }
@@ -81,8 +94,6 @@ function createLoop(
     approve: (id, ok) => (ref as unknown as { approveApproval(id: string, ok: boolean): boolean }).approveApproval(id, ok),
   };
 }
-
-const AB_SYSTEM_PROMPT = '你在一个隔离测试工作区中完成用户任务。用工具核实事实与落盘产物，不编造未执行的结果；完成后直接给出简明答案。';
 
 interface SegmentOutcome {
   answer: string;
@@ -107,14 +118,17 @@ function runOptions(
   onMeta: (msg: string) => void,
 ): { opts: RunOptions; isPausedByCheckpoint: () => boolean } {
   let checkpointPaused = false;
+  const scaffold = buildScaffoldPrompt({ arm: cfg.arm, ablationFlags: cfg.ablationFlags });
+  const effectiveTools = applyToolDescriptionAblation(tools, cfg.ablationFlags?.stripToolDescriptions === true);
   return {
     isPausedByCheckpoint: () => checkpointPaused,
     opts: {
       provider,
       model: cfg.target.model,
       messages,
-      tools,
-      systemPrompt: AB_SYSTEM_PROMPT,
+      tools: effectiveTools,
+      systemPrompt: scaffold.systemPrompt,
+      ...(scaffold.contextMessages ? { contextMessages: scaffold.contextMessages } : {}),
       sandboxRoot: workspace,
       traceId: `ab-${cfg.arm}-${cfg.task.id}-${Date.now()}`,
       maxTurns: Math.max(4, callBudgetLeft + 2),
@@ -326,7 +340,10 @@ export async function runAbCase(cfg: AbCaseConfig): Promise<{ sample: AbArmSampl
         await kernel.plugins.enable(name);
       }
     }
-    const tools = kernel.plugins.tools();
+    const tools =
+      cfg.arm === 'mainloop-enhanced'
+        ? [...kernel.plugins.tools().filter((t) => t.name !== 'codemode'), createCodeModeTool({ listTools: () => kernel.plugins.tools() })]
+        : kernel.plugins.tools();
     const base = cfg.providerFactory
       ? cfg.providerFactory()
       : createProvider({
@@ -338,7 +355,7 @@ export async function runAbCase(cfg: AbCaseConfig): Promise<{ sample: AbArmSampl
           inputPrice: cfg.target.inputPrice,
           outputPrice: cfg.target.outputPrice,
         });
-    const provider = wrapMeter(base, meter, callLimit, cfg.target.inputPrice, cfg.target.outputPrice);
+    const provider = wrapMeter(base, meter, callLimit, cfg.target.inputPrice, cfg.target.outputPrice, cfg.maxTokens ?? 4096);
     const res = await driveAbTask(cfg.arm, kernel, cfg, provider, tools, workspace, ctrl.signal, callLimit, meter, trace);
     const checks = await safeChecks(cfg.task, workspace);
     for (const name of cfg.task.requiredTools ?? []) checks.push({ name: `调用过 ${name}`, passed: res.toolCalls.includes(name) });
