@@ -1,5 +1,29 @@
 # 更新日志
 
+## [0.16.0](https://github.com/Libai-88/maharness/compare/v0.15.0...v0.16.0) (2026-12-30)
+
+### Added
+
+* **document:** Wave A 深度体检、批注脚注备注解析与 PDF 页面工具箱 ([eef1db3](https://github.com/Libai-88/maharness/commit/eef1db3b9d64700142e668e5aec8ba0bc6f80eb9))
+* **document:** Wave B 内置 RapidOCR 零配置中文 OCR + docx-preview 原版式预览 ([a137666](https://github.com/Libai-88/maharness/commit/a137666a2b48cf9668a1c1de661008b3d4b2a7a5))
+* **document:** 内置 OCR 按需启停与资源治理闭环 ([eda3ab4](https://github.com/Libai-88/maharness/commit/eda3ab4a33dad353d542203df99ae206140f1fe7))
+* **evals:** add same-model A/B evaluation harness with comparable gates ([f5b6445](https://github.com/Libai-88/maharness/commit/f5b6445e396e8c0597be2df660aa827d4d6b66d1))
+* **evals:** complete online A/B baseline and task driver parity ([43293ae](https://github.com/Libai-88/maharness/commit/43293aed3d6f575cf62bf7a3ef266aafb6472d4e))
+* **kernel:** isolate plugin snapshots into shared CAS cache with ESM singleton safety ([f3d593f](https://github.com/Libai-88/maharness/commit/f3d593fcfc89796da5d29adeaa7765088f109158))
+* **sandbox:** add native Windows OS sandbox and security controls ([46b7794](https://github.com/Libai-88/maharness/commit/46b7794ba9f71540518455f66a82ce770c2bf219))
+* **wave-c:** 浏览器 ARIA 快照与 ref 定位 + XLSX 公式重算闭环 ([9edc5fd](https://github.com/Libai-88/maharness/commit/9edc5fd4d372195c5d97a8e2b0c39c5c8205116f))
+* **wave-d:** pdfme 批量模板 PDF 生成 + 修复 document 插件真实加载 P0 并完成四波终验 ([982b5e7](https://github.com/Libai-88/maharness/commit/982b5e7f5cdf20b6aef28c78149a62adc2776045))
+
+### Fixed
+
+* harden persisted JSON reads against legacy or corrupt shapes ([99f34ca](https://github.com/Libai-88/maharness/commit/99f34ca83a75560a4d389b7bde5cda0aba23164f))
+* **ui:** root-fix 14 legacy Playwright failures blocking release chain ([acbbf01](https://github.com/Libai-88/maharness/commit/acbbf015328ab5fcd3c9976b33d27a564ee76c70))
+* **workbench:** tolerate legacy tasks missing blockedBy in item_create ([87b7085](https://github.com/Libai-88/maharness/commit/87b7085c26cd8d960c616589ee8eeeac407061b3))
+
+### Performance
+
+* 系统稳定性/任务性价比/前端渲染与流式管道两轮深度攻坚 ([f828a0d](https://github.com/Libai-88/maharness/commit/f828a0da6fcc7ba0435af8740f017ee229820b9b))
+
 ## [0.15.0](https://github.com/Libai-88/maharness/compare/v0.14.0...v0.15.0) (2026-12-28)
 
 ### Added
