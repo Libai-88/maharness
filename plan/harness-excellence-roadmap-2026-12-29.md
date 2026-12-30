@@ -150,7 +150,7 @@ Wave 6 所有波次必须服务以下 5 个可量化指标。任何波次若不�
 
 ---
 
-### Wave 6.1｜Windows 原生 OS 沙箱与“手”层解耦（安全与自主执行底座）——主体已完成（2026-12-30）
+### Wave 6.1｜Windows 原生 OS 沙箱与“手”层解耦（安全与自主执行底座）——主体与尾项收口已完成（2026-12-30）
 
 **专精开源对标**：OpenAI **Codex CLI**（Apache-2.0，Windows restricted token 与沙箱提权闭环）、Anthropic **`sandbox-runtime`（srt）**（网络白名单代理隔离思想，仅借鉴机制不搬 Linux/macOS 绑定代码）、**OpenHands** Runtime 执行器接口与 Docker 隔离（借鉴执行契约，不引入 Docker）。
 
@@ -459,8 +459,8 @@ flowchart TD
     - `eval:ci`：30/30 通过、0 失败、安全攻击阻断 100%（4/4），exit 0；latency P50/P95 = **302.052ms / 1548.21ms**（基线 161.589/1373.738ms，均低于 +100% 回归阈值；离线回放指标不代表在线成功率）。
     - 前端：`ui:typecheck`、`ui:build` exit 0；UI 全量 Vitest **79 文件 / 336 例全部通过**（含新增 `execution-sandbox-card.spec.tsx` 3 例与 `{}` 兜底测试）；既有权限与审计 Playwright 定向（1440/390 双视口）2/2 通过；新增 `ui/e2e/execution-sandbox.spec.ts` **零 mock 真实后端 E2E 1/1 通过**。
 11. **剩余收口项与未验证风险（如实登记）**：
-    - 其余外部子进程（`core/tools-fs` 外部命令、浏览器/OCR 子进程、未来 Code-Mode 外部代码）尚未全部改走 `OsSandboxedExecutor`，当前已完成前台 shell 统一收口 + 后台可插拔开关，转后续小切片收口。
-    - 宿主沙箱设置为进程内单例（重启回默认 L1 / scrub-secrets，重启不保留放宽配置方向安全，但尚未持久化）。
+    - ~~其余外部子进程（`core/tools-fs` 外部命令、浏览器/OCR 子进程、未来 Code-Mode 外部代码）尚未全部改走 `OsSandboxedExecutor`~~ → **2026-12-30 尾项收口完成**：一次性外部命令 `core/tools-fs/ripgrep.ts` 与外部 OCR 命令 `core/document/ocr-host.ts` 的 `runCommand` 已统一收口到 `sandbox/process-runner.ts` 的 `runSandboxedProcess`（默认 L1 Job 限额 + 环境脱敏，支持宿主 `processSandboxEnabled` 开关切回 L0 兼容 spawn）；内置 RapidOCR 常驻 IPC worker、LSP/MCP/浏览器/ACP 长连接 stdio 协议子进程依赖双向持久通道与有状态协议会话，**架构性不适用一次性管道 helper 包装**，保持各自专用沙箱/进程池与生命周期回收（如实记录边界，不强塞破坏性包装）。
+    - ~~宿主沙箱设置为进程内单例（重启不保留）~~ → **2026-12-30 持久化完成**：新增 `sandbox/settings-store.ts`（原子写盘 `tmp+rename`、字段收敛、损坏 JSON 回安全默认 L1/scrub-secrets），绑定 `<AGENT_DATA_DIR>/sandbox-settings.json`；新增 `backgroundSandboxEnabled`（默认 false）与 `processSandboxEnabled`（默认 true）持久化，路由 `/api/sandbox/config` 透传、UI `ExecutionSandboxCard` 新增两个开关。
     - 非管理员 `proxy-env` 下原生直连 socket 绕代理的网络硬阻断尚缺（强隔离诉求目前走 fail-closed）。
     - 杀软误报率未验证：本机 `MpCmdRun.exe` 不存在（疑似第三方杀软接管），helper 尚未做 Authenticode 签名，对外发布安装包前建议补签名与白名单核验。
     - L2 依赖本机可用 `pwsh` 7（Windows PowerShell 5.1 在 Low IL 下实测卡死），无 pwsh 7 时 L2 fail-closed 提示切回 L1。
@@ -491,6 +491,29 @@ flowchart TD
      - `border-beam` CI 特有失败（1 条）：CI 报错 `Error: "page.evaluate: Test ended." while running route callback`（`run-fixture.ts:143` `mockLiveTaskEvents` 轮询 route 回调内 `page.evaluate` 撞上测试 teardown 关闭页面）；在 route 回调中对 `page.evaluate` 与 `route.fulfill` 加 try/catch 安全忽略迟到路由，并在 136 用例末尾按 Playwright 官方建议加 `await page.unrouteAll({ behavior: 'ignoreErrors' })`。
 - 本地验证证据（全部实测）：① 原 14 条定向复验 **14 passed (30.2s) EXIT=0**；② 默认 Chromium **全量 Playwright 331 passed (10.9m) EXIT=0，0 失败**（相比修复前 CI 317 passed/14 failed 多出的 14 条全部转绿且无回归）；③ UI Vitest **79 文件 / 338 例全部通过**（`chat-composer-experience.spec.tsx` 新增斜杠命令缺字段容错与空会话键草稿迁移 2 个回归用例）；④ `ui:typecheck`、`vite build`、Biome（12 个改动文件 0 error 退出码 0）、`check-complexity.mjs`（基线 132 未上调）全部通过。
 - 远端 CI 与自动发版复核结果（全部实测确认）：推送 commit `acbbf015` 后，远端 CI `52707637690` **success**（Ubuntu「Playwright UI 回归」**331 passed (11.5m)**，其后「生产依赖安装可启动性」亦通过），E2E workflow `52707637694` success，Release `52710749576` 由 `workflow_run` 自动触发并 **success**，semantic-release 自动发布 **`v0.16.0`**（release commit `20a2de6b`，已打 tag 并 GitHub Release，本地已 fast-forward 同步）。此前连续失败导致未发的所有 `feat:` 积压随本次一次性发版进入 v0.16.0；Nightly 此前失败的「Playwright 全量回归」步骤同源修复（下一轮 Nightly 自动恢复）。自此发版链恢复，正式进入 Wave 6.2 开发。
+
+### Wave 6.1 尾项收口：外部进程统一执行器、后台沙箱持久化与 helper STARTUPINFO 源码级修复（2026-12-30）
+
+**背景与范围**：按爸爸指令「先补上未完成的工作」，收口 Wave 6.1 第 11 条登记的外部子进程沙箱收口、后台 `CommandProcesses` 沙箱开关接入宿主配置与持久化、宿主沙箱设置持久化，完成后独立提交推送走 CI/自动发版闭环再进入 Wave 6.3。
+
+**交付落点与关键缺陷修复**
+1. **通用一次性外部进程桥 `sandbox/process-runner.ts`**：新增 `runSandboxedProcess`（统一超时、外部 `AbortSignal` 取消、stdout 行回调 `onStdoutLine` 提前停止、stdout/stderr 字符上限、`maxStdoutChars`/`maxStderrChars`、宿主限额透传），`processSandboxEnabled=true` 且 win32 非 L0 时走 `OsSandboxedExecutor`（L1/L2 原生沙箱），L0 / 关闭开关 / 非 win32 自动回退 legacy `spawn` 保持原 env 与行为。
+2. **后台 `CommandProcesses` 两处安全/并发缺陷根修**：
+   - 原 `buildBgSpawnSpec` 沙箱分支直接 `{ ...process.env, MH_SANDBOX_SPEC_B64 }` **把宿主全部 API Key/Token 透传给后台沙箱子进程**（违背 §3.1 脱敏要求）。现改为 `buildBackgroundSandboxSpawn` 内部 `sanitizeEnvForSandbox({ base: process.env, mode: settings.envMode })` 强制脱敏，限额参数 `MaxJobMemoryBytes`/`MaxActiveProcesses` 从 `getSandboxHostSettings()` 读取而非硬编码 2GB/64。
+   - 原状态文件硬编码 `<sandboxRoot>/.mh-bg-sb-<pid>.json`（并发互相覆盖且污染工作区），现改为 `tmpdir()/mh-bg-sb-<randomUUID()>.json` 每进程唯一并在 `close` 时 `rmSync` 清理。
+   - `isBackgroundSandboxEnabled()` 兼容原有 `setBackgroundSandboxEnabled` 显式覆盖（支持传 `null` 复位），未覆盖时读取宿主 `backgroundSandboxEnabled`（默认 false）。
+3. **`ripgrep.ts` 与 `ocr-host.ts` 收口**：`runRipgrep` 改走 `runSandboxedProcess`（保留 limit 截断、20s 超时返回已收集匹配、外部取消 reject `signal.reason` 语义）；外部 OCR `runCommand` 改走 `runSandboxedProcess`（严格保留原错误文案 `外部命令超时（${timeoutMs}ms）` 与 `OCR 已取消`，以及 1,000,000/4,000 字符上限与 `legacyEnv: buildProcessEnv(process.env)`）。
+4. **设置持久化与 UI**：`sandbox/host-service.ts` + `sandbox/settings-store.ts` 支持 `configureSandboxSettingsPersistence`（仅 `registerSandboxRoutes` 启动时绑定 `<AGENT_DATA_DIR>/sandbox-settings.json`，避免污染纯单测），损坏 JSON 收敛到安全默认；UI `ExecutionSandboxCard` 新增「一次性外部命令启用沙箱」与「后台运行命令启用沙箱」两个 Switch 开关，`sandbox-api.ts` 与契约描述同步。
+5. **深挖出的原生 helper 源码级 Bug（`startupInfo` 字段顺序错位）**：
+   - 现象：收口测试发现沙箱内子进程 `console.log('l1'); setTimeout(...,30000)` 的首行 stdout 直到 15s 超时才一次性到达（正常 200ms 内退出命令则 183ms 正常返回），L0 直连 spawn 同命令 107ms 即达。
+   - 根因定位：`native/sandbox-helper/win32.go` 中 `startupInfo` 把 `CbReserved2` 写在 `LpReserved2` 前面，而 Win32 `STARTUPINFOW` 标准布局是 `wShowWindow(64)` → pad → `lpReserved2(72)` → `cbReserved2(80)` → pad → `hStdInput(88)` → `hStdOutput(96)` → `hStdError(104)`（总 `cb=112`）。错位导致 Go `unsafe.Sizeof` 为 104（少 8 字节）、`HStdInput/HStdOutput` 落在 80/88（Windows 视角的 `hStdInput` 实际读 88，落在我们结构体的 `HStdOutput` 上），造成子进程 stdio 句柄布局非标准、`process.stdout` 数据延后到管道关闭才交付。
+   - **当前处理与边界如实说明**：已修正 `win32.go` 源码字段顺序（经 C# `Marshal.OffsetOf` 交叉验证修正后为 64/72/80/88/96/104，Size=112）；但本机 Wave 6.1 使用的便携 Go 工具链已按用户偏好清理不在 PATH（未擅自重新下载安装 Go），故**当前预编译 `sandbox-helper.exe` 尚未重编**（`SHA256SUMS` 未变、二进制完整性校验仍 100% 通过）。在现有二进制下，`runNativeSandboxProcess` 已加有界等待兜底（提前停止后最多再等 1.5s 即返回已收集结果，不再卡满超时时长）。**重编验证列入 Wave 6.3 开工前置待办：需在有 Go 工具链环境运行 `native/sandbox-helper/build.ps1` 重建并更新 `SHA256SUMS` 后，用对抗测试与实时 stdout 探针复验提前取消。**
+
+**本地测试与门禁证据（全部实测）**
+- 新增 `server/tests/wave61-sandbox-closure.spec.ts` **5/5 通过**：持久化落盘/重启加载/损坏 JSON 回默认/非法 patch 不污染、后台开关联动/env 脱敏密钥且 `StatusFile` 唯一且位于 `tmpdir`、L0 实时提前取消 `<5s` + L1 多行完整交付、`runCommand` 超时与取消精确文案及 L0 回退、`runRipgrep` limit 截断与外部取消。
+- 合并跑 `wave61-sandbox-closure.spec.ts` + `os-sandbox-adversarial.spec.ts` 共 **27/27 通过**（总耗时约 4.0s）；OCR 专项测试 **12/12 通过**（含内置 RapidOCR 真实 ONNX 端到端，验证 IPC worker 未受外部命令收口影响）。
+- 前端 `execution-sandbox-card.spec.tsx` **4/4 通过**（新增两开关切换调 `configure` 用例）；全量 UI Vitest **80 文件 / 341 例全部通过**；后端与 UI `tsc` 0 错；Biome 改动文件 0 error 0 warning；`check:boundaries`（7/7）、`check:complexity`（基线 132 未上调）、`check:framework`、`check:contracts`、`check:coverage`、`check:threat-model`、`check:doc-facts` 全部通过。零 mock E2E `ui/e2e/execution-sandbox.spec.ts` 补充了两个新开关真实后端读写断言，待远端 E2E 复核。
+- 后端全量 `npm test`：**2486 例（2485 pass / 1 skipped / 0 fail，exit 0）**（较 Wave 6.2 的 2481 净增 5 例新收口用例）。
 
 ### Wave 6.2 Code-Mode 脚本内工具编排（2026-12-30）
 

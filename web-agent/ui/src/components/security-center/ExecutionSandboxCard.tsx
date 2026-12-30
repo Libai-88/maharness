@@ -5,6 +5,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Switch } from '@/components/ui/switch';
 
 const LEVEL_LABEL: Record<'L0' | 'L1' | 'L2', string> = {
   L0: 'L0 兼容（无沙箱）',
@@ -65,6 +66,41 @@ function StatsBadges({ status }: { status: SandboxStatusView | null }) {
       <Badge variant="outline" className="border-amber-500/40 text-amber-700 dark:text-amber-400">
         网络约束：回环白名单代理（proxy-env，非内核硬隔离）
       </Badge>
+    </div>
+  );
+}
+
+type ScopeKey = 'processSandboxEnabled' | 'backgroundSandboxEnabled';
+
+function ScopeControls({
+  settings,
+  busy,
+  onToggle,
+}: {
+  settings?: SandboxStatusView['settings'];
+  busy: boolean;
+  onToggle: (key: ScopeKey, next: boolean) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-border/60 px-3 py-2.5 text-xs">
+      <div className="flex items-center justify-between gap-3">
+        <span>一次性外部命令启用沙箱（搜索 rg / 外部 OCR 命令，默认开启，持久化保存）</span>
+        <Switch
+          aria-label="一次性外部命令启用沙箱"
+          checked={settings?.processSandboxEnabled !== false}
+          disabled={busy || !settings}
+          onCheckedChange={(next) => onToggle('processSandboxEnabled', next)}
+        />
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <span>后台运行命令启用 L1 沙箱（默认关闭，开启后剥离宿主密钥并启用内存/进程数限额）</span>
+        <Switch
+          aria-label="后台运行命令启用沙箱"
+          checked={Boolean(settings?.backgroundSandboxEnabled)}
+          disabled={busy || !settings}
+          onCheckedChange={(next) => onToggle('backgroundSandboxEnabled', next)}
+        />
+      </div>
     </div>
   );
 }
@@ -185,6 +221,11 @@ export default function ExecutionSandboxCard() {
     void runAction(async () => {
       await sandboxApi.decideEscalation(id, ok);
     });
+  const toggleScope = (key: ScopeKey, next: boolean) =>
+    void runAction(async () => {
+      await sandboxApi.configure({ [key]: next });
+      setNotice('外部命令与后台沙箱范围设置已保存并落盘');
+    });
   return (
     <Card data-testid="execution-sandbox-card">
       <SandboxCardHeader
@@ -195,6 +236,7 @@ export default function ExecutionSandboxCard() {
       />
       <CardContent className="space-y-4 text-sm">
         <LevelControls settings={status?.settings} busy={busy} onSelect={selectLevel} />
+        <ScopeControls settings={status?.settings} busy={busy} onToggle={toggleScope} />
         <StatsBadges status={status} />
         <EscalationList items={pending} busy={busy} onDecide={decide} />
         {notice ? <p className="text-xs text-emerald-700 dark:text-emerald-400">{notice}</p> : null}

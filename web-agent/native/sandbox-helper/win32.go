@@ -164,8 +164,8 @@ type startupInfo struct {
 	DwFillAttribute uint32
 	DwFlags         uint32
 	WShowWindow     uint16
-	CbReserved2     uint32
 	LpReserved2     uintptr
+	CbReserved2     uint32
 	HStdInput       uintptr
 	HStdOutput      uintptr
 	HStdError       uintptr

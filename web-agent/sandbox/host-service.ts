@@ -1,17 +1,15 @@
 import { clearSessionGrants, decideEscalation, listEscalations, listSessionGrants, submitEscalation } from './grants';
 import { verifyHelperBinary } from './sandboxed-executor';
 import { getSandboxRuntimeSnapshot, terminateAllSandboxes } from './runtime-registry';
-import type { DeniedResource, SandboxEnvMode, SandboxLevel } from './types';
+import { convergeSandboxSettings, type PersistedSandboxSettings, loadSandboxSettings, saveSandboxSettings } from './settings-store';
+import type { DeniedResource } from './types';
 
-export interface SandboxHostSettings {
-  defaultLevel: SandboxLevel;
-  envMode: SandboxEnvMode;
-  maxJobMemoryBytes: number;
-  maxActiveProcesses: number;
-}
+export interface SandboxHostSettings extends PersistedSandboxSettings {}
 
 const KEY = Symbol.for('maharness.osSandbox.hostSettings');
-const DEFAULTS: SandboxHostSettings = { defaultLevel: 'L1', envMode: 'scrub-secrets', maxJobMemoryBytes: 2 * 1024 * 1024 * 1024, maxActiveProcesses: 64 };
+const DEFAULTS: SandboxHostSettings = { ...convergeSandboxSettings(undefined) };
+
+let persistenceFile: string | null = null;
 
 export function getSandboxHostSettings(): SandboxHostSettings {
   const g = globalThis as typeof globalThis & { [KEY]?: SandboxHostSettings };
@@ -19,16 +17,30 @@ export function getSandboxHostSettings(): SandboxHostSettings {
   return g[KEY]!;
 }
 
+function persistCurrentSettings(): void {
+  if (persistenceFile) {
+    try {
+      saveSandboxSettings(persistenceFile, getSandboxHostSettings());
+    } catch {
+      /* 持久化写失败不阻断内存配置生效，重启回安全默认 */
+    }
+  }
+}
+
+/** 绑定宿主设置持久化文件并立即加载；传 null 解除绑定并恢复默认安全配置（供测试隔离）。 */
+export function configureSandboxSettingsPersistence(filePath: string | null): SandboxHostSettings {
+  persistenceFile = filePath;
+  const cur = getSandboxHostSettings();
+  const loaded = filePath ? loadSandboxSettings(filePath) : convergeSandboxSettings(undefined);
+  Object.assign(cur, loaded);
+  return { ...cur };
+}
+
 export function updateSandboxHostSettings(patch: Partial<SandboxHostSettings>): SandboxHostSettings {
   const cur = getSandboxHostSettings();
-  if (patch.defaultLevel !== undefined && ['L0', 'L1', 'L2'].includes(patch.defaultLevel)) cur.defaultLevel = patch.defaultLevel;
-  if (patch.envMode !== undefined && ['scrub-secrets', 'strict-allowlist'].includes(patch.envMode)) cur.envMode = patch.envMode;
-  if (patch.maxJobMemoryBytes !== undefined && Number.isFinite(patch.maxJobMemoryBytes) && patch.maxJobMemoryBytes >= 64 * 1024 * 1024) {
-    cur.maxJobMemoryBytes = Math.min(Math.floor(patch.maxJobMemoryBytes), 64 * 1024 * 1024 * 1024);
-  }
-  if (patch.maxActiveProcesses !== undefined && Number.isFinite(patch.maxActiveProcesses) && patch.maxActiveProcesses >= 1) {
-    cur.maxActiveProcesses = Math.min(Math.floor(patch.maxActiveProcesses), 512);
-  }
+  const next = convergeSandboxSettings({ ...cur, ...patch }, cur);
+  Object.assign(cur, next);
+  persistCurrentSettings();
   return { ...cur };
 }
 

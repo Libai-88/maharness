@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { runSandboxedProcess, type ProcessRunResult } from '../../sandbox/process-runner';
 
 let rgAvailability: Promise<boolean> | null = null;
 function hasRipgrep(): Promise<boolean> {
@@ -79,58 +80,38 @@ function finishRg(
   return { value: null };
 }
 
+function finishRunRipgrep(res: ProcessRunResult, out: RgOut, signal?: AbortSignal): RgOut | null {
+  if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('搜索已取消');
+  if (res.timedOut) out.truncated = true;
+  const code = res.earlyStopped ? 0 : res.code;
+  const spawnErr = res.code === -1 && !res.earlyStopped && !res.timedOut ? new Error(res.stderr || 'rg failed') : undefined;
+  return finishRg(code, out, spawnErr, signal).value ?? null;
+}
+
 export function runRipgrep(rootAbs: string, opts: RgOpts, signal?: AbortSignal): Promise<RgOut | null> {
-  return new Promise((resolveP, rejectP) => {
-    if (signal?.aborted) {
-      rejectP(signal.reason instanceof Error ? signal.reason : new Error('搜索已取消'));
-      return;
-    }
-    let child: ReturnType<typeof spawn>;
-    try {
-      child = spawn('rg', rgArgv(opts), { cwd: rootAbs, windowsHide: true, signal });
-    } catch {
-      resolveP(null);
-      return;
-    }
-    const stdout = child.stdout;
-    if (!stdout) {
-      resolveP(null);
-      return;
-    }
-    let buf = '';
-    let spawnError: Error | undefined;
-    const out: RgOut = { matches: [], files: [], truncated: false };
-    const timer = setTimeout(() => {
+  if (signal?.aborted) return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error('搜索已取消'));
+  const out: RgOut = { matches: [], files: [], truncated: false };
+  return runSandboxedProcess({
+    command: 'rg',
+    argv: rgArgv(opts),
+    cwd: rootAbs,
+    timeoutMs: 20_000,
+    signal,
+    legacyEnv: () => process.env,
+    onStdoutLine: (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return false;
+      if (!appendRgLine(trimmed, opts, out)) return false;
       out.truncated = true;
-      child.kill();
-    }, 20_000);
-    stdout.on('data', (d: Buffer) => {
-      buf += d.toString('utf8');
-      let nl = buf.indexOf('\n');
-      while (nl >= 0) {
-        const line = buf.slice(0, nl).trim();
-        buf = buf.slice(nl + 1);
-        nl = buf.indexOf('\n');
-        if (!line) continue;
-        if (appendRgLine(line, opts, out)) {
-          try {
-            child.kill();
-          } catch {
-            /* 忽略 */
-          }
-        }
-      }
-    });
-    child.on('error', (err) => {
-      spawnError = err;
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      const result = finishRg(code, out, spawnError, signal);
-      if (result.error) rejectP(result.error);
-      else resolveP(result.value ?? null);
-    });
-  });
+      return true;
+    },
+  }).then(
+    (res) => finishRunRipgrep(res, out, signal),
+    () => {
+      if (signal?.aborted) throw signal.reason instanceof Error ? signal.reason : new Error('搜索已取消');
+      return null;
+    },
+  );
 }
 
 export async function searchWithRipgrep(

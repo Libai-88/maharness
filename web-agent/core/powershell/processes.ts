@@ -1,7 +1,9 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { verifyHelperBinary } from '../../sandbox/sandboxed-executor';
 import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
 import type { ToolContext } from '../../kernel/plugin-api';
+import { buildBackgroundSandboxSpawn } from '../../sandbox/process-runner';
+import { getSandboxHostSettings } from '../../sandbox/host-service';
 
 type CmdStatus = 'running' | 'stopping' | 'exited' | 'cancelled' | 'failed';
 interface CommandState {
@@ -13,33 +15,27 @@ interface CommandState {
   error?: string;
   outputLimited?: boolean;
 }
-let bgSandboxEnabled = false;
-export function setBackgroundSandboxEnabled(on: boolean): void {
-  bgSandboxEnabled = on;
+let bgSandboxOverride: boolean | null = null;
+export function setBackgroundSandboxEnabled(on: boolean | null): void {
+  bgSandboxOverride = on;
 }
 export function isBackgroundSandboxEnabled(): boolean {
-  return bgSandboxEnabled;
+  return bgSandboxOverride ?? getSandboxHostSettings().backgroundSandboxEnabled;
 }
-function buildBgSpawnSpec(command: string, ctx: ToolContext): { file: string; args: string[]; env?: NodeJS.ProcessEnv } {
+function buildBgSpawnSpec(
+  command: string,
+  ctx: ToolContext,
+): { file: string; args: string[]; env?: NodeJS.ProcessEnv; statusFile?: string } {
   const shellArgs = ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; ${command}`];
-  const baseEnv = ctx.authorization?.frameworkChangeId ? isolatedProcessEnvironment() : undefined;
-  if (!bgSandboxEnabled || process.platform !== 'win32') return { file: 'powershell.exe', args: shellArgs, env: baseEnv };
-  const v = verifyHelperBinary();
-  if (!v.ok) throw new Error(`SANDBOX_HELPER_UNAVAILABLE: ${v.error}`);
-  const spec = {
-    Command: 'powershell.exe',
-    Args: shellArgs,
-    Cwd: ctx.sandboxRoot || process.cwd(),
-    LowIntegrity: false,
-    MaxJobMemoryBytes: 2 * 1024 * 1024 * 1024,
-    MaxActiveProcesses: 64,
-    StatusFile: `${ctx.sandboxRoot || process.cwd()}/.mh-bg-sb-${process.pid}.json`,
-  };
-  return {
-    file: v.path,
-    args: [],
-    env: { ...(baseEnv ?? process.env), MH_SANDBOX_SPEC_B64: Buffer.from(JSON.stringify(spec)).toString('base64') },
-  };
+  const cwd = ctx.sandboxRoot || process.cwd();
+  if (!isBackgroundSandboxEnabled() || process.platform !== 'win32') {
+    return {
+      file: 'powershell.exe',
+      args: shellArgs,
+      env: ctx.authorization?.frameworkChangeId ? isolatedProcessEnvironment() : undefined,
+    };
+  }
+  return buildBackgroundSandboxSpawn(shellArgs, cwd);
 }
 export function isolatedProcessEnvironment(): NodeJS.ProcessEnv {
   return Object.fromEntries(
@@ -129,6 +125,7 @@ export class CommandProcesses {
                 ? 'exited'
                 : 'failed';
         ctx.runSignal?.removeEventListener('abort', stop);
+        if (sp.statusFile) rmSync(sp.statusFile, { force: true });
         save();
         this.processes.delete(id);
         resolve();

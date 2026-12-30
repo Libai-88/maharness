@@ -18,6 +18,8 @@ export interface SandboxStatusView {
     envMode: 'scrub-secrets' | 'strict-allowlist' | string;
     maxJobMemoryBytes?: number;
     maxActiveProcesses?: number;
+    backgroundSandboxEnabled?: boolean;
+    processSandboxEnabled?: boolean;
   };
   capabilities?: {
     l1Available: boolean;
@@ -36,7 +38,14 @@ export interface SandboxStatusView {
 
 export const sandboxApi = {
   status: () => api<SandboxStatusView>('/api/sandbox/status'),
-  configure: (patch: { defaultLevel?: 'L0' | 'L1' | 'L2'; envMode?: 'scrub-secrets' | 'strict-allowlist' }) =>
+  configure: (
+    patch: Partial<
+      Pick<
+        NonNullable<SandboxStatusView['settings']>,
+        'defaultLevel' | 'envMode' | 'maxJobMemoryBytes' | 'maxActiveProcesses' | 'backgroundSandboxEnabled' | 'processSandboxEnabled'
+      >
+    >,
+  ) =>
     api<{ ok: boolean; settings: NonNullable<SandboxStatusView['settings']> }>('/api/sandbox/config', {
       method: 'POST',
       body: JSON.stringify(patch),

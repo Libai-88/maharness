@@ -38,6 +38,19 @@ test('执行沙箱卡片连真实后端实机渲染，支持切级别、精确�
   await card.getByRole('button', { name: 'L1', exact: true }).click();
   await expect.poll(async () => (await (await request.get('/api/sandbox/status')).json()).settings?.defaultLevel).toBe('L1');
 
+  // 验证外部命令与后台沙箱开关真实读写落盘闭环，结束后恢复原状态
+  const procSwitch = card.getByRole('switch', { name: '一次性外部命令启用沙箱' });
+  const bgSwitch = card.getByRole('switch', { name: '后台运行命令启用沙箱' });
+  await expect(procSwitch).toBeVisible();
+  await bgSwitch.click();
+  await expect.poll(async () => (await (await request.get('/api/sandbox/status')).json()).settings?.backgroundSandboxEnabled).toBe(true);
+  await bgSwitch.click();
+  await expect.poll(async () => (await (await request.get('/api/sandbox/status')).json()).settings?.backgroundSandboxEnabled).toBe(false);
+  await procSwitch.click();
+  await expect.poll(async () => (await (await request.get('/api/sandbox/status')).json()).settings?.processSandboxEnabled).toBe(false);
+  await procSwitch.click();
+  await expect.poll(async () => (await (await request.get('/api/sandbox/status')).json()).settings?.processSandboxEnabled).toBe(true);
+
   // 真实批准该精确资源
   await card.getByRole('button', { name: '批准仅此资源' }).click();
   await expect(card.getByText('暂无待审批申请')).toBeVisible();

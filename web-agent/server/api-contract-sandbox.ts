@@ -10,7 +10,7 @@ export const SANDBOX_CONTRACT_ENTRIES = [
     method: 'POST' as const,
     path: '/api/sandbox/config',
     response: 'object' as const,
-    description: '更新默认执行沙箱级别（L0/L1/L2）、环境脱敏模式与限额',
+    description: '更新默认执行沙箱级别（L0/L1/L2）、环境脱敏模式、限额、一次性外部命令沙箱与后台命令沙箱开关（持久化落盘）',
   },
   {
     method: 'POST' as const,

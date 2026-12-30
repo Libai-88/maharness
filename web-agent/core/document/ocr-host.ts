@@ -3,9 +3,10 @@
  * （串行调度、超时/取消即杀进程并自动重建、空闲 120s 自动回收内存）
  * 以及管理员外部 OCR 命令执行器（从 index.ts 原样迁出以保持兼容）。
  */
-import { type ChildProcess, fork, spawn } from 'node:child_process';
+import { type ChildProcess, fork } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { buildProcessEnv } from '../../kernel/core-sdk/plugins';
+import { runSandboxedProcess } from '../../sandbox/process-runner';
 
 export interface OcrConfig {
   command?: string;
@@ -232,7 +233,7 @@ export async function runBuiltinOcr<T>(
   return output as T;
 }
 
-/** 外部命令执行器（原 index.ts runCommand 原样迁移：禁 shell、参数无 shell 解释、超时 taskkill 整树）。 */
+/** 外部命令执行器（统一走 runSandboxedProcess：禁 shell、默认 L1 Job 限额与密钥脱敏，超时/取消终止整棵进程树）。 */
 export async function runCommand(
   command: string,
   argv: string[],
@@ -241,53 +242,19 @@ export async function runCommand(
   signal?: AbortSignal,
 ): Promise<{ stdout: string; stderr: string; code: number | null }> {
   signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, argv, {
-      cwd,
-      env: buildProcessEnv(process.env),
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-      shell: false,
-    });
-    let stdout = '';
-    let stderr = '';
-    let failure: Error | undefined;
-    const kill = () => {
-      if (process.platform === 'win32' && child.pid) {
-        const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-        killer.on('error', () => child.kill());
-      } else child.kill('SIGKILL');
-    };
-    const abort = () => {
-      failure = new Error('OCR 已取消');
-      kill();
-    };
-    const timer = setTimeout(() => {
-      failure = new Error(`外部命令超时（${timeoutMs}ms）`);
-      kill();
-    }, timeoutMs);
-    const cleanup = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', abort);
-    };
-    signal?.addEventListener('abort', abort, { once: true });
-    if (signal?.aborted) abort();
-    child.stdout.on('data', (chunk: Buffer) => {
-      if (stdout.length < 1_000_000) stdout += chunk.toString();
-    });
-    child.stderr.on('data', (chunk: Buffer) => {
-      if (stderr.length < 4_000) stderr += chunk.toString();
-    });
-    child.on('error', (error) => {
-      cleanup();
-      reject(error);
-    });
-    child.on('close', (code) => {
-      cleanup();
-      if (failure) reject(failure);
-      else resolve({ stdout, stderr, code });
-    });
+  const r = await runSandboxedProcess({
+    command,
+    argv,
+    cwd,
+    timeoutMs,
+    signal,
+    legacyEnv: () => buildProcessEnv(process.env),
+    maxStdoutChars: 1_000_000,
+    maxStderrChars: 4_000,
   });
+  if (r.cancelled || signal?.aborted) throw new Error('OCR 已取消');
+  if (r.timedOut) throw new Error(`外部命令超时（${timeoutMs}ms）`);
+  return { stdout: r.stdout, stderr: r.stderr, code: r.code };
 }
 
 export function closeBuiltinOcr(): void {

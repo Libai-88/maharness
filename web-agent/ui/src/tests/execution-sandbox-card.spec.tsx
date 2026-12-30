@@ -14,7 +14,7 @@ vi.mock('../sandbox-api', () => ({
 
 const baseStatus = {
   ok: true,
-  settings: { defaultLevel: 'L1', envMode: 'scrub-secrets' },
+  settings: { defaultLevel: 'L1', envMode: 'scrub-secrets', processSandboxEnabled: true, backgroundSandboxEnabled: false },
   capabilities: { l1Available: true, l2Available: true, networkEnforcement: 'proxy-env', networkHardIsolation: false },
   activeCount: 2,
   totalRssBytes: 128 * 1024 * 1024,
@@ -45,6 +45,18 @@ describe('ExecutionSandboxCard', () => {
     expect(screen.getByText(/活跃沙箱 2 个/)).toBeTruthy();
     expect(screen.getByText(/路径 2 · 网络 1/)).toBeTruthy();
     expect(screen.getByText(/回环白名单代理/)).toBeTruthy();
+  });
+
+  it('切换外部命令与后台沙箱范围开关调用 configure 接口', async () => {
+    render(<ExecutionSandboxCard />);
+    const procSwitch = await screen.findByRole('switch', { name: '一次性外部命令启用沙箱' });
+    const bgSwitch = screen.getByRole('switch', { name: '后台运行命令启用沙箱' });
+    expect(procSwitch.getAttribute('aria-checked')).toBe('true');
+    expect(bgSwitch.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(procSwitch);
+    await waitFor(() => expect(sandboxApi.configure).toHaveBeenCalledWith({ processSandboxEnabled: false }));
+    fireEvent.click(bgSwitch);
+    await waitFor(() => expect(sandboxApi.configure).toHaveBeenCalledWith({ backgroundSandboxEnabled: true }));
   });
 
   it('切换 L2、批准精确资源与一键终止均调用对应接口', async () => {

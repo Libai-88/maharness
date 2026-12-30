@@ -1,6 +1,8 @@
 import { type Express, json as expressJson } from 'express';
+import { join } from 'node:path';
 import {
   clearSessionGrants,
+  configureSandboxSettingsPersistence,
   decideSandboxEscalationRequest,
   getSandboxHostStatus,
   requestSandboxEscalation,
@@ -29,6 +31,8 @@ function registerSandboxControlRoutes(app: Express): void {
       envMode: body.envMode as 'scrub-secrets' | 'strict-allowlist' | undefined,
       maxJobMemoryBytes: body.maxJobMemoryBytes !== undefined ? Number(body.maxJobMemoryBytes) : undefined,
       maxActiveProcesses: body.maxActiveProcesses !== undefined ? Number(body.maxActiveProcesses) : undefined,
+      backgroundSandboxEnabled: typeof body.backgroundSandboxEnabled === 'boolean' ? body.backgroundSandboxEnabled : undefined,
+      processSandboxEnabled: typeof body.processSandboxEnabled === 'boolean' ? body.processSandboxEnabled : undefined,
     });
     res.json({ ok: true, settings: next });
   });
@@ -68,6 +72,7 @@ function registerSandboxEscalationRoutes(app: Express): void {
 }
 
 export function registerSandboxRoutes(app: Express): void {
+  configureSandboxSettingsPersistence(join(process.env.AGENT_DATA_DIR || join(process.cwd(), 'data'), 'sandbox-settings.json'));
   app.use('/api/sandbox', expressJson({ limit: '256kb' }));
   registerSandboxControlRoutes(app);
   registerSandboxEscalationRoutes(app);
