@@ -17,10 +17,25 @@ function usePersistedDraft(sessionKey: string | undefined, resetHistory: () => v
   const [input, setInputState] = useState(() => readDraft(sessionKey));
   const inputValueRef = useRef(input);
   inputValueRef.current = input;
+  const prevKeyRef = useRef(sessionKey);
 
   useEffect(() => {
     resetHistory();
+    const prevKey = prevKeyRef.current;
+    prevKeyRef.current = sessionKey;
     const saved = readDraft(sessionKey);
+    // 新会话草稿桶首次落到新建会话 id 时携带当前未发送草稿，避免后台建会话完成瞬间吞掉输入；
+    // 仅对「空会话键 → 新会话」生效，正常 A/B 会话切换仍严格隔离恢复目标会话草稿。
+    if (sessionKey && !prevKey) {
+      const pending = inputValueRef.current || readDraft(undefined);
+      if (pending && !saved) {
+        writeDraft(sessionKey, pending);
+        writeDraft(undefined, '');
+        inputValueRef.current = pending;
+        setInputState(pending);
+        return;
+      }
+    }
     inputValueRef.current = saved;
     setInputState(saved);
   }, [resetHistory, sessionKey]);

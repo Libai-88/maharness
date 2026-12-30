@@ -113,9 +113,9 @@ function isSubsequence(needle: string, haystack: string): boolean {
 /** 评分越低越靠前；<0 表示不匹配。前缀 > 子串 > 子序列 > 中文描述 > usage。 */
 function commandScore(command: CommandInfo, query: string): number {
   if (!query) return 0;
-  const name = command.name.toLowerCase();
-  const desc = command.description.toLowerCase();
-  const usage = command.usage.toLowerCase();
+  const name = (command?.name ?? '').toLowerCase();
+  const desc = (command?.description ?? '').toLowerCase();
+  const usage = (command?.usage ?? '').toLowerCase();
   if (name.startsWith(query)) return 0;
   if (name.includes(query)) return 10;
   if (isSubsequence(query, name)) return 20;
@@ -125,7 +125,7 @@ function commandScore(command: CommandInfo, query: string): number {
 }
 
 export function filterCommands(input: string, commands: CommandInfo[]): CommandInfo[] {
-  if (!input.startsWith('/')) return [];
+  if (typeof input !== 'string' || !input.startsWith('/') || !Array.isArray(commands)) return [];
   const query = input.slice(1).toLowerCase().trim();
   return commands
     .map((command, index) => ({ command, index, score: commandScore(command, query) }))

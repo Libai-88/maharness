@@ -148,8 +148,8 @@ export interface TreeEntry {
 /** 斜杠命令（命令面板渲染用） */
 export interface CommandInfo {
   name: string;
-  usage: string;
-  description: string;
+  usage?: string;
+  description?: string;
   source: 'builtin' | 'plugin';
 }
 

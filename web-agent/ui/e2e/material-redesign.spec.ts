@@ -115,6 +115,11 @@ async function openViewer(page: Page) {
   );
   const paper = page.getByTestId('material-viewer');
   await expect(paper).toBeVisible();
+  const blocksTab = paper.getByRole('button', { name: '结构化分块', exact: true });
+  if (await blocksTab.count()) {
+    await blocksTab.click();
+    await expect(blocksTab).toHaveAttribute('aria-pressed', 'true');
+  }
   await expect(paper.locator('.mat-block')).toHaveCount(3);
   return paper;
 }
@@ -123,14 +128,7 @@ test.describe('引文笺 · 资料预览', () => {
   test('1440 浅色：出处条、连笺、三线表、警语、续页与选中读数', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await setupMaterialPage(page);
-    await page.evaluate(
-      ({ id, version }) => {
-        location.hash = `material=${id}&version=${version}`;
-      },
-      { id: material.id, version: VERSION },
-    );
-    const paper = page.getByTestId('material-viewer');
-    await expect(paper.locator('.mat-block')).toHaveCount(3);
+    const paper = await openViewer(page);
 
     // 外貌作用域与令牌
     expect(await paper.evaluate((el) => getComputedStyle(el).getPropertyValue('--mat-moss').trim())).toBe('#47654b');
@@ -281,9 +279,9 @@ test.describe('引文笺 · 资料预览', () => {
       },
       { id: material.id, version: VERSION },
     );
-    const alert = page.getByTestId('material-viewer').locator('.mat-error');
+    const alert = page.getByTestId('material-viewer').locator('.mat-error').filter({ hasText: '文件预览失败' });
     await expect(alert).toContainText('文件预览失败');
-    await expect(page.getByRole('alert').first()).toBeVisible();
+    await expect(alert).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: path.join(SHOT_DIR, 'material-390-error.png') });
   });

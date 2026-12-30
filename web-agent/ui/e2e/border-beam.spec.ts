@@ -158,4 +158,5 @@ test('减弱动效下流光描边不产生动画或控制台错误', async ({ pa
   });
   await expect(beam).toHaveCount(0);
   expect(errors).toEqual([]);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });

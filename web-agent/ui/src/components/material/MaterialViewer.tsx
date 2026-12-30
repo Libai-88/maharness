@@ -175,12 +175,12 @@ export default function MaterialViewer({
   embedded?: boolean;
 }) {
   const [created, setCreated] = useState<Material | null>(null);
-  const [docxMode, setDocxMode] = useState<DocxMode>('layout');
+  const [docxMode, setDocxMode] = useState<DocxMode>(() => (focusBlock ? 'blocks' : 'layout'));
   const materialId = material.id;
   useEffect(() => {
     setCreated(null);
-    setDocxMode('layout');
-  }, [materialId]);
+    setDocxMode(focusBlock ? 'blocks' : 'layout');
+  }, [materialId, focusBlock]);
   const active = created ?? material;
   const { content, error, loading, root, more } = useMaterialPreview(active, focusBlock);
   const selectedChars = useSelectedChars(root);

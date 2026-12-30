@@ -263,6 +263,7 @@ test('视觉契约：消息气泡与确认卡片不溢出、不重叠，明暗�
     expect(bubbleRects[index].top).toBeGreaterThanOrEqual(bubbleRects[index - 1].top);
   }
 
+  await expect(page.locator('[data-testid="msg-bubble-assistant"] p').first()).toBeVisible();
   await assertContrast(page, [
     { selector: '[data-testid="msg-bubble-assistant"] p' },
     { selector: '[data-testid="msg-bubble-user"]' },

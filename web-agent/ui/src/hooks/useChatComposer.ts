@@ -54,7 +54,7 @@ export function useChatComposer({ onSend, onStop, streaming, sessionKey, pending
   useEffect(() => {
     commandsApi
       .list()
-      .then((response) => setCommands(response.commands))
+      .then((response) => setCommands(Array.isArray(response?.commands) ? response.commands : []))
       .catch(() => undefined);
   }, []);
 

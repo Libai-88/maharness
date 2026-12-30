@@ -140,8 +140,17 @@ export async function mockLiveTaskEvents(page: Page) {
     if (!/\/runs\/fixture-\d+$/.test(new URL(route.request().url()).pathname)) return route.fallback();
     const fixture = fixtures.get(page)!;
     const run = fixture.runs.get(new URL(route.request().url()).pathname.split('/').pop()!);
-    const completed = await page.evaluate(() => !!(window as unknown as { liveTaskDone?: boolean }).liveTaskDone);
-    return route.fulfill({ json: completed && run ? { ...run, status: 'completed' } : run });
+    let completed = false;
+    try {
+      completed = await page.evaluate(() => !!(window as unknown as { liveTaskDone?: boolean }).liveTaskDone);
+    } catch {
+      // 测试结束/页面关闭时迟到的轮询忽略状态探测
+    }
+    try {
+      return await route.fulfill({ json: completed && run ? { ...run, status: 'completed' } : run });
+    } catch {
+      // route 已随测试 teardown 终止
+    }
   });
 }
 

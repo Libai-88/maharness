@@ -277,6 +277,7 @@ test('目录抽屉搜索、稿纸预览编辑、未保存保护与资料预览',
 
   await drawer.getByRole('button', { name: '报告.docx', exact: true }).click();
   await expect(page.getByTestId('material-viewer')).toBeVisible();
+  await page.getByTestId('material-viewer').getByRole('button', { name: '结构化分块', exact: true }).click();
   await expect(page.getByTestId('material-viewer')).toContainText('本周完成资料阅览台改造。');
   await expect(page.getByTestId('material-viewer')).toContainText('脚注：数据来自 200 次右截尾样本');
   await expect(page.getByTestId('material-viewer')).not.toContainText('报告.docx');

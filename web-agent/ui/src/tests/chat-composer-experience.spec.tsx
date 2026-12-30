@@ -134,4 +134,30 @@ describe('斜杠命令模糊与中文描述匹配', () => {
     act(() => result.current.setInput('/cmp'));
     expect(result.current.matched.map((c) => c.name)).toContain('compact');
   });
+
+  it('接口命令缺 usage/description 字段时输入非空前缀不崩溃且可按名称匹配', async () => {
+    const { filterCommands } = await import('../chat/composer-storage');
+    const commands = [
+      { name: 'help', source: 'builtin' },
+      { name: 'model', usage: '<名称>', description: '切换模型', source: 'builtin' },
+    ] as Parameters<typeof filterCommands>[1];
+    expect(() => filterCommands('/he', commands)).not.toThrow();
+    expect(filterCommands('/he', commands).map((c) => c.name)).toEqual(['help']);
+    expect(filterCommands('/模型', commands).map((c) => c.name)).toEqual(['model']);
+    expect(filterCommands('/he', undefined as unknown as Parameters<typeof filterCommands>[1])).toEqual([]);
+  });
+});
+
+describe('新会话草稿携带迁移', () => {
+  it('未分配会话 id 时输入的草稿在会话创建落地后保留，切到其它已有会话仍严格隔离', () => {
+    const first = setup('');
+    act(() => first.result.current.setInput('首会话就绪前输入的草稿'));
+    first.rerender({ sessionKey: 'first-session' });
+    expect(first.result.current.input).toBe('首会话就绪前输入的草稿');
+    // 草稿已迁移到新会话桶，不会残留污染下次新会话
+    first.rerender({ sessionKey: 'B' });
+    expect(first.result.current.input).toBe('');
+    first.rerender({ sessionKey: 'first-session' });
+    expect(first.result.current.input).toBe('首会话就绪前输入的草稿');
+  });
 });
