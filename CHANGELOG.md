@@ -1,5 +1,15 @@
 # 更新日志
 
+## [0.20.0](https://github.com/Libai-88/maharness/compare/v0.19.0...v0.20.0) (2026-12-30)
+
+### Added
+
+* **evals:** add Wave 6.5 scaffold ablation charter, bench-win-office and SWE-bench harness ([99ec25d](https://github.com/Libai-88/maharness/commit/99ec25dbb5ee1f8e07047e19fa219cd55033a563))
+
+### Fixed
+
+* **evals:** make Wave 6.5 temp paths and python lookup cross-platform ([68d66e5](https://github.com/Libai-88/maharness/commit/68d66e582aa4150f20eeb93222051f877900a975))
+
 ## [0.19.0](https://github.com/Libai-88/maharness/compare/v0.18.0...v0.19.0) (2026-12-30)
 
 ### Added
