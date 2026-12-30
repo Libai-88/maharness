@@ -237,7 +237,7 @@ Wave 6 所有波次必须服务以下 5 个可量化指标。任何波次若不�
 
 ---
 
-### Wave 6.4｜开放生态互操作：接全网生态，不做围墙花园（本地实现与门禁已完成，远端闭环进行中）
+### Wave 6.4｜开放生态互操作：接全网生态，不做围墙花园（✅ 已完成并发版 v0.19.0，2026-12-30）
 
 **专精开源对标**：Claude Code（`agents` / `commands` 导入与 ACP 集成趋势）、Pi 包生态（npm/git 直装扩展）、ACP 官方协议（Zed 主导的 Agent Client Protocol）。
 
@@ -608,5 +608,7 @@ flowchart TD
 - 后端全量 `npm test`：**2674 例（2673 pass / 0 fail / 1 skipped，exit 0，较 Wave 6.3 净增 16 例全过）**，含独立子进程 ACP stdio E2E 测试（`wave64-acp-e2e.spec.ts` 5 例）、Claude 导入测试（`wave64-claude-import.spec.ts` 5 例）、插件包供应链测试（`wave64-plugin-packages.spec.ts` 6 例）。仓库根 `node --test .release/*.test.mjs` **6/6 通过**。
 - `test:security` **422/422 通过**；`selftest` 通过（exit 0）；`eval:ci` 通过（exit 0，未改评测脚本与基线）；`check:coverage` **全部达标**（exit 0）。
 - UI 全量 Vitest **82 文件 / 347 例全部通过**（含新增 `wave64-open-ecosystem.spec.tsx` 3 例）；后端与 UI `typecheck` 0 错；`npm run lint`（`biome check .`）**0 error**（warnings 维持基线 1360 未增）；`npm run build`（含 `check:bundle`）、`check:complexity`、`check:boundaries`、`check:framework`（`coreSdkImporters` 保持 36 未增）、`check:contracts`、`check:threat-model`、`check:doc-facts` 全部通过。
-- 远端 CI / E2E / CodeQL / Release 闭环结果见下方发版后回填。
+33. **远端 Linux CI 抓出 hook 测试命令跨平台引号不兼容**：首推 `8433a3ec` 远端 E2E `52759033814` 与 CodeQL `52759033868` success，但 CI `52759033818` 在 `wave64-claude-import.spec.ts` 第 5 例失败——测试 hook 命令写成 `node -e require('fs').writeFileSync('...','ran')` 未加引号，Windows `cmd` 能跑而 Linux `/bin/sh` 报 `Syntax error: "(" unexpected`。修复时还发现外层双引号在 Windows 沙箱执行器里会被原样当作路径字面量一部分（`Cannot find module '...\project\"D:\..."'`）。最终方案：预写独立 helper `.cjs` 脚本到临时目录，命令用**无引号、无括号的 `node <scriptPosixPath> <markerPosixPath>`**（临时目录路径无空格），Windows 与 POSIX 双兼容，本地 5/5 通过后推送 `b2b75282` 远端全绿。**教训：任何走沙箱 shell 执行的测试命令必须避免依赖单一 shell 的引号/括号解析习惯，复杂逻辑落临时脚本文件再 `node <script>` 最稳。**
+
+**Wave 6.4 远端 CI / E2E / CodeQL / Release 闭环（2026-12-30 全部实测确认）**：修复提交 `b2b75282` 推送后，远端 CI `52759880551` **success**（约 17 分钟，Ubuntu 全量单元测试、安全测试、覆盖率、typecheck、lint、selftest、eval:ci、构建与 Playwright 全绿）、E2E `52759880620` **success**、CodeQL `52759880464` **success**；Release `52762652235` 由 `workflow_run` 自动触发并 **success**，semantic-release 发布 **`v0.19.0`**（GitHub Latest，release commit `cd3c44dd`，本地已 fast-forward 同步）。至此 Wave 6.0/6.1/6.2/6.3/6.4 全部完成发版，下一波按总规划进入 **Wave 6.5｜权威基准实证与“脚手架消融”机制**。非阻塞外部事项不变：MAGPIE 中 WorkBuddy 账号 refresh token 需手动重登恢复 `workbuddy/hy4.1-flash`（Wave 6.4 全部测试离线确定性通过，不依赖该模型在线状态）。
 
