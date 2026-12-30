@@ -1,5 +1,15 @@
 # 更新日志
 
+## [0.19.0](https://github.com/Libai-88/maharness/compare/v0.18.0...v0.19.0) (2026-12-30)
+
+### Added
+
+* **ecosystem:** Wave 6.4 open ecosystem interoperability (Claude import, ACP server, safe plugin packages) ([8433a3e](https://github.com/Libai-88/maharness/commit/8433a3ecb93c2ffa70988d692d32e3432261fb89))
+
+### Fixed
+
+* **ecosystem:** use cross-platform helper script for Claude hook sandbox test ([b2b7528](https://github.com/Libai-88/maharness/commit/b2b7528279073e806916ab0d8af5c38a7664e6bb))
+
 ## [0.18.0](https://github.com/Libai-88/maharness/compare/v0.17.0...v0.18.0) (2026-12-30)
 
 ### Added
