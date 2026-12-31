@@ -1,0 +1,27 @@
+[package]
+name = "maharness-desktop"
+version = "0.22.1"
+description = "maharness 本地 Agent Harness 桌面端壳"
+authors = ["Libai"]
+edition = "2024"
+
+[lib]
+name = "maharness_desktop_lib"
+# Windows GNU 的 cdylib 导出表会触发 ld "export ordinal too large"；桌面端只需 rlib 静态链接进 exe。
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

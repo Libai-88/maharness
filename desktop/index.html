@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>maharness</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+  <body>
+    <main class="shell">
+      <div class="glow glow-a"></div>
+      <div class="glow glow-b"></div>
+      <section class="card">
+        <div class="brand">
+          <div class="mark" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </div>
+          <div>
+            <h1>maharness</h1>
+            <p class="tagline">本地 Agent Harness · 桌面端</p>
+          </div>
+        </div>
+
+        <div id="stage" class="stage" data-state="starting">
+          <div class="spinner" aria-hidden="true"></div>
+          <div class="copy">
+            <h2 id="status-title">正在启动本地服务</h2>
+            <p id="status-detail">正在唤醒 maharness 内核，请稍候…</p>
+          </div>
+        </div>
+
+        <div id="error-panel" class="error-panel" hidden>
+          <h2>启动没有成功</h2>
+          <pre id="error-detail"></pre>
+          <div class="actions">
+            <button id="retry-btn" class="primary" type="button">重试启动</button>
+            <button id="logs-btn" type="button">打开日志</button>
+          </div>
+        </div>
+
+        <footer class="meta">
+          <span id="log-path" class="path"></span>
+        </footer>
+      </section>
+    </main>
+  </body>
+</html>
