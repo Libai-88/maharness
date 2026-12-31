@@ -1,0 +1,49 @@
+name: Windows Helper Scan
+
+# sandbox-helper 二进制变更时在真实 Windows Defender 引擎上做签名存在性校验与自定义扫描（误报门禁）。
+on:
+  push:
+    paths:
+      - "web-agent/native/sandbox-helper/**"
+  pull_request:
+    paths:
+      - "web-agent/native/sandbox-helper/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  defender-scan:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 校验 Authenticode 签名与 SHA-256 清单一致
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path "web-agent/native/sandbox-helper/bin/sandbox-helper.exe"
+          $sig = Get-AuthenticodeSignature -FilePath $exe
+          if (-not $sig.SignerCertificate) { throw "sandbox-helper.exe 未签名：$($sig.Status) $($sig.StatusMessage)" }
+          Write-Host "Signer: $($sig.SignerCertificate.Subject)"
+          Write-Host "Thumbprint: $($sig.SignerCertificate.Thumbprint)"
+          Write-Host "Status: $($sig.Status) — $($sig.StatusMessage)"
+          $actual = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $manifest = (Get-Content "web-agent/native/sandbox-helper/bin/SHA256SUMS" -Raw).Trim().Split(" ")[0].ToLowerInvariant()
+          if ($actual -ne $manifest) { throw "SHA256SUMS 与二进制不一致：$actual != $manifest" }
+          Write-Host "SHA-256: $actual"
+
+      - name: Windows Defender 自定义扫描 sandbox-helper.exe
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path "web-agent/native/sandbox-helper/bin/sandbox-helper.exe").Path
+          $platformRoot = Join-Path $env:ProgramData "Microsoft\Windows Defender\Platform"
+          $mp = Get-ChildItem -Path $platformRoot -Filter MpCmdRun.exe -Recurse -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $mp) { throw "找不到 MpCmdRun.exe，无法执行 Defender 扫描" }
+          Write-Host "使用扫描器：$($mp.FullName)"
+          & $mp.FullName -Scan -ScanType 3 -File $exe -DisableRemediation
+          $code = $LASTEXITCODE
+          Write-Host "MpCmdRun 退出码：$code"
+          if ($code -ne 0) { throw "Windows Defender 扫描未通过（退出码 $code，2 表示检出威胁）" }

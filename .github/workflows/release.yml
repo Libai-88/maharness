@@ -34,6 +34,9 @@ jobs:
        (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      released: ${{ steps.release.outputs.released }}
+      tag: ${{ steps.release.outputs.tag }}
     steps:
       - name: 校验手动发布分支
         if: github.event_name == 'workflow_dispatch'
@@ -179,3 +182,50 @@ jobs:
               echo "- 结果：无版本变更（非 feat/fix/perf/revert/breaking 提交），未发布"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  desktop-windows:
+    # 发布新版本后构建并上传 Windows 桌面端便携包 + NSIS 安装包，供桌面端“检查更新”自动下载校验。
+    needs: release
+    if: needs.release.outputs.released == 'true' && needs.release.outputs.tag != ''
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: 检出发布 tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+          fetch-depth: 0
+
+      - name: 配置 Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 配置 Rust 工具链
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 安装 Web 与桌面端依赖
+        shell: pwsh
+        run: |
+          npm ci --prefix web-agent
+          npm ci --prefix web-agent/ui
+          npm ci --prefix desktop
+
+      - name: 安装 NSIS
+        shell: pwsh
+        run: choco install nsis -y --no-progress
+
+      - name: 构建 Windows 桌面端（便携目录 + zip + NSIS 安装包）
+        shell: pwsh
+        run: node desktop/scripts/build-desktop.mjs
+
+      - name: 上传桌面端发布资产到 Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ needs.release.outputs.tag }}"
+          $version = $tag.TrimStart('v')
+          $prefix = "desktop/dist-portable/maharness-desktop-$version-win-x64"
+          gh release upload $tag "$prefix-setup.exe" "$prefix-setup.exe.sha256" "$prefix.zip" "$prefix.zip.sha256" "desktop/dist-portable/build-info.json" --clobber
+          Write-Output "已上传 $tag 的 Windows 桌面端安装包与校验文件" >> $env:GITHUB_STEP_SUMMARY
