@@ -11,8 +11,8 @@ import { createProvider } from '../../core/chat/provider';
 import type { ProviderDef } from '../../kernel/types';
 import { GitWorkspace } from '../../server/coding/git-workspace';
 import { summarizeSwe, classifySweRun } from './grader';
+import { PatchCheckpointGuard } from './edit-guard';
 import { isSweInfraError } from './infra-error';
-import { buildTestFailureDigest } from './test-feedback';
 import { DEFAULT_SWE_SAMPLE_SIZE, DEFAULT_SWE_SEED, loadSweDataset, sampleSweStratified, toSampleEntry, toPublicTask } from './sample';
 import {
   applyAuthoritativeTestPatch,
@@ -204,8 +204,19 @@ async function runAgentInLinkedWorktree(
       model: online.model,
       protocol: 'openai',
     });
+    const guard = new PatchCheckpointGuard({ worktreePath });
     const rawTools = kernel.plugins.tools();
     const tools = rawTools.map((def) => {
+      if (def.name === 'write_file' || def.name === 'edit_file' || def.name === 'delete_file') {
+        return {
+          ...def,
+          async handler(args: Record<string, unknown>, tctx: Parameters<typeof def.handler>[1]) {
+            const res = await def.handler(args, tctx);
+            if (res.ok !== false && typeof args.path === 'string') guard.noteEdit(args.path);
+            return res;
+          },
+        };
+      }
       if (def.name !== 'powershell_execute') return def;
       return {
         ...def,
@@ -213,9 +224,10 @@ async function runAgentInLinkedWorktree(
           const res = await def.handler(args, tctx);
           const data = res.data as { output?: unknown } | undefined;
           const output = typeof data?.output === 'string' ? data.output : '';
-          const digest = buildTestFailureDigest(output);
-          if (!digest) return res;
-          return { ...res, data: { ...(data ?? {}), output: `${output}\n\n${digest}` } };
+          const guarded = guard.observeShellOutput(output);
+          const extra = [guarded.digest, guarded.rollbackNote].filter(Boolean).join('\n\n');
+          if (!extra) return res;
+          return { ...res, data: { ...(data ?? {}), output: `${output}\n\n${extra}` } };
         },
       };
     });
@@ -236,8 +248,8 @@ async function runAgentInLinkedWorktree(
       'Rules: modify ONLY source code to fix the issue. Never modify tests, never fetch the upstream patch or search online.',
       'Workflow (fast landing):',
       '1. Locate the target with grep/glob and read only the relevant source region.',
-      '2. Make the smallest plausible source edit early, then iterate with the narrow failing test; if two attempts in the same file do not improve the assertion, change hypothesis instead of stacking edits.',
-      '3. Keep shell/test commands narrow; use the failure digest (expected vs actual) to drive the next edit.',
+      '2. Make the smallest plausible source edit early, then iterate with the narrow failing test; if repeated edits leave the same failure, the harness rolls back to the last tested checkpoint and you must switch hypothesis.',
+      '3. Keep shell/test commands narrow; use the failure digest (expected vs actual) to drive the next edit, and keep the final patch small (only relevant source files).',
       '4. Before finishing, confirm git diff is non-empty and reply concisely.',
       '',
       `Repository: ${inst.repo}`,
