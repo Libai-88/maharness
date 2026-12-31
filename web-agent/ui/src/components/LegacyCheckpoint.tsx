@@ -25,6 +25,59 @@ function LegacyHistoryJson({ history }: { history?: unknown[] }) {
   );
 }
 
+function LegacyContinueBody({
+  record,
+  message,
+  setMessage,
+  confirmed,
+  setConfirmed,
+  disabled,
+  onSubmit,
+}: {
+  record: LegacyRecord;
+  message: string;
+  setMessage: (value: string) => void;
+  confirmed: boolean;
+  setConfirmed: (value: boolean) => void;
+  disabled: boolean;
+  onSubmit: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-4 p-4">
+      <LegacyHistoryJson history={record.history} />
+      <Field>
+        <FieldLabel htmlFor="legacy-objective">续接目标</FieldLabel>
+        <Textarea id="legacy-objective" value={message} onChange={(event) => setMessage(event.target.value)} />
+      </Field>
+      <Field orientation="horizontal">
+        <Checkbox id="legacy-effects" checked={confirmed} onCheckedChange={(value) => setConfirmed(value === true)} />
+        <FieldLabel htmlFor="legacy-effects">我已核对先前操作及其实际结果</FieldLabel>
+      </Field>
+      <Button className="rd-legacy-go" disabled={disabled || !confirmed || !message.trim()} onClick={onSubmit}>
+        作为新任务继续
+      </Button>
+    </div>
+  );
+}
+
+function useLegacyRecord(sessionId: string | undefined) {
+  const [record, setRecord] = useState<LegacyRecord>();
+  useEffect(() => {
+    let disposed = false;
+    if (sessionId) {
+      void api<LegacyRecord>(`/api/sessions/${sessionId}/checkpoint`)
+        .then((value) => {
+          if (!disposed) setRecord(value);
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      disposed = true;
+    };
+  }, [sessionId]);
+  return [record, setRecord] as const;
+}
+
 export default function LegacyCheckpoint({
   sessionId,
   disabled,
@@ -34,29 +87,19 @@ export default function LegacyCheckpoint({
   disabled: boolean;
   onSend: (message: string) => void;
 }) {
-  const [record, setRecord] = useState<LegacyRecord>();
+  const [record, setRecord] = useLegacyRecord(sessionId);
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   useEffect(() => {
-    let disposed = false;
     setRecord(undefined);
     setOpen(false);
     setConfirmed(false);
     setMessage('');
-    if (sessionId)
-      void api<LegacyRecord>(`/api/sessions/${sessionId}/checkpoint`)
-        .then((value) => {
-          if (!disposed) {
-            setRecord(value);
-            setMessage(value.objective ?? '');
-          }
-        })
-        .catch(() => undefined);
-    return () => {
-      disposed = true;
-    };
-  }, [sessionId]);
+  }, [sessionId, setRecord]);
+  useEffect(() => {
+    if (record) setMessage(record.objective ?? '');
+  }, [record]);
   if (!record?.exists || record.legacy === false) return null;
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -73,27 +116,18 @@ export default function LegacyCheckpoint({
           </SheetDescription>
         </SheetHeader>
         <ScrollArea className="min-h-0 flex-1">
-          <div className="flex flex-col gap-4 p-4">
-            <LegacyHistoryJson history={record.history} />
-            <Field>
-              <FieldLabel htmlFor="legacy-objective">续接目标</FieldLabel>
-              <Textarea id="legacy-objective" value={message} onChange={(event) => setMessage(event.target.value)} />
-            </Field>
-            <Field orientation="horizontal">
-              <Checkbox id="legacy-effects" checked={confirmed} onCheckedChange={(value) => setConfirmed(value === true)} />
-              <FieldLabel htmlFor="legacy-effects">我已核对先前操作及其实际结果</FieldLabel>
-            </Field>
-            <Button
-              className="rd-legacy-go"
-              disabled={disabled || !confirmed || !message.trim()}
-              onClick={() => {
-                onSend(message.trim());
-                setOpen(false);
-              }}
-            >
-              作为新任务继续
-            </Button>
-          </div>
+          <LegacyContinueBody
+            record={record}
+            message={message}
+            setMessage={setMessage}
+            confirmed={confirmed}
+            setConfirmed={setConfirmed}
+            disabled={disabled}
+            onSubmit={() => {
+              onSend(message.trim());
+              setOpen(false);
+            }}
+          />
         </ScrollArea>
       </SheetContent>
     </Sheet>

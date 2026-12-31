@@ -3,7 +3,7 @@
  * 缓存命中率的地基：tools/system 顺序稳定、动态内容只追加尾部、变更可解释。
  */
 import { createHash } from 'node:crypto';
-import { countMessageTokens, estimateTokens, type TokenizerAdapter } from '../../../kernel/core-sdk/model';
+import { countMessageTokens, estimateTokens, type TokenizerAdapter } from '../agent-runtime';
 import type { LLMMessage, ToolDef } from '../../../kernel/plugin-api';
 
 /** 稳定键排序的 JSON 序列化（对象键排序、数组保持顺序），用于指纹与请求体稳定。 */

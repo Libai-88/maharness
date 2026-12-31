@@ -12,7 +12,6 @@
  */
 
 /** 上游 Retry-After 可影响重试等待，但不能让不受信任的响应把执行器永久挂起。 */
-export const MAX_RETRY_AFTER_MS = 5 * 60_000;
 
 export function parseRetryAfterMs(value: string | null | undefined, now = Date.now()): number | undefined {
   const raw = value?.trim();
@@ -56,28 +55,8 @@ export function isAbortError(error: unknown): boolean {
   return name === 'AbortError' || /\babort(ed)?\b|用户停止|已停止|signal aborted|This operation was aborted/i.test(msg);
 }
 
-export interface ProviderHealth {
-  /** 连续失败次数（成功后清零） */
-  failures: number;
-  /** 连续瞬时故障次数；认证/参数/业务故障不会污染熔断阈值。 */
-  transientFailures?: number;
-  /** 401/403：密钥无效/无权限——人工修复类故障 */
-  authFailed: boolean;
-  /** 最近一次错误摘要（截断） */
-  lastError: string;
-  lastErrorAt: number;
-  /** 瞬时故障达到阈值后的熔断打开时刻；0/undefined 表示未熔断。 */
-  circuitOpenedAt?: number;
-  /** 本次熔断冷却结束时刻；仅用于诊断，不含凭据。 */
-  circuitResetAt?: number;
-}
-
 export const PROVIDER_CIRCUIT_THRESHOLD = 3;
 export const PROVIDER_CIRCUIT_RESET_MS = 60_000;
-export interface ProviderCircuitConfig {
-  threshold?: number;
-  resetMs?: number;
-}
 
 function isTransientFailure(error: unknown): boolean {
   if (['REQUEST_TIMEOUT', 'STREAM_INTERRUPTED'].includes((error as { code?: string })?.code ?? '')) return true;
@@ -86,7 +65,9 @@ function isTransientFailure(error: unknown): boolean {
   return /timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|socket hang up|连接.*超时|连接.*断/i.test(message);
 }
 
-import { sharedSingleton } from '../../kernel/core-sdk/runtime';
+import { sharedSingleton } from './agent-runtime';
+import { MAX_RETRY_AFTER_MS, type ProviderHealth, type ProviderCircuitConfig } from './provider-health-types';
+export { MAX_RETRY_AFTER_MS, type ProviderHealth, type ProviderCircuitConfig } from './provider-health-types';
 
 /** providerId → 健康状态。经 sharedSingleton 取（缺陷 B13）：
  *  agent 在快照副本里记账、`server/routes/providers.ts` import 的是活目录——

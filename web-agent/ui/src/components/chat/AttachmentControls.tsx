@@ -22,6 +22,49 @@ const loadUploadTray = () => import('./ComposerUploadTray');
 const ComposerUploadTray = lazy(loadUploadTray);
 
 /** 工作区文件选择器：面包屑路径 + 目录下钻 + 点文件即登记为附件。 */
+function WorkspaceEntryButton({
+  entry,
+  directory,
+  session,
+  onList,
+  onPick,
+}: {
+  entry: { name: string; type: string };
+  directory: string;
+  session?: string;
+  onList: (path: string) => Promise<void>;
+  onPick: (material: Material) => void;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="sm"
+      className="h-9 justify-start gap-2 rounded-lg px-3 text-sm font-normal"
+      onClick={() => {
+        const path = directory === '.' ? entry.name : `${directory}/${entry.name}`;
+        if (entry.type === 'dir') {
+          void onList(path);
+          return;
+        }
+        void materialApi
+          .register(path, session)
+          .then((material) => {
+            onPick(material);
+          })
+          .catch((error) => toast.error(String(error)));
+      }}
+    >
+      {entry.type === 'dir' ? (
+        <Folder className="size-3.5 shrink-0 text-muted-foreground" />
+      ) : (
+        <FileText className="size-3.5 shrink-0 text-muted-foreground" />
+      )}
+      <span className="min-w-0 flex-1 truncate text-left">{entry.name}</span>
+    </Button>
+  );
+}
+
 function WorkspacePicker({ disabled, onPick, session }: { disabled: boolean; onPick: (material: Material) => void; session?: string }) {
   const [directory, setDirectory] = useState('.');
   const [entries, setEntries] = useState<{ name: string; type: string }[]>([]);
@@ -76,34 +119,17 @@ function WorkspacePicker({ disabled, onPick, session }: { disabled: boolean; onP
           </div>
         )}
         {entries.map((entry) => (
-          <Button
+          <WorkspaceEntryButton
             key={entry.name}
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-9 justify-start gap-2 rounded-lg px-3 text-sm font-normal"
-            onClick={() => {
-              const path = directory === '.' ? entry.name : `${directory}/${entry.name}`;
-              if (entry.type === 'dir') {
-                void list(path);
-                return;
-              }
-              void materialApi
-                .register(path, session)
-                .then((material) => {
-                  onPick(material);
-                  setOpen(false);
-                })
-                .catch((error) => toast.error(String(error)));
+            entry={entry}
+            directory={directory}
+            session={session}
+            onList={list}
+            onPick={(material) => {
+              onPick(material);
+              setOpen(false);
             }}
-          >
-            {entry.type === 'dir' ? (
-              <Folder className="size-3.5 shrink-0 text-muted-foreground" />
-            ) : (
-              <FileText className="size-3.5 shrink-0 text-muted-foreground" />
-            )}
-            <span className="min-w-0 flex-1 truncate text-left">{entry.name}</span>
-          </Button>
+          />
         ))}
         {!entries.length && !busy && <p className="px-3 py-6 text-center text-sm text-muted-foreground">此目录没有文件</p>}
       </PopoverContent>
@@ -214,6 +240,45 @@ function MaterialPreviewDialog({ material, onClose }: { material?: Material; onC
   );
 }
 
+function AttachmentBar({
+  composer,
+  upload,
+  full,
+}: {
+  composer: ChatComposerController;
+  upload: React.RefObject<HTMLInputElement | null>;
+  full: boolean;
+}) {
+  return (
+    <div className="chat-attach-row flex flex-wrap items-center gap-1.5">
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="rounded-full"
+        disabled={composer.uploading || full}
+        onClick={() => {
+          void loadUploadTray();
+          upload.current?.click();
+        }}
+      >
+        {composer.uploading ? <Spinner /> : <Paperclip className="text-muted-foreground" />}
+        添加文件
+      </Button>
+      <ComposerImagePicker composer={composer} />
+      <WorkspacePicker
+        key={composer.sessionKey}
+        session={composer.sessionKey}
+        disabled={full || !composer.sessionKey}
+        onPick={composer.addMaterial}
+      />
+      <span className="chat-attach-hint pl-1.5 text-[11px] text-muted-foreground/80">
+        可拖入或粘贴图片 · 图片 ≤3 MB/最多 {MAX_COMPOSER_IMAGES} 张 · 文件 ≤20 MB/最多 10 个
+      </span>
+    </div>
+  );
+}
+
 export default function AttachmentControls({ composer }: { composer: ChatComposerController }) {
   const upload = useRef<HTMLInputElement>(null);
   const [viewing, setViewing] = useState<Material>();
@@ -231,32 +296,7 @@ export default function AttachmentControls({ composer }: { composer: ChatCompose
           event.target.value = '';
         }}
       />
-      <div className="chat-attach-row flex flex-wrap items-center gap-1.5">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="rounded-full"
-          disabled={composer.uploading || full}
-          onClick={() => {
-            void loadUploadTray();
-            upload.current?.click();
-          }}
-        >
-          {composer.uploading ? <Spinner /> : <Paperclip className="text-muted-foreground" />}
-          添加文件
-        </Button>
-        <ComposerImagePicker composer={composer} />
-        <WorkspacePicker
-          key={composer.sessionKey}
-          session={composer.sessionKey}
-          disabled={full || !composer.sessionKey}
-          onPick={composer.addMaterial}
-        />
-        <span className="chat-attach-hint pl-1.5 text-[11px] text-muted-foreground/80">
-          可拖入或粘贴图片 · 图片 ≤3 MB/最多 {MAX_COMPOSER_IMAGES} 张 · 文件 ≤20 MB/最多 10 个
-        </span>
-      </div>
+      <AttachmentBar composer={composer} upload={upload} full={full} />
       {composer.uploads.length > 0 && (
         <Suspense fallback={null}>
           <ComposerUploadTray composer={composer} />

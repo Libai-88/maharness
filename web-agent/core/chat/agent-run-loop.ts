@@ -138,6 +138,7 @@ async function* modelTurnPhase(s: RunSession, turn: number): AsyncGenerator<Agen
   return 'next';
 }
 
+// biome-ignore lint/correctness/useYield: 阶段内只改写 RunSession 状态并经 yield* 返回收尾信号，不直接产生增量事件
 async function* assistantPostPhase(s: RunSession, turn: number): AsyncGenerator<AgentEvent, 'next'> {
   if (!s.modelTurn) return 'next';
   const { scopedTrace, opts, progress, emitHook, toolDefs, history, traceId, model, systemPrompt, scratchpad } = s;

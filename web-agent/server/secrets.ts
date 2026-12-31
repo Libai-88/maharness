@@ -137,6 +137,58 @@ function generateAndPersist(dataDir: string, path: string): { key?: Buffer; stat
  * @param opts.hasExistingCiphertext 延迟判定「库里是否已有 v1: 密文」——只在密钥
  *   缺失/异常的分支才调用（正常首启/复用路径不碰数据库，零额外开销）。
  */
+function backupMalformedKeyFile(path: string, chmod: boolean, warnLabel: string): string | undefined {
+  try {
+    const backupPath = `${path}.malformed-${Date.now()}`;
+    copyFileSync(path, backupPath);
+    if (chmod) chmodSync(backupPath, 0o600);
+    return backupPath;
+  } catch (err) {
+    console.warn(`[secret] ${warnLabel}:`, err instanceof Error ? err.message : String(err));
+    return undefined;
+  }
+}
+
+function handleMalformedKeyFile(
+  dataDir: string,
+  path: string,
+  problem: string,
+  allowReset: boolean,
+  hasCipher: () => boolean,
+): SecretKeyInfo {
+  if (!hasCipher()) {
+    // 库里没有密文 = 没有会作废的东西；仍留一份取证备份再重建
+    const backupPath = backupMalformedKeyFile(path, true, '异常密钥文件备份失败（继续重建）');
+    const r = generateAndPersist(dataDir, path);
+    return {
+      ...r,
+      backupPath,
+      path,
+      state: r.state === 'unavailable' ? 'unavailable' : 'malformed-reset',
+      message: `secret.key ${problem}；库内无密文，已重建${backupPath ? `（原文件另存为 ${basename(backupPath)}）` : ''}`,
+    };
+  }
+  if (allowReset) {
+    const backupPath = backupMalformedKeyFile(path, false, '异常密钥文件备份失败（仍按要求重建）');
+    const r = generateAndPersist(dataDir, path);
+    return {
+      ...r,
+      backupPath,
+      path,
+      state: r.state === 'unavailable' ? 'unavailable' : 'malformed-reset',
+      message: `secret.key ${problem}；已按要求（MAHARNESS_ALLOW_SECRET_KEY_RESET=1）重建密钥，` + '库内旧密文不可解，需重新录入供应商密钥',
+    };
+  }
+  // 拒绝覆盖：不写文件、不返回密钥
+  return {
+    state: 'malformed-preserved',
+    path,
+    message:
+      `secret.key ${problem}，且数据库中已有密文：已拒绝重新生成（避免旧密文静默作废）。` +
+      '请人工修复/移除该文件后重启；确要重建请设 MAHARNESS_ALLOW_SECRET_KEY_RESET=1（会先备份原文件）',
+  };
+}
+
 export function resolveSecretKey(dataDir: string, opts: { hasExistingCiphertext?: () => boolean } = {}): SecretKeyInfo {
   const path = join(dataDir, KEY_FILE);
   const allowReset = process.env.MAHARNESS_ALLOW_SECRET_KEY_RESET === '1';
@@ -175,53 +227,7 @@ export function resolveSecretKey(dataDir: string, opts: { hasExistingCiphertext?
     return { ...r, path, message: r.state === 'created' ? '首次启动：已生成主密钥' : r.message };
   }
 
-  // 密钥文件存在但异常
-  if (!hasCipher()) {
-    // 库里没有密文 = 没有会作废的东西；仍留一份取证备份再重建
-    let backupPath: string | undefined;
-    try {
-      backupPath = `${path}.malformed-${Date.now()}`;
-      copyFileSync(path, backupPath);
-      chmodSync(backupPath, 0o600);
-    } catch (err) {
-      console.warn('[secret] 异常密钥文件备份失败（继续重建）:', err instanceof Error ? err.message : String(err));
-      backupPath = undefined;
-    }
-    const r = generateAndPersist(dataDir, path);
-    return {
-      ...r,
-      backupPath,
-      path,
-      state: r.state === 'unavailable' ? 'unavailable' : 'malformed-reset',
-      message: `secret.key ${read.problem}；库内无密文，已重建${backupPath ? `（原文件另存为 ${basename(backupPath)}）` : ''}`,
-    };
-  }
-  if (allowReset) {
-    let backupPath: string | undefined;
-    try {
-      backupPath = `${path}.malformed-${Date.now()}`;
-      copyFileSync(path, backupPath);
-    } catch (err) {
-      console.warn('[secret] 异常密钥文件备份失败（仍按要求重建）:', err instanceof Error ? err.message : String(err));
-    }
-    const r = generateAndPersist(dataDir, path);
-    return {
-      ...r,
-      backupPath,
-      path,
-      state: r.state === 'unavailable' ? 'unavailable' : 'malformed-reset',
-      message:
-        `secret.key ${read.problem}；已按要求（MAHARNESS_ALLOW_SECRET_KEY_RESET=1）重建密钥，` + '库内旧密文不可解，需重新录入供应商密钥',
-    };
-  }
-  // 拒绝覆盖：不写文件、不返回密钥
-  return {
-    state: 'malformed-preserved',
-    path,
-    message:
-      `secret.key ${read.problem}，且数据库中已有密文：已拒绝重新生成（避免旧密文静默作废）。` +
-      '请人工修复/移除该文件后重启；确要重建请设 MAHARNESS_ALLOW_SECRET_KEY_RESET=1（会先备份原文件）',
-  };
+  return handleMalformedKeyFile(dataDir, path, read.problem, allowReset, hasCipher);
 }
 
 /**

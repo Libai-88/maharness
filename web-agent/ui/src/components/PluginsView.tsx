@@ -22,6 +22,50 @@ interface Props {
   onAction: (id: string, action: PluginAction) => Promise<void> | void;
 }
 
+function PluginGroupList({
+  catalog,
+  ordinalOf,
+  busy,
+  onOpen,
+  onAction,
+}: {
+  catalog: ReturnType<typeof usePluginCatalog>;
+  ordinalOf: (id: string) => number;
+  busy: Record<string, boolean>;
+  onOpen: (id: string | null) => void;
+  onAction: (id: string, action: PluginAction) => void;
+}) {
+  return (
+    <>
+      {catalog.running.length > 0 && (
+        <PluginGroup
+          title="运行中"
+          tone="running"
+          items={catalog.running}
+          ordinalOf={ordinalOf}
+          busy={busy}
+          onOpen={onOpen}
+          onAction={onAction}
+        />
+      )}
+      {catalog.stopped.length > 0 && (
+        <PluginGroup
+          title="已停止"
+          tone="stopped"
+          items={catalog.stopped}
+          ordinalOf={ordinalOf}
+          busy={busy}
+          onOpen={onOpen}
+          onAction={onAction}
+        />
+      )}
+      {catalog.filtered.length === 0 && (
+        <PluginsEmpty keyword={catalog.keyword ? catalog.query.trim() : ''} onClear={catalog.clearSearch} />
+      )}
+    </>
+  );
+}
+
 export default function PluginsView({ plugins, diagnostics, onAction }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const catalog = usePluginCatalog(plugins);
@@ -43,31 +87,13 @@ export default function PluginsView({ plugins, diagnostics, onAction }: Props) {
           onClear={catalog.clearSearch}
         />
         <PluginDiagnostics diagnostics={diagnostics} />
-        {catalog.running.length > 0 && (
-          <PluginGroup
-            title="运行中"
-            tone="running"
-            items={catalog.running}
-            ordinalOf={ordinalOf}
-            busy={busy}
-            onOpen={setSelectedId}
-            onAction={(id, action) => void act(id, action)}
-          />
-        )}
-        {catalog.stopped.length > 0 && (
-          <PluginGroup
-            title="已停止"
-            tone="stopped"
-            items={catalog.stopped}
-            ordinalOf={ordinalOf}
-            busy={busy}
-            onOpen={setSelectedId}
-            onAction={(id, action) => void act(id, action)}
-          />
-        )}
-        {catalog.filtered.length === 0 && (
-          <PluginsEmpty keyword={catalog.keyword ? catalog.query.trim() : ''} onClear={catalog.clearSearch} />
-        )}
+        <PluginGroupList
+          catalog={catalog}
+          ordinalOf={ordinalOf}
+          busy={busy}
+          onOpen={setSelectedId}
+          onAction={(id, action) => void act(id, action)}
+        />
         <PluginOpenEcosystemSection />
       </div>
       <PluginSheet

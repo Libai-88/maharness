@@ -2,7 +2,7 @@
  * core/chat/gemini-stream.ts —— Gemini 原生 generateContent 流式调用（SSE alt=sse）。
  * 显式缓存通过 cachedContent 引用；400 降级会释放远程资源并回落自动缓存重试。
  */
-import { estimateTokens, ModelResponseError, normalizeFinishReason } from '../../kernel/core-sdk/model';
+import { estimateTokens, ModelResponseError, normalizeFinishReason } from './agent-runtime';
 // 共享第一方 model SDK 原语转口：供 openai-stream-parser 复用同一 ModelResponseError 类引用且不新增 core-sdk 依赖文件数
 export { estimateTokens, ModelResponseError, normalizeFinishReason };
 import type { ChatOptions, LLMChunk, LLMMessage } from '../../kernel/plugin-api';

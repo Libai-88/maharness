@@ -57,22 +57,45 @@ async function removeProviderAudited(ctx: ProviderRouteCtx, store: RouteDeps['st
   return out;
 }
 
+type RouteInput = { params: Record<string, string>; body: unknown; query: Record<string, unknown> };
+
+function wrapProviderRoute(handler: (req: RouteInput) => unknown) {
+  return async (req: { params?: Record<string, string>; body?: unknown; query?: Record<string, unknown> }, res: Response) => {
+    try {
+      const out = await handler({
+        params: req.params ?? {},
+        body: req.body ?? {},
+        query: req.query ?? {},
+      });
+      if (!res.headersSent) res.json(out);
+    } catch (error) {
+      if (!fail(res, error)) throw error;
+    }
+  };
+}
+
+function registerModelRoutes(app: Express, ctx: ProviderRouteCtx, route: typeof wrapProviderRoute): void {
+  app.post(
+    '/api/providers/models',
+    route(({ body }) => pullModels(ctx, body as Record<string, unknown>)),
+  );
+  app.get(
+    '/api/providers/:id/models',
+    route(({ params }) => readModels(ctx.store, params.id)),
+  );
+  app.patch(
+    '/api/providers/:id/models',
+    route(({ params, query, body }) => updateModelProfile(ctx, params.id, query, body as Record<string, unknown>)),
+  );
+  app.get(
+    '/api/models',
+    route(() => listChatModels(ctx)),
+  );
+}
+
 export function registerProviderRoutes(app: Express, deps: RouteDeps): void {
   const ctx = { kernel: deps.kernel, store: deps.store, modelScope: deps.modelScope };
-  const route =
-    (handler: (req: { params: Record<string, string>; body: unknown; query: Record<string, unknown> }) => unknown) =>
-    async (req: { params?: Record<string, string>; body?: unknown; query?: Record<string, unknown> }, res: Response) => {
-      try {
-        const out = await handler({
-          params: req.params ?? {},
-          body: req.body ?? {},
-          query: req.query ?? {},
-        });
-        if (!res.headersSent) res.json(out);
-      } catch (error) {
-        if (!fail(res, error)) throw error;
-      }
-    };
+  const route = wrapProviderRoute;
 
   app.post('/api/providers/:id/tool-check', async (req, res) => {
     try {
@@ -119,21 +142,5 @@ export function registerProviderRoutes(app: Express, deps: RouteDeps): void {
     }
   });
 
-  // ---------- 模型 ----------
-  app.post(
-    '/api/providers/models',
-    route(({ body }) => pullModels(ctx, body as Record<string, unknown>)),
-  );
-  app.get(
-    '/api/providers/:id/models',
-    route(({ params }) => readModels(ctx.store, params.id)),
-  );
-  app.patch(
-    '/api/providers/:id/models',
-    route(({ params, query, body }) => updateModelProfile(ctx, params.id, query, body as Record<string, unknown>)),
-  );
-  app.get(
-    '/api/models',
-    route(() => listChatModels(ctx)),
-  );
+  registerModelRoutes(app, ctx, route);
 }

@@ -260,6 +260,47 @@ export class FrameworkChanges {
       return latest;
     });
   }
+  private assertAdoptableSource(record: FrameworkChange, digest: string): NonNullable<FrameworkChange['review']> {
+    if (record.review?.digest !== digest || !record.validation?.ok || record.validation.digest !== digest)
+      throw new Error('修改需要通过验证并重新审阅');
+    const review = record.review;
+    const baseline = new Map(record.baseline.map((file) => [file.path, file.hash]));
+    for (const file of record.baseline)
+      if (state(record.source, file.path).hash !== file.hash) throw new Error(`原工作区已变化，停止采纳: ${file.path}`);
+    const snapshot = join(this.store, record.id, 'review', digest);
+    for (const file of review.files) {
+      if (state(record.source, file.path).hash !== (baseline.get(file.path) ?? null))
+        throw new Error(`原工作区已变化，停止采纳: ${file.path}`);
+      if (file.hash !== null && state(snapshot, file.path).hash !== file.hash) throw new Error('审阅快照已变化');
+    }
+    return review;
+  }
+
+  private applyReviewSnapshot(source: string, files: FileState[], snapshot: string): void {
+    const backups = files.map((file) => ({
+      path: file.path,
+      content: existsSync(safeFile(source, file.path)) ? readFileSync(safeFile(source, file.path)) : null,
+    }));
+    try {
+      for (const file of files) {
+        const target = safeFile(source, file.path);
+        if (file.hash === null) {
+          if (existsSync(target)) unlinkSync(target);
+        } else {
+          mkdirSync(dirname(target), { recursive: true });
+          writeFileSync(target, readFileSync(safeFile(snapshot, file.path)));
+        }
+      }
+    } catch (error) {
+      for (const file of backups) {
+        const target = safeFile(source, file.path);
+        if (file.content) writeFileSync(target, file.content);
+        else if (existsSync(target)) unlinkSync(target);
+      }
+      throw error;
+    }
+  }
+
   async adopt(id: string, tenant: string, digest: string) {
     return this.exclusive(id, async () => {
       if (this.adopting) throw new Error('已有框架修改正在采纳');
@@ -267,39 +308,8 @@ export class FrameworkChanges {
       try {
         const record = await this.get(id, tenant);
         if (record.state === 'adopted') return record;
-        if (record.review?.digest !== digest || !record.validation?.ok || record.validation.digest !== digest)
-          throw new Error('修改需要通过验证并重新审阅');
-        const baseline = new Map(record.baseline.map((file) => [file.path, file.hash]));
-        for (const file of record.baseline)
-          if (state(record.source, file.path).hash !== file.hash) throw new Error(`原工作区已变化，停止采纳: ${file.path}`);
-        const snapshot = join(this.store, id, 'review', digest);
-        for (const file of record.review.files) {
-          if (state(record.source, file.path).hash !== (baseline.get(file.path) ?? null))
-            throw new Error(`原工作区已变化，停止采纳: ${file.path}`);
-          if (file.hash !== null && state(snapshot, file.path).hash !== file.hash) throw new Error('审阅快照已变化');
-        }
-        const backups = record.review.files.map((file) => ({
-          path: file.path,
-          content: existsSync(safeFile(record.source, file.path)) ? readFileSync(safeFile(record.source, file.path)) : null,
-        }));
-        try {
-          for (const file of record.review.files) {
-            const target = safeFile(record.source, file.path);
-            if (file.hash === null) {
-              if (existsSync(target)) unlinkSync(target);
-            } else {
-              mkdirSync(dirname(target), { recursive: true });
-              writeFileSync(target, readFileSync(safeFile(snapshot, file.path)));
-            }
-          }
-        } catch (error) {
-          for (const file of backups) {
-            const target = safeFile(record.source, file.path);
-            if (file.content) writeFileSync(target, file.content);
-            else if (existsSync(target)) unlinkSync(target);
-          }
-          throw error;
-        }
+        const review = this.assertAdoptableSource(record, digest);
+        this.applyReviewSnapshot(record.source, review.files, join(this.store, id, 'review', digest));
         record.state = 'adopted';
         this.save(record);
         return record;

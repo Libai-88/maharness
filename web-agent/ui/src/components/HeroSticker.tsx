@@ -34,6 +34,23 @@ async function shrink(file: File, max = MAX_EDGE): Promise<string> {
   }
 }
 
+function StickerHoverBadge({ busy }: { busy: boolean }) {
+  return (
+    <span className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-foreground/75 p-1 text-[10px] text-background opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+      {busy ? (
+        <>
+          <Spinner className="size-3" />
+          处理中…
+        </>
+      ) : (
+        <>
+          换一张 <Camera size={11} />
+        </>
+      )}
+    </span>
+  );
+}
+
 function StickerPhoto({
   src,
   busy,
@@ -68,18 +85,7 @@ function StickerPhoto({
             alt="maharness 品牌贴纸"
             className={cn('size-full', custom ? 'object-cover' : 'object-contain p-2.5')}
           />
-          <span className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-foreground/75 p-1 text-[10px] text-background opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-            {busy ? (
-              <>
-                <Spinner className="size-3" />
-                处理中…
-              </>
-            ) : (
-              <>
-                换一张 <Camera size={11} />
-              </>
-            )}
-          </span>
+          <StickerHoverBadge busy={busy} />
         </button>
       </div>
       <figcaption className="mt-1 text-center font-hand text-[10px] leading-4 tracking-[0.08em] text-muted-foreground">今日值班</figcaption>

@@ -10,6 +10,7 @@ export {
   classifyTask,
   describeModelInput,
   isUserMessage,
+  sharedSingleton,
   shouldRetry,
 } from '../../kernel/core-sdk/runtime';
 export {
@@ -17,9 +18,13 @@ export {
   countMessageTokens,
   DEFAULT_CONTEXT_TOKENS,
   estimateTokens,
+  ModelResponseError,
   modelOutputBudget,
+  normalizeFinishReason,
+  type ProviderGateway,
   setModelCallTurn,
   sharedPrefixTokens,
+  type TokenizerAdapter,
 } from '../../kernel/core-sdk/model';
 
 /** provider 的上下文溢出信号：不同厂商的状态码/文案不一致，统一按稳定片段识别。 */
@@ -51,6 +56,7 @@ export {
   enabledToolNames,
   refreshToolCatalog,
   releasedToolNames,
+  resultPage,
   selectedCapabilityNames,
   shouldJournalToolEffect,
   toolCatalogBudget,

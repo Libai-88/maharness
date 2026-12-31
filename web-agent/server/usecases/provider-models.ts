@@ -59,24 +59,21 @@ function integerOf(value: unknown, label: string): number | null {
   return number;
 }
 
-/** 拉取模型列表（openai / anthropic / ollama 三协议），并落 models 表。
- *  persist=false 时只返回不落库（新增供应商尚未保存的场景）。 */
-export async function pullModels(deps: ProviderDeps, body: Record<string, unknown>) {
-  const { kernel, store } = deps;
+function resolvePullTarget(store: ProviderStore, body: Record<string, unknown>) {
   const baseUrl = typeof body.baseUrl === 'string' ? body.baseUrl : undefined;
-  const apiKey = typeof body.apiKey === 'string' ? body.apiKey : undefined;
   const providerId = typeof body.providerId === 'string' ? body.providerId : undefined;
-  const persist = body.persist;
-  let useKey = apiKey;
-  let protocol = String(body.protocol ?? '').trim();
   const existingRow = providerId ? store.getProvider(String(providerId)) : undefined;
-  if (!useKey && existingRow) useKey = existingRow.apiKey;
-  if (!protocol) protocol = existingRow?.protocol ?? 'openai';
+  const rawProtocol = String(body.protocol ?? '').trim();
+  const protocol = rawProtocol || (existingRow?.protocol ?? 'openai');
+  const apiKey = typeof body.apiKey === 'string' ? body.apiKey : undefined;
+  const useKey = apiKey || (existingRow?.apiKey ?? '');
   if (!PROTOCOLS.includes(protocol as ProviderProtocol)) throw new UsecaseError(400, `protocol 非法: ${protocol}`);
   if (!baseUrl?.trim()) throw new UsecaseError(400, '地址为必填');
-  if (!useKey?.trim() && protocol !== 'ollama') throw new UsecaseError(400, '地址 / Key 均为必填（编辑已保存供应商时 Key 可留空）');
-  const base = String(baseUrl).trim().replace(/\/+$/, '');
-  // 豁免判定统一走 assertProviderBaseUrl；真正的逐跳防护在 fetchProviderModels 内部
+  if (!useKey.trim() && protocol !== 'ollama') throw new UsecaseError(400, '地址 / Key 均为必填（编辑已保存供应商时 Key 可留空）');
+  return { base: baseUrl.trim().replace(/\/+$/, ''), protocol, useKey, existingRow };
+}
+
+async function fetchValidatedModels(base: string, protocol: string, useKey: string): Promise<PulledModel[]> {
   try {
     await assertProviderBaseUrl(base);
   } catch (err) {
@@ -84,35 +81,45 @@ export async function pullModels(deps: ProviderDeps, body: Record<string, unknow
   }
   let raw: PulledModel[];
   try {
-    raw = await fetchProviderModels(base, protocol as ProviderProtocol, String(useKey ?? ''));
+    raw = await fetchProviderModels(base, protocol as ProviderProtocol, useKey);
   } catch (err) {
     throw new UsecaseError(400, err instanceof Error ? err.message : String(err));
   }
   if (!raw.length) throw new UsecaseError(400, '响应中没有模型列表（data 为空或非该协议格式）');
-  const pid = existingRow?.id ?? String(body.providerDraftId ?? 'draft');
+  return raw;
+}
+
+function persistPulledModels(deps: ProviderDeps, providerId: string, out: ReturnType<typeof capabilitiesOfPulled>[]): void {
+  deps.store.upsertModels(
+    out.map((o) => ({
+      providerId,
+      modelId: o.id,
+      contextWindow: o.contextWindow,
+      maxOutput: o.maxOutput,
+      vision: o.vision ? 1 : 0,
+      tools: o.tools ? 1 : 0,
+      reasoning: o.reasoning ? 1 : 0,
+      priceIn: o.priceIn,
+      priceOut: o.priceOut,
+      source: o.source,
+      enabled: 1,
+    })),
+  );
+  refreshChatProviders(deps.kernel, deps.store);
+}
+
+/** 拉取模型列表（openai / anthropic / ollama 三协议），并落 models 表。
+ *  persist=false 时只返回不落库（新增供应商尚未保存的场景）。 */
+export async function pullModels(deps: ProviderDeps, body: Record<string, unknown>) {
+  const target = resolvePullTarget(deps.store, body);
+  const raw = await fetchValidatedModels(target.base, target.protocol, target.useKey);
+  const pid = target.existingRow?.id ?? String(body.providerDraftId ?? 'draft');
   const out = raw.map((m) => ({
     label: m.label,
     ...capabilitiesOfPulled(pid, m.id, m.raw),
   }));
-  if (persist !== false && existingRow) {
-    store.upsertModels(
-      out.map((o) => ({
-        providerId: existingRow.id,
-        modelId: o.id,
-        contextWindow: o.contextWindow,
-        maxOutput: o.maxOutput,
-        vision: o.vision ? 1 : 0,
-        tools: o.tools ? 1 : 0,
-        reasoning: o.reasoning ? 1 : 0,
-        priceIn: o.priceIn,
-        priceOut: o.priceOut,
-        source: o.source,
-        enabled: 1,
-      })),
-    );
-    refreshChatProviders(kernel, store);
-  }
-  return { ok: true, protocol, count: out.length, models: out.slice(0, 500) };
+  if (body.persist !== false && target.existingRow) persistPulledModels(deps, target.existingRow.id, out);
+  return { ok: true, protocol: target.protocol, count: out.length, models: out.slice(0, 500) };
 }
 
 export function readModels(store: ProviderStore, providerId: string) {
@@ -135,21 +142,33 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[]): T | nul
   return allowed.includes(text as T) ? (text as T) : null;
 }
 
-function applyModelBody(prev: ModelListRow, body: Record<string, unknown>, cacheProfile: CacheCapabilityOverride | null): ModelListRow {
+function modelCoreFields(prev: ModelListRow, body: Record<string, unknown>) {
   return {
-    ...prev,
     contextWindow: body.contextWindow === undefined ? prev.contextWindow : integerOf(body.contextWindow, '上下文窗口'),
     maxOutput: body.maxOutput === undefined ? prev.maxOutput : integerOf(body.maxOutput, '最大输出'),
     vision: body.vision === undefined ? prev.vision : Number(body.vision ? 1 : 0),
     tools: body.tools === undefined ? prev.tools : Number(body.tools ? 1 : 0),
     reasoning: body.reasoning === undefined ? prev.reasoning : Number(body.reasoning ? 1 : 0),
+    enabled: body.enabled === undefined ? prev.enabled : Number(body.enabled ? 1 : 0),
+  };
+}
+
+function modelPriceTierFields(prev: ModelListRow, body: Record<string, unknown>) {
+  return {
     priceIn: body.priceIn === undefined ? (prev.priceIn ?? null) : (priceOf(body.priceIn, '输入价格') ?? null),
     priceOut: body.priceOut === undefined ? (prev.priceOut ?? null) : (priceOf(body.priceOut, '输出价格') ?? null),
-    enabled: body.enabled === undefined ? prev.enabled : Number(body.enabled ? 1 : 0),
-    source: 'manual',
     latencyMs: body.latencyMs === undefined ? prev.latencyMs : integerOf(body.latencyMs, '延迟'),
     privacyTier: body.privacyTier === undefined ? prev.privacyTier : oneOf(body.privacyTier, ['local', 'trusted', 'external'] as const),
     riskLevel: body.riskLevel === undefined ? prev.riskLevel : oneOf(body.riskLevel, ['low', 'medium', 'high'] as const),
+  };
+}
+
+function applyModelBody(prev: ModelListRow, body: Record<string, unknown>, cacheProfile: CacheCapabilityOverride | null): ModelListRow {
+  return {
+    ...prev,
+    ...modelCoreFields(prev, body),
+    ...modelPriceTierFields(prev, body),
+    source: 'manual',
     cacheProfile,
   };
 }

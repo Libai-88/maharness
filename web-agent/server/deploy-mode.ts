@@ -38,6 +38,25 @@ function readTls(env: NodeJS.ProcessEnv): { cert?: string; key?: string; invalid
   return { cert, key, invalid: false };
 }
 
+function resolveRemoteDeployMode(env: NodeJS.ProcessEnv, token: string, tls: ReturnType<typeof readTls>): DeployResolveResult {
+  // remote：对外暴露的最低安全线——TLS + token，一个都不能少
+  const errors: string[] = [];
+  if (!token) errors.push('remote 模式必须设置 MAHARNESS_API_TOKEN（对外暴露不允许免凭据）');
+  if (tls.invalid) errors.push('MAHARNESS_TLS_CERT 与 MAHARNESS_TLS_KEY 必须成对提供');
+  else if (!tls.cert) errors.push('remote 模式必须提供 TLS 证书（MAHARNESS_TLS_CERT + MAHARNESS_TLS_KEY）——明文 HTTP 不允许对外暴露');
+  if (errors.length) return { ok: false, errors };
+  return {
+    ok: true,
+    config: {
+      mode: 'remote',
+      bindHost: env.MAHARNESS_BIND?.trim() || '0.0.0.0',
+      authRequired: true,
+      approvalEnforced: true,
+      tls: { cert: tls.cert as string, key: tls.key as string },
+    },
+  };
+}
+
 /** 解析部署模式配置；任何不满足安全前置的组合都返回错误清单（不猜、不降级） */
 export function resolveDeployMode(env: NodeJS.ProcessEnv = process.env): DeployResolveResult {
   const raw = (env.MAHARNESS_MODE ?? 'local').trim().toLowerCase();
@@ -62,21 +81,7 @@ export function resolveDeployMode(env: NodeJS.ProcessEnv = process.env): DeployR
     return { ok: true, config: { mode, bindHost: '127.0.0.1', authRequired: true, approvalEnforced: true } };
   }
 
-  // remote：对外暴露的最低安全线——TLS + token，一个都不能少
-  if (!token) errors.push('remote 模式必须设置 MAHARNESS_API_TOKEN（对外暴露不允许免凭据）');
-  if (tls.invalid) errors.push('MAHARNESS_TLS_CERT 与 MAHARNESS_TLS_KEY 必须成对提供');
-  else if (!tls.cert) errors.push('remote 模式必须提供 TLS 证书（MAHARNESS_TLS_CERT + MAHARNESS_TLS_KEY）——明文 HTTP 不允许对外暴露');
-  if (errors.length) return { ok: false, errors };
-  return {
-    ok: true,
-    config: {
-      mode,
-      bindHost: env.MAHARNESS_BIND?.trim() || '0.0.0.0',
-      authRequired: true,
-      approvalEnforced: true,
-      tls: { cert: tls.cert as string, key: tls.key as string },
-    },
-  };
+  return resolveRemoteDeployMode(env, token, tls);
 }
 
 /** 请求级方法策略：trusted/remote 下 GET/SSE 也要 token（guard 的 GET 豁免只属 local） */

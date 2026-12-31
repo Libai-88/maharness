@@ -9,6 +9,44 @@ import { usePdfDocument } from './material/usePdfDocument';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
+function PdfPager({
+  page,
+  hasPdf,
+  numPages,
+  setPage,
+}: {
+  page: number;
+  hasPdf: boolean;
+  numPages?: number;
+  setPage: React.Dispatch<React.SetStateAction<number>>;
+}) {
+  const cursor = pageCursor(page, numPages);
+  return (
+    <div className="mat-pdf-bar">
+      <Button variant="outline" size="sm" className="mat-pdf-step" disabled={!hasPdf || page <= 1} onClick={() => setPage((p) => p - 1)}>
+        上一页
+      </Button>
+      <div className="mat-pdf-readout">
+        <span aria-live="polite" className="mat-pdf-count">
+          {page} / {numPages ?? '…'}
+        </span>
+        <span className="mat-pdf-track" aria-hidden="true">
+          {cursor && <span className="mat-pdf-cursor" style={{ left: `${cursor.left}%`, width: `${cursor.width}%` }} />}
+        </span>
+      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        className="mat-pdf-step"
+        disabled={!hasPdf || page >= (numPages ?? 0)}
+        onClick={() => setPage((p) => p + 1)}
+      >
+        下一页
+      </Button>
+    </div>
+  );
+}
+
 export default function PdfPreview({ material, initialPage = 1 }: { material: Material; initialPage?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const { pdf, page, setPage, setError, error } = usePdfDocument(material, initialPage);
@@ -38,7 +76,6 @@ export default function PdfPreview({ material, initialPage = 1 }: { material: Ma
       cancel?.();
     };
   }, [pdf, page, setError]);
-  const cursor = pageCursor(page, pdf?.numPages);
   return (
     <section className="mat-pdf flex flex-col items-center gap-3" aria-label="PDF 原页预览">
       {error && (
@@ -50,28 +87,7 @@ export default function PdfPreview({ material, initialPage = 1 }: { material: Ma
       <div className="mat-pdf-stage">
         <canvas ref={canvas} className="mat-pdf-canvas h-auto max-w-full" aria-label={`PDF 第 ${page} 页`} />
       </div>
-      <div className="mat-pdf-bar">
-        <Button variant="outline" size="sm" className="mat-pdf-step" disabled={!pdf || page <= 1} onClick={() => setPage((p) => p - 1)}>
-          上一页
-        </Button>
-        <div className="mat-pdf-readout">
-          <span aria-live="polite" className="mat-pdf-count">
-            {page} / {pdf?.numPages ?? '…'}
-          </span>
-          <span className="mat-pdf-track" aria-hidden="true">
-            {cursor && <span className="mat-pdf-cursor" style={{ left: `${cursor.left}%`, width: `${cursor.width}%` }} />}
-          </span>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          className="mat-pdf-step"
-          disabled={!pdf || page >= pdf.numPages}
-          onClick={() => setPage((p) => p + 1)}
-        >
-          下一页
-        </Button>
-      </div>
+      <PdfPager page={page} hasPdf={!!pdf} numPages={pdf?.numPages} setPage={setPage} />
     </section>
   );
 }

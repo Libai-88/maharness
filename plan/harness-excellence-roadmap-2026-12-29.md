@@ -284,7 +284,7 @@ Wave 6 所有波次必须服务以下 5 个可量化指标。任何波次若不�
 
 ---
 
-### Wave 6.6｜内核不可约收口与真插件化（架构减肥，贯穿全程）（🚧 进行中，2026-12-31 开工）
+### Wave 6.6｜内核不可约收口与真插件化（架构减肥，贯穿全程）（✅ 已完成，2026-12-31 收官）
 
 **专精开源对标**：VS Code（小而硬的核心 + 大量内置扩展，核心可被替换）+ Pi（分包边界清晰）。
 
@@ -302,6 +302,31 @@ Wave 6 所有波次必须服务以下 5 个可量化指标。任何波次若不�
    - 新增 `kernel/tests/plugin-removal-resilience.spec.ts`：针对非基础第一方能力（候选：`blackboard`、`academic`、或重型文档/OCR 处理插件——最终名单按依赖扫描确定），在测试构建的隔离插件目录中物理不放入这些插件后启动 Kernel 与宿主端口：断言宿主正常启动、其它插件全部加载成功、调用对应缺失服务/工具返回结构化“能力不可用”错误码而非未捕获异常。
    - 逐步把“核心办公增强”之外的非基础能力与内核解耦，向宪章“把它从仓库拿走宿主仍能工作”靠拢。
 3. **复杂度基线净压降**：把 Wave 6.0–6.5 开发中顺带拆好的达标文件从 `plan/complexity-baseline.json` **移除**（只减不增），收官时超标文件基线从当前 ~132 降到 **≤ 100**；`coreSdkImporters` 在 36 基础上继续下降。
+
+---
+
+### Wave 6.7｜代码修复能力攻坚与执行容错、残余复杂度清零（🚧 已立项，2026-12-31 批准合并方向）
+
+> 立项依据：爸爸明确指示「Wave 6.6 做完之后若留有残余待办，跟攻代码修复能力放在一起修复掉」。本节把 Wave 6.6 残余工程待办与 Wave 6.5 在线实证暴露的代码修复短板合并成同一波清零，所有目标均有落盘证据支撑。
+
+**一、SWE-bench 在线失败的再归因（对 Wave 6.5「检索定位不足」笼统归因的证据修订）**
+重新核查 `evals/reports/swe-bench-online/results.json` 12 道测试环境可运行题（模型 `group/never-stuck`，同口径金标自身可过 8/12=66.67%）：2 题 resolved、10 题 failed，而 **10 题 failed 中有 6 题是 `modelPatchChars=0` 空补丁**：
+- **3 题瞬态网络断连直接终止 run**：`django-11734/12050/13363` 的 `agentStatus="error:fetch failed"`，耗时 49–77s 空补丁退出；且 `evals/swe-bench/runner.ts` 的 `infraError` 正则（`401|403|429|...|ECONNREFUSED`）漏了 undici 标准断连文案 `fetch failed`，把连接层 infra 计成了普通 failed（暴露 Harness 对 `fetch failed` 缺乏自动重试与恢复）。
+- **2 题单次工具 30s 超时直接杀 run**：`django-15252`、`sympy-15345` 的 `agentStatus="error:工具执行超时（30s）"`、空补丁（`tool-executor.ts` 的 `withToolTimeout` reject 后某条调用链仍以 `ev.type='error'` 终止了整个 run）。
+- **1 题思考耗尽 maxTokens 触发熔断杀 run**：`sympy-17655` 报「连续两次输出达到上限且未保存新内容，任务已中断」，268s 空补丁（reasoning 模型长思考撑满 `maxTokens` 后未做「立即行动提示/提升当轮预算/上下文压缩」恢复）。
+- **仅 4 题为真实非空补丁未过测**：`flask-5014`（435B，26s）、`requests-1724`（532B，35s）、`xarray-3305`（3146B，134s）、`xarray-4356`（2092B，133s）——4 题 **PASS_TO_PASS 全部保住**（59/59、79/79、653/653、604/604），只是 FAIL_TO_PASS 未过且执行时长仅 26–134s（远短于成熟编码 Agent 的测试迭代深度），指向「测试失败反馈后的定向迭代不足 / 提前收工」，而非改坏仓库。
+
+**二、Wave 6.6 残余工程待办（合并入本波清零，不虚标已做）**
+1. **存量复杂度继续压降**：复杂度基线已从 130 压到 **97**（验收线 ≤100 达成），剩余 97 个基线文件仍含 `core/chat/index.ts`（F184）、`core/rules/index.ts`（F208）等超长函数；本波继续压到 **≤80**，优先拆核心执行与路由层（不动 kernel 非测试文件数/行数双降红线）。
+2. **core-sdk 门面继续收敛**：`coreSdkImporters` 已从 36 降到 **29**，剩余 `compact.ts`、`provider.ts`、`tool-executor.ts` 等仍直连 `kernel/core-sdk`，继续收敛到 `core/chat/agent-runtime.ts` 域门面，目标 **≤25**。
+3. **被依赖插件的级联缺失降级验证**：Wave 6.6 移除测试覆盖了无下游依赖的 `blackboard`/`academic`/`mcp`；补充移除被依赖插件（如 `skills`，`academic.requires=["skills"]`）时依赖诊断清晰、宿主不误报其它无关插件故障、依赖方返回结构化能力不可用错误。
+4. **本地 CI 预检防漏检清单固化**：本波发现根 `npm run typecheck` 不含 `ui/`（靠 `ui:typecheck` 才抓出 `ui/src/types.ts` 重复导出和 `experience-types.ts` 漏 import）、Slice 1 遗留 `threat-model-v1.md` 引用已删文件与 3 处 Biome format 偏差。提供单一 `npm run preflight`（或本地脚本）串跑 typecheck + ui:typecheck + lint + check:threat-model + check:boundaries + check:contracts + check:framework + check:complexity，杜绝「本地只跑部分门禁就 commit、push 后 CI 才炸」。
+
+**三、代码修复与执行容错硬交付（逐项对标成熟开源产品级实现）**
+- **Slice 1｜工具超时不杀 run + 长任务后台化（对标 Claude Code Bash timeout 转后台 / OpenHands bash timeout 回喂）**：审计「工具执行超时（30s）」从 handler reject 到 `ev.type='error'` 终止 run 的完整调用链并切断；超时统一转为 `failure: { code: 'TOOL_TIMEOUT', retryable: true, outcome: 'unknown' }` 工具结果回喂模型；shell/powershell 长测试命令支持显式超时参数与后台任务句柄（查询输出/收割结果），单次工具失败不中止 Agent 主循环。
+- **Slice 2｜瞬态网络断连恢复与思考预算恢复（对标 Anthropic/OpenAI SDK 指数退避 + Codex 流断重连）**：将 undici `fetch failed`（含 `cause.code` 的 `ECONNRESET`/`UND_ERR_SOCKET`/`UND_ERR_HEADERS_TIMEOUT` 等）纳入 provider 层指数退避重试与 fallback 链；reasoning 连续两次触顶 maxTokens 时自动注入「停止继续思考，立即调用工具或给出修改」提示并按需提升当轮输出预算（受 contextWindow 与成本预算硬约束），替代直接熔断杀 run。
+- **Slice 3｜仓库检索定位与失败测试驱动迭代模式（对标 Aider repo-map、SWE-agent 命令反馈闭环、OpenHands CodeAct）**：在代码修复类任务（按需路由、零常驻开销）强化 `code-intel`（`repo_map`/`find_symbol`/`lsp_references`）符号定位先行、最小相关测试子集优先、失败断言「期望 vs 实际」对比回喂、同文件连续 N 次编辑未改善触发回滚至最近有效补丁检查点重试；结束前强制自检工作树已保存修改防空补丁收工。每个新增重环节均有开关与延迟/Token 预算边界。
+- **Slice 4｜同口径 A/B 复测与全门禁闭环**：用同一模型 `group/never-stuck`、同一 30 题样本与同一金标可运行 12 题分母做修复前后对比（`maxTokens` 口径透明报告），目标金标可运行子集解决率从 `2/12 (16.67%)` 提升至 **≥6/12 (50%)**，且 3 道 `fetch failed` 题不再空补丁退出；若调整 runner 的 infra 正则，必须**同时披露修正前后两种口径**（不把口径调整当能力提升）；`npm run eval:ci` 与 `bench-win-office` 离线/在线同口径不回退，全量 CI 门禁与远端发版闭环。
 
 ---
 
@@ -682,3 +707,14 @@ flowchart TD
    - **依赖扫描选定名单**：`blackboard`（service + 5 工具，`requires=[]`）、`academic`（2 工具，`requires=["skills"]`）、`mcp`（`requires=[]`）均在 `core/` 下且无任何其它插件 `requires` 它们，源码中亦无 `../blackboard`、`../academic`、`../mcp` 跨插件相对 import，选定为物理移除候选。
    - **新增 `kernel/tests/plugin-removal-resilience.spec.ts`（5 个用例 5/5 pass）**：隔离临时 `rootDir`（隔离 `config.json`/`dataDir`/`MAHARNESS_SNAPSHOT_DIR`）实拷 `core/` 排除 3 个目标插件目录（同时保留 `present`、`core/terminal-controls.ts` 等辅助文件与目录），对 `kernel`/`plugins`/`sandbox`/`contracts`/`node_modules` 建立只读 junction 供快照 import 改写锚点解析（清理时先 `unlinkSync` 再删临时根，不触碰仓库真实文件）。断言：3 个被移除插件未注册、其余全部启用自带插件 `started` 且零 `load` 诊断、被移除工具（`blackboard_*` 5 个与 `search_papers`/`verify_reference`）不在工具表且 `service:blackboard` 不可解析；宿主 `resolveTool` 对 `blackboard_get`/`search_papers` 返回结构化 `TOOL_NOT_FOUND` 可序列化错误；宿主真实 `registerMcpAdminRoutes` 的 `GET /api/mcp/servers` 返回 **HTTP 503 + `code: "MCP_SERVICE_UNAVAILABLE"`**。
    - **踩坑实证记录**：初版仅设临时 `corePluginsDir` 且未设锚点 junction，触发快照 import 改写把 `../../kernel/core-sdk/*` 解析到临时 `rootDir` 下导致 16 个 core 插件快照加载失败（复现并定位快照锚点机制）；另发现 `kernel.plugins.list()` 只返回摘要对象不含 `caps`，工具枚举改用 `get(manifest.id)`。`typecheck`、`check-complexity.mjs`、`framework-audit.mjs --check` 全部 exit 0。Slice 3 独立本地提交。
+
+52. **Wave 6.6 Slice 4 复杂度与门面收口、push 前 CI 预演排雷（2026-12-31）**：
+   - **复杂度基线 130 → 97（验收 ≤100）**：三批共 37 个原基线文件经纯函数/类基类/类型门面/内部子组件提取移出 `plan/complexity-baseline.json`（基线只减不增）。代表性改动：`server/run-store.ts`（570 行，仅 L 超）把 `RUN_SCHEMA` 与 `RunArtifact` 外迁 `server/store/run-schema.ts`、33 个预算/模型调用/账本方法 AST 外迁至 `server/store/run-store-base.ts` 的 `abstract class RunStoreBase`（对子类 `get`/`update` 声明抽象方法签名），`RunRepository extends RunStoreBase`，原文件降至 400 行以下且所有新文件满足 ≤400 行/函数 ≤60 行/C ≤15/E ≤12；`server/secrets.ts` 异常密钥重建分支抽 `handleMalformedKeyFile`（收紧 chmod 行为保持原两处差异：无密文重建 chmod 0600、allowReset 重建不 chmod，已核对原逻辑）；`core/todo/item-tools.ts` 的 `registerItemTools`（171 行）拆为模块级 `ITEM_TOOL_PROPERTIES`、`createItemToolRegistrar`（含原 7 个 retryable code 与 5 类 hint 原文）与读/写两组注册函数；`server/routes/skills.ts` 提取 `skillDescOf`/`resolveSkillWorkspaceRoot`/`registerSkillReadBySourceRoute`，严格保持 Express 路由注册顺序不变（`:source/:name/read` 仍在 market 子路由之后、install 之前）。
+   - **`coreSdkImporters` 36 → 29（验收 <36）**：依据 `core/chat/agent-runtime.ts` 文件头既有设计契约（「主循环、模型阶段、工具阶段都从这里取运行时能力；新增依赖先登记在这里，避免每个阶段模块各自穿透内核边界」），把 `sharedSingleton`、`resultPage`、`ModelResponseError`、`normalizeFinishReason`、`type ProviderGateway`、`type TokenizerAdapter` 并入其已有 re-export 块（不增 export 语句数），将 `provider-health.ts`、`result-store.ts`、`result-tool.ts`、`history-edit.ts`、`cache/prefix.ts`、`gemini-stream.ts`、`index.ts` 共 7 个模块的 `kernel/core-sdk` 直连收敛到该门面（全部核验无反向 import 环）。
+   - **基线收紧**：`plan/framework-baseline.json` 更新 `complexity.baselineFiles: 97`、`coreSdkImporters: 29`、`kernel.lines: 14250`（`kernel.files: 72` 保持），`framework-audit.mjs --check` 与 `check-complexity.mjs` 均 exit 0。
+   - **人工纠错与 CI 预演抓出的真实问题（全部在 push 前闭环，绝不带到远端）**：
+     ① 拆 `ui/src/chat/model.ts` 时首版把 reasoning part 的 `streaming` 误写成 `!!message.streaming && !content`（漏了「无 running 工具」判断），已传回原 `thinking` 变量精确复原；
+     ② 抽 `RunControls` 账单确认按钮时首版漏传 `setBusy(true/false)`，已抽 `ackBillingWithBusy` 恢复完整 busy 锁定防连点；`PdfPreview` 分页禁用条件改回显式传 `hasPdf: !!pdf`；
+     ③ **根 `npm run typecheck` 不包含 `ui/` 的盲区**：第一批拆 `ui/src/types.ts` 时 `types-domain` 导出列表多带了本属 `types-plan` 的 5 个类型造成 TS2300/TS2305、`experience-types.ts` 漏 import `RunInfo`、`RunControls.tsx` 引用了未导入的 `RunRecord` 类型——根 typecheck 全绿但 CI 的 `ui:typecheck` 抓出全部 3 处，已修复至 **`ui:typecheck` 0 错**；
+     ④ **Slice 1/2 遗留未预演 CI 项**：Slice 1 删除 `kernel/plugin-files.ts`（并入 `plugin-trial.ts`）后未同步 `plan/threat-model-v1.md` 引用，导致 `check:threat-model` 抛错（已更新引用，24 文件/11 安全 spec 映射验证通过）；`agent-run-loop.ts` 的 `assistantPostPhase` 无直接 yield 触发 `useYield`（加 Biome 官方 ignore 注释说明阶段设计，零控制流改动）；`kernel/plugin-process.ts` 等 3 个文件未过 `biome format`——`plugin-process.ts` 格式化把超宽 import 拆 8 行使行数 520→527 撑破 kernel 行数基线，改用两条单行短 import 并精简空行，反而把 `kernel.lines` 从 14253 净降至 **14250**；`npm run lint` 最终 **0 error（exit 0）**。
+   - **Slice 4 本地全门禁实测（串行/无争用执行）**：`npm test` 全量 **2764 例 / 2763 pass / 0 fail / 0 cancelled / 1 skipped（exit 0，280.4s）**；`npm run test:security` **422/422 pass**；`selftest` **90/90 通过**；`eval:ci` **38/38 通过**；`ui` Vitest **82 文件 347/347 pass**；`check:coverage` **21 个关键文件全部达标**（`plugin-loader.ts`/`plugin-process.ts`/`security.ts`/`provider-models.ts` 均在列）；`build`（UI 构建 + 包体预算 main chunk 148.95/153.59KB）与 `typecheck`、`ui:typecheck`、`lint`、`check:threat-model`、`check:boundaries`（7/7）、`check:contracts`、`check-doc-facts.mjs`、`plugin:validate`（reference-hello/workbench）、`.release` 自检（6/6）全部 exit 0。Playwright E2E 单独后台串行运行后连同远端 CI/Release 结果记入第 53 条。

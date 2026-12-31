@@ -13,7 +13,7 @@
  * v2 截断后 LLM 用 recall_tool_result 直接重读已观察的原文（纯读）。
  */
 import type { ToolContext } from '../../kernel/plugin-api';
-import { sharedSingleton } from '../../kernel/core-sdk/runtime';
+import { sharedSingleton } from './agent-runtime';
 
 interface ResultEntry {
   content: string;

@@ -73,6 +73,26 @@ export interface ApplyResult {
  * - `current === schemaVersion`: verify applied checksums only.
  * - new/empty database: apply every file from the baseline upward.
  */
+function verifyManifestAndAppliedChecksums(db: Database.Database, migrations: typeof MIGRATION_MANIFEST.migrations): void {
+  for (const entry of migrations) {
+    const actual = fileChecksum(entry);
+    if (actual !== entry.sha256) {
+      throw new MigrationError(
+        'MIGRATION_CHECKSUM_MISMATCH',
+        `迁移文件 ${entry.file} 的校验和不匹配（期望 ${entry.sha256}，实际 ${actual}）；已发布的迁移文件不可修改，请新增版本`,
+      );
+    }
+  }
+  const appliedRows = appliedMigrations(db);
+  for (const row of appliedRows) {
+    const entry = migrations.find((item) => item.version === row.version);
+    if (!entry) throw new MigrationError('MIGRATION_CHECKSUM_MISMATCH', `数据库记录了未知迁移 v${row.version}（${row.name}）`);
+    if (entry.sha256 !== row.sha256) {
+      throw new MigrationError('MIGRATION_CHECKSUM_MISMATCH', `迁移 v${row.version} 的校验和与数据库记录不一致；已应用迁移不可修改`);
+    }
+  }
+}
+
 export function applyMigrations(db: Database.Database, current: number, options: { empty: boolean }): ApplyResult {
   const { schemaVersion, minSupportedVersion, migrations } = MIGRATION_MANIFEST;
   if (current > schemaVersion) {
@@ -88,24 +108,8 @@ export function applyMigrations(db: Database.Database, current: number, options:
     );
   }
 
-  for (const entry of migrations) {
-    const actual = fileChecksum(entry);
-    if (actual !== entry.sha256) {
-      throw new MigrationError(
-        'MIGRATION_CHECKSUM_MISMATCH',
-        `迁移文件 ${entry.file} 的校验和不匹配（期望 ${entry.sha256}，实际 ${actual}）；已发布的迁移文件不可修改，请新增版本`,
-      );
-    }
-  }
-
+  verifyManifestAndAppliedChecksums(db, migrations);
   const appliedRows = appliedMigrations(db);
-  for (const row of appliedRows) {
-    const entry = migrations.find((item) => item.version === row.version);
-    if (!entry) throw new MigrationError('MIGRATION_CHECKSUM_MISMATCH', `数据库记录了未知迁移 v${row.version}（${row.name}）`);
-    if (entry.sha256 !== row.sha256) {
-      throw new MigrationError('MIGRATION_CHECKSUM_MISMATCH', `迁移 v${row.version} 的校验和与数据库记录不一致；已应用迁移不可修改`);
-    }
-  }
 
   const appliedVersions = new Set(appliedRows.map((row) => row.version));
   // Backfill the ledger for versions the database already reached before the

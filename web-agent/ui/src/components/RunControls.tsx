@@ -103,24 +103,83 @@ function statusDot(status: RunInfo['status']): string {
   return 'bg-muted-foreground/60';
 }
 
+function RunNoticeBlock({ run, busy, onAcknowledge }: { run: RunControlsProps['run']; busy: boolean; onAcknowledge: () => void }) {
+  return (
+    <>
+      {run.billingNotice && <p role="status">{run.billingNotice}</p>}
+      {run.billingNotice && !activeRun(run) && (
+        <Button size="sm" variant="outline" className="self-start" disabled={busy} onClick={onAcknowledge}>
+          已核对，本次无需处理
+        </Button>
+      )}
+      {run.error && <p className="text-xs text-state-danger">{run.error}</p>}
+      {run.problem && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {run.problem.hint}
+        </p>
+      )}
+    </>
+  );
+}
+
+function ReworkEditor({
+  message,
+  setMessage,
+  busy,
+  onSubmit,
+}: {
+  message: string;
+  setMessage: (value: string) => void;
+  busy: boolean;
+  onSubmit: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2 pt-1">
+      <Field>
+        <FieldLabel htmlFor="run-rework">返工要求</FieldLabel>
+        <Textarea id="run-rework" value={message} onChange={(event) => setMessage(event.target.value)} disabled={busy} />
+      </Field>
+      <Button size="sm" className="self-start" disabled={busy || !message.trim()} onClick={onSubmit}>
+        提交返工
+      </Button>
+    </div>
+  );
+}
+
+async function submitRunRework(
+  message: string,
+  onNew: (text: string) => Promise<unknown> | unknown,
+  onChanged: () => void,
+  setMessage: (v: string) => void,
+  setBusy: (b: boolean) => void,
+): Promise<void> {
+  if (!message.trim()) return;
+  setBusy(true);
+  try {
+    await onNew(message.trim());
+    setMessage('');
+    onChanged();
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : String(error));
+  } finally {
+    setBusy(false);
+  }
+}
+
+function ackBillingWithBusy(runId: string, onChanged: () => void, setBusy: (b: boolean) => void): void {
+  setBusy(true);
+  void runsApi
+    .acknowledgeBilling(runId)
+    .then(onChanged)
+    .catch((error) => toast.error(String(error)))
+    .finally(() => setBusy(false));
+}
+
 export default function RunControls({ run, onChanged, onResume, onNew }: RunControlsProps) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const canRework = !activeRun(run) && !run.parentId;
-  const submitRework = async () => {
-    if (!message.trim()) return;
-    setBusy(true);
-    try {
-      await onNew(message.trim());
-      setMessage('');
-      onChanged();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <m.div
       data-testid="run-controls"
@@ -138,31 +197,7 @@ export default function RunControls({ run, onChanged, onResume, onNew }: RunCont
         </span>
         <RunMeta run={run} />
       </div>
-      {run.billingNotice && <p role="status">{run.billingNotice}</p>}
-      {run.billingNotice && !activeRun(run) && (
-        <Button
-          size="sm"
-          variant="outline"
-          className="self-start"
-          disabled={busy}
-          onClick={() => {
-            setBusy(true);
-            void runsApi
-              .acknowledgeBilling(run.id)
-              .then(onChanged)
-              .catch((error) => toast.error(String(error)))
-              .finally(() => setBusy(false));
-          }}
-        >
-          已核对，本次无需处理
-        </Button>
-      )}
-      {run.error && <p className="text-xs text-state-danger">{run.error}</p>}
-      {run.problem && (
-        <p role="status" className="text-xs text-muted-foreground">
-          {run.problem.hint}
-        </p>
-      )}
+      <RunNoticeBlock run={run} busy={busy} onAcknowledge={() => ackBillingWithBusy(run.id, onChanged, setBusy)} />
       <div className="flex flex-wrap items-center gap-2 [&_[data-slot=button]]:rounded-full">
         <RunExecution run={run} onResume={onResume} />
         {!!run.supplements?.delivered && (
@@ -176,15 +211,12 @@ export default function RunControls({ run, onChanged, onResume, onNew }: RunCont
         )}
       </div>
       {canRework && expanded && (
-        <div className="flex flex-col gap-2 pt-1">
-          <Field>
-            <FieldLabel htmlFor="run-rework">返工要求</FieldLabel>
-            <Textarea id="run-rework" value={message} onChange={(event) => setMessage(event.target.value)} disabled={busy} />
-          </Field>
-          <Button size="sm" className="self-start" disabled={busy || !message.trim()} onClick={() => void submitRework()}>
-            提交返工
-          </Button>
-        </div>
+        <ReworkEditor
+          message={message}
+          setMessage={setMessage}
+          busy={busy}
+          onSubmit={() => void submitRunRework(message, onNew, onChanged, setMessage, setBusy)}
+        />
       )}
     </m.div>
   );

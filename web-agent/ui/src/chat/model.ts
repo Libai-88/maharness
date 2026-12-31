@@ -62,6 +62,27 @@ function appendTerminalParts(parts: ChatPart[], message: ChatMessage, content: s
   }
 }
 
+function pushBodyParts(
+  parts: ChatPart[],
+  message: ChatMessage,
+  content: string,
+  reasoning: string | undefined,
+  thinking: boolean,
+  statusText?: string | null,
+): void {
+  if (reasoning) {
+    parts.push({ kind: 'reasoning', id: `${message.id}:reasoning`, text: reasoning, streaming: thinking });
+  }
+  if (content) {
+    parts.push({ kind: 'text', id: `${message.id}:text`, text: content, streaming: !!message.streaming });
+  } else if (message.streaming) {
+    parts.push({ kind: 'status', id: `${message.id}:status`, text: statusText || '正在思考…' });
+  }
+  if (message.view !== undefined) {
+    parts.push({ kind: 'view', id: `${message.id}:view`, payload: message.view });
+  }
+}
+
 function buildParts(message: ChatMessage, statusText?: string | null): ChatPart[] {
   const parts: ChatPart[] = [];
   const content = message.retryFrom ? message.content.slice(message.retryFrom) : message.content;
@@ -70,64 +91,19 @@ function buildParts(message: ChatMessage, statusText?: string | null): ChatPart[
   const thinking = !!message.streaming && !content && !(message.tools ?? []).some((tool) => tool.status === 'running');
 
   if (narration.length) {
-    parts.push({
-      kind: 'narration',
-      id: `${message.id}:narration`,
-      paragraphs: narration,
-      streaming: thinking,
-    });
+    parts.push({ kind: 'narration', id: `${message.id}:narration`, paragraphs: narration, streaming: thinking });
   }
 
   for (const [index, tool] of (message.tools ?? []).entries()) {
-    parts.push({
-      kind: 'tool',
-      id: tool.id ?? `${message.id}:tool:${index}`,
-      tool,
-    });
+    parts.push({ kind: 'tool', id: tool.id ?? `${message.id}:tool:${index}`, tool });
   }
 
   if (message.taskVerification) {
-    parts.push({
-      kind: 'verification',
-      id: `${message.id}:verification`,
-      verification: message.taskVerification,
-    });
+    parts.push({ kind: 'verification', id: `${message.id}:verification`, verification: message.taskVerification });
   }
 
-  if (reasoning) {
-    parts.push({
-      kind: 'reasoning',
-      id: `${message.id}:reasoning`,
-      text: reasoning,
-      streaming: thinking,
-    });
-  }
-
-  if (content) {
-    parts.push({
-      kind: 'text',
-      id: `${message.id}:text`,
-      text: content,
-      streaming: !!message.streaming,
-    });
-  } else if (message.streaming) {
-    parts.push({
-      kind: 'status',
-      id: `${message.id}:status`,
-      text: statusText || '正在思考…',
-    });
-  }
-
-  if (message.view !== undefined) {
-    parts.push({
-      kind: 'view',
-      id: `${message.id}:view`,
-      payload: message.view,
-    });
-  }
-
+  pushBodyParts(parts, message, content, reasoning, thinking, statusText);
   appendTerminalParts(parts, message, content);
-
   return parts;
 }
 

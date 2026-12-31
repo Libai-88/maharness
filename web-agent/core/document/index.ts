@@ -71,6 +71,49 @@ function normalizeTableRows(rows: string[][] = []): string[][] {
   );
 }
 
+type ReadDocArgs = { path?: string; pages?: number[]; maxChars?: number; tables?: boolean };
+
+async function readDocumentPayload(raw: string, file: string, format: string, args: ReadDocArgs, tctx: ToolContext) {
+  const maxChars = Math.min(MAX_CHARS, Math.max(500, Math.floor(Number(args.maxChars) || MAX_CHARS)));
+  const pages = Array.isArray(args.pages)
+    ? [...new Set(args.pages.map((page) => Math.trunc(Number(page))).filter((page) => page >= 1))].slice(0, MAX_PAGE_SELECTION)
+    : undefined;
+  try {
+    const content = await documentService.read(await readFile(file), format.slice(1), { pages, limit: 200 }, tctx.signal);
+    const text = normalizeText(
+      content.blocks
+        .filter((block) => block.type !== 'table')
+        .map((block) => block.text)
+        .join('\n\n'),
+    );
+    const tables =
+      args.tables !== false
+        ? content.blocks
+            .filter((block) => block.rows?.length)
+            .slice(0, MAX_TABLES)
+            .map((block) => ({ ...(block.anchor.page ? { page: block.anchor.page } : {}), rows: normalizeTableRows(block.rows) }))
+        : [];
+    return {
+      ok: true as const,
+      data: {
+        path: raw,
+        format: format.slice(1),
+        pages: pages?.length ? pages : undefined,
+        totalChars: text.length,
+        truncated: text.length > maxChars || content.nextOffset !== undefined,
+        text: text.slice(0, maxChars),
+        tables,
+        tableCount: tables.length,
+        version: content.version,
+        nextOffset: content.nextOffset,
+        warnings: content.warnings,
+      },
+    };
+  } catch (error) {
+    return { ok: false as const, error: `文档解析失败: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
 function readDocumentTool(rootDir: string): ToolDef {
   return {
     version: '2.0.0',
@@ -86,7 +129,7 @@ function readDocumentTool(rootDir: string): ToolDef {
     outputSchema: READ_DOC_OUTPUT,
     description: '读取 PDF / DOCX 文档正文与表格（PDF 支持指定页范围）。用于论文、报告、合同等二进制文档；read_file 无法读取二进制文档。',
     parameters: READ_DOC_PARAMETERS,
-    async handler(args: { path?: string; pages?: number[]; maxChars?: number; tables?: boolean }, tctx: ToolContext) {
+    async handler(args: ReadDocArgs, tctx: ToolContext) {
       const raw = String(args.path ?? '').trim();
       if (!raw) return { ok: false, error: '缺少 path' };
       const format = extname(raw).toLowerCase();
@@ -100,45 +143,7 @@ function readDocumentTool(rootDir: string): ToolDef {
       const info = await stat(file).catch(() => null);
       if (!info?.isFile()) return { ok: false, error: `文件不存在: ${raw}` };
       if (info.size > MAX_BYTES) return { ok: false, error: `文档过大（${info.size} > ${MAX_BYTES} 字节）` };
-
-      const maxChars = Math.min(MAX_CHARS, Math.max(500, Math.floor(Number(args.maxChars) || MAX_CHARS)));
-      const pages = Array.isArray(args.pages)
-        ? [...new Set(args.pages.map((page) => Math.trunc(Number(page))).filter((page) => page >= 1))].slice(0, MAX_PAGE_SELECTION)
-        : undefined;
-      try {
-        const content = await documentService.read(await readFile(file), format.slice(1), { pages, limit: 200 }, tctx.signal);
-        const text = normalizeText(
-          content.blocks
-            .filter((block) => block.type !== 'table')
-            .map((block) => block.text)
-            .join('\n\n'),
-        );
-        const tables =
-          args.tables !== false
-            ? content.blocks
-                .filter((block) => block.rows?.length)
-                .slice(0, MAX_TABLES)
-                .map((block) => ({ ...(block.anchor.page ? { page: block.anchor.page } : {}), rows: normalizeTableRows(block.rows) }))
-            : [];
-        return {
-          ok: true,
-          data: {
-            path: raw,
-            format: format.slice(1),
-            pages: pages?.length ? pages : undefined,
-            totalChars: text.length,
-            truncated: text.length > maxChars || content.nextOffset !== undefined,
-            text: text.slice(0, maxChars),
-            tables,
-            tableCount: tables.length,
-            version: content.version,
-            nextOffset: content.nextOffset,
-            warnings: content.warnings,
-          },
-        };
-      } catch (error) {
-        return { ok: false, error: `文档解析失败: ${error instanceof Error ? error.message : String(error)}` };
-      }
+      return readDocumentPayload(raw, file, format, args, tctx);
     },
   };
 }

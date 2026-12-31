@@ -55,24 +55,24 @@ export class CommandProcesses {
   private owner(ctx: ToolContext) {
     return `${ctx.tenantId ?? 'default'}:${ctx.runId ?? ctx.sessionId ?? ctx.traceId}`;
   }
-  start(command: string, ctx: ToolContext) {
-    if (ctx.signal?.aborted) throw new Error('任务已取消');
-    if (this.processes.size >= this.capacity) throw new Error(`后台进程容量已满（${this.capacity}）`);
-    const id = randomUUID();
-    const state: CommandState = { id, owner: this.owner(ctx), status: 'running', exitCode: null, output: '' };
-    const sp = buildBgSpawnSpec(command, ctx);
-    const process = spawn(sp.file, sp.args, { cwd: ctx.sandboxRoot, windowsHide: true, ...(sp.env ? { env: sp.env } : {}) });
-    let saveTimer: NodeJS.Timeout | undefined;
+  private createProcessControls(id: string, state: CommandState, proc: ReturnType<typeof spawn>) {
     const terminate = () => {
-      if (process.pid && globalThis.process.platform === 'win32')
-        spawn('taskkill', ['/PID', String(process.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {
-          process.kill();
+      if (proc.pid && globalThis.process.platform === 'win32')
+        spawn('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {
+          proc.kill();
         });
-      else process.kill('SIGTERM');
+      else proc.kill('SIGTERM');
     };
-    const save = () => {
-      if (saveTimer) clearTimeout(saveTimer);
-      saveTimer = undefined;
+    const controls = {
+      saveTimer: undefined as NodeJS.Timeout | undefined,
+      terminate,
+      save: () => {},
+      stop: () => {},
+      onData: (_d: string) => {},
+    };
+    controls.save = () => {
+      if (controls.saveTimer) clearTimeout(controls.saveTimer);
+      controls.saveTimer = undefined;
       try {
         this.persist(id, state);
       } catch {
@@ -83,29 +83,42 @@ export class CommandProcesses {
         }
       }
     };
-    const stop = () => {
+    controls.stop = () => {
       if (state.status !== 'running') return;
       terminate();
       state.status = 'stopping';
-      save();
+      controls.save();
     };
-    const onData = (data: string) => {
+    controls.onData = (data: string) => {
       const overLimit = data.length > this.maxOutput - state.output.length;
       state.output += data.slice(0, Math.max(0, this.maxOutput - state.output.length));
       if (overLimit) {
         state.outputLimited = true;
         state.error = `输出达到容量上限（${this.maxOutput} 字符），进程已请求终止`;
-        stop();
+        controls.stop();
       }
-      if (!saveTimer) {
-        saveTimer = setTimeout(save, 100);
-        saveTimer.unref();
+      if (!controls.saveTimer) {
+        controls.saveTimer = setTimeout(controls.save, 100);
+        controls.saveTimer.unref();
       }
     };
+    return controls;
+  }
+
+  start(command: string, ctx: ToolContext) {
+    if (ctx.signal?.aborted) throw new Error('任务已取消');
+    if (this.processes.size >= this.capacity) throw new Error(`后台进程容量已满（${this.capacity}）`);
+    const id = randomUUID();
+    const state: CommandState = { id, owner: this.owner(ctx), status: 'running', exitCode: null, output: '' };
+    const sp = buildBgSpawnSpec(command, ctx);
+    const process = spawn(sp.file, sp.args, { cwd: ctx.sandboxRoot, windowsHide: true, ...(sp.env ? { env: sp.env } : {}) });
+    const controls = this.createProcessControls(id, state, process);
+    const save = controls.save;
+    const stop = controls.stop;
     process.stdout?.setEncoding('utf8');
     process.stderr?.setEncoding('utf8');
-    process.stdout?.on('data', onData);
-    process.stderr?.on('data', onData);
+    process.stdout?.on('data', controls.onData);
+    process.stderr?.on('data', controls.onData);
     const done = new Promise<void>((resolve) => {
       process.once('error', (error) => {
         state.status = 'failed';

@@ -14,6 +14,21 @@ export interface SkillScore {
   score: number;
 }
 
+function phraseMatchBonus(list: string[] | undefined, qNorm: string, weight: number): number {
+  let bonus = 0;
+  for (const item of list ?? []) {
+    const text = item.toLowerCase().trim();
+    if (text && qNorm.includes(text)) bonus += weight;
+  }
+  return bonus;
+}
+
+function keywordHitBonus(qWords: Set<string>, hay: string): number {
+  let bonus = 0;
+  for (const word of qWords) if (word.length > 1 && hay.includes(word)) bonus += 0.15;
+  return bonus;
+}
+
 /**
  * 技能路由打分：描述是基础，triggers 是显式意图，appliesWhen 是适用条件，
  * rejectWhen 是一票否决的负向条件。保持纯函数，索引注入与离线评测共用同一套逻辑。
@@ -37,20 +52,11 @@ export function scoreSkillEntries(
       const vector = opts.vectors?.get(entry.name);
       const semantic = qVector?.length && vector?.length === qVector.length ? Math.max(0, cosineSimilarity(qVector, vector)) : 0;
       let score = semantic * 1.2 + dice(qBi, bigramSet(contentWords(hay)));
-      for (const word of qWords) if (word.length > 1 && hay.includes(word)) score += 0.15;
+      score += keywordHitBonus(qWords, hay);
       if (hay.includes(qNorm)) score += 0.5;
-      for (const trigger of entry.triggers ?? []) {
-        const t = trigger.toLowerCase().trim();
-        if (t && qNorm.includes(t)) score += 0.35;
-      }
-      for (const condition of entry.appliesWhen ?? []) {
-        const c = condition.toLowerCase().trim();
-        if (c && qNorm.includes(c)) score += 0.2;
-      }
-      for (const condition of entry.rejectWhen ?? []) {
-        const c = condition.toLowerCase().trim();
-        if (c && qNorm.includes(c)) score -= 0.8;
-      }
+      score += phraseMatchBonus(entry.triggers, qNorm, 0.35);
+      score += phraseMatchBonus(entry.appliesWhen, qNorm, 0.2);
+      score -= phraseMatchBonus(entry.rejectWhen, qNorm, 0.8);
       return { name: entry.name, score };
     })
     .sort((a, b) => b.score - a.score);

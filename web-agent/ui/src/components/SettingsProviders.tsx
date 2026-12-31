@@ -50,6 +50,50 @@ function ProviderRemoveDialog({ editor }: { editor: ReturnType<typeof useProvide
   );
 }
 
+function ProviderCardsAndEmpty({
+  providers,
+  health,
+  editor,
+}: {
+  providers: ProviderInfo[];
+  health: ReturnType<typeof useProviderHealth>;
+  editor: ReturnType<typeof useProviderEditor>;
+}) {
+  return (
+    <>
+      {providers.map((provider) => (
+        <ProviderCard
+          key={provider.id}
+          provider={provider}
+          isDefault={providers[0]?.id === provider.id}
+          testResult={health.testResult[provider.id]}
+          diagnostic={health.diagnostics[provider.id]}
+          checking={health.checkingId === provider.id}
+          toggling={health.togglingId === provider.id}
+          onToggle={() => void health.toggle(provider)}
+          onCheckTools={() => void health.checkTools(provider)}
+          onTest={() => void health.runTest(provider)}
+          onDiagnostic={() => void health.runDiagnostic(provider)}
+          onEdit={() => editor.startEdit(provider)}
+          onRemove={() => editor.remove(provider)}
+        />
+      ))}
+      {providers.length === 0 && !editor.creating && (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>尚未配置 Provider</EmptyTitle>
+            <EmptyDescription>添加模型提供商后即可开始对话。</EmptyDescription>
+          </EmptyHeader>
+          <Button variant="outline" onClick={editor.startCreate}>
+            <Plus data-icon="inline-start" />
+            新增 Provider
+          </Button>
+        </Empty>
+      )}
+    </>
+  );
+}
+
 export default function ProvidersSection({ providers, onChanged }: { providers: ProviderInfo[]; onChanged: () => void }) {
   const [testResult, setTestResult] = useState<Record<string, ProviderTestResult>>({});
   const editor = useProviderEditor(onChanged, setTestResult);
@@ -81,36 +125,7 @@ export default function ProvidersSection({ providers, onChanged }: { providers: 
         />
       )}
 
-      {providers.map((provider) => (
-        <ProviderCard
-          key={provider.id}
-          provider={provider}
-          isDefault={providers[0]?.id === provider.id}
-          testResult={health.testResult[provider.id]}
-          diagnostic={health.diagnostics[provider.id]}
-          checking={health.checkingId === provider.id}
-          toggling={health.togglingId === provider.id}
-          onToggle={() => void health.toggle(provider)}
-          onCheckTools={() => void health.checkTools(provider)}
-          onTest={() => void health.runTest(provider)}
-          onDiagnostic={() => void health.runDiagnostic(provider)}
-          onEdit={() => editor.startEdit(provider)}
-          onRemove={() => editor.remove(provider)}
-        />
-      ))}
-
-      {providers.length === 0 && !editor.creating && (
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle>尚未配置 Provider</EmptyTitle>
-            <EmptyDescription>添加模型提供商后即可开始对话。</EmptyDescription>
-          </EmptyHeader>
-          <Button variant="outline" onClick={editor.startCreate}>
-            <Plus data-icon="inline-start" />
-            新增 Provider
-          </Button>
-        </Empty>
-      )}
+      <ProviderCardsAndEmpty providers={providers} health={health} editor={editor} />
 
       <CacheProfileEditor providers={providers} onChanged={onChanged} />
 

@@ -71,11 +71,79 @@ function flushBubble(out: ChatMessage[], run: { cur: ChatMessage | null }): void
   out.push(b);
 }
 
+interface ReplayHolder {
+  cur: ChatMessage | null;
+}
+
+function replayToolBackfill(m: Message, run: ReplayHolder): void {
+  // 回填配对：按 tool_call_id 找那张卡（找不到 = 别的 run 的孤儿回填，忽略即可）
+  const target = run.cur?.tools?.find((t) => t.id && t.id === m.toolCallId);
+  if (target) {
+    const { ok, summary } = outcomeOf(m.content);
+    target.summary = summary;
+    target.ok = ok;
+    target.status = ok ? 'done' : 'error';
+  }
+}
+
+function appendWorkingTurnCalls(b: ChatMessage, m: Message): void {
+  for (const tc of m.toolCalls ?? []) {
+    b.tools = [
+      ...(b.tools ?? []),
+      {
+        id: tc.id,
+        name: tc.function?.name ?? '',
+        args: parseToolArgs(tc.function?.arguments),
+        // 未回填（工具没跑完就被打断 / 进程被杀）：画成"没成"，比悄悄消失诚实
+        status: 'error' as const,
+        ok: false,
+        summary: '',
+        startedAt: m.createdAt,
+      },
+    ];
+  }
+}
+
+function replaySingleRow(
+  m: Message,
+  out: ChatMessage[],
+  run: ReplayHolder,
+  openBubble: (ts: number, sourceId?: string) => ChatMessage,
+  flush: () => void,
+): void {
+  if (m.role === 'system') return; // 内部注入（记忆/摘要/预警）不进对话
+  if (m.role === 'tool') {
+    replayToolBackfill(m, run);
+    return;
+  }
+  if (m.role === 'user') {
+    flush();
+    out.push({ id: m.id, role: 'user', content: m.content ?? '', images: m.images, ts: m.createdAt });
+    return;
+  }
+  // assistant
+  if (isWorkingTurn(m)) {
+    const b = run.cur ?? openBubble(m.createdAt, m.id);
+    b.sourceIds = [...(b.sourceIds ?? []), m.id];
+    const text = (m.content ?? '').trim();
+    if (text) b.narration = [...(b.narration ?? []), text];
+    appendWorkingTurnCalls(b, m);
+    return;
+  }
+  // 最终轮：正文归属当前气泡（没有气泡就自己立一条）
+  const b = run.cur ?? openBubble(m.createdAt, m.id);
+  b.sourceIds = [...(b.sourceIds ?? []), m.id];
+  b.content = m.content ?? '';
+  b.reasoning = m.reasoning || undefined;
+  applyReplyMetadata(b, m);
+  flush();
+}
+
 export function replayMessages(rows: Message[]): ChatMessage[] {
   const out: ChatMessage[] = [];
   // 当前正在折叠的"办事中"气泡。用 holder 承载（而不是裸 let）：
   // 赋值发生在闭包里，TS 的控制流分析看不到，裸 let 会被误判成恒 null。
-  const run: { cur: ChatMessage | null } = { cur: null };
+  const run: ReplayHolder = { cur: null };
 
   const openBubble = (ts: number, sourceId?: string): ChatMessage => {
     const b: ChatMessage = {
@@ -93,55 +161,7 @@ export function replayMessages(rows: Message[]): ChatMessage[] {
   };
   const flush = () => flushBubble(out, run);
 
-  for (const m of rows) {
-    if (m.role === 'system') continue; // 内部注入（记忆/摘要/预警）不进对话
-    if (m.role === 'tool') {
-      // 回填配对：按 tool_call_id 找那张卡（找不到 = 别的 run 的孤儿回填，忽略即可）
-      const target = run.cur?.tools?.find((t) => t.id && t.id === m.toolCallId);
-      if (target) {
-        const { ok, summary } = outcomeOf(m.content);
-        target.summary = summary;
-        target.ok = ok;
-        target.status = ok ? 'done' : 'error';
-      }
-      continue;
-    }
-    if (m.role === 'user') {
-      flush();
-      out.push({ id: m.id, role: 'user', content: m.content ?? '', images: m.images, ts: m.createdAt });
-      continue;
-    }
-    // assistant
-    if (isWorkingTurn(m)) {
-      const b = run.cur ?? openBubble(m.createdAt, m.id);
-      b.sourceIds = [...(b.sourceIds ?? []), m.id];
-      const text = (m.content ?? '').trim();
-      if (text) b.narration = [...(b.narration ?? []), text];
-      for (const tc of m.toolCalls ?? []) {
-        b.tools = [
-          ...(b.tools ?? []),
-          {
-            id: tc.id,
-            name: tc.function?.name ?? '',
-            args: parseToolArgs(tc.function?.arguments),
-            // 未回填（工具没跑完就被打断 / 进程被杀）：画成"没成"，比悄悄消失诚实
-            status: 'error' as const,
-            ok: false,
-            summary: '',
-            startedAt: m.createdAt,
-          },
-        ];
-      }
-      continue;
-    }
-    // 最终轮：正文归属当前气泡（没有气泡就自己立一条）
-    const b = run.cur ?? openBubble(m.createdAt, m.id);
-    b.sourceIds = [...(b.sourceIds ?? []), m.id];
-    b.content = m.content ?? '';
-    b.reasoning = m.reasoning || undefined;
-    applyReplyMetadata(b, m);
-    flush();
-  }
+  for (const m of rows) replaySingleRow(m, out, run, openBubble, flush);
   flush();
   return out;
 }

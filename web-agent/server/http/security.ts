@@ -4,7 +4,7 @@
  */
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { Agent, fetch as undiciFetch, type Dispatcher } from 'undici';
+import { Agent, fetch as undiciFetch } from 'undici';
 import { allowsPrivateUrls, isPrivateAddress } from '../../kernel/net-address';
 
 export function maskKey(key: string): string {
@@ -107,44 +107,84 @@ export type FetchResponse = Awaited<ReturnType<typeof fetch>>;
  *  /api/providers/models 会把响应体解析后回吐给前端（可读型 SSRF），/test 则是盲 SSRF。
  *  这里自己逐跳走：每一跳先过 assertUrl 再发请求，超过 maxHops 直接拒绝。
  *  默认路径将 DNS 解析结果同时用于地址校验和 socket lookup，避免校验/连接间重解析。 */
+function createPinnedDispatcher(target: { url: URL; addresses: ResolvedAddress[] }): Agent {
+  const pinned = new Set(target.addresses.map(({ address }) => address));
+  return new Agent({
+    connect: {
+      lookup: (hostname, options, callback) => {
+        if (hostname !== target.url.hostname || !pinned.size) {
+          callback(new Error('连接主机与已校验主机不一致'), '', 0);
+          return;
+        }
+        const addresses = target.addresses as [ResolvedAddress, ...ResolvedAddress[]];
+        if (options.all) callback(null, addresses);
+        else callback(null, addresses[0].address, addresses[0].family);
+      },
+    },
+  });
+}
+
+interface RedirectState {
+  current: string;
+  headers: RequestInit['headers'];
+  method: string;
+  body: RequestInit['body'];
+  hops: number;
+}
+
+async function advanceRedirectHop(res: FetchResponse, state: RedirectState, firstOrigin: string, maxHops: number): Promise<RedirectState> {
+  const loc = res.headers.get('location');
+  await res.body?.cancel().catch(() => {
+    /* 跳转响应不消费，但要释放连接 */
+  });
+  if (!loc) throw new Error(`重定向缺少 Location（HTTP ${res.status}）`);
+  let next: URL;
+  try {
+    next = new URL(loc, state.current);
+  } catch {
+    throw new Error(`重定向地址非法：${loc}`);
+  }
+  const hops = state.hops + 1;
+  if (hops > maxHops) throw new Error(`重定向次数过多（>${maxHops}）`);
+  const headers = next.origin !== firstOrigin ? withoutCredentials(state.headers) : state.headers;
+  // 与浏览器/fetch 规范一致的跳转改写：303、以及 301/302 的 POST → GET 且丢弃请求体
+  const rewriteToGet = res.status === 303 || ((res.status === 301 || res.status === 302) && state.method === 'POST');
+  return {
+    current: next.toString(),
+    headers,
+    method: rewriteToGet ? 'GET' : state.method,
+    body: rewriteToGet ? undefined : state.body,
+    hops,
+  };
+}
+
 export async function fetchWithPublicRedirects(url: string, init: RequestInit = {}, deps: GuardedFetchDeps = {}): Promise<FetchResponse> {
   const assertUrl = deps.assertUrl ?? assertProviderBaseUrl;
   const maxHops = deps.maxHops ?? 5;
   const firstOrigin = new URL(url).origin;
-  let current = url;
-  let headers = init.headers;
-  let method = (init.method ?? 'GET').toUpperCase();
-  let body = init.body;
-  let hops = 0;
+  let state: RedirectState = {
+    current: url,
+    headers: init.headers,
+    method: (init.method ?? 'GET').toUpperCase(),
+    body: init.body,
+    hops: 0,
+  };
   for (;;) {
     let target: { url: URL; addresses: ResolvedAddress[] };
     if (deps.assertUrl) {
-      await assertUrl(current);
-      target = await resolveHttpTarget(current, { allowPrivate: true }, deps.resolveAddresses ?? resolveHost);
+      await assertUrl(state.current);
+      target = await resolveHttpTarget(state.current, { allowPrivate: true }, deps.resolveAddresses ?? resolveHost);
     } else {
-      target = await resolveHttpTarget(current, { allowPrivate: allowsPrivateUrls() }, deps.resolveAddresses ?? resolveHost);
+      target = await resolveHttpTarget(state.current, { allowPrivate: allowsPrivateUrls() }, deps.resolveAddresses ?? resolveHost);
     }
-    const pinned = new Set(target.addresses.map(({ address }) => address));
-    const dispatcher: Dispatcher = new Agent({
-      connect: {
-        lookup: (hostname, options, callback) => {
-          if (hostname !== target.url.hostname || !pinned.size) {
-            callback(new Error('连接主机与已校验主机不一致'), '', 0);
-            return;
-          }
-          const addresses = target.addresses as [ResolvedAddress, ...ResolvedAddress[]];
-          if (options.all) callback(null, addresses);
-          else callback(null, addresses[0].address, addresses[0].family);
-        },
-      },
-    });
+    const dispatcher = createPinnedDispatcher(target);
     let res: FetchResponse;
     try {
       res = (await undiciFetch(target.url.toString(), {
         ...init,
-        headers: headers as import('undici').HeadersInit,
-        method,
-        body: body as import('undici').BodyInit | undefined,
+        headers: state.headers as import('undici').HeadersInit,
+        method: state.method,
+        body: state.body as import('undici').BodyInit | undefined,
         redirect: 'manual',
         dispatcher,
       } as import('undici').RequestInit)) as unknown as FetchResponse;
@@ -156,27 +196,8 @@ export async function fetchWithPublicRedirects(url: string, init: RequestInit = 
       void dispatcher.close();
       return res;
     }
-    const loc = res.headers.get('location');
-    await res.body?.cancel().catch(() => {
-      /* 跳转响应不消费，但要释放连接 */
-    });
     await dispatcher.close();
-    if (!loc) throw new Error(`重定向缺少 Location（HTTP ${res.status}）`);
-    let next: URL;
-    try {
-      next = new URL(loc, current);
-    } catch {
-      throw new Error(`重定向地址非法：${loc}`);
-    }
-    hops++;
-    if (hops > maxHops) throw new Error(`重定向次数过多（>${maxHops}）`);
-    if (next.origin !== firstOrigin) headers = withoutCredentials(headers); // 跨源：不携带 key
-    // 与浏览器/fetch 规范一致的跳转改写：303、以及 301/302 的 POST → GET 且丢弃请求体
-    if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === 'POST')) {
-      method = 'GET';
-      body = undefined;
-    }
-    current = next.toString();
+    state = await advanceRedirectHop(res, state, firstOrigin, maxHops);
   }
 }
 

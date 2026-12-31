@@ -82,90 +82,42 @@ async function handleSkillsSync(
   res.json({ ok: results.every((r) => r.ok), results });
 }
 
-export function registerSkillRoutes(app: Express, deps: RouteDeps): void {
-  const { kernel } = deps;
-  const getSkillsService = (): SkillsService | undefined => kernel.plugins.resolveService('service:skills') as SkillsService | undefined;
-  const marketDir = join(kernel.rootDir, 'market');
-  const userSkillsDir = join(kernel.paths.data, 'skills');
+function skillDescOf(dir: string): string {
+  try {
+    const fm = parseFrontMatter(readFileSync(join(dir, 'SKILL.md'), 'utf-8'));
+    return fmString(fm.data, 'description') || '(无描述)';
+  } catch {
+    return '(无描述)';
+  }
+}
 
-  const descOf = (dir: string): string => {
-    try {
-      const fm = parseFrontMatter(readFileSync(join(dir, 'SKILL.md'), 'utf-8'));
-      return fmString(fm.data, 'description') || '(无描述)';
-    } catch {
-      return '(无描述)';
-    }
-  };
+function resolveSkillWorkspaceRoot(req: { query: { workspaceId?: unknown } }, deps: RouteDeps) {
+  const workspaceId = req.query.workspaceId;
+  const project = typeof workspaceId === 'string' ? deps.store.listWorkspaces().find((entry) => entry.id === workspaceId) : undefined;
+  if (workspaceId !== undefined && !project) return { error: '项目不存在' as const };
+  return { workspaceRoot: project ? tenantSandboxPath(project.path, tenantIdOf(req)) : undefined };
+}
 
-  app.get('/api/skills', (req, res) => {
-    const workspaceId = req.query.workspaceId;
-    const project = typeof workspaceId === 'string' ? deps.store.listWorkspaces().find((entry) => entry.id === workspaceId) : undefined;
-    if (workspaceId !== undefined && !project) return res.status(404).json({ error: '项目不存在' });
-    // 团队租户的 Agent 在 <project>/.tenants/<tenant> 下工作；UI 必须看同一目录，否则项目技能列表与实际可见技能会分叉。
-    const workspaceRoot = project ? tenantSandboxPath(project.path, tenantIdOf(req)) : undefined;
-    const installed = getSkillsService()?.list(workspaceRoot) ?? [];
-    const market: { name: string; description: string }[] = [];
-    if (existsSync(marketDir)) {
-      for (const e of readdirSync(marketDir, { withFileTypes: true })) {
-        if (!e.isDirectory()) continue;
-        const skillDir = join(marketDir, e.name);
-        if (!existsSync(join(skillDir, 'SKILL.md'))) continue;
-        if (installed.some((s) => s.name === e.name)) continue;
-        market.push({ name: e.name, description: descOf(skillDir) });
-      }
-    }
-    res.json({ installed, market });
-  });
-
-  // skills-lock.json（GitHub 源 + 哈希锁）：可同步项与本地状态
-  app.get('/api/skills/lock', (_req, res) => {
-    const workspaceId = _req.query.workspaceId;
-    const project = typeof workspaceId === 'string' ? deps.store.listWorkspaces().find((entry) => entry.id === workspaceId) : undefined;
-    if (workspaceId !== undefined && !project) return res.status(404).json({ error: '项目不存在' });
-    const { file, data, error } = readLockFile(kernel.rootDir);
-    const validation = data ? validateLockFile(data) : undefined;
-    const workspaceRoot = project ? tenantSandboxPath(project.path, tenantIdOf(_req)) : undefined;
-    const installed = new Set((getSkillsService()?.list(workspaceRoot) ?? []).map((s) => s.name));
-    const skills = Object.entries(data?.skills ?? {}).map(([name, e]) => ({
-      name,
-      source: e.source,
-      sourceType: e.sourceType ?? 'github',
-      skillPath: e.skillPath,
-      version: e.version,
-      requires: e.requires,
-      computedHash: e.computedHash,
-      installed: installed.has(name),
-    }));
-    res.json({ file, error, count: skills.length, skills, validation });
-  });
-
-  // 按锁文件安装（默认只装缺失项；force=true 覆盖并放行哈希不符）
-  app.post('/api/skills/sync', (req, res) =>
-    handleSkillsSync(req, res, deps, userSkillsDir, () => getSkillsService()?.invalidateCache?.()),
-  );
-
-  app.get('/api/skills/usage', (_req, res) => {
-    res.json({ usage: getSkillsService()?.usage?.() ?? {} });
-  });
-  registerSkillSecurityRoutes(app, deps);
-  registerSkillMarketRoutes(app, deps, { getSkillsService });
-
+function registerSkillReadBySourceRoute(
+  app: Express,
+  deps: RouteDeps,
+  getSkillsService: () => SkillsService | undefined,
+  userSkillsDir: string,
+): void {
   app.get('/api/skills/:source/:name/read', (req, res) => {
     const source = String(req.params.source) as SkillSource;
     const name = String(req.params.name).replace(/[^\w\u4e00-\u9fa5-]/g, '');
-    const workspaceId = req.query.workspaceId;
-    const project = typeof workspaceId === 'string' ? deps.store.listWorkspaces().find((entry) => entry.id === workspaceId) : undefined;
-    if (workspaceId !== undefined && !project) return res.status(404).json({ error: '项目不存在' });
-    const workspaceRoot = project ? tenantSandboxPath(project.path, tenantIdOf(req)) : undefined;
+    const { workspaceRoot, error } = resolveSkillWorkspaceRoot(req, deps);
+    if (error) return res.status(404).json({ error });
     const svc = getSkillsService();
     const content = svc?.readBySource ? svc.readBySource(source, name, workspaceRoot) : null;
     if (content !== null) return res.json({ name, content });
     // 兜底：老式按来源目录直读（服务未提供 readBySource 时）
     const dir =
       source === 'builtin'
-        ? join(kernel.rootDir, 'core', 'skills', 'builtin')
+        ? join(deps.kernel.rootDir, 'core', 'skills', 'builtin')
         : source === 'pack'
-          ? join(kernel.rootDir, 'vendor')
+          ? join(deps.kernel.rootDir, 'vendor')
           : userSkillsDir;
     const direct = join(dir, name, 'SKILL.md');
     if (existsSync(direct)) return res.json({ name, content: readFileSync(direct, 'utf-8') });
@@ -179,7 +131,62 @@ export function registerSkillRoutes(app: Express, deps: RouteDeps): void {
     }
     res.status(404).json({ error: '技能不存在' });
   });
+}
 
+export function registerSkillRoutes(app: Express, deps: RouteDeps): void {
+  const { kernel } = deps;
+  const getSkillsService = (): SkillsService | undefined => kernel.plugins.resolveService('service:skills') as SkillsService | undefined;
+  const marketDir = join(kernel.rootDir, 'market');
+  const userSkillsDir = join(kernel.paths.data, 'skills');
+
+  app.get('/api/skills', (req, res) => {
+    const { workspaceRoot, error } = resolveSkillWorkspaceRoot(req, deps);
+    if (error) return res.status(404).json({ error });
+    const installed = getSkillsService()?.list(workspaceRoot) ?? [];
+    const market: { name: string; description: string }[] = [];
+    if (existsSync(marketDir)) {
+      for (const e of readdirSync(marketDir, { withFileTypes: true })) {
+        if (!e.isDirectory()) continue;
+        const skillDir = join(marketDir, e.name);
+        if (!existsSync(join(skillDir, 'SKILL.md'))) continue;
+        if (installed.some((s) => s.name === e.name)) continue;
+        market.push({ name: e.name, description: skillDescOf(skillDir) });
+      }
+    }
+    res.json({ installed, market });
+  });
+
+  // skills-lock.json（GitHub 源 + 哈希锁）：可同步项与本地状态
+  app.get('/api/skills/lock', (_req, res) => {
+    const { workspaceRoot, error } = resolveSkillWorkspaceRoot(_req, deps);
+    if (error) return res.status(404).json({ error });
+    const { file, data, error: lockError } = readLockFile(kernel.rootDir);
+    const validation = data ? validateLockFile(data) : undefined;
+    const installed = new Set((getSkillsService()?.list(workspaceRoot) ?? []).map((s) => s.name));
+    const skills = Object.entries(data?.skills ?? {}).map(([name, e]) => ({
+      name,
+      source: e.source,
+      sourceType: e.sourceType ?? 'github',
+      skillPath: e.skillPath,
+      version: e.version,
+      requires: e.requires,
+      computedHash: e.computedHash,
+      installed: installed.has(name),
+    }));
+    res.json({ file, error: lockError, count: skills.length, skills, validation });
+  });
+
+  // 按锁文件安装（默认只装缺失项；force=true 覆盖并放行哈希不符）
+  app.post('/api/skills/sync', (req, res) =>
+    handleSkillsSync(req, res, deps, userSkillsDir, () => getSkillsService()?.invalidateCache?.()),
+  );
+
+  app.get('/api/skills/usage', (_req, res) => {
+    res.json({ usage: getSkillsService()?.usage?.() ?? {} });
+  });
+  registerSkillSecurityRoutes(app, deps);
+  registerSkillMarketRoutes(app, deps, { getSkillsService });
+  registerSkillReadBySourceRoute(app, deps, getSkillsService, userSkillsDir);
   registerSkillInstallRoutes(app, deps, { getSkillsService });
   registerSkillImportRoute(app, deps, { getSkillsService });
 }

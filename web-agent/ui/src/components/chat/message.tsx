@@ -164,6 +164,56 @@ function AssistantFooter({ run, text }: { run: ChatRun; text?: string }) {
   );
 }
 
+function AssistantReplyBody({
+  run,
+  text,
+  status,
+  hasTraceActivity,
+  canResend,
+  onResend,
+  onQuote,
+  onRemove,
+}: {
+  run: ChatRun;
+  text?: Extract<ChatPart, { kind: 'text' }>;
+  status?: Extract<ChatPart, { kind: 'status' }>;
+  hasTraceActivity: boolean;
+  canResend: boolean;
+  onResend: (text: string, requestKey?: string, images?: string[]) => void;
+  onQuote?: (message: ChatMessage) => void;
+  onRemove?: (id: string) => void;
+}) {
+  if (text) {
+    return (
+      <Bubble variant="ghost" className="w-full">
+        <MessageMenu message={run.message} canResend={canResend} onResend={onResend} onQuote={onQuote} onRemove={onRemove}>
+          <BubbleContent
+            data-testid="msg-bubble-assistant"
+            tabIndex={0}
+            aria-label={`${AGENT_NAME}的消息，按 Enter 打开操作菜单`}
+            className="chat-assistant-body w-full outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+          >
+            <Markdown text={text.text} />
+          </BubbleContent>
+        </MessageMenu>
+      </Bubble>
+    );
+  }
+  if (status && !hasTraceActivity) {
+    return (
+      <Trace role="status">
+        <TraceLine status="running">
+          <TraceIcon className="size-[18px]">
+            <AgentStatusOrb state="thinking" size={18} dots={96} dotSize={0.9} className="chat-trace-orb" />
+          </TraceIcon>
+          <TraceTitle>{status.text}</TraceTitle>
+        </TraceLine>
+      </Trace>
+    );
+  }
+  return null;
+}
+
 export const AssistantRun = memo(function AssistantRun({
   run,
   retryText,
@@ -223,29 +273,16 @@ export const AssistantRun = memo(function AssistantRun({
 
         {verification && <VerificationPart part={verification} />}
 
-        {text ? (
-          <Bubble variant="ghost" className="w-full">
-            <MessageMenu message={run.message} canResend={canResend} onResend={onResend} onQuote={onQuote} onRemove={onRemove}>
-              <BubbleContent
-                data-testid="msg-bubble-assistant"
-                tabIndex={0}
-                aria-label={`${AGENT_NAME}的消息，按 Enter 打开操作菜单`}
-                className="chat-assistant-body w-full outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-              >
-                <Markdown text={text.text} />
-              </BubbleContent>
-            </MessageMenu>
-          </Bubble>
-        ) : status && !hasTraceActivity ? (
-          <Trace role="status">
-            <TraceLine status="running">
-              <TraceIcon className="size-[18px]">
-                <AgentStatusOrb state="thinking" size={18} dots={96} dotSize={0.9} className="chat-trace-orb" />
-              </TraceIcon>
-              <TraceTitle>{status.text}</TraceTitle>
-            </TraceLine>
-          </Trace>
-        ) : null}
+        <AssistantReplyBody
+          run={run}
+          text={text}
+          status={status}
+          hasTraceActivity={hasTraceActivity}
+          canResend={canResend}
+          onResend={onResend}
+          onQuote={onQuote}
+          onRemove={onRemove}
+        />
 
         <MessageView payload={run.message.view} onAction={onViewAction} />
 

@@ -6,32 +6,9 @@ import { registerAutomationPortabilityRoutes } from './automation-portability-ro
 import { registerAutomationRunRoutes } from './automation-run-routes';
 import { automationPorts, automationRevision, sendAutomationError } from './automation-routes-shared';
 
-export function registerAutomationRoutes(app: Express, deps: RouteDeps): void {
-  const ports = automationPorts(deps.automations);
-  if (!ports) return;
+type AutomationPorts = NonNullable<ReturnType<typeof automationPorts>>;
 
-  app.get('/api/automations', (req, res) => {
-    const tenantId = tenantIdOf(req);
-    res.json({
-      automations: ports.read.list(tenantId),
-      occurrences: ports.read.occurrences(tenantId),
-      deliveries: ports.delivery.deliveries(tenantId, { unreadOnly: true, limit: 20 }),
-    });
-  });
-
-  app.post('/api/automations', (req, res) => {
-    try {
-      const item = ports.write.create(tenantIdOf(req), req.body ?? {}, 'user', undefined, req.get('idempotency-key'));
-      res.status(201).json({ automation: item });
-    } catch (error) {
-      sendAutomationError(res, error);
-    }
-  });
-
-  registerAutomationAlertRoutes(app, ports);
-  registerAutomationPortabilityRoutes(app, ports);
-  registerAutomationDeliveryRoutes(app, ports);
-
+function registerAutomationItemRoutes(app: Express, ports: AutomationPorts): void {
   app.get('/api/automations/:id', (req, res) => {
     try {
       const tenantId = tenantIdOf(req);
@@ -85,6 +62,34 @@ export function registerAutomationRoutes(app: Express, deps: RouteDeps): void {
       sendAutomationError(res, error);
     }
   });
+}
 
+export function registerAutomationRoutes(app: Express, deps: RouteDeps): void {
+  const ports = automationPorts(deps.automations);
+  if (!ports) return;
+
+  app.get('/api/automations', (req, res) => {
+    const tenantId = tenantIdOf(req);
+    res.json({
+      automations: ports.read.list(tenantId),
+      occurrences: ports.read.occurrences(tenantId),
+      deliveries: ports.delivery.deliveries(tenantId, { unreadOnly: true, limit: 20 }),
+    });
+  });
+
+  app.post('/api/automations', (req, res) => {
+    try {
+      const item = ports.write.create(tenantIdOf(req), req.body ?? {}, 'user', undefined, req.get('idempotency-key'));
+      res.status(201).json({ automation: item });
+    } catch (error) {
+      sendAutomationError(res, error);
+    }
+  });
+
+  registerAutomationAlertRoutes(app, ports);
+  registerAutomationPortabilityRoutes(app, ports);
+  registerAutomationDeliveryRoutes(app, ports);
+
+  registerAutomationItemRoutes(app, ports);
   registerAutomationRunRoutes(app, ports);
 }

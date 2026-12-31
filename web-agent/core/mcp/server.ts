@@ -27,6 +27,36 @@ function error(id: unknown, code: number, message: string): McpRpcResponse {
   return { status: 200, body: { jsonrpc: '2.0', id, error: { code, message } } };
 }
 
+function listMcpToolsRpc(id: unknown, opts: McpServerOptions): McpRpcResponse {
+  const tools = opts.tools
+    .filter((tool) => opts.allowlist.has(tool.name))
+    .map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: tool.parameters,
+    }));
+  return ok(id, { tools });
+}
+
+async function callMcpToolRpc(id: unknown, rawParams: unknown, opts: McpServerOptions): Promise<McpRpcResponse> {
+  const params =
+    rawParams && typeof rawParams === 'object' && !Array.isArray(rawParams) ? (rawParams as { name?: unknown; arguments?: unknown }) : {};
+  const name = typeof params.name === 'string' ? params.name : '';
+  if (!name || !opts.allowlist.has(name)) return error(id, -32602, `Tool 不允许调用: ${name || '(empty)'}`);
+  try {
+    const result = await opts.invoke(name, params.arguments ?? {});
+    return ok(id, {
+      content: [{ type: 'text', text: JSON.stringify(result) }],
+      isError: result.ok !== true,
+    });
+  } catch (err) {
+    return ok(id, {
+      content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }],
+      isError: true,
+    });
+  }
+}
+
 export async function handleMcpRpc(body: unknown, opts: McpServerOptions): Promise<McpRpcResponse> {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return error(null, -32600, 'Invalid Request');
@@ -45,35 +75,7 @@ export async function handleMcpRpc(body: unknown, opts: McpServerOptions): Promi
     });
   }
   if (method === 'ping') return ok(id, {});
-  if (method === 'tools/list') {
-    const tools = opts.tools
-      .filter((tool) => opts.allowlist.has(tool.name))
-      .map((tool) => ({
-        name: tool.name,
-        description: tool.description,
-        inputSchema: tool.parameters,
-      }));
-    return ok(id, { tools });
-  }
-  if (method === 'tools/call') {
-    const params =
-      request.params && typeof request.params === 'object' && !Array.isArray(request.params)
-        ? (request.params as { name?: unknown; arguments?: unknown })
-        : {};
-    const name = typeof params.name === 'string' ? params.name : '';
-    if (!name || !opts.allowlist.has(name)) return error(id, -32602, `Tool 不允许调用: ${name || '(empty)'}`);
-    try {
-      const result = await opts.invoke(name, params.arguments ?? {});
-      return ok(id, {
-        content: [{ type: 'text', text: JSON.stringify(result) }],
-        isError: result.ok !== true,
-      });
-    } catch (err) {
-      return ok(id, {
-        content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }],
-        isError: true,
-      });
-    }
-  }
+  if (method === 'tools/list') return listMcpToolsRpc(id, opts);
+  if (method === 'tools/call') return callMcpToolRpc(id, request.params, opts);
   return error(id, -32601, `Method not found: ${method}`);
 }

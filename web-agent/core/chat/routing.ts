@@ -77,8 +77,7 @@ export interface CapabilityRoute {
   candidates: RouteCandidate[];
 }
 
-/** 显式约束必须由模型画像证据满足；缺少画像时不能推定为合规。 */
-export function capabilityRejectionReasons(need: CapabilityNeed, cap: ModelCapability): string[] {
+function basicCapabilityReasons(need: CapabilityNeed, cap: ModelCapability): string[] {
   const reasons: string[] = [];
   if (need.vision !== undefined && cap.vision !== need.vision) reasons.push(need.vision ? '不支持视觉能力' : '不符合视觉能力要求');
   if (need.tools !== undefined && cap.tools !== need.tools) reasons.push(need.tools ? '不支持工具调用' : '不符合工具调用要求');
@@ -86,6 +85,11 @@ export function capabilityRejectionReasons(need: CapabilityNeed, cap: ModelCapab
     reasons.push(need.reasoning ? '不支持推理能力' : '不符合推理能力要求');
   if (need.minContext !== undefined && cap.contextWindow < need.minContext)
     reasons.push(`上下文窗口 ${cap.contextWindow} 小于要求 ${need.minContext}`);
+  return reasons;
+}
+
+function latencyPrivacyReasons(need: CapabilityNeed, cap: ModelCapability): string[] {
+  const reasons: string[] = [];
   if (need.maxLatencyMs !== undefined) {
     if (cap.latencyMs === undefined) reasons.push('未登记延迟画像，无法确认满足延迟上限');
     else if (cap.latencyMs > need.maxLatencyMs) reasons.push(`延迟 ${cap.latencyMs}ms 超过上限 ${need.maxLatencyMs}ms`);
@@ -94,41 +98,43 @@ export function capabilityRejectionReasons(need: CapabilityNeed, cap: ModelCapab
     if (cap.privacyTier === undefined) reasons.push('未登记隐私画像，无法确认符合隐私要求');
     else if (cap.privacyTier !== need.privacyTier) reasons.push(`隐私等级 ${cap.privacyTier} 不符合要求 ${need.privacyTier}`);
   }
-  if (need.maxRiskLevel !== undefined) {
-    if (cap.riskLevel === undefined) reasons.push('未登记风险画像，无法确认符合风险上限');
-    else if (['low', 'medium', 'high'].indexOf(cap.riskLevel) < 0) reasons.push(`风险等级 ${cap.riskLevel} 无法识别`);
-    else if (['low', 'medium', 'high'].indexOf(cap.riskLevel) > ['low', 'medium', 'high'].indexOf(need.maxRiskLevel)) {
-      reasons.push(`风险等级 ${cap.riskLevel} 超过上限 ${need.maxRiskLevel}`);
-    }
+  return reasons;
+}
+
+function riskCapReasons(need: CapabilityNeed, cap: ModelCapability): string[] {
+  if (need.maxRiskLevel === undefined) return [];
+  if (cap.riskLevel === undefined) return ['未登记风险画像，无法确认符合风险上限'];
+  const order = ['low', 'medium', 'high'];
+  if (order.indexOf(cap.riskLevel) < 0) return [`风险等级 ${cap.riskLevel} 无法识别`];
+  if (order.indexOf(cap.riskLevel) > order.indexOf(need.maxRiskLevel)) {
+    return [`风险等级 ${cap.riskLevel} 超过上限 ${need.maxRiskLevel}`];
   }
+  return [];
+}
+
+/** 显式约束必须由模型画像证据满足；缺少画像时不能推定为合规。 */
+export function capabilityRejectionReasons(need: CapabilityNeed, cap: ModelCapability): string[] {
+  const reasons = [...basicCapabilityReasons(need, cap), ...latencyPrivacyReasons(need, cap), ...riskCapReasons(need, cap)];
   return reasons.length ? ['不满足至少一项能力要求', ...reasons] : reasons;
 }
 
-/**
- * 按能力需求选路：请求模型不满足能力时，从可用 provider 里挑一个满足的模型。
- * 偏好顺序：① 同 provider 内的能力模型（切换代价最小）→ ② 其他 provider；
- * 同层内按「上下文够用 + 价格低」排序。找不到返回 undefined（调用方如实报错）。
- */
-export function routeForCapability(
+type CapabilityCandidate = { provider: ProviderDef; cap: ModelCapability; score: number; reasons: string[] };
+
+function collectCapabilityCandidates(
   need: CapabilityNeed,
   providers: ProviderDef[],
   current: { providerId: string; model: string },
-): CapabilityRoute | undefined {
+): { candidates: CapabilityCandidate[]; rejected: RouteCandidate[] } {
   const satisfies = (cap: ModelCapability): boolean => capabilityRejectionReasons(need, cap).length === 0;
-
-  const candidates: { provider: ProviderDef; cap: ModelCapability; score: number; reasons: string[] }[] = [];
+  const candidates: CapabilityCandidate[] = [];
   const rejected: RouteCandidate[] = [];
   for (const p of providers) {
     for (const m of p.models ?? []) {
-      if (!m.enabled) {
-        rejected.push({ providerId: p.id, model: m.modelId, accepted: false, reasons: ['模型已禁用'] });
-      } else if (m.modelId === current.model) {
+      if (!m.enabled) rejected.push({ providerId: p.id, model: m.modelId, accepted: false, reasons: ['模型已禁用'] });
+      else if (m.modelId === current.model)
         rejected.push({ providerId: p.id, model: m.modelId, accepted: false, reasons: ['当前模型无需切换'] });
-      } else if (satisfies(m)) {
-        candidates.push({ provider: p, cap: m, score: 0, reasons: ['满足全部能力要求'] });
-      } else {
-        rejected.push({ providerId: p.id, model: m.modelId, accepted: false, reasons: capabilityRejectionReasons(need, m) });
-      }
+      else if (satisfies(m)) candidates.push({ provider: p, cap: m, score: 0, reasons: ['满足全部能力要求'] });
+      else rejected.push({ providerId: p.id, model: m.modelId, accepted: false, reasons: capabilityRejectionReasons(need, m) });
     }
     // 未登记模型：默认模型按目录推断兜底
     if (!(p.models ?? []).some((m) => m.modelId === p.defaultModel) && p.defaultModel && p.defaultModel !== current.model) {
@@ -136,6 +142,19 @@ export function routeForCapability(
       if (cap && satisfies(cap)) candidates.push({ provider: p, cap, score: 0, reasons: ['未登记模型按目录推断且满足能力要求'] });
     }
   }
+  return { candidates, rejected };
+}
+
+/**
+ * 按能力需求选路：请求模型不满足能力时，从可用 provider 里挑一个满足的模型。
+ * 偏好顺序：① 同 provider 内的能力模型（切换代价最小）→ ② 其他 provider。
+ */
+export function routeForCapability(
+  need: CapabilityNeed,
+  providers: ProviderDef[],
+  current: { providerId: string; model: string },
+): CapabilityRoute | undefined {
+  const { candidates, rejected } = collectCapabilityCandidates(need, providers, current);
   if (!candidates.length) return undefined;
   const rank = (c: { provider: ProviderDef; cap: ModelCapability }): number => {
     const sameProvider = c.provider.id === current.providerId ? 0 : 1;

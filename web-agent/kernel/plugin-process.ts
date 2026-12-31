@@ -9,11 +9,13 @@
  *
  * 不是安全沙箱：子进程仍拥有 Node 的 fs/network/process 能力。权限收敛仍由加载前
  * 源码审查、manifest runtime 声明和 OS 账户/容器负责。
- */ import { fork, type ChildProcess } from 'node:child_process';
+ */
+import { fork, type ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Event, EventListener, Plugin, PluginContext, PluginManifest, ToolContext, ToolDef, ToolResult } from './types';
-import { applyCacheIpcEvents, buildProcessEnv, type HostToParent, type ParentToHost, type ProcessCallContext, type ProcessToolDescriptor } from './plugin-process-protocol';
+import { applyCacheIpcEvents, buildProcessEnv } from './plugin-process-protocol';
+import type { HostToParent, ParentToHost, ProcessCallContext, ProcessToolDescriptor } from './plugin-process-protocol';
 export { buildProcessEnv };
 
 const HOST_PATH = fileURLToPath(new URL('./plugin-process-host.ts', import.meta.url));
@@ -95,9 +97,7 @@ export class ProcessPluginHost {
   private restarting?: Promise<void>;
   private resourceUsage?: ResourceSample;
   private lastExit?: { code: number | null; signal: string | null; at: number; intentional: boolean };
-
   constructor(private opts: ProcessPluginOptions) {}
-
   facade(): Plugin {
     const { manifest } = this.opts;
     return {
@@ -144,7 +144,6 @@ export class ProcessPluginHost {
     child.on('message', (raw: unknown) => {
       if (this.child === child && !this.captureMetrics(raw)) this.onMessage(raw as HostToParent);
     });
-
     return new Promise<ProcessToolDescriptor[]>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.ready = undefined;
@@ -217,7 +216,6 @@ export class ProcessPluginHost {
     });
   }
   private startWaiter?: { resolve: () => void; reject: (err: Error) => void };
-
   private async ensureLive(): Promise<void> {
     if (this.termination) await this.termination;
     if ([...this.pending.values()].some((call) => call.interruption)) throw new Error('PLUGIN_PROCESS_STOPPING');
@@ -492,7 +490,6 @@ export class ProcessPluginHost {
     this.resourceUsage = m.meta;
     return true;
   }
-
   processMetrics(): Record<string, unknown> {
     return { pid: this.child?.pid ?? null, alive: !this.dead, usage: this.resourceUsage ?? null, lastExit: this.lastExit ?? null };
   }

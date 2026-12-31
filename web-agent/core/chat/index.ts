@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { callModel, type ProviderGateway } from '../../kernel/core-sdk/model';
+import { callModel, type ProviderGateway } from './agent-runtime';
 /**
  * core/chat/index.ts —— 对话引擎插件
  * 证明"连对话都是插件"：本插件通过能力注册表暴露 chat 服务，server 层只认服务接口。

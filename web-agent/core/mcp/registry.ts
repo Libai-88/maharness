@@ -107,7 +107,7 @@ export interface RegistryInstallCandidate {
   note?: string;
 }
 
-export function registryInstallCandidate(server: RegistryServer, allowPrivate = false): RegistryInstallCandidate | null {
+function npmRegistryCandidate(server: RegistryServer): RegistryInstallCandidate | null | undefined {
   for (const pkg of server.packages ?? []) {
     if (pkg.registryType !== 'npm' || !pkg.identifier) continue;
     if (pkg.transport?.type && pkg.transport.type !== 'stdio') continue;
@@ -116,15 +116,14 @@ export function registryInstallCandidate(server: RegistryServer, allowPrivate = 
     return {
       server,
       transport: 'stdio',
-      cfg: {
-        type: 'stdio',
-        command: 'npx',
-        args: ['-y', ref],
-        approval: true,
-      },
+      cfg: { type: 'stdio', command: 'npx', args: ['-y', ref], approval: true },
       note: 'stdio 由 npx 启动；首次运行会下载 npm 包。',
     };
   }
+  return undefined;
+}
+
+function remoteRegistryCandidate(server: RegistryServer, allowPrivate: boolean): RegistryInstallCandidate | null | undefined {
   for (const remote of server.remotes ?? []) {
     if (!remote.url) continue;
     let url: URL;
@@ -146,5 +145,11 @@ export function registryInstallCandidate(server: RegistryServer, allowPrivate = 
       note: remote.type ? `remote 传输类型：${remote.type}` : undefined,
     };
   }
-  return null;
+  return undefined;
+}
+
+export function registryInstallCandidate(server: RegistryServer, allowPrivate = false): RegistryInstallCandidate | null {
+  const fromNpm = npmRegistryCandidate(server);
+  if (fromNpm !== undefined) return fromNpm;
+  return remoteRegistryCandidate(server, allowPrivate) ?? null;
 }

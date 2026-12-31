@@ -9,51 +9,48 @@ import { createHash } from 'node:crypto';
 import { closeSync, openSync, readSync, readdirSync, statSync, type Dirent, type Stats } from 'node:fs';
 import { resolve, relative, sep, join } from 'node:path';
 import { matchesGlob, readTextSmart } from '../../kernel/core-sdk/content';
+import type { WalkOptions, WalkHit, TreeFingerprint, GrepOptions, GrepMatch, GrepResult, EditOp, EditOutcome } from './fssearch-types';
+import { DEFAULT_IGNORES } from './fssearch-types';
+export { DEFAULT_IGNORES } from './fssearch-types';
+export type { WalkOptions, WalkHit, TreeFingerprint, GrepOptions, GrepMatch, GrepResult, EditOp, EditOutcome } from './fssearch-types';
 
 /** 默认忽略目录：依赖产物与构建输出，检索几乎从不需要 */
-export const DEFAULT_IGNORES = [
-  'node_modules',
-  '.git',
-  '.hg',
-  '.svn',
-  'dist',
-  'build',
-  'out',
-  'bin',
-  'obj',
-  '.next',
-  '.nuxt',
-  '.turbo',
-  '.cache',
-  'coverage',
-  '__pycache__',
-  '.venv',
-  'venv',
-  '.idea',
-  '.gradle',
-  'target',
-  '.terraform',
-];
 
 /** 归一化为沙箱相对路径（小写不敏感比较用 lower，展示用原样正斜杠） */
 export function toRel(root: string, abs: string): string {
   return relative(resolve(root), resolve(abs)).split(sep).join('/');
 }
 
-export interface WalkOptions {
-  ignore?: string[];
-  maxFiles?: number;
-  maxMs?: number;
-  /** 只收集满足条件的文件（提前过滤，避免全量物化） */
-  accept?: (rel: string) => boolean;
-}
-
-export interface WalkHit {
-  abs: string;
-  rel: string;
-  size: number;
-  mtimeMs: number;
-  ctimeMs: number;
+function collectEntryHits(
+  base: string,
+  dir: string,
+  entries: Dirent[],
+  stack: string[],
+  ignore: Set<string>,
+  opts: WalkOptions,
+  hits: WalkHit[],
+  maxFiles: number,
+): boolean {
+  for (const e of entries) {
+    if (e.isSymbolicLink()) continue;
+    if (e.isDirectory()) {
+      if (!ignore.has(e.name.toLowerCase())) stack.push(join(dir, e.name));
+      continue;
+    }
+    if (!e.isFile()) continue;
+    const abs = join(dir, e.name);
+    const rel = toRel(base, abs);
+    if (opts.accept && !opts.accept(rel)) continue;
+    let st: Stats;
+    try {
+      st = statSync(abs);
+    } catch {
+      continue;
+    }
+    hits.push({ abs, rel, size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs });
+    if (hits.length >= maxFiles) return true;
+  }
+  return false;
 }
 
 /** 深度优先遍历目录（不跟随符号链接），超预算即停并标记 truncated */
@@ -73,29 +70,7 @@ export function walkFiles(root: string, opts: WalkOptions = {}): { hits: WalkHit
     } catch {
       continue;
     }
-    for (const e of entries) {
-      if (e.isSymbolicLink()) continue;
-      if (e.isDirectory()) {
-        if (ignore.has(e.name.toLowerCase())) continue;
-        stack.push(join(dir, e.name));
-        continue;
-      }
-      if (!e.isFile()) continue;
-      const abs = join(dir, e.name);
-      const rel = toRel(base, abs);
-      if (opts.accept && !opts.accept(rel)) continue;
-      let st: Stats;
-      try {
-        st = statSync(abs);
-      } catch {
-        continue;
-      }
-      hits.push({ abs, rel, size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs });
-      if (hits.length >= maxFiles) {
-        truncated = true;
-        return { hits, truncated };
-      }
-    }
+    if (collectEntryHits(base, dir, entries, stack, ignore, opts, hits, maxFiles)) return { hits, truncated: true };
     if (Date.now() > deadline) {
       truncated = true;
       break;
@@ -171,12 +146,6 @@ export function directoryFingerprint(dir: string): string {
  * 与 glob/grep 查询范围一致的树指纹。includeContent=true 时对不超过 maxContentBytes
  * 的文件加入内容摘要，保证 grep 不会因外部原位改写而误命中旧结果。
  */
-export interface TreeFingerprint {
-  fingerprint: string;
-  complete: boolean;
-  contentComplete: boolean;
-  hits: WalkHit[];
-}
 
 export function treeFingerprint(
   root: string,
@@ -219,35 +188,6 @@ export function treeFingerprint(
   return { fingerprint: h.digest('hex').slice(0, 32), complete: !truncated, contentComplete, hits };
 }
 
-export interface GrepOptions {
-  pattern: string;
-  literal?: boolean;
-  ignoreCase?: boolean;
-  /** 限定检索范围（沙箱相对目录），默认 '.' */
-  path?: string;
-  glob?: string;
-  maxFileBytes?: number;
-  contextLines?: number;
-  accept?: (relativePath: string) => boolean;
-}
-
-export interface GrepMatch {
-  file: string;
-  line: number;
-  text: string;
-  before?: string[];
-  after?: string[];
-}
-
-export interface GrepResult {
-  matches: GrepMatch[];
-  files: string[];
-  totalFiles: number;
-  scannedFiles: number;
-  truncated: boolean;
-  error?: string;
-}
-
 function buildMatcher(opts: GrepOptions): { test: (s: string) => boolean } {
   if (opts.literal) {
     const needle = opts.ignoreCase ? opts.pattern.toLowerCase() : opts.pattern;
@@ -255,6 +195,57 @@ function buildMatcher(opts: GrepOptions): { test: (s: string) => boolean } {
   }
   const re = new RegExp(opts.pattern, opts.ignoreCase ? 'i' : '');
   return { test: (s: string) => re.test(s) };
+}
+
+function collectFileLineMatches(
+  lines: string[],
+  rel: string,
+  matcher: { test: (s: string) => boolean },
+  ctxN: number,
+  matches: GrepMatch[],
+  limit: number,
+): boolean {
+  for (let i = 0; i < lines.length; i++) {
+    if (!matcher.test(lines[i])) continue;
+    const m: GrepMatch = { file: rel, line: i + 1, text: lines[i].slice(0, 500) };
+    if (ctxN && i - ctxN >= 0) m.before = lines.slice(Math.max(0, i - ctxN), i).map((s) => s.slice(0, 500));
+    if (ctxN && i + ctxN < lines.length) m.after = lines.slice(i + 1, i + 1 + ctxN).map((s) => s.slice(0, 500));
+    matches.push(m);
+    if (matches.length >= limit) return true;
+  }
+  return false;
+}
+
+function scanHitsForGrep(
+  hits: WalkHit[],
+  matcher: { test: (s: string) => boolean },
+  maxFileBytes: number,
+  ctxN: number,
+  limit: number,
+  walkTruncated: boolean,
+): { matches: GrepMatch[]; files: string[]; scanned: number; truncated: boolean } {
+  const matches: GrepMatch[] = [];
+  const files: string[] = [];
+  let scanned = 0;
+  let truncated = walkTruncated;
+  for (const hit of hits) {
+    if (matches.length >= limit) {
+      truncated = true;
+      break;
+    }
+    if (hit.size > maxFileBytes) continue;
+    const r = readTextSmart(hit.abs);
+    scanned++;
+    if (r.isBinary) continue;
+    const hitCountBefore = matches.length;
+    if (collectFileLineMatches(r.text.split(/\r?\n/), hit.rel, matcher, ctxN, matches, limit)) {
+      if (!files.includes(hit.rel)) files.push(hit.rel);
+      truncated = true;
+      break;
+    }
+    if (matches.length > hitCountBefore && !files.includes(hit.rel)) files.push(hit.rel);
+  }
+  return { matches, files, scanned, truncated };
 }
 
 /** 逐行正则/literal 搜索（JS 引擎版；ripgrep 可用时由插件层优先走 rg） */
@@ -273,67 +264,9 @@ export function grepFiles(root: string, opts: GrepOptions & { limit?: number }):
     maxMs: 15_000,
     accept: (rel) => (!opts.accept || opts.accept(rel)) && (opts.glob ? matchesGlob(rel, opts.glob) : true),
   });
-  const matches: GrepMatch[] = [];
-  const files: string[] = [];
-  let scanned = 0;
-  let truncated = walkTruncated;
-  for (const hit of hits) {
-    if (matches.length >= limit) {
-      truncated = true;
-      break;
-    }
-    if (hit.size > maxFileBytes) continue;
-    const r = readTextSmart(hit.abs);
-    scanned++;
-    if (r.isBinary) continue;
-    const lines = r.text.split(/\r?\n/);
-    let fileHits = 0;
-    for (let i = 0; i < lines.length; i++) {
-      if (!matcher.test(lines[i])) continue;
-      fileHits++;
-      const m: GrepMatch = { file: hit.rel, line: i + 1, text: lines[i].slice(0, 500) };
-      if (ctxN && i - ctxN >= 0) m.before = lines.slice(Math.max(0, i - ctxN), i).map((s) => s.slice(0, 500));
-      if (ctxN && i + ctxN < lines.length) m.after = lines.slice(i + 1, i + 1 + ctxN).map((s) => s.slice(0, 500));
-      matches.push(m);
-      if (matches.length >= limit) {
-        truncated = true;
-        break;
-      }
-    }
-    if (fileHits && !files.includes(hit.rel)) files.push(hit.rel);
-  }
-  return { matches, files, totalFiles: hits.length, scannedFiles: scanned, truncated };
+  const r = scanHitsForGrep(hits, matcher, maxFileBytes, ctxN, limit, walkTruncated);
+  return { matches: r.matches, files: r.files, totalFiles: hits.length, scannedFiles: r.scanned, truncated: r.truncated };
 }
-
-export function isValidRegex(src: string): boolean {
-  try {
-    new RegExp(src);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function countOccurrences(hay: string, needle: string): number {
-  if (!needle) return 0;
-  let n = 0;
-  let i = hay.indexOf(needle);
-  while (i !== -1) {
-    n++;
-    i = hay.indexOf(needle, i + needle.length);
-  }
-  return n;
-}
-
-export interface EditOp {
-  oldText: string;
-  newText: string;
-  replaceAll?: boolean;
-}
-
-export type EditOutcome =
-  | { ok: true; text: string; applied: { index: number; replaced: number }[] }
-  | { ok: false; error: string; failedIndex: number };
 
 /** 精确字符串替换引擎：全部编辑成功才产出新文本（任一失败即整体放弃，不产生半成品） */
 export function applyEdits(text: string, edits: EditOp[]): EditOutcome {
@@ -358,17 +291,6 @@ export function applyEdits(text: string, edits: EditOp[]): EditOutcome {
     applied.push({ index: i, replaced: e.replaceAll ? n : 1 });
   }
   return { ok: true, text: cur, applied };
-}
-
-export function detectEol(text: string): '\n' | '\r\n' {
-  const lf = text.indexOf('\n');
-  if (lf === -1) return '\n';
-  return lf > 0 && text[lf - 1] === '\r' ? '\r\n' : '\n';
-}
-
-export function convertEol(s: string, eol: '\n' | '\r\n'): string {
-  const lf = s.replace(/\r\n/g, '\n');
-  return eol === '\n' ? lf : lf.replace(/\n/g, '\r\n');
 }
 
 /** 按行切片读取：返回行号区间与续读游标 */
@@ -411,3 +333,6 @@ export function sliceLines(
     truncatedByChars,
   };
 }
+
+export { isValidRegex, countOccurrences, detectEol, convertEol } from './string-utils';
+import { isValidRegex, countOccurrences } from './string-utils';

@@ -73,6 +73,31 @@ function sessionMessages(sessionId: string, tenantId: string, deps: RouteDeps) {
   return decorateSessionMessages(session.id, tenantId, deps.store.listMessages(session.id), deps);
 }
 
+type SessionPageQuery = NonNullable<ReturnType<typeof sessionPageParams>>;
+
+function cursorPageResult(
+  store: RouteDeps['store'],
+  tenantId: string,
+  page: SessionPageQuery,
+  workspaceId: string | undefined,
+): { status: number; body: Record<string, unknown> } {
+  if (page.offsetProvided) return { status: 400, body: { error: 'cursor 与 offset 不能同时使用' } };
+  const cursor = page.cursor ? decodeSessionCursor(page.cursor) : undefined;
+  if (page.cursor && !cursor) return { status: 400, body: { error: '游标无效' } };
+  const scope = page.workspaceId ?? workspaceId;
+  const result = store.listSessionsCursorPage(tenantId, page.limit, scope, cursor ?? undefined);
+  const last = result.sessions.at(-1);
+  return {
+    status: 200,
+    body: {
+      sessions: result.sessions,
+      total: cursor ? undefined : store.countSessionsScoped(tenantId, scope),
+      nextCursor: result.hasMore && last ? encodeSessionCursor(last) : null,
+      hasMore: result.hasMore,
+    },
+  };
+}
+
 /** 读路由独立注册：分页与单条查询在 registerSessionRoutes 外，避免主注册函数继续变长。 */
 function registerSessionReadRoutes(app: Express, deps: RouteDeps): void {
   const { store } = deps;
@@ -86,18 +111,8 @@ function registerSessionReadRoutes(app: Express, deps: RouteDeps): void {
       );
     }
     if (page.cursor !== undefined) {
-      if (page.offsetProvided) return res.status(400).json({ error: 'cursor 与 offset 不能同时使用' });
-      const cursor = page.cursor ? decodeSessionCursor(page.cursor) : undefined;
-      if (page.cursor && !cursor) return res.status(400).json({ error: '游标无效' });
-      const scope = page.workspaceId ?? workspaceId;
-      const result = store.listSessionsCursorPage(tenantIdOf(req), page.limit, scope, cursor ?? undefined);
-      const last = result.sessions.at(-1);
-      return res.json({
-        sessions: result.sessions,
-        total: cursor ? undefined : store.countSessionsScoped(tenantIdOf(req), scope),
-        nextCursor: result.hasMore && last ? encodeSessionCursor(last) : null,
-        hasMore: result.hasMore,
-      });
+      const r = cursorPageResult(store, tenantIdOf(req), page, workspaceId);
+      return res.status(r.status).json(r.body);
     }
     res.json(store.listSessionsPage(tenantIdOf(req), page.limit, page.offset, page.workspaceId ?? workspaceId));
   });

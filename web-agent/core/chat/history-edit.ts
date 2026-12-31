@@ -8,7 +8,7 @@
  * 删除工具消息时把发起它的 assistant 与同一组 tool 结果整组删除，绝不留下孤儿 tool。
  */
 import type { LLMMessage, ToolDef, ToolResult } from '../../kernel/plugin-api';
-import { estimateTokens } from '../../kernel/core-sdk/model';
+import { estimateTokens } from './agent-runtime';
 
 const MAX_EDITS = 20;
 const PREVIEW = 120;
