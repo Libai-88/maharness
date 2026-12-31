@@ -11,7 +11,24 @@ Windows 桌面壳 + 现有 Node/TS 后端 sidecar：双击 `maharness-desktop.ex
 
 ## 构建
 
-前提：Node.js 20.6+、Rust GNU 工具链（`stable-x86_64-pc-windows-gnu`）与 MinGW-w64 GCC；本机工具链在 `D:\Tools\cargo`、`D:\Tools\rustup`、`D:\Tools\msys64`。
+保证每次产物都来自最新源码，推荐在仓库根统一入口构建：
+
+```powershell
+node scripts/build-all.mjs             # Web 端 + 桌面端
+node scripts/build-all.mjs --web       # 仅 Web 端（web-agent/ui/dist）
+node scripts/build-all.mjs --desktop   # 仅桌面端（自动先重编 Web 端）
+```
+
+固定产物路径与清理规则：
+
+- Web 端唯一产物：`web-agent/ui/dist/`；每次构建前由 `web-agent/scripts/clean-web-build.mjs` 清空旧产物。
+- 桌面端唯一交付目录：`desktop/dist-portable/`，每次组装前整目录清空，只保留本次版本的便携目录、zip、`.zip.sha256` 与 `build-info.json`（含 exe/zip 的 SHA-256）。
+- 桌面端 `npm run build:desktop` 会先清理 `desktop/dist`、`desktop/dist-portable` 与 `target/release/bundle`，自动运行 Web 端最新构建，再执行 Tauri release 构建并组装便携版。
+- 仓库根 `dist/` 属于 benchmarks 基准包目录，不属于桌面构建产物，不会被清理。
+
+前提：Node.js 20.6+、Rust GNU 工具链（`stable-x86_64-pc-windows-gnu`）与 MinGW-w64 GCC；本机工具链在 `D:\Tools\cargo`、`D:\Tools\rustup`、`D:\Tools\msys64`（构建脚本会自动探测并加入 `PATH`/`RUSTUP_HOME`/`CARGO_HOME`）。
+
+如需手动分步执行：
 
 ```powershell
 $env:PATH = 'D:\Tools\cargo\bin;D:\Tools\msys64\mingw64\bin;D:\NodeJS;' + $env:PATH
@@ -20,7 +37,7 @@ $env:RUSTUP_HOME = 'D:\Tools\rustup'; $env:CARGO_HOME = 'D:\Tools\cargo'
 Set-Location D:\DEEPSEEK\maharness\desktop
 npm install
 npm run tauri build -- --no-bundle   # 生成 src-tauri/target/release/maharness-desktop.exe
-npm run stage:portable               # 生成 dist-portable/maharness-desktop-<version>-win-x64/
+npm run stage:portable               # 生成 dist-portable/maharness-desktop-<version>-win-x64/、.zip、.sha256、build-info.json
 ```
 
 开发模式：`npm run tauri dev`。

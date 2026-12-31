@@ -23,6 +23,8 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
+    // 唯一 Web 构建产物目录；每次构建前由 web-agent/scripts/clean-web-build.mjs 先清理，Vite 再兜底清空。
+    emptyOutDir: true,
     // C++ grammar is a self-contained lazy chunk requested only for cpp fences.
     chunkSizeWarningLimit: 800,
     rollupOptions: {

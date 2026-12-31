@@ -20,3 +20,16 @@
 - 架构设计：[docs/ARCHITECTURE.md](web-agent/docs/ARCHITECTURE.md) · [框架宪章](web-agent/docs/FRAMEWORK-CHARTER.md)
 - 已下线（历史设计，仅供追溯）：AI 劳动组织 / AI 社会运行层 · [验收证据](web-agent/docs/AI-SOCIETY-ACCEPTANCE.md)
 - 学术智能体（ARS 技能包融合，上游零修改）：[docs/ARS-学术智能体融合.md](web-agent/docs/ARS-学术智能体融合.md)
+
+## 构建产物路径（唯一口径）
+
+```powershell
+node scripts/build-all.mjs             # 先 Web 端，再桌面端
+node scripts/build-all.mjs --web       # 仅 Web 端（清理旧 ui/dist 后重建）
+node scripts/build-all.mjs --desktop   # 仅桌面端（自动先重编 Web 端，再生成便携版与 zip）
+```
+
+- Web 端唯一产物目录：`web-agent/ui/dist/`（`web-agent` 的 `npm run build` 也会先执行 `clean:web` 清理旧产物）。
+- 桌面端唯一交付目录：`desktop/dist-portable/`，包含 `maharness-desktop-<version>-win-x64/`、同名 `.zip`、`.zip.sha256` 与 `build-info.json`；每次构建前自动清空历史版本目录与旧 zip。
+- 桌面中间产物：`desktop/dist/`（启动页）与 `desktop/src-tauri/target/release/`（Rust 构建）；打包前会清理旧 `dist` 与 `target/release/bundle`。
+- 仓库根 `dist/` 只存放 `benchmarks/` 基准包，不属于 Web/桌面构建目录，构建脚本不会触碰。

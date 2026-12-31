@@ -1,9 +1,17 @@
 /**
  * 组装 Windows 便携版桌面端：exe + node.exe + 精简的后端运行时（web-agent）。
- * 产物目录：desktop/dist-portable/maharness-desktop-<version>-win-x64
- * 运行前需先完成：npm run tauri build -- --no-bundle
+ *
+ * 唯一产物目录：desktop/dist-portable/
+ *   - maharness-desktop-<version>-win-x64/     可直接运行的便携目录
+ *   - maharness-desktop-<version>-win-x64.zip  便携压缩包
+ *   - maharness-desktop-<version>-win-x64.zip.sha256
+ *   - build-info.json                          版本、构建时间、exe 与 zip 的 SHA-256
+ *
+ * 每次组装前清空整个 dist-portable/（历史版本目录、旧 zip、旧校验文件一并清理），确保只留下本次最新产物。
+ * 运行前需先完成：npm run tauri build -- --no-bundle（或直接运行 npm run build:desktop）。
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, cpSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, cpSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -13,7 +21,9 @@ const webAgent = path.join(repoRoot, "web-agent");
 const pkg = JSON.parse(readFileSync(path.join(desktopRoot, "package.json"), "utf8"));
 const version = pkg.version;
 const outRoot = path.join(desktopRoot, "dist-portable");
-const finalDir = path.join(outRoot, `maharness-desktop-${version}-win-x64`);
+const finalName = `maharness-desktop-${version}-win-x64`;
+const finalDir = path.join(outRoot, finalName);
+const zipPath = path.join(outRoot, `${finalName}.zip`);
 const exeSrc = path.join(desktopRoot, "src-tauri", "target", "release", "maharness-desktop.exe");
 const nodeExe = process.env.MAHARNESS_NODE_EXE || process.execPath;
 
@@ -28,9 +38,11 @@ function robocopy(src, dest, excludeDirs = []) {
   mkdirSync(dest, { recursive: true });
   const args = [src, dest, "/E", "/NFL", "/NDL", "/NJH", "/NJS", "/NP", "/R:1", "/W:1"];
   if (excludeDirs.length > 0) args.push("/XD", ...excludeDirs);
-  const r = spawnSync("robocopy", args, { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" });
-  if (r.status === null || r.status >= 8) {
-    throw new Error(`robocopy 失败 (${r.status}): ${src} -> ${dest}\n${r.stderr || r.stdout}`);
+  const systemRobocopy = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "robocopy.exe");
+  const robocopyBin = existsSync(systemRobocopy) ? systemRobocopy : "robocopy";
+  const r = spawnSync(robocopyBin, args, { stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" });
+  if (r.error || r.status === null || r.status >= 8) {
+    throw new Error(`robocopy 失败 (${r.status ?? r.error?.message}): ${src} -> ${dest}\n${r.stderr || r.stdout || ""}`);
   }
 }
 
@@ -46,14 +58,63 @@ function dirBytes(dir) {
   return total;
 }
 
+function sha256File(file) {
+  return new Promise((resolve, reject) => {
+    const hash = createHash("sha256");
+    const stream = createReadStream(file);
+    stream.on("error", reject);
+    stream.on("data", (chunk) => hash.update(chunk));
+    stream.on("end", () => resolve(hash.digest("hex")));
+  });
+}
+
+function createZip(folderPath, zipFile) {
+  if (process.platform !== "win32") {
+    const r = spawnSync("zip", ["-qr", zipFile, path.basename(folderPath)], {
+      cwd: path.dirname(folderPath),
+      stdio: "inherit",
+    });
+    if (r.status !== 0) throw new Error(`zip 打包失败 (${r.status}): ${zipFile}`);
+    return;
+  }
+  const quote = (value) => `'${value.replaceAll("'", "''")}'`;
+  const script = `$ErrorActionPreference = 'Stop'; Compress-Archive -LiteralPath ${quote(folderPath)} -DestinationPath ${quote(zipFile)} -CompressionLevel Optimal -Force`;
+  const r = spawnSync(
+    "powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
+    { stdio: "inherit" },
+  );
+  if (r.status !== 0) throw new Error(`Compress-Archive 打包失败 (${r.status}): ${zipFile}`);
+}
+
+function cleanPortableRoot() {
+  const resolvedOut = path.resolve(outRoot);
+  if (path.basename(resolvedOut) !== "dist-portable" || path.dirname(resolvedOut) !== path.resolve(desktopRoot)) {
+    throw new Error(`拒绝清理非预期产物目录: ${resolvedOut}`);
+  }
+  if (existsSync(outRoot)) {
+    for (const name of readdirSync(outRoot)) {
+      const target = path.join(outRoot, name);
+      assertSafeTarget(target);
+      rmSync(target, { recursive: true, force: true });
+    }
+  }
+  mkdirSync(outRoot, { recursive: true });
+}
+
 if (!existsSync(exeSrc)) {
-  throw new Error(`找不到桌面端可执行文件，请先运行 npm run tauri build -- --no-bundle：${exeSrc}`);
+  throw new Error(`找不到桌面端可执行文件，请先运行 npm run build:desktop 或 npm run tauri build -- --no-bundle：${exeSrc}`);
 }
 if (!existsSync(nodeExe)) {
   throw new Error(`找不到 Node 可执行文件：${nodeExe}`);
 }
-assertSafeTarget(finalDir);
-rmSync(finalDir, { recursive: true, force: true });
+const uiDist = path.join(webAgent, "ui", "dist");
+if (!existsSync(path.join(uiDist, "index.html"))) {
+  throw new Error(`找不到 Web UI 构建产物，请先运行 npm run build（web-agent）：${uiDist}`);
+}
+
+cleanPortableRoot();
+console.log(`[stage] 已清空历史便携产物：${outRoot}`);
 mkdirSync(finalDir, { recursive: true });
 
 console.log(`[stage] 组装 ${finalDir}`);
@@ -70,7 +131,7 @@ for (const dir of runtimeDirs) {
   const src = path.join(webAgent, dir);
   if (existsSync(src)) robocopy(src, path.join(runtimeRoot, dir));
 }
-robocopy(path.join(webAgent, "ui", "dist"), path.join(runtimeRoot, "ui", "dist"));
+robocopy(uiDist, path.join(runtimeRoot, "ui", "dist"));
 for (const file of ["package.json", "plugins-lock.json", "skills-evals.json", "config.example.json", "tsconfig.json", "bundle-budget.json"]) {
   const src = path.join(webAgent, file);
   if (existsSync(src)) cpSync(src, path.join(runtimeRoot, file));
@@ -107,7 +168,29 @@ const readme = [
 ];
 writeFileSync(path.join(finalDir, "README.txt"), `${readme.join("\r\n")}\r\n`, "utf8");
 
+console.log("[stage] 生成便携压缩包与 SHA-256");
+createZip(finalDir, zipPath);
+const exeSha256 = await sha256File(path.join(finalDir, "maharness-desktop.exe"));
+const zipSha256 = await sha256File(zipPath);
+writeFileSync(`${zipPath}.sha256`, `${zipSha256}  ${path.basename(zipPath)}\r\n`, "utf8");
+
 const totalMb = dirBytes(finalDir) / (1024 * 1024);
 const exeMb = statSync(path.join(finalDir, "maharness-desktop.exe")).size / (1024 * 1024);
+const zipMb = statSync(zipPath).size / (1024 * 1024);
+const buildInfo = {
+  product: "maharness-desktop",
+  version,
+  builtAt: new Date().toISOString(),
+  portableDir: finalName,
+  executable: `${finalName}/maharness-desktop.exe`,
+  executableSha256: exeSha256,
+  zip: path.basename(zipPath),
+  zipBytes: statSync(zipPath).size,
+  zipSha256,
+  portableBytes: dirBytes(finalDir),
+};
+writeFileSync(path.join(outRoot, "build-info.json"), `${JSON.stringify(buildInfo, null, 2)}\n`, "utf8");
+
 console.log(`[stage] 完成：${finalDir}`);
 console.log(`[stage] 体积：${totalMb.toFixed(1)} MB（其中桌面壳 exe ${exeMb.toFixed(1)} MB）`);
+console.log(`[stage] 压缩包：${path.basename(zipPath)}（${zipMb.toFixed(1)} MB，SHA-256 ${zipSha256}）`);
