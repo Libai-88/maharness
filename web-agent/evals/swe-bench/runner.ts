@@ -13,6 +13,7 @@ import { GitWorkspace } from '../../server/coding/git-workspace';
 import { summarizeSwe, classifySweRun } from './grader';
 import { PatchCheckpointGuard } from './edit-guard';
 import { isSweInfraError } from './infra-error';
+import { runMinimalTestGate } from './minimal-test-gate';
 import { DEFAULT_SWE_SAMPLE_SIZE, DEFAULT_SWE_SEED, loadSweDataset, sampleSweStratified, toSampleEntry, toPublicTask } from './sample';
 import {
   applyAuthoritativeTestPatch,
@@ -57,6 +58,8 @@ export interface SweRowResult {
   tokens?: { input: number; output: number };
   modelTurns?: number;
   toolCalls?: number;
+  minimalGateRuns?: number;
+  minimalGatePassed?: boolean;
 }
 
 export function parseSweArgs(argv: string[]): Partial<SweRunnerConfig> & Record<string, string | boolean | undefined> {
@@ -175,6 +178,8 @@ async function runAgentInLinkedWorktree(
   infraError?: string;
   modelTurns: number;
   toolCalls: number;
+  minimalGateRuns: number;
+  minimalGatePassed?: boolean;
 }> {
   const online = cfg.online!;
   let gw: GitWorkspace | null = null;
@@ -212,7 +217,11 @@ async function runAgentInLinkedWorktree(
           ...def,
           async handler(args: Record<string, unknown>, tctx: Parameters<typeof def.handler>[1]) {
             const res = await def.handler(args, tctx);
-            if (res.ok !== false && typeof args.path === 'string') guard.noteEdit(args.path);
+            if (res.ok !== false && typeof args.path === 'string') {
+              guard.noteEdit(args.path);
+              editedFiles.add(args.path);
+              editSeq += 1;
+            }
             return res;
           },
         };
@@ -236,9 +245,15 @@ async function runAgentInLinkedWorktree(
     let answer = '';
     let status = 'completed';
     let infraError: string | undefined;
-    const nudged = new Set<'early' | 'final'>();
     let modelTurns = 0;
     let toolCalls = 0;
+    let editSeq = 0;
+    let gateSeq = 0;
+    let gateRuns = 0;
+    let lastGatePassed: boolean | undefined;
+    let lastEarlyNudgeTurn = -10;
+    let emptyNudges = 0;
+    const editedFiles = new Set<string>();
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), online.agentTimeoutMs);
     const worktreeDirty = (): boolean =>
@@ -250,7 +265,7 @@ async function runAgentInLinkedWorktree(
       '1. Locate the target with grep/glob and read only the relevant source region.',
       '2. Make the smallest plausible source edit early, then iterate with the narrow failing test; if repeated edits leave the same failure, the harness rolls back to the last tested checkpoint and you must switch hypothesis.',
       '3. Keep shell/test commands narrow; use the failure digest (expected vs actual) to drive the next edit, and keep the final patch small (only relevant source files).',
-      '4. Before finishing, confirm git diff is non-empty and reply concisely.',
+      '4. Before finishing, confirm git diff is non-empty and reply concisely. The harness enforces a HARD minimal-test gate (syntax compile + nearest related test file) before your finish is accepted; fix any gate failure instead of only describing it.',
       '',
       `Repository: ${inst.repo}`,
       `Issue:\n${inst.problemStatement}`,
@@ -272,20 +287,46 @@ async function runAgentInLinkedWorktree(
           modelTurns = Math.max(modelTurns, turn + 1);
           const last = history[history.length - 1];
           const finishing = last?.role === 'assistant' && !last.tool_calls?.length && Boolean((last.content ?? '').trim());
-          const early = turn >= 6 && !finishing && !nudged.has('early');
-          const final = finishing && !nudged.has('final') && turn + 1 < online.maxCalls;
-          if ((!early && !final) || worktreeDirty()) return [];
-          nudged.add(early ? 'early' : 'final');
-          return [
-            {
-              role: 'user',
-              content: early
-                ? `You have spent ${turn + 1} turns without saving any edit. Stop exploring and make the smallest plausible source edit NOW ` +
-                  '(use write_file/edit_file on the target source), then run only the narrow test needed to check it.'
-                : 'No file changes have been saved to the working tree yet (git diff is empty). Do not finish with an empty patch: ' +
+          const needDirtyCheck = finishing || (turn >= 5 && turn - lastEarlyNudgeTurn >= 5);
+          const dirty = needDirtyCheck ? worktreeDirty() : false;
+          if (finishing && dirty) {
+            // 最小测试子集硬命令门禁：模型带着已改工作树准备收尾时，runner 实际执行一条窄测试命令。
+            if (gateSeq < editSeq && gateRuns < 4) {
+              gateSeq = editSeq;
+              gateRuns += 1;
+              const gate = runMinimalTestGate(worktreePath, [...editedFiles], cfg.env.pythonExe);
+              lastGatePassed = gate.passed;
+              const header = gate.passed
+                ? `[harness 最小测试硬门禁：通过] 已执行：${gate.command}`
+                : `[harness 最小测试硬门禁：失败] 已执行：${gate.command}\n不要在此结束；先修复门禁失败（或修正测试暴露的假设），再重新运行并收尾。`;
+              return [{ role: 'user', content: `${header}\n${gate.output}` }];
+            }
+            return [];
+          }
+          if (finishing && !dirty) {
+            if (emptyNudges >= 3) return [];
+            emptyNudges += 1;
+            return [
+              {
+                role: 'user',
+                content:
+                  'No file changes have been saved to the working tree yet (git diff is empty). Do not finish with an empty patch: ' +
                   'edit the source file(s) to implement the fix, run the smallest relevant test, then reply concisely.',
-            },
-          ];
+              },
+            ];
+          }
+          if (!finishing && !dirty && turn >= 5 && turn - lastEarlyNudgeTurn >= 5) {
+            lastEarlyNudgeTurn = turn;
+            return [
+              {
+                role: 'user',
+                content:
+                  `You have spent ${turn + 1} turns without saving any edit. Stop exploring and make the smallest plausible source edit NOW ` +
+                  '(use write_file/edit_file on the target source), then run only the narrow test needed to check it.',
+              },
+            ];
+          }
+          return [];
         },
       } as never);
       for await (const ev of gen as AsyncGenerator<Record<string, unknown>>) {
@@ -315,7 +356,16 @@ async function runAgentInLinkedWorktree(
     });
     await kernel.stop();
     kernel = null;
-    return { patch, status, tokens: { input: 0, output: 0 }, modelTurns, toolCalls, ...(infraError ? { infraError } : {}) };
+    return {
+      patch,
+      status,
+      tokens: { input: 0, output: 0 },
+      modelTurns,
+      toolCalls,
+      minimalGateRuns: gateRuns,
+      ...(lastGatePassed === undefined ? {} : { minimalGatePassed: lastGatePassed }),
+      ...(infraError ? { infraError } : {}),
+    };
   } finally {
     if (kernel) await kernel.stop().catch(() => undefined);
     if (gw && session) cleanupSessionWorktree(gw, session);
@@ -391,7 +441,8 @@ export async function runSweBenchmark(cfg: SweRunnerConfig): Promise<{ rows: Swe
             gold,
           });
         } else {
-          const { patch, status, tokens, infraError, modelTurns, toolCalls } = await runAgentInLinkedWorktree(inst, cfg);
+          const { patch, status, tokens, infraError, modelTurns, toolCalls, minimalGateRuns, minimalGatePassed } =
+            await runAgentInLinkedWorktree(inst, cfg);
           if (infraError && !patch.trim()) {
             results.push({
               instanceId: inst.instanceId,
@@ -405,6 +456,8 @@ export async function runSweBenchmark(cfg: SweRunnerConfig): Promise<{ rows: Swe
               tokens,
               modelTurns,
               toolCalls,
+              minimalGateRuns,
+              minimalGatePassed,
             });
           } else {
             const grade = evaluateInLinkedWorktree(inst, patch, cfg.env);
@@ -421,6 +474,8 @@ export async function runSweBenchmark(cfg: SweRunnerConfig): Promise<{ rows: Swe
               tokens,
               modelTurns,
               toolCalls,
+              minimalGateRuns,
+              minimalGatePassed,
             });
           }
         }
