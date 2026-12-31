@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.21.2](https://github.com/Libai-88/maharness/compare/v0.21.1...v0.21.2) (2026-12-31)
+
+### Fixed
+
+* **core,eval,ui:** wave 6.7 bounded empty-response recovery, idle request timeout and residual cleanup ([14348a4](https://github.com/Libai-88/maharness/commit/14348a44cd765c2f9fe5a605d86bae80719cea40))
+
 ## [0.21.1](https://github.com/Libai-88/maharness/compare/v0.21.0...v0.21.1) (2026-12-31)
 
 ### Fixed
