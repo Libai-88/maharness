@@ -5,12 +5,6 @@
   "complexity": 38,
   "exports": 10
  },
- "kernel/error-policy.ts": {
-  "lines": 126,
-  "functionLines": 41,
-  "complexity": 21,
-  "exports": 7
- },
  "kernel/frontmatter.ts": {
   "lines": 134,
   "functionLines": 71,
@@ -60,7 +54,7 @@
   "exports": 0
  },
  "kernel/plugin-process.ts": {
-  "lines": 520,
+  "lines": 517,
   "functionLines": 89,
   "complexity": 20,
   "exports": 3
@@ -150,9 +144,9 @@
   "exports": 2
  },
  "core/chat/tool-executor.ts": {
-  "lines": 257,
-  "functionLines": 152,
-  "complexity": 75,
+  "lines": 252,
+  "functionLines": 145,
+  "complexity": 69,
   "exports": 2
  },
  "core/code-intel/index.ts": {

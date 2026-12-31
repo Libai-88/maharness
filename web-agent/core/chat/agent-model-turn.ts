@@ -5,7 +5,7 @@
 import { enabledToolNames } from './agent-runtime';
 import { ModelStream } from './agent-model-stream';
 import { continueIfTruncated, settleModelUsage } from './agent-model-settle';
-import { runModelAttempt } from './agent-model-attempt';
+import { PROVIDER_MAX_ATTEMPTS, runModelAttempt } from './agent-model-attempt';
 import { handleModelFailure } from './agent-model-failure';
 import { compactBeforeCall } from './agent-model-budget';
 import { circuitOpen, noteProviderHealthy, reportProviderFailure } from './agent-provider-outcome';
@@ -43,6 +43,8 @@ export interface RunProgress {
   runReasoning: string;
   truncationsWithoutSave: number;
   continuedAnswer: string;
+  emptyTruncationRecoveries?: number;
+  outputBudgetBoost?: number;
 }
 
 export interface ModelTurnInput {
@@ -169,7 +171,7 @@ function initChainSendHistory(host: AgentRunnerHost, m: ModelTurnState) {
 
 async function* runProviderAttempts(host: AgentRunnerHost, m: ModelTurnState): AsyncGenerator<AgentEvent, boolean> {
   let ok = false;
-  for (let attempts = 0; attempts < 2 && !ok; attempts++) {
+  for (let attempts = 0; attempts < PROVIDER_MAX_ATTEMPTS && !ok; attempts++) {
     if ((m.input.costBudget !== undefined && m.input.meter.cost >= m.input.costBudget) || m.input.opts.availableBudget?.() === 0)
       throw new Error('成本预算已耗尽');
     if (attempts > 0) {

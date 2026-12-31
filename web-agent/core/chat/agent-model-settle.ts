@@ -5,6 +5,7 @@
 import type { AgentEvent, ChatCachePlan, KernelLike, LLMMessage, RunOptions, StepHandle } from '../../kernel/plugin-api';
 import { capabilityConflicts, selectedCapabilityNames } from './agent-runtime';
 import { estimateCost } from './provider';
+import { isEmptyOutputTruncation, recoverEmptyTruncation } from './truncation-recovery';
 import { accountModelCache, cacheTraceFields } from './cache/settle-accounting';
 import type { RunMeter, RunStats } from './agent-support';
 import type { ModelStream } from './agent-model-stream';
@@ -18,7 +19,13 @@ export interface ModelSettleInput {
   activeModel: string;
   stream: ModelStream;
   meter: RunMeter;
-  progress: { runReasoning: string; truncationsWithoutSave: number; continuedAnswer: string };
+  progress: {
+    runReasoning: string;
+    truncationsWithoutSave: number;
+    continuedAnswer: string;
+    emptyTruncationRecoveries?: number;
+    outputBudgetBoost?: number;
+  };
   step: Pick<StepHandle, 'finish'>;
   reportUsageStatus: (status: 'reported' | 'estimated' | 'unknown') => void;
   cachePlan?: ChatCachePlan;
@@ -75,7 +82,12 @@ export interface TruncationInput extends Omit<ModelSettleInput, 'step' | 'report
  */
 export async function* continueIfTruncated(input: TruncationInput): AsyncGenerator<AgentEvent, 'terminated' | 'continue' | null> {
   const { opts, stream, history, progress, meter, runStats, toolDefs, traceId, turn } = input;
-  if (stream.ending?.reason !== 'length') return null;
+  if (stream.ending?.reason !== 'length') {
+    progress.outputBudgetBoost = undefined;
+    progress.emptyTruncationRecoveries = 0;
+    return null;
+  }
+  if (isEmptyOutputTruncation(stream)) return yield* recoverEmptyTruncation(input);
   progress.truncationsWithoutSave++;
   if (!stream.ending.toolCallsTruncated && stream.text) {
     progress.continuedAnswer += stream.text;

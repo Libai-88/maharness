@@ -5,6 +5,8 @@ import { validateToolArguments, validateAgainstSchema } from '../../kernel/core-
 import { assessToolApproval } from './tool-approval';
 import { effectiveToolSideEffect } from '../../kernel/core-sdk/tools';
 
+import { thrownToolResult, ToolTimeoutError } from './tool-timeout';
+
 interface ToolExecutionOptions {
   tool: ToolDef;
   args: unknown;
@@ -105,6 +107,7 @@ export class ToolExecutor {
       let releaseWrite: (() => void) | undefined;
       let handlerStarted = false;
       let handlerSettled = false;
+      let callTimeoutMs = options.timeoutMs;
       const cleanup = () => {
         release?.();
         release = undefined;
@@ -129,8 +132,8 @@ export class ToolExecutor {
           this.effectStarted = true;
         }
         await this.beforeMutation(tctx.turn, readOnlyEffect);
-        const timeoutMs = tool.executionTimeoutMs?.(options.args) ?? tool.timeoutMs ?? (tool.invokesTools ? 0 : options.timeoutMs);
-        if (!Number.isFinite(timeoutMs) || timeoutMs < 0) throw new Error('TOOL_TIMEOUT_INVALID');
+        callTimeoutMs = tool.executionTimeoutMs?.(options.args) ?? tool.timeoutMs ?? (tool.invokesTools ? 0 : options.timeoutMs);
+        if (!Number.isFinite(callTimeoutMs) || callTimeoutMs < 0) throw new Error('TOOL_TIMEOUT_INVALID');
         handlerStarted = true;
         const { invoke, delegate } = tctx;
         const abort = (signal?: AbortSignal) => (signal ? AbortSignal.any([ac.signal, signal]) : ac.signal);
@@ -150,18 +153,10 @@ export class ToolExecutor {
           handlerSettled = true;
           cleanup();
         });
-        attemptResult = await withToolTimeout(execution, timeoutMs, () => ac.abort());
+        attemptResult = await withToolTimeout(execution, callTimeoutMs, () => ac.abort());
       } catch (err) {
         retryError = err;
-        attemptResult = {
-          ok: false,
-          error: err instanceof Error ? err.message : String(err),
-          failure: {
-            code: ac.signal.aborted || classifyError(err).category === 'aborted' ? 'TOOL_INTERRUPTED' : 'TOOL_EXECUTION',
-            retryable: replaySafeEffect && classifyError(err).retryable,
-            outcome: replaySafeEffect || !handlerStarted ? 'not_started' : 'unknown',
-          },
-        };
+        attemptResult = thrownToolResult(err, tool.name, callTimeoutMs, replaySafeEffect, handlerStarted, ac.signal.aborted);
       } finally {
         // A timeout reports uncertainty; physical capacity remains occupied until the handler exits.
         if (!handlerStarted) cleanup();
@@ -230,7 +225,7 @@ async function withToolTimeout<T>(p: Promise<T>, ms: number, onTimeout?: () => v
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       onTimeout?.();
-      reject(new Error(`工具执行超时（${ms / 1000}s）`));
+      reject(new ToolTimeoutError(ms));
     }, ms);
   });
   try {

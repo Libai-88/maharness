@@ -116,7 +116,8 @@ test('per-call cancellation reaches delegates and holds physical capacity until 
   await started;
   const result = await pending;
   assert.equal(childSignal?.aborted, true);
-  assert.equal(result.failure?.code, 'TOOL_INTERRUPTED');
+  // 看门狗超时（10ms timeoutMs 触发）现准确归类为 TOOL_TIMEOUT（原笼统归入 TOOL_INTERRUPTED）；外部取消仍为 TOOL_INTERRUPTED。
+  assert.equal(result.failure?.code, 'TOOL_TIMEOUT');
   assert.equal(leaseReleased, false);
   finish();
   await released;

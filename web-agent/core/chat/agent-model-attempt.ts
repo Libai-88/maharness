@@ -20,7 +20,7 @@ import {
   countMessageTokens,
   describeModelInput,
   isContextOverflowError,
-  modelOutputBudget,
+  type modelOutputBudget,
   shouldRetry,
 } from './agent-runtime';
 import { estimateCost } from './provider';
@@ -33,6 +33,10 @@ import { buildAttemptCachePlan, usageSettlerFor } from './cache/attempt-plan';
 import { disabledHintsFor } from './cache/request-hints';
 import { accountModelCache } from './cache/settle-accounting';
 import { compactRequestFor } from './agent-model-plan';
+import { resolveTurnOutputBudget } from './output-budget';
+
+/** 单条 provider 线路单轮最大尝试次数（首次 + 最多 2 次瞬态重试），由重试策略逐次把关。 */
+export const PROVIDER_MAX_ATTEMPTS = 3;
 
 export interface ModelChainState {
   sendHistory: LLMMessage[];
@@ -55,6 +59,7 @@ export interface AttemptContext {
   meter: RunMeter;
   progress: {
     lastHistory: { role?: string; content?: string | null; tool_calls?: LLMMessage['tool_calls']; tool_call_id?: string }[] | null;
+    outputBudgetBoost?: number;
   };
   trace: { startStep: (init: TraceStepInit) => Pick<StepHandle, 'finish'> };
   sync: { count: number };
@@ -97,7 +102,7 @@ function prepareAttemptRequest(
 ): AttemptRequest {
   const { opts } = ctx;
   const window = ctx.contextWindow();
-  const outputBudget = modelOutputBudget(state.activeProvider, chainModel, window);
+  const outputBudget = resolveTurnOutputBudget(state.activeProvider, chainModel, window, opts.maxTokens, ctx.progress.outputBudgetBoost);
   const supportsToolChoice = state.activeProvider.toolChoiceNone === true;
   const keepTools = !ctx.finalTurn || supportsToolChoice;
   const effectiveTools = keepTools ? toolsForCall : [];
@@ -185,11 +190,30 @@ function usageStatusOf(stream: ModelStream): 'reported' | 'estimated' | 'unknown
   return stream.usage.estimated ? 'estimated' : 'reported';
 }
 
-/** 重试判定：策略允许、预算未耗尽、外部额度未归零。 */
+/**
+ * 重试判定：策略允许、预算未耗尽、外部额度未归零。
+ * HTTP 5xx/429 保持每线最多 2 次尝试契约；仅 socket/传输层瞬态断连（fetch failed / NETWORK_TRANSIENT）放宽到最多 3 次。
+ */
+function isReconnectableDrop(err: unknown): boolean {
+  if (classifyError(err).code !== 'NETWORK_TRANSIENT') return false;
+  const e = err as { cause?: { code?: unknown }; code?: unknown } | null;
+  return (e?.cause?.code ?? e?.code) !== 'ECONNREFUSED';
+}
+
 function retryAllowed(input: AttemptInput & { err: unknown }): boolean {
   const { ctx, attempts, err } = input;
   const { opts, meter } = ctx;
-  return shouldRetry(err, attempts) && !(ctx.costBudget !== undefined && meter.cost >= ctx.costBudget) && opts.availableBudget?.() !== 0;
+  const maxAttempts = isReconnectableDrop(err) ? PROVIDER_MAX_ATTEMPTS : 2;
+  return (
+    shouldRetry(err, attempts, maxAttempts) &&
+    !(ctx.costBudget !== undefined && meter.cost >= ctx.costBudget) &&
+    opts.availableBudget?.() !== 0
+  );
+}
+
+/** 网络瞬态断连指数退避：基础延迟按 2^attempt 递增；ECONNREFUSED、HTTP 显式 Retry-After 与其它错误保持原退避。 */
+function retryBackoffMs(err: unknown, baseDelayMs: number, attempts: number): number {
+  return isReconnectableDrop(err) ? baseDelayMs * 2 ** Math.min(attempts, 3) : baseDelayMs;
 }
 
 /** 失败结算：已发生的 usage 先入账；中止立即上抛；溢出压缩一次；其余按重试策略判定。 */
@@ -228,17 +252,18 @@ async function* settleAttemptError(input: AttemptInput & { err: unknown }): Asyn
   }
   const classified = classifyError(err);
   const retry = retryAllowed(input);
+  const backoffMs = retryBackoffMs(err, classified.retryDelayMs, attempts);
   if (err instanceof LLMHttpError) {
-    noteProviderRetry(state.activeProvider.id, err.status, classified.retryDelayMs, retry, err.message);
+    noteProviderRetry(state.activeProvider.id, err.status, backoffMs, retry, err.message);
   }
   trace.startStep({ traceId, turn, attempt: attempts + 1, parentId: opts.parentStepId, type: 'system', name: 'retry-policy' }).finish({
-    outputSummary: `${classified.code}: ${retry ? 'retry' : 'stop'}${retry ? ` after ${classified.retryDelayMs}ms` : ''}`,
+    outputSummary: `${classified.code}: ${retry ? 'retry' : 'stop'}${retry ? ` after ${backoffMs}ms` : ''}`,
     errorCategory: classified.category,
     errorCode: classified.code,
     retryable: retry,
-    retryDelayMs: classified.retryDelayMs,
+    retryDelayMs: backoffMs,
   });
-  if (retry) await abortableDelay(classified.retryDelayMs, opts.signal);
+  if (retry) await abortableDelay(backoffMs, opts.signal);
   return retry ? 'retry' : 'fail';
 }
 

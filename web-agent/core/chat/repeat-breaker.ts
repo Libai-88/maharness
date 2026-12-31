@@ -53,9 +53,18 @@ export class ToolLoopBreaker {
     this.message = `连续 ${this.max} 次调用 ${name}，参数与结果完全相同，已熔断以避免原地打转；请改变策略或说明为何无法继续。`;
   }
 
-  /** 既保留原有「结果未知」终止语义，也接收本熔断。 */
-  shouldStop(result: ToolLoopResult): boolean {
-    return this.tripped || result.failure?.outcome === 'unknown';
+  /** 既保留历史崩溃遗留 `EFFECT_OUTCOME_UNKNOWN` 的终止语义，也接收重复调用熔断；普通 `outcome:'unknown'` 回喂模型自查。 */
+  /**
+   * 终止规则（三层安全边界）：
+   * 1. 连续同参同结果重复打转 → 终止；
+   * 2. 历史崩溃遗留 pending effect（EFFECT_OUTCOME_UNKNOWN）→ 禁止重放，终止交人核对；
+   * 3. 外部副作用（effectiveSideEffect === 'external'，如远程 API/MCP 外部写入）结果 unknown（如超时）→ 保守停止防外部重复提交；
+   * 本地工作区副作用（write/irreversible 等，如本地测试/构建命令）超时或 outcome=unknown 不再杀 run，回喂模型先只读自查后继续。
+   */
+  shouldStop(result: ToolLoopResult, externalSideEffect = false): boolean {
+    return (
+      this.tripped || result.failure?.code === 'EFFECT_OUTCOME_UNKNOWN' || (externalSideEffect && result.failure?.outcome === 'unknown')
+    );
   }
 
   errorText(result: ToolLoopResult): string {

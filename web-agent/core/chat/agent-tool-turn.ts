@@ -58,6 +58,10 @@ async function applyHooks(input: ToolTurnInput, call: Executed): Promise<ToolRes
   let finalResult = afterTCtx.result ?? call.result;
   if (call.result.failure?.outcome === 'unknown')
     finalResult = { ...finalResult, ok: false, error: call.result.error, failure: call.result.failure };
+  if (finalResult.failure?.outcome === 'unknown' && finalResult.failure.code !== 'EFFECT_OUTCOME_UNKNOWN') {
+    const hint = '（副作用状态未确认：请先只读检查当前文件与进程状态再决定下一步，勿盲目重放写操作）';
+    if (!(finalResult.error ?? '').includes(hint)) finalResult = { ...finalResult, error: `${finalResult.error ?? '操作未完成'}${hint}` };
+  }
   input.toolLoopBreaker.observe(call.tool.name, call.toolArgs, finalResult);
   return finalResult;
 }
@@ -168,7 +172,7 @@ async function* emitToolResult(
     ...(modelResult.warnings?.length ? { warnings: modelResult.warnings } : {}),
     ...(finalResult.view !== undefined ? { view: finalResult.view } : {}),
   };
-  if (input.toolLoopBreaker.shouldStop(modelResult)) {
+  if (input.toolLoopBreaker.shouldStop(modelResult, call.effectiveSideEffect === 'external')) {
     yield {
       type: 'error',
       error: input.toolLoopBreaker.errorText(modelResult),

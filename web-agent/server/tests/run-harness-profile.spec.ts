@@ -35,7 +35,7 @@ let started: Awaited<ReturnType<typeof startServer>> | undefined;
 let sessionId = '';
 
 async function waitIdle(): Promise<void> {
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 80; i++) {
     if (!started?.store.runs.active('default', sessionId).some((run) => !run.parentId)) return;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
@@ -100,7 +100,9 @@ test('显式 freehand 任务落库时带 200 轮和单 shell 白名单', async (
   assert.deepEqual(body.run.toolNames, ['powershell_execute']);
 
   // prepare 在 launch 后才写入 maxTurns；等一轮事件循环足够，不需要等模型失败。
+  // 等前一个 freehand run 因 ECONNREFUSED 彻底退出，避免残留任务占用 session 挤占后续用例。
   await new Promise((resolve) => setTimeout(resolve, 300));
+  await waitIdle();
   const record = started!.store.runs.get(body.runId, 'default');
   assert.equal(record?.harnessProfile, 'freehand');
   assert.equal(record?.maxTurns, 200);
@@ -137,6 +139,7 @@ test('显式 maxTurns 覆盖档位预算并落库，非法值在路由层拒绝'
 });
 
 test('完全访问缺风险确认时拒绝创建', async () => {
+  await waitIdle();
   const response = await fetch(`${base}/api/v2/sessions/${sessionId}/runs`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

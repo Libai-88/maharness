@@ -222,6 +222,8 @@ export interface RunOptions {
   };
   /** 上下文压缩说明（对应 compactFn）：每轮 before_llm 后超 context.maxTokens 时压缩；缺省不在 run 内压缩，由 server 兜底。 */
   contextWindow?: number;
+  /** 单轮输出 token 上限（受模型物理 maxOutput 与窗口容量封顶）。 */
+  maxTokens?: number;
   /** 归一化思考强度；auto/未设置时不下发，协议适配器按能力忽略。 */
   reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
   /** 压缩回调（contextWindow 为预算依据）：超限即调用返回压缩序列；缺省不在 run 内压缩（由 server 组装侧兜底）。 */

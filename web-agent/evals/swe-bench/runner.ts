@@ -11,6 +11,7 @@ import { createProvider } from '../../core/chat/provider';
 import type { ProviderDef } from '../../kernel/types';
 import { GitWorkspace } from '../../server/coding/git-workspace';
 import { summarizeSwe, classifySweRun } from './grader';
+import { isSweInfraError } from './infra-error';
 import { DEFAULT_SWE_SAMPLE_SIZE, DEFAULT_SWE_SEED, loadSweDataset, sampleSweStratified, toSampleEntry, toPublicTask } from './sample';
 import {
   applyAuthoritativeTestPatch,
@@ -230,7 +231,7 @@ async function runAgentInLinkedWorktree(
         if (ev.type === 'error') {
           const msg = String(ev.error ?? 'unknown');
           status = `error:${msg.slice(0, 120)}`;
-          if (/401|403|429|authentication_error|invalid_grant|LLM 请求失败|ECONNREFUSED|ENOTFOUND|ETIMEDOUT/i.test(msg)) {
+          if (isSweInfraError(msg)) {
             infraError = msg.slice(0, 400);
           }
         }

@@ -25,6 +25,49 @@ interface ExecuteDeps {
   }>;
 }
 
+function shellOuterTimeoutMs(ctx: PluginContext, args: unknown): number {
+  const sec = normalizeTimeoutFor(
+    (args as { timeoutSec?: number } | undefined)?.timeoutSec,
+    ctx.config.get<number>('powershell.maxTimeoutSec'),
+  );
+  // 外层看门狗比内层 shell 超时多留 15s 宽限期，优先让内层杀进程树并返回结构化超时结果。
+  return sec * 1000 + 15_000;
+}
+
+function isShellTimeoutMessage(text: string): boolean {
+  return /命令执行超时|执行超时|\btimed out\b|timeout/i.test(text);
+}
+
+function shellThrownResult(
+  err: unknown,
+  readOnly: boolean,
+  signalAborted: boolean,
+): {
+  ok: false;
+  error: string;
+  failure: { code: string; retryable: boolean; outcome: 'not_started' | 'unknown' | 'applied' };
+} {
+  const message = err instanceof Error ? err.message : String(err);
+  if (isShellTimeoutMessage(message)) {
+    return {
+      ok: false,
+      error:
+        `${message}（超时进程树已请求终止，可能已有部分文件/构建产物变更）。` +
+        '请先检查工作区当前状态再决定下一步；如需更长执行窗口请显式调大 timeoutSec 参数，或改用后台命令工具（command_start 启动、command_wait / command_output 轮询输出）避免阻塞。',
+      failure: { code: 'COMMAND_TIMEOUT', retryable: true, outcome: readOnly ? 'not_started' : 'applied' },
+    };
+  }
+  return {
+    ok: false,
+    error: message,
+    failure: {
+      code: signalAborted ? 'COMMAND_CANCELLED' : 'COMMAND_EXECUTION',
+      retryable: false,
+      outcome: readOnly ? 'not_started' : 'unknown',
+    },
+  };
+}
+
 function approvalReason(
   adapter: ShellAdapter,
   assessed: { needsApproval: boolean; reason: string },
@@ -51,6 +94,7 @@ function buildTool(ctx: PluginContext, deps: ExecuteDeps) {
     costHint: 'medium',
     sideEffect: 'irreversible',
     approval: true,
+    executionTimeoutMs: (args: unknown) => shellOuterTimeoutMs(ctx, args),
     limits:
       '单条命令超时默认 120s、上限默认 3600s（powershell.maxTimeoutSec 可到 86400s）；命令长度上限 shell.maxCommandLength、输出预算 shell.maxOutputChars；shell 可选 auto/powershell/cmd/bash；只读 PowerShell 命令免审批，写入/安装/删除类需审批',
     output: '{exitCode, output, truncated}；output 合并 stdout/stderr，exitCode=0 表示成功；非零退出可能已产生副作用',
@@ -87,15 +131,7 @@ function buildTool(ctx: PluginContext, deps: ExecuteDeps) {
       try {
         return await runShellCommand(ctx, deps, args, tctx);
       } catch (err) {
-        return {
-          ok: false,
-          error: err instanceof Error ? err.message : String(err),
-          failure: {
-            code: tctx.signal?.aborted ? 'COMMAND_CANCELLED' : 'COMMAND_EXECUTION',
-            retryable: false,
-            outcome: 'unknown',
-          },
-        };
+        return shellThrownResult(err, false, !!tctx.signal?.aborted);
       }
     },
   };
@@ -141,15 +177,7 @@ async function invokeShell(
       failure: { code: 'COMMAND_EXIT_NONZERO', retryable: false, outcome: commandFailureOutcome(input.readOnly, r.stderr) },
     };
   } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : String(err),
-      failure: {
-        code: tctx.signal?.aborted ? 'COMMAND_CANCELLED' : 'COMMAND_EXECUTION',
-        retryable: false,
-        outcome: input.readOnly ? 'not_started' : 'unknown',
-      },
-    };
+    return shellThrownResult(err, input.readOnly, !!tctx.signal?.aborted);
   }
 }
 
