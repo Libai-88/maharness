@@ -1,5 +1,16 @@
 # 更新日志
 
+## [0.23.0](https://github.com/Libai-88/maharness/compare/v0.22.1...v0.23.0) (2026-12-31)
+
+### Added
+
+* **desktop:** add tray lifecycle, NSIS installer and auto-update ([5c81664](https://github.com/Libai-88/maharness/commit/5c81664e41af6d4008df9b02cc9ef09f33418c93))
+* **sandbox:** sign helper binary with Authenticode support ([f50959d](https://github.com/Libai-88/maharness/commit/f50959dded8905299b3cc96a093e3136777424b3))
+
+### Fixed
+
+* **eval:** gate SWE-bench finishing on minimal tests ([90f7ba0](https://github.com/Libai-88/maharness/commit/90f7ba0d692a1b6124353ae22e4edeaba3236036))
+
 ## [0.22.1](https://github.com/Libai-88/maharness/compare/v0.22.0...v0.22.1) (2026-12-31)
 
 ### Fixed
