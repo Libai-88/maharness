@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.21.0](https://github.com/Libai-88/maharness/compare/v0.20.0...v0.21.0) (2026-12-31)
+
+### Added
+
+* **ci:** add preflight command mirroring 9 static CI gates including ui:typecheck ([f8dee03](https://github.com/Libai-88/maharness/commit/f8dee0341a2e5b5d8de59388a6c18da5573d3329))
+
 ## [0.20.0](https://github.com/Libai-88/maharness/compare/v0.19.0...v0.20.0) (2026-12-30)
 
 ### Added
