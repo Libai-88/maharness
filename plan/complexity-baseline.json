@@ -1,6 +1,6 @@
 {
  "kernel/cache.ts": {
-  "lines": 985,
+  "lines": 934,
   "functionLines": 114,
   "complexity": 38,
   "exports": 10
@@ -36,10 +36,10 @@
   "exports": 4
  },
  "kernel/plugin-loader.ts": {
-  "lines": 2120,
-  "functionLines": 342,
-  "complexity": 28,
-  "exports": 6
+  "lines": 783,
+  "functionLines": 100,
+  "complexity": 20,
+  "exports": 5
  },
  "kernel/plugin-lock.ts": {
   "lines": 123,
@@ -54,22 +54,22 @@
   "exports": 7
  },
  "kernel/plugin-process-host.ts": {
-  "lines": 527,
+  "lines": 523,
   "functionLines": 104,
   "complexity": 15,
   "exports": 0
  },
  "kernel/plugin-process.ts": {
-  "lines": 523,
+  "lines": 520,
   "functionLines": 89,
   "complexity": 20,
   "exports": 3
  },
  "kernel/plugin-review.ts": {
-  "lines": 206,
+  "lines": 272,
   "functionLines": 37,
   "complexity": 20,
-  "exports": 7
+  "exports": 12
  },
  "kernel/rules.ts": {
   "lines": 468,
@@ -108,28 +108,22 @@
   "exports": 3
  },
  "kernel/types.ts": {
-  "lines": 1023,
+  "lines": 970,
   "functionLines": 0,
   "complexity": 0,
   "exports": 60
  },
  "core/browser/index.ts": {
-  "lines": 645,
+  "lines": 519,
   "functionLines": 88,
   "complexity": 13,
   "exports": 7
  },
- "core/chat/agent.ts": {
-  "lines": 817,
-  "functionLines": 350,
-  "complexity": 46,
-  "exports": 7
- },
  "core/chat/anthropic.ts": {
-  "lines": 266,
-  "functionLines": 59,
-  "complexity": 34,
-  "exports": 11
+  "lines": 292,
+  "functionLines": 56,
+  "complexity": 32,
+  "exports": 12
  },
  "core/chat/compact.ts": {
   "lines": 288,
@@ -150,9 +144,9 @@
   "exports": 14
  },
  "core/chat/provider.ts": {
-  "lines": 477,
-  "functionLines": 143,
-  "complexity": 24,
+  "lines": 409,
+  "functionLines": 97,
+  "complexity": 21,
   "exports": 11
  },
  "core/chat/routing.ts": {
@@ -186,14 +180,14 @@
   "exports": 2
  },
  "core/document/index.ts": {
-  "lines": 414,
-  "functionLines": 300,
-  "complexity": 26,
+  "lines": 177,
+  "functionLines": 71,
+  "complexity": 15,
   "exports": 2
  },
  "core/document/tools.ts": {
-  "lines": 314,
-  "functionLines": 173,
+  "lines": 270,
+  "functionLines": 153,
   "complexity": 11,
   "exports": 1
  },
@@ -216,16 +210,16 @@
   "exports": 4
  },
  "core/powershell/index.ts": {
-  "lines": 798,
+  "lines": 729,
   "functionLines": 216,
   "complexity": 18,
   "exports": 9
  },
  "core/powershell/processes.ts": {
-  "lines": 166,
-  "functionLines": 84,
+  "lines": 190,
+  "functionLines": 82,
   "complexity": 9,
-  "exports": 2
+  "exports": 4
  },
  "core/rules/index.ts": {
   "lines": 281,
@@ -264,7 +258,7 @@
   "exports": 1
  },
  "core/todo/items.ts": {
-  "lines": 570,
+  "lines": 569,
   "functionLines": 60,
   "complexity": 26,
   "exports": 5
@@ -286,12 +280,6 @@
   "functionLines": 66,
   "complexity": 26,
   "exports": 14
- },
- "server/db.ts": {
-  "lines": 1043,
-  "functionLines": 69,
-  "complexity": 16,
-  "exports": 3
  },
  "server/deploy-mode.ts": {
   "lines": 103,
@@ -354,14 +342,14 @@
   "exports": 1
  },
  "server/routes/commands.ts": {
-  "lines": 99,
-  "functionLines": 71,
-  "complexity": 24,
+  "lines": 74,
+  "functionLines": 64,
+  "complexity": 20,
   "exports": 1
  },
  "server/routes/config.ts": {
-  "lines": 234,
-  "functionLines": 221,
+  "lines": 229,
+  "functionLines": 216,
   "complexity": 34,
   "exports": 1
  },
@@ -384,7 +372,7 @@
   "exports": 1
  },
  "server/routes/index.ts": {
-  "lines": 263,
+  "lines": 272,
   "functionLines": 137,
   "complexity": 15,
   "exports": 5
@@ -396,8 +384,8 @@
   "exports": 1
  },
  "server/routes/materials.ts": {
-  "lines": 191,
-  "functionLines": 180,
+  "lines": 196,
+  "functionLines": 148,
   "complexity": 17,
   "exports": 1
  },
@@ -420,8 +408,8 @@
   "exports": 3
  },
  "server/routes/runs.ts": {
-  "lines": 216,
-  "functionLines": 178,
+  "lines": 227,
+  "functionLines": 161,
   "complexity": 14,
   "exports": 2
  },
@@ -474,10 +462,10 @@
   "exports": 2
  },
  "server/run-store.ts": {
-  "lines": 574,
+  "lines": 569,
   "functionLines": 26,
   "complexity": 11,
-  "exports": 5
+  "exports": 4
  },
  "server/secrets.ts": {
   "lines": 265,
@@ -498,15 +486,15 @@
   "exports": 4
  },
  "server/usecases/providers.ts": {
-  "lines": 393,
+  "lines": 394,
   "functionLines": 55,
   "complexity": 25,
   "exports": 10
  },
  "scripts/agent-eval.ts": {
-  "lines": 637,
-  "functionLines": 394,
-  "complexity": 76,
+  "lines": 579,
+  "functionLines": 330,
+  "complexity": 74,
   "exports": 0
  },
  "scripts/composition-live.ts": {
@@ -558,14 +546,14 @@
   "exports": 0
  },
  "ui/src/api.ts": {
-  "lines": 476,
+  "lines": 460,
   "functionLines": 14,
   "complexity": 5,
   "exports": 35
  },
  "ui/src/App.tsx": {
-  "lines": 411,
-  "functionLines": 371,
+  "lines": 400,
+  "functionLines": 359,
   "complexity": 10,
   "exports": 2
  },
@@ -576,9 +564,9 @@
   "exports": 8
  },
  "ui/src/components/AppView.tsx": {
-  "lines": 411,
-  "functionLines": 361,
-  "complexity": 36,
+  "lines": 401,
+  "functionLines": 352,
+  "complexity": 34,
   "exports": 1
  },
  "ui/src/components/AutomationsView.tsx": {
@@ -594,7 +582,7 @@
   "exports": 1
  },
  "ui/src/components/chat/ChatComposer.tsx": {
-  "lines": 290,
+  "lines": 292,
   "functionLines": 215,
   "complexity": 15,
   "exports": 1
@@ -606,9 +594,9 @@
   "exports": 3
  },
  "ui/src/components/ChatView.tsx": {
-  "lines": 298,
-  "functionLines": 232,
-  "complexity": 16,
+  "lines": 299,
+  "functionLines": 231,
+  "complexity": 10,
   "exports": 1
  },
  "ui/src/components/ExperienceReviewPanel.tsx": {
@@ -726,9 +714,9 @@
   "exports": 1
  },
  "ui/src/hooks/useChatComposer.ts": {
-  "lines": 245,
-  "functionLines": 202,
-  "complexity": 22,
+  "lines": 225,
+  "functionLines": 185,
+  "complexity": 20,
   "exports": 2
  },
  "ui/src/plugins/todo/TodoBoard.tsx": {
@@ -756,7 +744,7 @@
   "exports": 5
  },
  "ui/src/run-api.ts": {
-  "lines": 321,
+  "lines": 325,
   "functionLines": 61,
   "complexity": 22,
   "exports": 17
@@ -774,7 +762,7 @@
   "exports": 16
  },
  "ui/e2e/run-fixture.ts": {
-  "lines": 190,
+  "lines": 199,
   "functionLines": 109,
   "complexity": 25,
   "exports": 7
