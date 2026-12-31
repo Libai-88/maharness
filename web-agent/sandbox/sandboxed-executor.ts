@@ -81,6 +81,11 @@ export class OsSandboxedExecutor implements SandboxedExecutor {
     let wake: (() => void) | undefined;
     let streamDone = false;
     let cancelFn: (reason?: string) => void = () => {};
+    const notify = () => {
+      const pending = wake;
+      wake = undefined;
+      pending?.();
+    };
 
     const result = new Promise<ExecResult>((resolvePromise, rejectPromise) => {
       this.runInternal(
@@ -89,11 +94,12 @@ export class OsSandboxedExecutor implements SandboxedExecutor {
         queue,
         () => {
           streamDone = true;
-          wake?.();
+          notify();
         },
         (fn) => {
           cancelFn = fn;
         },
+        notify,
       ).then(resolvePromise, rejectPromise);
     });
 
@@ -119,6 +125,7 @@ export class OsSandboxedExecutor implements SandboxedExecutor {
     queue: OutputChunk[],
     onStreamEnd: () => void,
     setCancel: (fn: (reason?: string) => void) => void,
+    notify: () => void,
   ): Promise<ExecResult> {
     let proxy: LoopbackProxyHandle | undefined;
     try {
@@ -146,7 +153,7 @@ export class OsSandboxedExecutor implements SandboxedExecutor {
         spec.kind === 'shell'
           ? resolveShellCommand(spec.command, spec.shellKind ?? 'powershell', level)
           : { file: spec.command, args: spec.argv ?? [] };
-      return await this.spawnAndCollect({ spec, level, cwd, target: execTarget, env, proxyActive: Boolean(proxy), queue, setCancel });
+      return await this.spawnAndCollect({ spec, level, cwd, target: execTarget, env, proxyActive: Boolean(proxy), queue, setCancel, notify });
     } finally {
       onStreamEnd();
       if (proxy) await proxy.close().catch(() => {});
@@ -205,6 +212,7 @@ export class OsSandboxedExecutor implements SandboxedExecutor {
     proxyActive: boolean;
     queue: OutputChunk[];
     setCancel: (fn: (reason?: string) => void) => void;
+    notify: () => void;
   }): Promise<ExecResult> {
     const { spec, level } = input;
     const timeoutMs = spec.timeoutMs ?? 120_000;
@@ -258,12 +266,14 @@ export class OsSandboxedExecutor implements SandboxedExecutor {
         truncated ||= stdout.length + text.length > maxOutput;
         stdout += text.slice(0, Math.max(0, maxOutput - stdout.length));
         input.queue.push({ stream: 'stdout', text });
+        input.notify();
       });
       child.stderr?.on('data', (d: Buffer) => {
         const text = d.toString('utf8');
         truncated ||= stderr.length + text.length > maxOutput;
         stderr += text.slice(0, Math.max(0, maxOutput - stderr.length));
         input.queue.push({ stream: 'stderr', text });
+        input.notify();
       });
       child.once('error', (err) => {
         if (settled) return;

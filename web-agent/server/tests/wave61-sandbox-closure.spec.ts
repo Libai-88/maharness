@@ -126,6 +126,30 @@ describe('Wave 6.1 尾项收口：外部命令与后台沙箱统一收口 + 设�
     assert.deepEqual(linesL1, ['a1', 'a2']);
   });
 
+  it('L1 沙箱长驻子进程首行 stdout 实时交付并支持提前停止（回归 startupInfo 字段顺序）', { timeout: 45_000 }, async () => {
+    const cwd = mktemp();
+    updateSandboxHostSettings({ processSandboxEnabled: true, defaultLevel: 'L1' });
+    const lines: string[] = [];
+    const arrivals: number[] = [];
+    const t0 = Date.now();
+    const res = await runSandboxedProcess({
+      command: process.execPath,
+      argv: ['-e', "console.log('live-1'); setTimeout(()=>{}, 30000);"],
+      cwd,
+      timeoutMs: 15_000,
+      onStdoutLine: (line) => {
+        arrivals.push(Date.now() - t0);
+        lines.push(line);
+        return line === 'live-1';
+      },
+    });
+    assert.equal(res.sandboxLevel, process.platform === 'win32' ? 'L1' : 'L0');
+    assert.deepEqual(lines, ['live-1']);
+    assert.equal(res.earlyStopped, true);
+    assert.ok((arrivals[0] ?? 99_999) < 5_000, `L1 首行 stdout 应实时到达：${arrivals[0]}ms`);
+    assert.ok(Date.now() - t0 < 5_000, `L1 提前停止应快速返回：${Date.now() - t0}ms`);
+  });
+
   it('runCommand（外部 OCR 命令）保留原超时/取消精确错误文案，并支持沙箱开关回退', { timeout: 45_000 }, async () => {
     const cwd = mktemp();
     updateSandboxHostSettings({ processSandboxEnabled: true, defaultLevel: 'L1' });
