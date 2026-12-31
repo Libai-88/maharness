@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 interface DesktopStatus {
-  state: "starting" | "ready" | "error";
+  state: "starting" | "ready" | "suspended" | "error";
   detail: string;
   url: string | null;
   logPath: string;

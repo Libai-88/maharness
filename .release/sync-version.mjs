@@ -3,7 +3,7 @@
  * 发布时同步版本号到所有版本事实源，避免 tag 与代码/文档漂移。
  * 由 semantic-release 的 @semantic-release/exec prepareCmd 调用。
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SEMVER_RE } from './lib/release-utils.mjs';
@@ -33,10 +33,24 @@ export function syncVersion(rootDir, version) {
 
   const updateJson = (relPath, mutate) => {
     const file = join(rootDir, relPath);
+    if (!existsSync(file)) return;
     const data = JSON.parse(readFileSync(file, 'utf8'));
     const didChange = mutate(data) === true;
     if (didChange) {
       writeJson(file, data);
+      changed.push(relPath);
+    } else {
+      unchanged.push(relPath);
+    }
+  };
+
+  const updateText = (relPath, pattern, replace) => {
+    const file = join(rootDir, relPath);
+    if (!existsSync(file)) return;
+    const before = readFileSync(file, 'utf8');
+    const after = before.replace(pattern, replace);
+    if (after !== before) {
+      writeFileSync(file, after, 'utf8');
       changed.push(relPath);
     } else {
       unchanged.push(relPath);
@@ -80,6 +94,43 @@ export function syncVersion(rootDir, version) {
     }
     return didChange;
   });
+
+  // 桌面端版本事实源：安装包版本、托盘/自动更新显示的当前版本都来自这里。
+  updateJson('desktop/package.json', (data) => {
+    if (data.version === version) return false;
+    data.version = version;
+    return true;
+  });
+
+  updateJson('desktop/package-lock.json', (data) => {
+    let didChange = false;
+    if (data.version !== version) {
+      data.version = version;
+      didChange = true;
+    }
+    if (data.packages?.[''] && data.packages[''].version !== version) {
+      data.packages[''].version = version;
+      didChange = true;
+    }
+    return didChange;
+  });
+
+  updateJson('desktop/src-tauri/tauri.conf.json', (data) => {
+    if (data.version === version) return false;
+    data.version = version;
+    return true;
+  });
+
+  updateText(
+    'desktop/src-tauri/Cargo.toml',
+    /(\[package\][\s\S]*?\nversion = ")[^"]+(")/,
+    `$1${version}$2`,
+  );
+  updateText(
+    'desktop/src-tauri/Cargo.lock',
+    /(name = "maharness-desktop"\r?\nversion = ")[^"]+(")/,
+    `$1${version}$2`,
+  );
 
   if (nextReadme !== readme) {
     writeFileSync(readmePath, nextReadme, 'utf8');

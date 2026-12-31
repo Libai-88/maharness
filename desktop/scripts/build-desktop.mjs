@@ -3,9 +3,10 @@
  *
  * 流程：
  *   1. 清理旧构建产物：desktop/dist、desktop/dist-portable、target/release/bundle
- *   2. 运行 Tauri release 构建（自动执行启动页 vite build，--no-bundle 不生成安装包）
+ *   2. 运行 Tauri release 构建（自动执行启动页 vite build，--no-bundle 不生成内置 bundle）
  *   3. 运行 stage-portable.mjs：重新清空 dist-portable，组装便携目录、zip、.sha256、build-info.json
- *   4. 复核唯一产物目录只保留本次最新版本，且版本号与 desktop/package.json 一致
+ *   4. 运行 package-nsis.mjs：基于便携目录生成 NSIS 安装包 + .sha256 并回写 build-info.json
+ *   5. 复核唯一产物目录只保留本次最新版本，且版本号与 desktop/package.json 一致
  *
  * 唯一交付目录：desktop/dist-portable/
  */
@@ -50,11 +51,13 @@ function buildEnv() {
 
 function run(label, command, args, env, cwd = desktopRoot) {
   console.log(`[build:desktop] ${label}`);
+  const explicitExe = path.isAbsolute(command) || command.toLowerCase().endsWith(".exe");
   const r = spawnSync(command, args, {
     cwd,
     env,
     stdio: "inherit",
-    shell: process.platform === "win32",
+    // Windows 上只有 npm 这类命令需要借 shell 解析 .cmd；带空格的绝对 exe 路径必须直接 spawn，避免被 shell 拆断。
+    shell: process.platform === "win32" && !explicitExe,
   });
   if (r.error) throw r.error;
   if (r.status !== 0) throw new Error(`${label}失败（退出码 ${r.status}）`);
@@ -89,30 +92,52 @@ if (!skipWebBuild && statSync(webUiHtml).mtimeMs < webStartedAt - 2000) {
 }
 run("Tauri release 构建", "npm", ["run", "tauri", "--", "build", "--no-bundle"], env);
 run("组装 Windows 便携版", process.execPath, [path.join(desktopRoot, "scripts", "stage-portable.mjs")], env);
+run("封装 NSIS 安装包", process.execPath, [path.join(desktopRoot, "scripts", "package-nsis.mjs")], env);
 
 const portableDirName = `maharness-desktop-${version}-win-x64`;
 const portableDir = path.join(portableRoot, portableDirName);
 const exePath = path.join(portableDir, "maharness-desktop.exe");
 const zipPath = path.join(portableRoot, `${portableDirName}.zip`);
 const shaPath = `${zipPath}.sha256`;
+const setupPath = path.join(portableRoot, `${portableDirName}-setup.exe`);
+const setupShaPath = `${setupPath}.sha256`;
 const infoPath = path.join(portableRoot, "build-info.json");
 const htmlPath = path.join(distDir, "index.html");
-for (const required of [exePath, path.join(portableDir, "WebView2Loader.dll"), path.join(portableDir, "node.exe"), htmlPath, zipPath, shaPath, infoPath]) {
+const requiredFiles = [
+  exePath,
+  path.join(portableDir, "WebView2Loader.dll"),
+  path.join(portableDir, "node.exe"),
+  htmlPath,
+  zipPath,
+  shaPath,
+  setupPath,
+  setupShaPath,
+  infoPath,
+];
+for (const required of requiredFiles) {
   if (!existsSync(required)) throw new Error(`构建产物缺失：${required}`);
 }
 const info = JSON.parse(readFileSync(infoPath, "utf8"));
 if (info.version !== version) throw new Error(`build-info 版本不一致: ${info.version} != ${version}`);
 if (info.zipSha256 !== sha256File(zipPath)) throw new Error("build-info 中 zip SHA-256 与文件不一致");
 if (info.executableSha256 !== sha256File(exePath)) throw new Error("build-info 中 exe SHA-256 与文件不一致");
+if (info.installerSha256 !== sha256File(setupPath)) throw new Error("build-info 中安装包 SHA-256 与文件不一致");
 if (statSync(htmlPath).mtimeMs < startedAt - 2000) throw new Error(`启动页 dist 不是本次构建产物：${htmlPath}`);
 
 const entries = readdirSync(portableRoot).sort();
-const expected = [portableDirName, `${portableDirName}.zip`, `${portableDirName}.zip.sha256`, "build-info.json"].sort();
+const expected = [
+  portableDirName,
+  `${portableDirName}.zip`,
+  `${portableDirName}.zip.sha256`,
+  `${portableDirName}-setup.exe`,
+  `${portableDirName}-setup.exe.sha256`,
+  "build-info.json",
+].sort();
 if (JSON.stringify(entries) !== JSON.stringify(expected)) {
   throw new Error(`dist-portable 残留非本次产物：${entries.join(", ")}`);
 }
 
 console.log(`[build:desktop] 完成：v${version}`);
 console.log(`[build:desktop] 便携目录：${portableDir}`);
-console.log(`[build:desktop] 压缩包：${zipPath}（${(statSync(zipPath).size / 1024 / 1024).toFixed(1)} MB）`);
-console.log(`[build:desktop] SHA-256：${info.zipSha256}`);
+console.log(`[build:desktop] 压缩包：${zipPath}（${(statSync(zipPath).size / 1024 / 1024).toFixed(1)} MB，SHA-256 ${info.zipSha256}）`);
+console.log(`[build:desktop] 安装包：${setupPath}（${(statSync(setupPath).size / 1024 / 1024).toFixed(1)} MB，SHA-256 ${info.installerSha256}）`);

@@ -8,7 +8,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+mod updater;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -149,7 +153,8 @@ fn resolve_data_dir(app: &AppHandle) -> PathBuf {
         }
     }
     let exe_dir = executable_dir();
-    if exe_dir.join("web-agent").is_dir() {
+    // 便携版：用户数据放 exe 同级 data/；NSIS 安装版：安装目录带 marker，数据改写系统 AppData，卸载不删用户数据。
+    if exe_dir.join("web-agent").is_dir() && !exe_dir.join("maharness-installed.txt").is_file() {
         let portable = exe_dir.join("data");
         if fs::create_dir_all(&portable).is_ok() {
             return portable;
@@ -213,6 +218,25 @@ impl SidecarManager {
         if let Ok(mut guard) = self.state.lock() {
             guard.generation += 1;
             let child = guard.child.take();
+            drop(guard);
+            if let Some(mut child) = child {
+                terminate_child(&mut child);
+            }
+        }
+    }
+
+    /// 最小化到托盘时回收本地 Node 后端（保持零闲置开销）；从托盘恢复时再按需重启。
+    fn suspend(&self) {
+        if let Ok(mut guard) = self.state.lock() {
+            guard.generation += 1;
+            let child = guard.child.take();
+            guard.status = build_status(
+                "suspended",
+                "已最小化到系统托盘，本地服务已休眠；点击托盘图标或再次启动即可恢复。",
+                None,
+                &self.data_dir,
+                &self.log_path,
+            );
             drop(guard);
             if let Some(mut child) = child {
                 terminate_child(&mut child);
@@ -443,8 +467,12 @@ fn desktop_retry_start(app: AppHandle, manager: State<'_, Arc<SidecarManager>>) 
 #[tauri::command]
 fn desktop_open_logs(manager: State<'_, Arc<SidecarManager>>) -> Result<(), String> {
     let path = manager.log_path.clone();
+    open_logs_path(&path)
+}
+
+fn open_logs_path(path: &Path) -> Result<(), String> {
     if !path.is_file() {
-        append_log(&path, "log opened before any output");
+        append_log(path, "log opened before any output");
     }
     #[cfg(windows)]
     {
@@ -456,8 +484,75 @@ fn desktop_open_logs(manager: State<'_, Arc<SidecarManager>>) -> Result<(), Stri
     }
     #[cfg(not(windows))]
     {
-        let _ = &path;
+        let _ = path;
     }
+    Ok(())
+}
+
+/// 显示主窗口；若此前因最小化到托盘而休眠，则按需重新拉起本地后端。
+fn show_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        let manager = app.state::<Arc<SidecarManager>>().inner().clone();
+        if manager.status().state == "suspended" {
+            let app_handle = app.clone();
+            thread::spawn(move || start_sidecar(&app_handle, &manager));
+        }
+    }
+}
+
+fn suspend_to_tray(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
+    let manager = app.state::<Arc<SidecarManager>>();
+    manager.suspend();
+}
+
+fn setup_tray(app: &tauri::App, exit_allowed: Arc<AtomicBool>) -> Result<(), Box<dyn std::error::Error>> {
+    let show = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
+    let hide = MenuItem::with_id(app, "hide", "隐藏并休眠", true, None::<&str>)?;
+    let logs = MenuItem::with_id(app, "logs", "打开日志", true, None::<&str>)?;
+    let check_update = MenuItem::with_id(app, "check-update", "检查更新", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "退出 maharness", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &hide, &logs, &check_update, &quit])?;
+    let mut builder = TrayIconBuilder::with_id("maharness-tray")
+        .menu(&menu)
+        .show_menu_on_left_click(false);
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder
+        .on_menu_event(move |app, event| match event.id().as_ref() {
+            "show" => show_main_window(app),
+            "hide" => suspend_to_tray(app),
+            "logs" => {
+                let manager = app.state::<Arc<SidecarManager>>();
+                let _ = open_logs_path(&manager.log_path);
+            }
+            "check-update" => {
+                let manager = app.state::<Arc<SidecarManager>>().inner().clone();
+                updater::run_update_check(app.clone(), manager.data_dir.clone(), manager.log_path.clone());
+            }
+            "quit" => {
+                exit_allowed.store(true, Ordering::SeqCst);
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_window(tray.app_handle());
+            }
+        })
+        .build(app)?;
     Ok(())
 }
 
@@ -466,13 +561,11 @@ pub fn run() {
     trace("run: enter");
     let should_exit = Arc::new(AtomicBool::new(false));
     let exit_flag = should_exit.clone();
+    let exit_allowed = Arc::new(AtomicBool::new(false));
+    let setup_exit_allowed = exit_allowed.clone();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            show_main_window(app);
         }))
         .invoke_handler(tauri::generate_handler![desktop_status, desktop_retry_start, desktop_open_logs])
         .setup(move |app| {
@@ -495,7 +588,21 @@ pub fn run() {
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("无法创建主窗口: {e}")))?;
             let manager = Arc::new(manager);
             app.manage(manager.clone());
-            trace("setup: window built");
+            app.manage(setup_exit_allowed.clone());
+            setup_tray(app, setup_exit_allowed.clone())?;
+            if let Some(window) = app.get_webview_window("main") {
+                let close_handle = handle.clone();
+                let close_exit_allowed = setup_exit_allowed.clone();
+                window.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        if !close_exit_allowed.load(Ordering::SeqCst) {
+                            api.prevent_close();
+                            suspend_to_tray(&close_handle);
+                        }
+                    }
+                });
+            }
+            trace("setup: window built, tray ready");
             let start_handle = handle.clone();
             thread::spawn(move || start_sidecar(&start_handle, &manager));
             trace("setup: done");

@@ -33,6 +33,21 @@ function writeFixture(root) {
     join(root, 'web-agent/ui/package-lock.json'),
     `${JSON.stringify({ name: 'maharness-ui', version: '0.2.0', packages: { '': { name: 'maharness-ui', version: '0.2.0' } } }, null, 2)}\n`,
   );
+  mkdirSync(join(root, 'desktop/src-tauri'), { recursive: true });
+  writeFileSync(join(root, 'desktop/package.json'), `${JSON.stringify({ name: 'maharness-desktop', version: '0.2.0' }, null, 2)}\n`);
+  writeFileSync(
+    join(root, 'desktop/package-lock.json'),
+    `${JSON.stringify({ name: 'maharness-desktop', version: '0.2.0', packages: { '': { name: 'maharness-desktop', version: '0.2.0' } } }, null, 2)}\n`,
+  );
+  writeFileSync(join(root, 'desktop/src-tauri/tauri.conf.json'), `${JSON.stringify({ productName: 'maharness', version: '0.2.0' }, null, 2)}\n`);
+  writeFileSync(
+    join(root, 'desktop/src-tauri/Cargo.toml'),
+    '[package]\nname = "maharness-desktop"\nversion = "0.2.0"\nedition = "2024"\n',
+  );
+  writeFileSync(
+    join(root, 'desktop/src-tauri/Cargo.lock'),
+    '[[package]]\nname = "maharness-desktop"\nversion = "0.2.0"\n',
+  );
   writeFileSync(join(root, 'README.md'), '# maharness\n\n- 当前版本 `0.2.0`（插件 API 3.0.0）\n');
   writeFileSync(join(root, 'web-agent/ui/dist/index.html'), '<!doctype html><html><body>ok</body></html>\n');
 }
@@ -58,6 +73,13 @@ test('syncVersion 同步四处版本事实源与 README，且非法版本提前�
     assert.equal(lock.packages[''].dependencies.express, '^5.1.0');
     assert.equal(JSON.parse(readFileSync(join(root, 'web-agent/ui/package.json'), 'utf8')).version, '0.3.0');
     assert.equal(JSON.parse(readFileSync(join(root, 'web-agent/ui/package-lock.json'), 'utf8')).version, '0.3.0');
+    assert.equal(JSON.parse(readFileSync(join(root, 'desktop/package.json'), 'utf8')).version, '0.3.0');
+    const desktopLock = JSON.parse(readFileSync(join(root, 'desktop/package-lock.json'), 'utf8'));
+    assert.equal(desktopLock.version, '0.3.0');
+    assert.equal(desktopLock.packages[''].version, '0.3.0');
+    assert.equal(JSON.parse(readFileSync(join(root, 'desktop/src-tauri/tauri.conf.json'), 'utf8')).version, '0.3.0');
+    assert.match(readFileSync(join(root, 'desktop/src-tauri/Cargo.toml'), 'utf8'), /version = "0\.3\.0"/);
+    assert.match(readFileSync(join(root, 'desktop/src-tauri/Cargo.lock'), 'utf8'), /name = "maharness-desktop"\nversion = "0\.3\.0"/);
     assert.match(readFileSync(join(root, 'README.md'), 'utf8'), /当前版本 `0\.3\.0`/);
   } finally {
     rmSync(root, { recursive: true, force: true });
