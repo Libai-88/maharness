@@ -55,6 +55,8 @@ export interface SweRowResult {
   agentStatus?: string;
   modelPatchChars?: number;
   tokens?: { input: number; output: number };
+  modelTurns?: number;
+  toolCalls?: number;
 }
 
 export function parseSweArgs(argv: string[]): Partial<SweRunnerConfig> & Record<string, string | boolean | undefined> {
@@ -166,7 +168,14 @@ function runGoldInFreshWorktree(inst: SweInternalInstance, opts: WorktreeEnvOpti
 async function runAgentInLinkedWorktree(
   inst: SweInternalInstance,
   cfg: SweRunnerConfig,
-): Promise<{ patch: string; status: string; tokens: { input: number; output: number }; infraError?: string }> {
+): Promise<{
+  patch: string;
+  status: string;
+  tokens: { input: number; output: number };
+  infraError?: string;
+  modelTurns: number;
+  toolCalls: number;
+}> {
   const online = cfg.online!;
   let gw: GitWorkspace | null = null;
   let session: import('./workspace').WorktreeSessionHandle | null = null;
@@ -184,7 +193,7 @@ async function runAgentInLinkedWorktree(
     const dataDir = join(contextDir, 'agent-data');
     mkdirSync(dataDir, { recursive: true });
     kernel = new Kernel(root, { sandboxRoot: worktreePath }, { dataDir, userPluginsDir: dataDir, corePluginsDir: join(root, 'core') });
-    for (const name of ['tools-fs', 'powershell', 'code-intel']) {
+    for (const name of ['tools-fs', 'powershell']) {
       if (!kernel.plugins.get(name)) await kernel.plugins.register(join(root, 'core', name));
       await kernel.plugins.enable(name);
     }
@@ -215,20 +224,21 @@ async function runAgentInLinkedWorktree(
     let answer = '';
     let status = 'completed';
     let infraError: string | undefined;
-    let emptyPatchNudges = 0;
+    const nudged = new Set<'early' | 'final'>();
+    let modelTurns = 0;
+    let toolCalls = 0;
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), online.agentTimeoutMs);
     const worktreeDirty = (): boolean =>
       execFileSync('git', ['status', '--porcelain'], { cwd: worktreePath, encoding: 'utf8' }).trim().length > 0;
     const prompt = [
-      'You are solving a real GitHub issue in the checked-out repository at the current working directory.',
-      'Rules: modify ONLY source code to fix the issue. Do NOT modify existing tests to make them pass. Do NOT fetch the upstream patch or search online for the solution.',
-      'Code-repair workflow:',
-      '1. Locate relevant code with symbol tools first (repo_map / find_symbol / lsp_references) before reading whole files; read the target region before editing.',
-      '2. Run the smallest relevant test module or test case to reproduce the failure; keep test runs narrow to save time.',
-      '3. Read the assertion failure carefully: compare expected vs actual and fix the root cause; do not stack edits without evidence.',
-      '4. If an edit in the same file does not improve the failing assertion after two attempts, revert that line of attack and re-check your hypothesis before editing again.',
-      '5. Before finishing, verify the working tree contains your saved source changes (git diff is non-empty and the fix is written to files), then reply with a short summary.',
+      'You are fixing a real GitHub issue in the checked-out repository at the current working directory.',
+      'Rules: modify ONLY source code to fix the issue. Never modify tests, never fetch the upstream patch or search online.',
+      'Workflow (fast landing):',
+      '1. Locate the target with grep/glob and read only the relevant source region.',
+      '2. Make the smallest plausible source edit early, then iterate with the narrow failing test; if two attempts in the same file do not improve the assertion, change hypothesis instead of stacking edits.',
+      '3. Keep shell/test commands narrow; use the failure digest (expected vs actual) to drive the next edit.',
+      '4. Before finishing, confirm git diff is non-empty and reply concisely.',
       '',
       `Repository: ${inst.repo}`,
       `Issue:\n${inst.problemStatement}`,
@@ -247,17 +257,21 @@ async function runAgentInLinkedWorktree(
         maxTokens: online.maxTokens,
         signal: ac.signal,
         takeMessages: (history: { role?: string; content?: string | null; tool_calls?: unknown[] }[], turn: number) => {
+          modelTurns = Math.max(modelTurns, turn + 1);
           const last = history[history.length - 1];
           const finishing = last?.role === 'assistant' && !last.tool_calls?.length && Boolean((last.content ?? '').trim());
-          if (!finishing || emptyPatchNudges >= 1 || turn + 1 >= online.maxCalls) return [];
-          if (worktreeDirty()) return [];
-          emptyPatchNudges += 1;
+          const early = turn >= 6 && !finishing && !nudged.has('early');
+          const final = finishing && !nudged.has('final') && turn + 1 < online.maxCalls;
+          if ((!early && !final) || worktreeDirty()) return [];
+          nudged.add(early ? 'early' : 'final');
           return [
             {
               role: 'user',
-              content:
-                'No file changes have been saved to the working tree yet (git diff is empty). Do not finish with an empty patch: ' +
-                'locate the target symbol, edit the source file(s) to implement the fix, run the smallest relevant test to verify, then reply with a concise summary.',
+              content: early
+                ? `You have spent ${turn + 1} turns without saving any edit. Stop exploring and make the smallest plausible source edit NOW ` +
+                  '(use write_file/edit_file on the target source), then run only the narrow test needed to check it.'
+                : 'No file changes have been saved to the working tree yet (git diff is empty). Do not finish with an empty patch: ' +
+                  'edit the source file(s) to implement the fix, run the smallest relevant test, then reply concisely.',
             },
           ];
         },
@@ -265,6 +279,7 @@ async function runAgentInLinkedWorktree(
       for await (const ev of gen as AsyncGenerator<Record<string, unknown>>) {
         if (ev.type === 'delta' && typeof ev.text === 'string') answer += ev.text;
         if (ev.type === 'assistant_done') status = 'completed';
+        if (ev.type === 'tool_start') toolCalls += 1;
         if (ev.type === 'approval_required') runner.approveApproval(String(ev.approvalId), true);
         if (ev.type === 'error') {
           const msg = String(ev.error ?? 'unknown');
@@ -288,7 +303,7 @@ async function runAgentInLinkedWorktree(
     });
     await kernel.stop();
     kernel = null;
-    return { patch, status, tokens: { input: 0, output: 0 }, ...(infraError ? { infraError } : {}) };
+    return { patch, status, tokens: { input: 0, output: 0 }, modelTurns, toolCalls, ...(infraError ? { infraError } : {}) };
   } finally {
     if (kernel) await kernel.stop().catch(() => undefined);
     if (gw && session) cleanupSessionWorktree(gw, session);
@@ -364,7 +379,7 @@ export async function runSweBenchmark(cfg: SweRunnerConfig): Promise<{ rows: Swe
             gold,
           });
         } else {
-          const { patch, status, tokens, infraError } = await runAgentInLinkedWorktree(inst, cfg);
+          const { patch, status, tokens, infraError, modelTurns, toolCalls } = await runAgentInLinkedWorktree(inst, cfg);
           if (infraError && !patch.trim()) {
             results.push({
               instanceId: inst.instanceId,
@@ -376,6 +391,8 @@ export async function runSweBenchmark(cfg: SweRunnerConfig): Promise<{ rows: Swe
               modelPatchChars: 0,
               agentStatus: status,
               tokens,
+              modelTurns,
+              toolCalls,
             });
           } else {
             const grade = evaluateInLinkedWorktree(inst, patch, cfg.env);
@@ -390,6 +407,8 @@ export async function runSweBenchmark(cfg: SweRunnerConfig): Promise<{ rows: Swe
               modelPatchChars: patch.length,
               agentStatus: status,
               tokens,
+              modelTurns,
+              toolCalls,
             });
           }
         }
