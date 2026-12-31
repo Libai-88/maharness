@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.22.1](https://github.com/Libai-88/maharness/compare/v0.22.0...v0.22.1) (2026-12-31)
+
+### Fixed
+
+* **sandbox:** rebuild helper and wake stream iterator on output ([c972205](https://github.com/Libai-88/maharness/commit/c9722057c0103d66ab4e71f3c28321e2da093af5))
+
 ## [0.22.0](https://github.com/Libai-88/maharness/compare/v0.21.2...v0.22.0) (2026-12-31)
 
 ### Added
