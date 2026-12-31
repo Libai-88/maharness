@@ -23,6 +23,16 @@
 - 同一 Go 版本、同一平台架构下两次构建的 `sandbox-helper.exe` SHA-256 实测完全一致（`go vet` 0 告警）。
 - 已知 L2 兼容性边界（实机 Spike 实测）：Windows PowerShell **5.1** 在 Low IL 下启动后卡死，`pwsh` **7** 在 Low IL 下可正常执行并写授权工作区。因此 L2 默认使用 `pwsh`（若找不到 pwsh 7 则 fail-closed 报错并提示改用 L1，不在 L2 下硬跑 5.1 卡死）。
 
+## Authenticode 签名与杀软验证
+
+- 签名脚本：`sign.ps1`（Windows PowerShell 5.1 / pwsh 7 均可运行；使用 UTF-8 BOM 兼容 5.1）。
+  - 生产签名：设置 `MAHARNESS_CODE_SIGN_PFX`（密码用 `MAHARNESS_CODE_SIGN_PFX_PASSWORD`，可选 `MAHARNESS_CODE_SIGN_TIMESTAMP` 时间戳服务器）或 `MAHARNESS_CODE_SIGN_THUMBPRINT`（CurrentUser\My 中带私钥的代码签名证书）后运行 `powershell -File sign.ps1`。
+  - 开发自签名：`powershell -File sign.ps1 -GenerateDevCert`，生成/复用 `CN=Libai Maharness Dev Code Signing` 自签证书（当前 Thumbprint `CEEFFF7D71F9E3A30EF03F8A9CD5ADDBA5EAC205`，NotAfter 2030-01-01），公钥导出到 `bin/sandbox-helper-dev.cer`。
+  - 签名后脚本自动以签名后的二进制重写 `bin/SHA256SUMS`；当前签名二进制 SHA-256 为 `615847ebf2d0514dacd82bb460b276839ec7ec9adcce330f6b099c79a80ff9c3`。
+  - **信任边界如实说明**：当前入库签名是开发自签名，`Get-AuthenticodeSignature` 的 `Status` 为 `UnknownError`（终结点证书不受系统公共信任根信任），仅证明 Authenticode 签名存在且二进制未被篡改；对外发布前应使用受信任代码签名证书执行生产签名并重跑签名/扫描门禁。
+- 杀软验证：本机无 `MpCmdRun.exe`（Windows Defender 组件缺失），无法本机实测；`.github/workflows/windows-helper-scan.yml` 在 GitHub Actions `windows-latest` 上用真实 Windows Defender 引擎对 `sandbox-helper.exe` 执行 `MpCmdRun -Scan -ScanType 3` 自定义扫描，并校验 Authenticode 签名存在与 `SHA256SUMS` 一致（0 检出才通过）。推送后在 CI 结果中记录实际结论。
+- 可复现构建说明：`build.ps1 -GoBin <go.exe>` 仍生成字节确定性未签名二进制；加 `-Sign` 或随后运行 `sign.ps1` 会追加 Authenticode 签名并刷新 `SHA256SUMS`（签名后的哈希与未签名构建不同属预期）。
+
 ## 许可
 
 本目录源码遵循仓库根许可证（私有/项目仓库默认遵循仓库整体授权）。
