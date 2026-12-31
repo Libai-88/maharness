@@ -19,9 +19,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { KernelLike, LLMMessage, ProviderDef, RunOptions, TraceLike } from '../../kernel/plugin-api';
-import { allocateTokenBudget, countMessageTokens, estimateTokens } from '../../kernel/core-sdk/model';
+import { allocateTokenBudget, countMessageTokens, ContextCapacityError, estimateTokens } from './agent-runtime';
 import { sanitizeToolHistory } from './policy';
-import { ContextCapacityError } from '../../kernel/core-sdk/runtime';
 import { summarizeForCompaction } from './compact-summary';
 import { buildFactAnchorBlock, enforceFactPreservation } from './compact-facts';
 

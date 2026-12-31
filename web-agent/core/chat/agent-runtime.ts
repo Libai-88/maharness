@@ -5,6 +5,7 @@
  * 避免每个阶段模块各自穿透内核边界（框架审计按文件计数）。
  */
 export {
+  acquireWriteLock,
   ContextCapacityError,
   classifyError,
   classifyTask,
@@ -14,10 +15,13 @@ export {
   shouldRetry,
 } from '../../kernel/core-sdk/runtime';
 export {
+  allocateTokenBudget,
+  callEmbedding,
   callModel,
   countMessageTokens,
   DEFAULT_CONTEXT_TOKENS,
   estimateTokens,
+  inferCapabilities,
   ModelResponseError,
   modelOutputBudget,
   normalizeFinishReason,

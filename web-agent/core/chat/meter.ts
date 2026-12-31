@@ -5,7 +5,7 @@
  * 由 A/B 决定是否默认开启。只给数字，不给「该收尾了」这类建议。
  */
 import type { LLMMessage, ProviderDef } from '../../kernel/plugin-api';
-import { countMessageTokens, DEFAULT_CONTEXT_TOKENS, estimateTokens } from '../../kernel/core-sdk/model';
+import { countMessageTokens, DEFAULT_CONTEXT_TOKENS, estimateTokens } from './agent-runtime';
 
 export type MeterState = {
   turn: number;

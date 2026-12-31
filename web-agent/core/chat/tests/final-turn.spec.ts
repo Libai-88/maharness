@@ -70,7 +70,7 @@ function tool(calls: string[]): ToolDef {
 
 type Sentinel = { toolsSeen: number[] };
 
-function scriptedProvider(script: Array<'tool' | 'text'>, sentinel: Sentinel): ProviderDef {
+function scriptedProvider(script: Array<'tool' | 'text' | 'empty'>, sentinel: Sentinel): ProviderDef {
   let call = 0;
   return {
     id: 'final-turn',
@@ -79,9 +79,10 @@ function scriptedProvider(script: Array<'tool' | 'text'>, sentinel: Sentinel): P
     async *chat(_messages, options): AsyncIterable<LLMChunk> {
       sentinel.toolsSeen.push(options?.tools?.length ?? -1);
       call += 1;
-      if (script[Math.min(call - 1, script.length - 1)] === 'tool') {
+      const step = script[Math.min(call - 1, script.length - 1)];
+      if (step === 'tool') {
         yield { type: 'tool_call', toolCall: { id: `call-${call}`, type: 'function', function: { name: 'echo', arguments: '{}' } } };
-      } else {
+      } else if (step === 'text') {
         yield { type: 'delta', text: 'done' };
       }
       yield { type: 'done' };
@@ -90,7 +91,7 @@ function scriptedProvider(script: Array<'tool' | 'text'>, sentinel: Sentinel): P
 }
 
 async function drive(opts: {
-  script: Array<'tool' | 'text'>;
+  script: Array<'tool' | 'text' | 'empty'>;
   maxTurns: number;
   sentinel: Sentinel;
   toolCalls: string[];
@@ -114,16 +115,35 @@ async function drive(opts: {
 }
 
 describe('最后一轮禁用工具', () => {
-  test('最后一轮不下发工具目录，且不再执行模型硬要的工具调用', async () => {
+  test('最后一轮不下发工具目录，硬要的工具调用不在该轮执行；空正文触发一次有界恢复后仍空才报错', async () => {
     const sentinel: Sentinel = { toolsSeen: [] };
     const toolCalls: string[] = [];
     const events = await drive({ script: ['tool'], maxTurns: 2, sentinel, toolCalls });
-    assert.equal(sentinel.toolsSeen.length, 2);
-    assert.ok(sentinel.toolsSeen[0]! > 0, '第一轮应下发工具');
-    assert.equal(sentinel.toolsSeen[1], 0, '最后一轮不应下发工具');
-    assert.equal(toolCalls.length, 1, '最后一轮的工具调用不应被执行');
+    assert.deepEqual(
+      sentinel.toolsSeen.map((count) => count > 0),
+      [true, false, true, false],
+      '收尾轮禁工具 → 空正文恢复轮重新启用工具 → 恢复轮收尾再次禁工具',
+    );
+    assert.equal(toolCalls.length, 2, '收尾轮被拦截的工具调用不执行，恢复轮的工具调用正常执行');
+    const retries = events.filter((event) => event.type === 'retry');
+    assert.ok(retries.some((event) => event.type === 'retry' && /收尾轮未返回正文/.test(event.detail ?? '')));
     const error = events.find((event) => event.type === 'error');
     assert.ok(error && error.type === 'error' && /最后一轮已禁用工具/.test(error.error));
+  });
+
+  test('收尾轮空正文恢复：追加 2 轮、重新启用工具，模型补做工具后能在收尾轮给出正文', async () => {
+    const sentinel: Sentinel = { toolsSeen: [] };
+    const toolCalls: string[] = [];
+    const events = await drive({ script: ['tool', 'empty', 'tool', 'text'], maxTurns: 2, sentinel, toolCalls });
+    assert.deepEqual(
+      sentinel.toolsSeen.map((count) => count > 0),
+      [true, false, true, false],
+    );
+    assert.equal(toolCalls.length, 2, '恢复轮的工具调用被执行');
+    assert.ok(!events.some((event) => event.type === 'error'), '恢复成功后不再报 EMPTY_RESPONSE');
+    const answered = events.find((event) => event.type === 'assistant_done');
+    assert.ok(answered && answered.type === 'assistant_done');
+    assert.equal(answered.forcedFinal, true, '恢复后的最终回答仍标记 forcedFinal');
   });
 
   test('最后一轮返回正文即收尾，不再多花一次调用', async () => {

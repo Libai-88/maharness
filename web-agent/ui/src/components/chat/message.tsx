@@ -214,6 +214,37 @@ function AssistantReplyBody({
   return null;
 }
 
+interface AssistantRunProps {
+  run: ChatRun;
+  retryText?: string;
+  canResend: boolean;
+  onResend: (text: string, requestKey?: string, images?: string[]) => void;
+  modelTag: string;
+  squad?: { total: number; done: number; failed: number; running: Record<string, string> };
+  patted?: boolean;
+  onPat?: (id: string) => void;
+  onQuote?: (message: ChatMessage) => void;
+  onRemove?: (id: string) => void;
+  onViewAction?: MessageViewProps['onAction'];
+}
+
+function AssistantRunHeader({ run, modelTag }: { run: ChatRun; modelTag: string }) {
+  return (
+    <MessageHeader className="chat-assistant-head gap-2">
+      <span className="chat-assistant-name text-[13px] font-medium text-foreground">{AGENT_NAME}</span>
+      <span className="chat-model-tag inline-flex items-center rounded-md px-1.5 py-0.5 font-mono text-[11px] font-normal text-muted-foreground">
+        {modelTag || 'AI'}
+      </span>
+      {!run.streaming && run.cached && (
+        <span className="inline-flex items-center gap-0.5 text-[11px] font-normal text-muted-foreground">
+          <IconBolt size={11} />
+          秒回
+        </span>
+      )}
+    </MessageHeader>
+  );
+}
+
 export const AssistantRun = memo(function AssistantRun({
   run,
   retryText,
@@ -226,19 +257,7 @@ export const AssistantRun = memo(function AssistantRun({
   onQuote,
   onRemove,
   onViewAction,
-}: {
-  run: ChatRun;
-  retryText?: string;
-  canResend: boolean;
-  onResend: (text: string, requestKey?: string, images?: string[]) => void;
-  modelTag: string;
-  squad?: { total: number; done: number; failed: number; running: Record<string, string> };
-  patted?: boolean;
-  onPat?: (id: string) => void;
-  onQuote?: (message: ChatMessage) => void;
-  onRemove?: (id: string) => void;
-  onViewAction?: MessageViewProps['onAction'];
-}) {
+}: AssistantRunProps) {
   const text = run.parts.find((part): part is Extract<ChatPart, { kind: 'text' }> => part.kind === 'text');
   const status = run.parts.find((part): part is Extract<ChatPart, { kind: 'status' }> => part.kind === 'status');
   const hasTraceActivity = run.parts.some((part) => part.kind === 'reasoning' || part.kind === 'narration' || part.kind === 'tool');
@@ -250,18 +269,7 @@ export const AssistantRun = memo(function AssistantRun({
     <Message align="start" className={cn('chat-assistant-turn min-w-0')}>
       <AssistantAvatar patted={patted} onPat={onPat} patId={run.message.id} />
       <MessageContent className="min-w-0">
-        <MessageHeader className="chat-assistant-head gap-2">
-          <span className="chat-assistant-name text-[13px] font-medium text-foreground">{AGENT_NAME}</span>
-          <span className="chat-model-tag inline-flex items-center rounded-md px-1.5 py-0.5 font-mono text-[11px] font-normal text-muted-foreground">
-            {modelTag || 'AI'}
-          </span>
-          {!run.streaming && run.cached && (
-            <span className="inline-flex items-center gap-0.5 text-[11px] font-normal text-muted-foreground">
-              <IconBolt size={11} />
-              秒回
-            </span>
-          )}
-        </MessageHeader>
+        <AssistantRunHeader run={run} modelTag={modelTag} />
 
         <ActivityLog
           parts={run.parts}

@@ -45,6 +45,12 @@ export interface RunProgress {
   continuedAnswer: string;
   emptyTruncationRecoveries?: number;
   outputBudgetBoost?: number;
+  /** finalTurn 收尾轮空正文的有界恢复次数（最多 1 次）。 */
+  emptyFinalRecoveries?: number;
+  /** 空正文恢复额外追加的轮数预算。 */
+  graceExtraTurns?: number;
+  /** 恢复轮中允许重新启用工具的那一轮（等于当前 turn 时不受 finalTurn 禁工具约束）。 */
+  graceToolTurn?: number;
 }
 
 export interface ModelTurnInput {
@@ -89,12 +95,15 @@ export type ModelTurnResult =
     };
 
 async function prepareModelTurnBase(host: AgentRunnerHost, input: ModelTurnInput) {
-  const { llmCtx, opts, turn, maxTurns, provider, model, systemPrompt, toolDefs, meter } = input;
+  const { llmCtx, opts, turn, maxTurns, provider, model, systemPrompt, toolDefs, meter, progress } = input;
+  const effectiveMaxTurns = maxTurns + (progress.graceExtraTurns ?? 0);
+  const allowTools = progress.graceToolTurn === turn;
   const { issuedTools, issuedAuthorizedTools, schemas, schemasForCall, toolsForCall, finalTurn } = resolveToolPlan(
     llmCtx,
     opts,
     turn,
-    maxTurns,
+    effectiveMaxTurns,
+    allowTools,
   );
   const compactedInBudget = await compactBeforeCall({
     opts,

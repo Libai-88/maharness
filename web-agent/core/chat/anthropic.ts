@@ -38,53 +38,55 @@ export function imageSource(dataUrl: string): AnthropicContentBlock['source'] | 
   return null;
 }
 
+function anthropicBlocksFor(m: LLMMessage): AnthropicContentBlock[] {
+  const blocks: AnthropicContentBlock[] = [];
+  const text = String(m.content ?? '');
+  if (text) blocks.push({ type: 'text', text });
+  for (const img of m.images ?? []) {
+    const source = imageSource(img);
+    if (source) blocks.push({ type: 'image', source });
+  }
+  for (const tc of m.tool_calls ?? []) {
+    let input: unknown = {};
+    try {
+      input = JSON.parse(tc.function?.arguments || '{}');
+    } catch {
+      input = { _raw: tc.function?.arguments };
+    }
+    blocks.push({ type: 'tool_use', id: tc.id, name: tc.function?.name ?? '', input });
+  }
+  return blocks;
+}
+
+function pushToolResult(out: AnthropicMessage[], m: LLMMessage): void {
+  const block: AnthropicContentBlock = { type: 'tool_result', tool_use_id: m.tool_call_id ?? '', content: m.content ?? '' };
+  const last = out[out.length - 1];
+  // tool_result 必须挂在 user 消息里；连续多个工具结果合并进同一条，避免 user/assistant 交替被破坏
+  if (last && last.role === 'user' && last.content.some((b) => b.type === 'tool_result')) last.content.push(block);
+  else out.push({ role: 'user', content: [block] });
+}
+
+function pushAnthropicBlocks(out: AnthropicMessage[], role: 'user' | 'assistant', blocks: AnthropicContentBlock[]): void {
+  if (!blocks.length) return;
+  const last = out[out.length - 1];
+  if (last && last.role === role) last.content.push(...blocks);
+  else out.push({ role, content: blocks });
+}
+
 /** maharness 消息序列 → Anthropic system + messages（合并同角色、丢弃空块） */
 export function mapMessages(messages: LLMMessage[]): { system?: string; messages: AnthropicMessage[] } {
   const systemParts: string[] = [];
   const out: AnthropicMessage[] = [];
-  const blocksFor = (m: LLMMessage): AnthropicContentBlock[] => {
-    const blocks: AnthropicContentBlock[] = [];
-    const text = String(m.content ?? '');
-    if (text) blocks.push({ type: 'text', text });
-    for (const img of m.images ?? []) {
-      const source = imageSource(img);
-      if (source) blocks.push({ type: 'image', source });
-    }
-    for (const tc of m.tool_calls ?? []) {
-      let input: unknown = {};
-      try {
-        input = JSON.parse(tc.function?.arguments || '{}');
-      } catch {
-        input = { _raw: tc.function?.arguments };
-      }
-      blocks.push({ type: 'tool_use', id: tc.id, name: tc.function?.name ?? '', input });
-    }
-    return blocks;
-  };
-
   for (const m of messages) {
     if (m.role === 'system') {
       if (m.content) systemParts.push(String(m.content));
       continue;
     }
     if (m.role === 'tool') {
-      const block: AnthropicContentBlock = {
-        type: 'tool_result',
-        tool_use_id: m.tool_call_id ?? '',
-        content: m.content ?? '',
-      };
-      const last = out[out.length - 1];
-      // tool_result 必须挂在 user 消息里；连续多个工具结果合并进同一条，避免 user/assistant 交替被破坏
-      if (last && last.role === 'user' && last.content.some((b) => b.type === 'tool_result')) last.content.push(block);
-      else out.push({ role: 'user', content: [block] });
+      pushToolResult(out, m);
       continue;
     }
-    const role: 'user' | 'assistant' = m.role === 'assistant' ? 'assistant' : 'user';
-    const blocks = blocksFor(m);
-    if (!blocks.length) continue;
-    const last = out[out.length - 1];
-    if (last && last.role === role) last.content.push(...blocks);
-    else out.push({ role, content: blocks });
+    pushAnthropicBlocks(out, m.role === 'assistant' ? 'assistant' : 'user', anthropicBlocksFor(m));
   }
   // Anthropic 要求以 user 结尾的提问语义完整：末条若是 assistant（极少见）补一个继续提示
   if (out.length && out[out.length - 1].role === 'assistant') {
@@ -194,60 +196,76 @@ function reduceToolJsonDelta(st: AnthropicStreamState, index: unknown, partialJs
   acc.json += partialJson;
 }
 
+function reduceContentBlockDelta(st: AnthropicStreamState, json: Record<string, unknown>, out: LLMChunk[]): void {
+  const d = (json.delta ?? {}) as Record<string, unknown>;
+  if (d.type === 'text_delta' && typeof d.text === 'string') out.push({ type: 'delta', text: d.text });
+  else if (d.type === 'thinking_delta' && typeof d.thinking === 'string') out.push({ type: 'reasoning', text: d.thinking });
+  else if (d.type === 'input_json_delta' && typeof d.partial_json === 'string') reduceToolJsonDelta(st, json.index, d.partial_json);
+}
+
+function reduceContentBlockStop(st: AnthropicStreamState, json: Record<string, unknown>, out: LLMChunk[]): void {
+  const acc = st.tools.get(Number(json.index ?? 0));
+  if (acc?.name) {
+    const toolCall: ToolCall = {
+      id: acc.id || `call_${Math.random().toString(36).slice(2, 10)}`,
+      type: 'function',
+      function: { name: acc.name, arguments: acc.json || '{}' },
+    };
+    out.push({ type: 'tool_call', toolCall });
+  }
+  st.tools.delete(Number(json.index ?? 0));
+}
+
+function reduceMessageDelta(st: AnthropicStreamState, json: Record<string, unknown>): void {
+  const delta = json.delta as { stop_reason?: string } | undefined;
+  if (typeof delta?.stop_reason === 'string') st.stopReason = delta.stop_reason;
+  const u = (json.usage ?? {}) as Record<string, unknown>;
+  if (typeof u.output_tokens === 'number') {
+    st.usage.output = u.output_tokens;
+    st.outputReported = true;
+  }
+}
+
+function reduceMessageStart(st: AnthropicStreamState, json: Record<string, unknown>): void {
+  const msg = json.message as Record<string, unknown> | undefined;
+  applyMessageStartUsage(st, (msg?.usage ?? {}) as Record<string, unknown>);
+}
+
+function reduceContentBlockStart(st: AnthropicStreamState, json: Record<string, unknown>): void {
+  const cb = json.content_block as Record<string, unknown> | undefined;
+  if (cb?.type === 'tool_use') st.tools.set(Number(json.index ?? 0), { id: String(cb.id ?? ''), name: String(cb.name ?? ''), json: '' });
+}
+
+function reduceErrorMessage(st: AnthropicStreamState, json: Record<string, unknown>): void {
+  const e = (json.error ?? {}) as Record<string, unknown>;
+  st.errored = `${String(e.type ?? 'error')}: ${String(e.message ?? '')}`;
+}
+
 /** Anthropic SSE 事件 → maharness LLMChunk（纯归约，不产生副作用） */
 export function reduceEvent(json: Record<string, unknown>, st: AnthropicStreamState): LLMChunk[] {
   const out: LLMChunk[] = [];
-  const type = String(json.type ?? '');
-  if (type === 'message_start') {
-    const msg = json.message as Record<string, unknown> | undefined;
-    applyMessageStartUsage(st, (msg?.usage ?? {}) as Record<string, unknown>);
-    return out;
-  }
-  if (type === 'content_block_start') {
-    const cb = json.content_block as Record<string, unknown> | undefined;
-    if (cb?.type === 'tool_use') {
-      st.tools.set(Number(json.index ?? 0), { id: String(cb.id ?? ''), name: String(cb.name ?? ''), json: '' });
-    }
-    return out;
-  }
-  if (type === 'content_block_delta') {
-    const d = (json.delta ?? {}) as Record<string, unknown>;
-    if (d.type === 'text_delta' && typeof d.text === 'string') out.push({ type: 'delta', text: d.text });
-    else if (d.type === 'thinking_delta' && typeof d.thinking === 'string') out.push({ type: 'reasoning', text: d.thinking });
-    else if (d.type === 'input_json_delta' && typeof d.partial_json === 'string') reduceToolJsonDelta(st, json.index, d.partial_json);
-    return out;
-  }
-  if (type === 'content_block_stop') {
-    const acc = st.tools.get(Number(json.index ?? 0));
-    if (acc?.name) {
-      const toolCall: ToolCall = {
-        id: acc.id || `call_${Math.random().toString(36).slice(2, 10)}`,
-        type: 'function',
-        function: { name: acc.name, arguments: acc.json || '{}' },
-      };
-      out.push({ type: 'tool_call', toolCall });
-    }
-    st.tools.delete(Number(json.index ?? 0));
-    return out;
-  }
-  if (type === 'message_delta') {
-    const delta = json.delta as { stop_reason?: string } | undefined;
-    if (typeof delta?.stop_reason === 'string') st.stopReason = delta.stop_reason;
-    const u = (json.usage ?? {}) as Record<string, unknown>;
-    if (typeof u.output_tokens === 'number') {
-      st.usage.output = u.output_tokens;
-      st.outputReported = true;
-    }
-    return out;
-  }
-  if (type === 'message_stop') {
-    st.finished = true;
-    return out;
-  }
-  if (type === 'error') {
-    const e = (json.error ?? {}) as Record<string, unknown>;
-    st.errored = `${String(e.type ?? 'error')}: ${String(e.message ?? '')}`;
-    return out;
+  switch (json.type) {
+    case 'message_start':
+      reduceMessageStart(st, json);
+      break;
+    case 'content_block_start':
+      reduceContentBlockStart(st, json);
+      break;
+    case 'content_block_delta':
+      reduceContentBlockDelta(st, json, out);
+      break;
+    case 'content_block_stop':
+      reduceContentBlockStop(st, json, out);
+      break;
+    case 'message_delta':
+      reduceMessageDelta(st, json);
+      break;
+    case 'message_stop':
+      st.finished = true;
+      break;
+    case 'error':
+      reduceErrorMessage(st, json);
+      break;
   }
   return out;
 }

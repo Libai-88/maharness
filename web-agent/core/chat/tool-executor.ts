@@ -1,9 +1,14 @@
 import type { AgentEvent, RunOptions, ToolContext, ToolDef, ToolResult } from '../../kernel/plugin-api';
-import { acquireWriteLock, classifyError, shouldRetry } from '../../kernel/core-sdk/runtime';
+import {
+  acquireWriteLock,
+  classifyError,
+  effectiveToolSideEffect,
+  shouldRetry,
+  validateAgainstSchema,
+  validateToolArguments,
+} from './agent-runtime';
 import { TaskStoppedError } from './provider-health';
-import { validateToolArguments, validateAgainstSchema } from '../../kernel/core-sdk/content';
 import { assessToolApproval } from './tool-approval';
-import { effectiveToolSideEffect } from '../../kernel/core-sdk/tools';
 
 import { thrownToolResult, ToolTimeoutError } from './tool-timeout';
 

@@ -65,12 +65,55 @@ function WorkspaceEntryButton({
   );
 }
 
+function WorkspacePickerBody({
+  directory,
+  entries,
+  busy,
+  session,
+  onList,
+  onPick,
+}: {
+  directory: string;
+  entries: { name: string; type: string }[];
+  busy: boolean;
+  session?: string;
+  onList: (path: string) => Promise<void>;
+  onPick: (material: Material) => void;
+}) {
+  return (
+    <>
+      <div className="flex items-center gap-1 px-1 pb-1">
+        {directory !== '.' && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label="上一级"
+            onClick={() => void onList(directory.split('/').slice(0, -1).join('/') || '.')}
+          >
+            <ArrowUp />
+          </Button>
+        )}
+        <p className="min-w-0 truncate text-[12px] text-muted-foreground">{directory === '.' ? '工作区根目录' : directory}</p>
+      </div>
+      {busy && (
+        <div className="flex justify-center py-3">
+          <Spinner />
+        </div>
+      )}
+      {entries.map((entry) => (
+        <WorkspaceEntryButton key={entry.name} entry={entry} directory={directory} session={session} onList={onList} onPick={onPick} />
+      ))}
+      {!entries.length && !busy && <p className="px-3 py-6 text-center text-sm text-muted-foreground">此目录没有文件</p>}
+    </>
+  );
+}
+
 function WorkspacePicker({ disabled, onPick, session }: { disabled: boolean; onPick: (material: Material) => void; session?: string }) {
   const [directory, setDirectory] = useState('.');
   const [entries, setEntries] = useState<{ name: string; type: string }[]>([]);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-
   const list = async (path: string) => {
     setBusy(true);
     try {
@@ -83,7 +126,10 @@ function WorkspacePicker({ disabled, onPick, session }: { disabled: boolean; onP
       setBusy(false);
     }
   };
-
+  const pick = (material: Material) => {
+    onPick(material);
+    setOpen(false);
+  };
   return (
     <Popover
       open={open}
@@ -99,39 +145,7 @@ function WorkspacePicker({ disabled, onPick, session }: { disabled: boolean; onP
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="flex max-h-80 w-80 flex-col gap-1 overflow-auto p-2">
-        <div className="flex items-center gap-1 px-1 pb-1">
-          {directory !== '.' && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label="上一级"
-              onClick={() => void list(directory.split('/').slice(0, -1).join('/') || '.')}
-            >
-              <ArrowUp />
-            </Button>
-          )}
-          <p className="min-w-0 truncate text-[12px] text-muted-foreground">{directory === '.' ? '工作区根目录' : directory}</p>
-        </div>
-        {busy && (
-          <div className="flex justify-center py-3">
-            <Spinner />
-          </div>
-        )}
-        {entries.map((entry) => (
-          <WorkspaceEntryButton
-            key={entry.name}
-            entry={entry}
-            directory={directory}
-            session={session}
-            onList={list}
-            onPick={(material) => {
-              onPick(material);
-              setOpen(false);
-            }}
-          />
-        ))}
-        {!entries.length && !busy && <p className="px-3 py-6 text-center text-sm text-muted-foreground">此目录没有文件</p>}
+        <WorkspacePickerBody directory={directory} entries={entries} busy={busy} session={session} onList={list} onPick={pick} />
       </PopoverContent>
     </Popover>
   );

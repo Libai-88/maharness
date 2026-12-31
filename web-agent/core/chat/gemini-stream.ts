@@ -18,7 +18,7 @@ import {
 import type { ExplicitCacheRuntime } from './cache/explicit-runtime';
 import { degradeGeminiHints } from './cache/request-hints';
 import { postWithCacheRetry } from './cache/provider-request';
-import { providerRequestSignal } from './request-signal';
+import { createRequestGuard, type RequestGuard } from './request-signal';
 import { SseLineDecoder } from './sse-lines';
 import { extractSseDataPayload } from './openai-stream-parser';
 
@@ -28,14 +28,14 @@ async function openGeminiStream(
   apiKey: string,
   messages: LLMMessage[],
   opts: ChatOptions,
-  timeoutMs: number,
+  guard: RequestGuard,
   explicitRuntime: ExplicitCacheRuntime,
 ): Promise<Response> {
   const url = `${geminiApiRoot(baseUrl)}/v1beta/models/${encodeURIComponent(geminiModelId(opts.model))}:streamGenerateContent?alt=sse`;
   return postWithCacheRetry(opts, {
     url,
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'x-goog-api-key': apiKey },
-    signal: providerRequestSignal(opts.signal, timeoutMs),
+    signal: guard.signal,
     traceLog: 'llm-body.log',
     providerId,
     model: opts.model,
@@ -78,7 +78,11 @@ function* reduceGeminiLine(line: string, st: ReturnType<typeof createGeminiState
   yield* reduceGeminiChunk(json, st);
 }
 
-async function* parseGeminiSse(body: ReadableStream<Uint8Array>, st: ReturnType<typeof createGeminiState>): AsyncGenerator<LLMChunk> {
+async function* parseGeminiSse(
+  body: ReadableStream<Uint8Array>,
+  st: ReturnType<typeof createGeminiState>,
+  guard: RequestGuard,
+): AsyncGenerator<LLMChunk> {
   const reader = body.getReader();
   const decoder = new SseLineDecoder();
   try {
@@ -86,6 +90,7 @@ async function* parseGeminiSse(body: ReadableStream<Uint8Array>, st: ReturnType<
     // 行缓冲统一交给 SseLineDecoder，流结束时 flush 无换行的最后一行。
     while (true) {
       const { done, value } = await reader.read();
+      guard.touch();
       const lines = done ? decoder.finish() : decoder.push(value);
       for (const line of lines) {
         if (extractSseDataPayload(line)?.trim() === '[DONE]') {
@@ -116,26 +121,33 @@ export async function* geminiStream(
   opts: ChatOptions,
   timeoutMs: number,
   explicitRuntime: ExplicitCacheRuntime,
+  sharedGuard?: RequestGuard,
 ): AsyncGenerator<LLMChunk> {
-  const res = await openGeminiStream(providerId, baseUrl, apiKey, messages, opts, timeoutMs, explicitRuntime);
-  if (!res.body) throw new Error('LLM 响应无 body');
-  const st = createGeminiState();
-  let outText = '';
-  for await (const chunk of parseGeminiSse(res.body, st)) {
-    outText += chunkText(chunk);
-    yield chunk;
+  const guard = sharedGuard ?? createRequestGuard(opts.signal, timeoutMs);
+  try {
+    const res = await openGeminiStream(providerId, baseUrl, apiKey, messages, opts, guard, explicitRuntime);
+    if (!res.body) throw new Error('LLM 响应无 body');
+    guard.touch();
+    const st = createGeminiState();
+    let outText = '';
+    for await (const chunk of parseGeminiSse(res.body, st, guard)) {
+      outText += chunkText(chunk);
+      yield chunk;
+    }
+    if (!st.finishReason) {
+      throw new ModelResponseError('STREAM_INTERRUPTED', `LLM 流异常中断 [${providerId}]：连接已关闭但未收到 finishReason`);
+    }
+    const usage = geminiUsageChunk(st);
+    if (!usage) {
+      const estIn = messages.reduce((total, m) => total + estimateTokens(m.content ?? ''), 0);
+      console.warn(`[provider:${providerId}] Gemini 流未回报 usage，按估算计费（in≈${estIn}）`);
+      yield { type: 'usage', input: estIn, output: estimateTokens(outText), estimated: true };
+    } else {
+      yield usage;
+    }
+    const rawReason = geminiFinishReason(st);
+    yield { type: 'done', reason: normalizeFinishReason(rawReason), rawReason };
+  } finally {
+    if (!sharedGuard) guard.dispose();
   }
-  if (!st.finishReason) {
-    throw new ModelResponseError('STREAM_INTERRUPTED', `LLM 流异常中断 [${providerId}]：连接已关闭但未收到 finishReason`);
-  }
-  const usage = geminiUsageChunk(st);
-  if (!usage) {
-    const estIn = messages.reduce((total, m) => total + estimateTokens(m.content ?? ''), 0);
-    console.warn(`[provider:${providerId}] Gemini 流未回报 usage，按估算计费（in≈${estIn}）`);
-    yield { type: 'usage', input: estIn, output: estimateTokens(outText), estimated: true };
-  } else {
-    yield usage;
-  }
-  const rawReason = geminiFinishReason(st);
-  yield { type: 'done', reason: normalizeFinishReason(rawReason), rawReason };
 }

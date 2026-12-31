@@ -4,7 +4,7 @@
   "sdk.exportStatements": 8,
   "sdk.exportModules": 6,
   "coreSdk.exportModules": 6,
-  "coreSdkImporters": 29,
+  "coreSdkImporters": 23,
   "pluginApi.importers": 2,
   "legacySdk.importers": 0,
   "chatPorts.runtime": 6,
@@ -20,7 +20,7 @@
   "hostPorts.max": 7,
   "staleDomain.total": 0,
   "schema.organizationTables": 17,
-  "complexity.baselineFiles": 96,
+  "complexity.baselineFiles": 80,
   "aiNative.routeIntentHeuristics": 0,
   "docs.overclaims": 0
 }

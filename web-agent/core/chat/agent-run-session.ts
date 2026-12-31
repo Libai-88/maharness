@@ -18,10 +18,10 @@ import { classifyTask } from './agent-runtime';
 import { buildInitialHistory, type RunMeter } from './agent-support';
 import { profileSettings } from './profile';
 import { ToolLoopBreaker } from './repeat-breaker';
-import { type ApprovalBoard } from './approvals';
+import type { ApprovalBoard } from './approvals';
 import { makeBasePrompt } from './prompt';
 import { assembleRunTools, createCatalogSync, createEphemeralMemo, createRunAccounting } from './agent-run-helpers';
-import { ModelTurnResult, RunProgress } from './agent-model-turn';
+import type { ModelTurnResult, RunProgress } from './agent-model-turn';
 
 export type RunSession = ReturnType<typeof createRunSessionTail>;
 const TOOL_TIMEOUT_DEFAULT = 30_000;
@@ -206,16 +206,17 @@ export async function* prepareAgentRunSession(host: AgentRunnerHost, opts: RunOp
 
 export async function* finishMaxTurnsPhase(s: RunSession): AsyncGenerator<AgentEvent> {
   const { syncHistory, emitHook, maxTurns, toolDefs, hookMeta, history, meter, emitFinish, traceId, model, systemPrompt, scratchpad } = s;
+  const totalMaxTurns = maxTurns + (s.progress.graceExtraTurns ?? 0);
   syncHistory();
   await emitHook('agent.on_error', {
     traceId,
-    turn: maxTurns,
+    turn: totalMaxTurns,
     model,
     history,
     systemPrompt,
     tools: toolDefs,
     scratchpad,
-    error: `超过最大轮数 ${maxTurns}，已停止`,
+    error: `超过最大轮数 ${totalMaxTurns}，已停止`,
     ...hookMeta,
   });
   const lastUserMsg = [...history]
@@ -230,15 +231,15 @@ export async function* finishMaxTurnsPhase(s: RunSession): AsyncGenerator<AgentE
     );
   s.host.kernel.budget.recordTask({
     type: classifyTask(lastUserMsg?.content ?? ''),
-    turns: maxTurns,
+    turns: totalMaxTurns,
     cost: meter.cost,
     failed: true,
     ts: Date.now(),
   });
-  emitFinish('max-turns', lastUserMsg?.content ?? '', '', maxTurns);
+  emitFinish('max-turns', lastUserMsg?.content ?? '', '', totalMaxTurns);
   yield {
     type: 'error',
-    error: `本任务已达到轮数上限（${maxTurns} 轮）——已完成的工作已保存在会话中，可继续发送消息推进，或将任务拆小；长任务可调高 agent.maxTurns 配置`,
+    error: `本任务已达到轮数上限（${totalMaxTurns} 轮）——已完成的工作已保存在会话中，可继续发送消息推进，或将任务拆小；长任务可调高 agent.maxTurns 配置`,
     kind: 'max-turns',
   };
 }

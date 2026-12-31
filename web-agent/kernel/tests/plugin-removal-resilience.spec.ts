@@ -217,3 +217,87 @@ describe('真插件物理移除韧性门禁（Wave 6.6 Slice 3，宪章 2.4）',
     assert.ok(typeof body.error === 'string' && body.error.length > 0);
   });
 });
+
+describe('被依赖插件物理移除时的级联缺失降级（移除 skills → academic / evolve 依赖缺失）', () => {
+  let rootDir = '';
+  let kernel: Kernel;
+  const manifests = readManifests();
+  const dependents = manifests.filter((m) => ['academic', 'evolve'].includes(m.id)).map((m) => m.id);
+
+  before(async () => {
+    rootDir = mkdtempSync(join(tmpdir(), 'mh-plugin-cascade-'));
+    const dataDir = join(rootDir, 'data');
+    const coreDir = join(rootDir, 'core');
+    linkAnchorDirs(rootDir);
+    mkdirSync(dataDir, { recursive: true });
+    process.env.MAHARNESS_SNAPSHOT_DIR = join(dataDir, 'plugin-snapshots');
+    copyCorePluginsExcluding(coreDir, ['skills']);
+    writeFileSync(join(rootDir, 'config.json'), JSON.stringify({ sandboxRoot: rootDir, browser: { enabled: false } }));
+    kernel = new Kernel(
+      rootDir,
+      {},
+      {
+        dataDir,
+        userPluginsDir: join(rootDir, 'plugins'),
+        corePluginsDir: coreDir,
+      },
+    );
+    await kernel.plugins.loadAll();
+  });
+
+  after(async () => {
+    if (kernel) await kernel.stop().catch(() => {});
+    if (rootDir) {
+      unlinkAnchorDirs(rootDir);
+      try {
+        rmSync(rootDir, { recursive: true, force: true, maxRetries: 5 });
+      } catch {
+        // Windows 偶发句柄延迟释放不掩盖断言结果
+      }
+    }
+  });
+
+  it('依赖方插件给出明确“缺少依赖插件: skills”诊断，而不是静默装作已启动', () => {
+    for (const id of dependents) {
+      const inst = kernel.plugins.get(id) as { state?: string; error?: string } | undefined;
+      assert.ok(inst, `${id} 插件仍应被扫描注册以免诊断丢失`);
+      assert.equal(inst.state, 'error', `${id} 因缺少 skills 应处于 error 态`);
+      assert.match(inst.error ?? '', /缺少依赖插件: skills/, `${id} 依赖诊断应直接指出缺失项`);
+    }
+  });
+
+  it('宿主不误报其它无关插件故障：其余启用插件全部 started 且无 load 诊断', () => {
+    const remaining = manifests.filter((m) => m.enabled !== false && m.id !== 'skills' && !dependents.includes(m.id));
+    assert.ok(remaining.length >= 15, `剩余插件清单数量异常：${remaining.length}`);
+    const failures = remaining
+      .map((m) => {
+        const inst = kernel.plugins.get(m.id) as { state?: string; error?: unknown } | undefined;
+        return inst?.state !== 'started' || inst.error ? `${m.id}: state=${inst?.state} error=${String(inst?.error)}` : null;
+      })
+      .filter(Boolean);
+    assert.deepEqual(failures, [], '移除 skills 不应连带影响无关插件');
+    assert.deepEqual(
+      kernel.plugins.diagnostics().filter((d) => d.kind === 'load'),
+      [],
+      '不应产生插件 load 失败诊断',
+    );
+  });
+
+  it('依赖方的工具未注册，宿主调用返回结构化 TOOL_NOT_FOUND 能力不可用错误', () => {
+    const toolNames = startedToolNames(kernel);
+    for (const name of ['search_papers', 'verify_reference']) {
+      assert.equal(toolNames.has(name), false, `${name} 所属插件未启动，不应注册工具`);
+      const resolved = resolveTool({
+        opts: { runId: 'cascade-resilience' },
+        tc: { id: `call-${name}`, function: { name, arguments: '{}' } },
+        issuedTools: [],
+        issuedAuthorizedTools: [],
+        toolDefs: [],
+      });
+      assert.equal(resolved.tool, undefined);
+      assert.equal(resolved.error?.code, 'TOOL_NOT_FOUND');
+      assert.match(resolved.error?.message ?? '', new RegExp(name));
+      assert.doesNotThrow(() => JSON.stringify(resolved));
+    }
+  });
+});

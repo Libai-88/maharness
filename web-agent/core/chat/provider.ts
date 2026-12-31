@@ -1,4 +1,4 @@
-import { callEmbedding, estimateTokens, inferCapabilities, ModelResponseError, normalizeFinishReason } from '../../kernel/core-sdk/model';
+import { callEmbedding, estimateTokens, inferCapabilities, ModelResponseError } from './agent-runtime';
 /**
  * core/chat/provider.ts —— 多 Provider LLM 客户端（全部自研）
  * 统一走 OpenAI 兼容接口（/chat/completions），原生 fetch + SSE 流式解析，零 SDK 依赖。
@@ -12,21 +12,14 @@ import { callEmbedding, estimateTokens, inferCapabilities, ModelResponseError, n
  */
 import { openAIRequestBody } from './openai-body';
 export { openAIResponseFormat, serializeMessages } from './openai-body';
-import {
-  buildBody as buildAnthropicBody,
-  createStreamState as createAnthropicState,
-  reduceEvent as reduceAnthropicEvent,
-  usageChunks,
-  flushRemainingAnthropicTools,
-} from './anthropic';
+import { anthropicStream } from './provider-anthropic';
 import { geminiStream } from './gemini-stream';
-import { OpenAiStreamParser, extractSseDataPayload } from './openai-stream-parser';
-import { ExplicitCacheRuntime, applyExplicitAnthropicBody, applyExplicitOpenAIBody } from './cache/explicit-runtime';
-import { SseLineDecoder } from './sse-lines';
+import { OpenAiStreamParser } from './openai-stream-parser';
+import { ExplicitCacheRuntime, applyExplicitOpenAIBody } from './cache/explicit-runtime';
 export { normalizeUsage } from './usage-normalize';
-import { degradeAnthropicHints, degradeOpenAIHints } from './cache/request-hints';
+import { degradeOpenAIHints } from './cache/request-hints';
 import { postWithCacheRetry } from './cache/provider-request';
-import { providerRequestSignal } from './request-signal';
+import { createRequestGuard } from './request-signal';
 import type {
   ChatCachePlan,
   ChatOptions,
@@ -196,10 +189,33 @@ export function createProvider(cfg: ProviderConfig): ProviderDef {
   };
 }
 
+/** 流式读取 SSE 字节块并产出解析后的 chunk；提前结束或取消时释放 reader。 */
+async function* readOpenAiStream(
+  parser: OpenAiStreamParser,
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  guard: ReturnType<typeof createRequestGuard>,
+): AsyncIterable<LLMChunk> {
+  try {
+    while (!parser.finished) {
+      const { done, value } = await reader.read();
+      guard.touch();
+      if (done) break;
+      for (const chunk of parser.push(value)) yield chunk;
+    }
+    for (const chunk of parser.finish()) yield chunk;
+  } finally {
+    await reader.cancel().catch(() => {
+      /* fetch abort/流已结束时忽略 */
+    });
+    reader.releaseLock();
+  }
+}
+
 /** Provider 流式调用主链：显式缓存 prepare → 协议分发（Gemini/Anthropic 原生 + OpenAI 兼容）→ usage/done。 */
 async function* chatStream(ctx: ChatRunContext, messages: LLMMessage[], opts: ChatOptions): AsyncIterable<LLMChunk> {
   const { cfg, baseUrl, protocol, timeoutMs, capFor, explicitRuntime } = ctx;
-  const requestSignal = providerRequestSignal(opts.signal, timeoutMs);
+  const guard = createRequestGuard(opts.signal, timeoutMs);
+  const requestSignal = guard.signal;
   try {
     const modelCap = capFor(opts.model) ?? {
       modelId: opts.model,
@@ -217,11 +233,28 @@ async function* chatStream(ctx: ChatRunContext, messages: LLMMessage[], opts: Ch
     });
     const attemptBase = preparedPlan ? { ...effectiveOpts, cachePlan: preparedPlan } : effectiveOpts;
     if (protocol === 'anthropic') {
-      yield* anthropicStream(cfg.id, baseUrl, cfg.apiKey, messages, { ...attemptBase, signal: requestSignal }, timeoutMs, explicitRuntime);
+      yield* anthropicStream({
+        providerId: cfg.id,
+        baseUrl,
+        apiKey: cfg.apiKey,
+        messages,
+        opts: { ...attemptBase, signal: requestSignal },
+        explicitRuntime,
+        guard,
+      });
       return;
     }
     if (protocol === 'gemini') {
-      yield* geminiStream(cfg.id, baseUrl, cfg.apiKey, messages, { ...attemptBase, signal: requestSignal }, timeoutMs, explicitRuntime);
+      yield* geminiStream(
+        cfg.id,
+        baseUrl,
+        cfg.apiKey,
+        messages,
+        { ...attemptBase, signal: requestSignal },
+        timeoutMs,
+        explicitRuntime,
+        guard,
+      );
       return;
     }
     if (process.env.TRACE_LLM_BODY === 'on') {
@@ -247,7 +280,6 @@ async function* chatStream(ctx: ChatRunContext, messages: LLMMessage[], opts: Ch
       degrade: (plan, errorText) => releaseIfExplicitDropped(explicitRuntime, plan, degradeOpenAIHints(plan, errorText)),
     });
     if (!res.body) throw new Error('LLM 响应无 body');
-
     // ---- SSE 流式解析（自研，交给可离线 fuzz 的 OpenAiStreamParser） ----
     const parser = new OpenAiStreamParser({
       providerId: cfg.id,
@@ -256,127 +288,17 @@ async function* chatStream(ctx: ChatRunContext, messages: LLMMessage[], opts: Ch
       estimateInputTokens: () => messages.reduce((total, m) => total + estimateTokens(m.content ?? ''), 0),
     });
     const reader = res.body.getReader();
-    try {
-      while (!parser.finished) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        for (const chunk of parser.push(value)) yield chunk;
-      }
-      for (const chunk of parser.finish()) yield chunk;
-    } finally {
-      await reader.cancel().catch(() => {
-        /* fetch abort/流已结束时忽略 */
-      });
-      reader.releaseLock();
-    }
+    yield* readOpenAiStream(parser, reader, guard);
   } catch (error) {
-    if (!opts.signal?.aborted && requestSignal.aborted) {
+    if (!opts.signal?.aborted && guard.timedOut()) {
       throw new ModelResponseError('REQUEST_TIMEOUT', '模型请求超时，已保存的内容保留，可重试或继续任务');
     }
     if (!opts.signal?.aborted && error instanceof Error && error.name === 'AbortError')
       throw new ModelResponseError('STREAM_INTERRUPTED', '模型连接异常中断，已保存的内容保留');
     throw error;
-  }
-}
-
-/** Anthropic Messages API 原生流式调用（请求组装与事件归约见 anthropic.ts，均已单测）。
- *  与 OpenAI 路径同契约：产出 delta/reasoning/tool_call/usage/done，异常一律抛出交给 failover。 */
-async function* anthropicStream(
-  providerId: string,
-  baseUrl: string,
-  apiKey: string,
-  messages: LLMMessage[],
-  opts: ChatOptions,
-  timeoutMs: number,
-  explicitRuntime: ExplicitCacheRuntime,
-): AsyncGenerator<LLMChunk> {
-  const res = await postWithCacheRetry(opts, {
-    // 兼容用户填带 /v1 后缀的网关地址：归一去重，避免拼出 /v1/v1/messages 404
-    url: `${baseUrl.replace(/\/+$/, '').replace(/\/v1$/i, '')}/v1/messages`,
-    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-    signal: providerRequestSignal(opts.signal, timeoutMs),
-    traceLog: 'llm-body.log',
-    providerId,
-    model: opts.model,
-    buildBody: (attemptOpts) =>
-      applyExplicitAnthropicBody(
-        buildAnthropicBody(opts.model, messages, {
-          maxTokens: attemptOpts.maxTokens,
-          temperature: attemptOpts.temperature,
-          reasoningEffort: attemptOpts.reasoningEffort,
-          tools: attemptOpts.tools,
-          toolChoice: attemptOpts.toolChoice,
-          cachePlan: attemptOpts.cachePlan,
-        }) as unknown as Record<string, unknown>,
-        attemptOpts.cachePlan,
-      ),
-    degrade: (plan, errorText) => {
-      const next = degradeAnthropicHints(plan, errorText);
-      if (next && plan?.explicitResource && !next.explicitResource) {
-        void explicitRuntime.releasePlan(plan).catch(() => {
-          /* 释放租约失败不阻塞 400 降级重试 */
-        });
-      }
-      return next;
-    },
-  });
-  if (!res.body) throw new Error('LLM 响应无 body');
-
-  const reader = res.body.getReader();
-  const st = createAnthropicState();
-  let outText = '';
-  const processLine = function* (line: string): Generator<LLMChunk> {
-    const payload = extractSseDataPayload(line);
-    if (payload === null || !payload) return;
-    if (payload === '[DONE]') {
-      if (st.stopReason) st.finished = true;
-      return;
-    }
-    let json: Record<string, unknown>;
-    try {
-      json = JSON.parse(payload) as Record<string, unknown>;
-    } catch {
-      return;
-    }
-    if (json.type === 'message_start' && typeof (json.message as { model?: unknown })?.model === 'string')
-      yield { type: 'model', model: (json.message as { model: string }).model };
-    const delta = json.delta as { text?: string; thinking?: string; partial_json?: string } | undefined;
-    outText += delta?.text ?? delta?.thinking ?? delta?.partial_json ?? '';
-    for (const chunk of reduceAnthropicEvent(json, st)) yield chunk;
-    if (st.errored) throw new Error(`Anthropic 流错误 [${providerId}]: ${st.errored}`);
-  };
-  try {
-    const lines = new SseLineDecoder();
-    while (!st.finished) {
-      const { done, value } = await reader.read();
-      const batch = done ? lines.finish() : lines.push(value);
-      for (const line of batch) {
-        for (const chunk of processLine(line)) yield chunk;
-        if (st.finished) break;
-      }
-      if (done) break;
-    }
-    for (const line of lines.finish()) {
-      for (const chunk of processLine(line)) yield chunk;
-    }
   } finally {
-    await reader.cancel().catch(() => {
-      /* fetch abort/流已结束时忽略 */
-    });
-    reader.releaseLock();
+    guard.dispose();
   }
-  if (!st.finished && st.stopReason) st.finished = true;
-  for (const chunk of flushRemainingAnthropicTools(st)) yield chunk;
-  if (!st.finished) throw new ModelResponseError('STREAM_INTERRUPTED', `LLM 流异常中断 [${providerId}]：连接已关闭但未收到 message_stop`);
-  const usage = usageChunks(st);
-  if (usage.input === 0 && usage.output === 0) {
-    const estIn = messages.reduce((total, m) => total + estimateTokens(m.content ?? ''), 0);
-    console.warn(`[provider:${providerId}] Anthropic 流未回报 usage，按估算计费（in≈${estIn}）`);
-    yield { type: 'usage', input: estIn, output: estimateTokens(outText), estimated: true };
-  } else {
-    yield usage;
-  }
-  yield { type: 'done', reason: normalizeFinishReason(st.stopReason), rawReason: st.stopReason };
 }
 
 export interface EmbeddingService {

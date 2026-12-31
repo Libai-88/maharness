@@ -70,142 +70,173 @@ export {
   snapshotPolicy,
 } from './rules-support';
 
+type RulesSvc = () => RulesService | undefined;
+
+function readRuleFile(file: string): string {
+  try {
+    return readFileSync(file, 'utf-8');
+  } catch {
+    return '';
+  }
+}
+
+function handleListRules(svc: RulesSvc, res: import('express').Response): void {
+  const s = svc();
+  if (!s) {
+    res.status(503).json({ error: 'rules 插件未加载' });
+    return;
+  }
+  const p = s.paths();
+  const globalNames = existsSync(p.globalDir) ? readdirSync(p.globalDir).filter((f) => f.endsWith('.md')) : [];
+  const globalFiles = globalNames.map((f) => ({
+    name: f,
+    content: readRuleFile(join(p.globalDir, f)),
+    revision: fileRevisionSync(join(p.globalDir, f)),
+  }));
+  const projectFiles = s
+    .sources()
+    .filter((x) => x.scope === 'project' && x.exists)
+    .map((x) => ({ name: x.file, content: readRuleFile(x.file), revision: fileRevisionSync(x.file) }));
+  res.json({
+    paths: p,
+    policy: s.policy(),
+    policyRevisions: {
+      global: fileRevisionSync(p.globalPolicy),
+      project: fileRevisionSync(join(p.projectRoot, '.maharness', 'rules.json')),
+    },
+    ruleFileRevisions: {
+      global: Object.fromEntries(
+        [...globalNames, 'maharness.md', 'new-rule.md'].map((name) => [name, fileRevisionSync(join(p.globalDir, name))]),
+      ),
+      project: Object.fromEntries(
+        ['AGENTS.md', 'CLAUDE.md', '.claude/CLAUDE.md', '.agents/AGENTS.md'].map((name) => [
+          name,
+          fileRevisionSync(join(p.projectRoot, name)),
+        ]),
+      ),
+    },
+    policyFiles: [p.globalPolicy, join(p.projectRoot, '.maharness', 'rules.json')].filter((f) => existsSync(f)),
+    errors: s.errors(),
+    globalFiles,
+    projectFiles,
+    promptChars: s.promptBlock?.().length ?? 0,
+  });
+}
+
+function handleEffectiveRules(
+  kernel: RouteDeps['kernel'],
+  svc: RulesSvc,
+  query: Record<string, unknown>,
+  res: import('express').Response,
+): void {
+  const s = svc();
+  const resolved = s?.resolution?.();
+  const contextRules = (getChatRuntime(kernel)?.getUserContext?.(effectiveRulesActivation(query)) ?? []).map(personaRuleDescriptor);
+  const effective = resolveRuleDescriptors([runtimeRuleDescriptor(), ...contextRules, ...(resolved?.applied ?? [])]);
+  res.json({
+    schemaVersion: 1,
+    precedence: [
+      'runtime',
+      'current-user-instruction',
+      'confirmed-project-or-user-rules',
+      'skill-and-plugin-guidance',
+      'examples-and-style',
+    ],
+    applied: effective.applied,
+    ignored: [
+      ...(resolved?.ignored ?? []),
+      ...effective.ignored.filter((rule) => !(resolved?.ignored ?? []).some((item) => item.id === rule.id)),
+    ],
+    conflicts: [...(resolved?.conflicts ?? []), ...effective.conflicts],
+    policy: s?.policy() ?? [],
+    errors: s?.errors() ?? [],
+  });
+}
+
+function writeCheckedRule(res: import('express').Response, file: string, content: string, revision: unknown, s: RulesService): boolean {
+  if (!revision || typeof revision !== 'string') {
+    res.status(428).json({ error: '保存规则前须携带读取到的文件版本' });
+    return false;
+  }
+  if (revision !== fileRevisionSync(file)) {
+    res.status(409).json({ error: '规则文件已被其他写入者修改，请重新读取后再保存' });
+    return false;
+  }
+  try {
+    atomicWrite(file, content, revision);
+  } catch (error) {
+    if (concurrentRuleWrite(res, error)) return false;
+    throw error;
+  }
+  s.reload();
+  return true;
+}
+
+// 写全局规则文件（data/rules/<name>.md）
+function handlePutGlobalRule(svc: RulesSvc, req: import('express').Request, res: import('express').Response): void {
+  const s = svc();
+  if (!s) {
+    res.status(503).json({ error: 'rules 插件未加载' });
+    return;
+  }
+  const name = String(req.params.name);
+  if (!SAFE_NAME.test(name)) {
+    res.status(400).json({ error: '文件名只能是 中文/字母/数字/._- 且以 .md 结尾' });
+    return;
+  }
+  const content = String(req.body?.content ?? '');
+  if (content.length > 200_000) {
+    res.status(400).json({ error: '单文件超过 200k 字符' });
+    return;
+  }
+  const dir = s.paths().globalDir;
+  const file = join(dir, name);
+  if (!withinPath(file, dir)) {
+    res.status(400).json({ error: '路径越界' });
+    return;
+  }
+  if (!writeCheckedRule(res, file, content, req.body?.revision, s)) return;
+  res.json({ ok: true, file, revision: fileRevisionSync(file) });
+}
+
+// 写项目规则文件（只允许 AGENTS.md / CLAUDE.md / .maharness/rules/*.md）
+function handlePutProjectRule(svc: RulesSvc, req: import('express').Request, res: import('express').Response): void {
+  const s = svc();
+  if (!s) {
+    res.status(503).json({ error: 'rules 插件未加载' });
+    return;
+  }
+  const root = s.paths().projectRoot;
+  const rel = String(req.body?.path ?? 'AGENTS.md').replace(/\\/g, '/');
+  const allowed = ['AGENTS.md', 'CLAUDE.md', '.claude/CLAUDE.md', '.agents/AGENTS.md'];
+  const ok = allowed.includes(rel) || (rel.startsWith('.maharness/rules/') && SAFE_NAME.test(rel.split('/').pop() ?? ''));
+  if (!ok) {
+    res.status(400).json({ error: `只允许写入 ${allowed.join(' / ')} 或 .maharness/rules/*.md` });
+    return;
+  }
+  const file = join(root, rel);
+  if (!withinPath(file, root)) {
+    res.status(400).json({ error: '路径越界' });
+    return;
+  }
+  const content = String(req.body?.content ?? '');
+  if (content.length > 200_000) {
+    res.status(400).json({ error: '单文件超过 200k 字符' });
+    return;
+  }
+  if (!writeCheckedRule(res, file, content, req.body?.revision, s)) return;
+  res.json({ ok: true, file: rel, revision: fileRevisionSync(file) });
+}
+
 export function registerRulesRoutes(app: Express, deps: RouteDeps): void {
   const { kernel } = deps;
-  const svc = (): RulesService | undefined => kernel.plugins.resolveService('service:rules') as RulesService | undefined;
-
-  const within = withinPath;
-
-  app.get('/api/rules', (_req, res) => {
-    const s = svc();
-    if (!s) return res.status(503).json({ error: 'rules 插件未加载' });
-    const p = s.paths();
-    const globalNames = existsSync(p.globalDir) ? readdirSync(p.globalDir).filter((f) => f.endsWith('.md')) : [];
-    const globalFiles = globalNames.map((f) => ({
-      name: f,
-      content: (() => {
-        try {
-          return readFileSync(join(p.globalDir, f), 'utf-8');
-        } catch {
-          return '';
-        }
-      })(),
-      revision: fileRevisionSync(join(p.globalDir, f)),
-    }));
-    const projectFiles = s
-      .sources()
-      .filter((x) => x.scope === 'project' && x.exists)
-      .map((x) => ({
-        name: x.file,
-        content: (() => {
-          try {
-            return readFileSync(x.file, 'utf-8');
-          } catch {
-            return '';
-          }
-        })(),
-        revision: fileRevisionSync(x.file),
-      }));
-    res.json({
-      paths: p,
-      policy: s.policy(),
-      policyRevisions: {
-        global: fileRevisionSync(p.globalPolicy),
-        project: fileRevisionSync(join(p.projectRoot, '.maharness', 'rules.json')),
-      },
-      ruleFileRevisions: {
-        global: Object.fromEntries(
-          [...globalNames, 'maharness.md', 'new-rule.md'].map((name) => [name, fileRevisionSync(join(p.globalDir, name))]),
-        ),
-        project: Object.fromEntries(
-          ['AGENTS.md', 'CLAUDE.md', '.claude/CLAUDE.md', '.agents/AGENTS.md'].map((name) => [
-            name,
-            fileRevisionSync(join(p.projectRoot, name)),
-          ]),
-        ),
-      },
-      policyFiles: [p.globalPolicy, join(p.projectRoot, '.maharness', 'rules.json')].filter((f) => existsSync(f)),
-      errors: s.errors(),
-      globalFiles,
-      projectFiles,
-      promptChars: s.promptBlock?.().length ?? 0,
-    });
-  });
-
-  app.get('/api/rules/effective', (req, res) => {
-    const s = svc();
-    const resolved = s?.resolution?.();
-    const contextRules = (getChatRuntime(kernel)?.getUserContext?.(effectiveRulesActivation(req.query)) ?? []).map(personaRuleDescriptor);
-    const effective = resolveRuleDescriptors([runtimeRuleDescriptor(), ...contextRules, ...(resolved?.applied ?? [])]);
-    res.json({
-      schemaVersion: 1,
-      precedence: [
-        'runtime',
-        'current-user-instruction',
-        'confirmed-project-or-user-rules',
-        'skill-and-plugin-guidance',
-        'examples-and-style',
-      ],
-      applied: effective.applied,
-      ignored: [
-        ...(resolved?.ignored ?? []),
-        ...effective.ignored.filter((rule) => !(resolved?.ignored ?? []).some((item) => item.id === rule.id)),
-      ],
-      conflicts: [...(resolved?.conflicts ?? []), ...effective.conflicts],
-      policy: s?.policy() ?? [],
-      errors: s?.errors() ?? [],
-    });
-  });
-
+  const svc: RulesSvc = () => kernel.plugins.resolveService('service:rules') as RulesService | undefined;
+  app.get('/api/rules', (_req, res) => handleListRules(svc, res));
+  app.get('/api/rules/effective', (req, res) => handleEffectiveRules(kernel, svc, req.query, res));
   // 写全局规则文件（data/rules/<name>.md）
-  app.put('/api/rules/global/:name', (req, res) => {
-    const s = svc();
-    if (!s) return res.status(503).json({ error: 'rules 插件未加载' });
-    const name = String(req.params.name);
-    if (!SAFE_NAME.test(name)) return res.status(400).json({ error: '文件名只能是 中文/字母/数字/._- 且以 .md 结尾' });
-    const content = String(req.body?.content ?? '');
-    if (content.length > 200_000) return res.status(400).json({ error: '单文件超过 200k 字符' });
-    const file = join(s.paths().globalDir, name);
-    if (!within(file, s.paths().globalDir)) return res.status(400).json({ error: '路径越界' });
-    const revision = typeof req.body?.revision === 'string' ? req.body.revision : undefined;
-    if (!revision) return res.status(428).json({ error: '保存规则前须携带读取到的文件版本' });
-    if (revision !== fileRevisionSync(file)) return res.status(409).json({ error: '规则文件已被其他写入者修改，请重新读取后再保存' });
-    try {
-      atomicWrite(file, content, revision);
-    } catch (error) {
-      if (concurrentRuleWrite(res, error)) return;
-      throw error;
-    }
-    s.reload();
-    res.json({ ok: true, file, revision: fileRevisionSync(file) });
-  });
-
+  app.put('/api/rules/global/:name', (req, res) => handlePutGlobalRule(svc, req, res));
   // 写项目规则文件（只允许 AGENTS.md / CLAUDE.md / .maharness/rules/*.md）
-  app.put('/api/rules/project', (req, res) => {
-    const s = svc();
-    if (!s) return res.status(503).json({ error: 'rules 插件未加载' });
-    const root = s.paths().projectRoot;
-    const rel = String(req.body?.path ?? 'AGENTS.md').replace(/\\/g, '/');
-    const allowed = ['AGENTS.md', 'CLAUDE.md', '.claude/CLAUDE.md', '.agents/AGENTS.md'];
-    const ok = allowed.includes(rel) || (rel.startsWith('.maharness/rules/') && SAFE_NAME.test(rel.split('/').pop() ?? ''));
-    if (!ok) return res.status(400).json({ error: `只允许写入 ${allowed.join(' / ')} 或 .maharness/rules/*.md` });
-    const file = join(root, rel);
-    if (!within(file, root)) return res.status(400).json({ error: '路径越界' });
-    const content = String(req.body?.content ?? '');
-    if (content.length > 200_000) return res.status(400).json({ error: '单文件超过 200k 字符' });
-    const revision = typeof req.body?.revision === 'string' ? req.body.revision : undefined;
-    if (!revision) return res.status(428).json({ error: '保存规则前须携带读取到的文件版本' });
-    if (revision !== fileRevisionSync(file)) return res.status(409).json({ error: '规则文件已被其他写入者修改，请重新读取后再保存' });
-    try {
-      atomicWrite(file, content, revision);
-    } catch (error) {
-      if (concurrentRuleWrite(res, error)) return;
-      throw error;
-    }
-    s.reload();
-    res.json({ ok: true, file: rel, revision: fileRevisionSync(file) });
-  });
-
+  app.put('/api/rules/project', (req, res) => handlePutProjectRule(svc, req, res));
   // 策略规则：整表写入（scope=global → data/rules.json；project → <workspace>/.maharness/rules.json）
   registerPolicyRoutes(app, deps, svc);
 }

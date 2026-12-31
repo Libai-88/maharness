@@ -12,6 +12,7 @@ import type { ProviderDef } from '../../kernel/types';
 import { GitWorkspace } from '../../server/coding/git-workspace';
 import { summarizeSwe, classifySweRun } from './grader';
 import { isSweInfraError } from './infra-error';
+import { buildTestFailureDigest } from './test-feedback';
 import { DEFAULT_SWE_SAMPLE_SIZE, DEFAULT_SWE_SEED, loadSweDataset, sampleSweStratified, toSampleEntry, toPublicTask } from './sample';
 import {
   applyAuthoritativeTestPatch,
@@ -183,7 +184,7 @@ async function runAgentInLinkedWorktree(
     const dataDir = join(contextDir, 'agent-data');
     mkdirSync(dataDir, { recursive: true });
     kernel = new Kernel(root, { sandboxRoot: worktreePath }, { dataDir, userPluginsDir: dataDir, corePluginsDir: join(root, 'core') });
-    for (const name of ['tools-fs', 'powershell']) {
+    for (const name of ['tools-fs', 'powershell', 'code-intel']) {
       if (!kernel.plugins.get(name)) await kernel.plugins.register(join(root, 'core', name));
       await kernel.plugins.enable(name);
     }
@@ -194,18 +195,40 @@ async function runAgentInLinkedWorktree(
       model: online.model,
       protocol: 'openai',
     });
-    const tools = kernel.plugins.tools();
+    const rawTools = kernel.plugins.tools();
+    const tools = rawTools.map((def) => {
+      if (def.name !== 'powershell_execute') return def;
+      return {
+        ...def,
+        async handler(args: Record<string, unknown>, tctx: Parameters<typeof def.handler>[1]) {
+          const res = await def.handler(args, tctx);
+          const data = res.data as { output?: unknown } | undefined;
+          const output = typeof data?.output === 'string' ? data.output : '';
+          const digest = buildTestFailureDigest(output);
+          if (!digest) return res;
+          return { ...res, data: { ...(data ?? {}), output: `${output}\n\n${digest}` } };
+        },
+      };
+    });
     const board = new ApprovalBoard();
     const runner = new AgentRunner(kernel, kernel.bus, board);
     let answer = '';
     let status = 'completed';
     let infraError: string | undefined;
+    let emptyPatchNudges = 0;
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), online.agentTimeoutMs);
+    const worktreeDirty = (): boolean =>
+      execFileSync('git', ['status', '--porcelain'], { cwd: worktreePath, encoding: 'utf8' }).trim().length > 0;
     const prompt = [
       'You are solving a real GitHub issue in the checked-out repository at the current working directory.',
       'Rules: modify ONLY source code to fix the issue. Do NOT modify existing tests to make them pass. Do NOT fetch the upstream patch or search online for the solution.',
-      'Make sure your changes are saved to files in the working tree before finishing.',
+      'Code-repair workflow:',
+      '1. Locate relevant code with symbol tools first (repo_map / find_symbol / lsp_references) before reading whole files; read the target region before editing.',
+      '2. Run the smallest relevant test module or test case to reproduce the failure; keep test runs narrow to save time.',
+      '3. Read the assertion failure carefully: compare expected vs actual and fix the root cause; do not stack edits without evidence.',
+      '4. If an edit in the same file does not improve the failing assertion after two attempts, revert that line of attack and re-check your hypothesis before editing again.',
+      '5. Before finishing, verify the working tree contains your saved source changes (git diff is non-empty and the fix is written to files), then reply with a short summary.',
       '',
       `Repository: ${inst.repo}`,
       `Issue:\n${inst.problemStatement}`,
@@ -223,6 +246,21 @@ async function runAgentInLinkedWorktree(
         contextWindow: 120000,
         maxTokens: online.maxTokens,
         signal: ac.signal,
+        takeMessages: (history: { role?: string; content?: string | null; tool_calls?: unknown[] }[], turn: number) => {
+          const last = history[history.length - 1];
+          const finishing = last?.role === 'assistant' && !last.tool_calls?.length && Boolean((last.content ?? '').trim());
+          if (!finishing || emptyPatchNudges >= 1 || turn + 1 >= online.maxCalls) return [];
+          if (worktreeDirty()) return [];
+          emptyPatchNudges += 1;
+          return [
+            {
+              role: 'user',
+              content:
+                'No file changes have been saved to the working tree yet (git diff is empty). Do not finish with an empty patch: ' +
+                'locate the target symbol, edit the source file(s) to implement the fix, run the smallest relevant test to verify, then reply with a concise summary.',
+            },
+          ];
+        },
       } as never);
       for await (const ev of gen as AsyncGenerator<Record<string, unknown>>) {
         if (ev.type === 'delta' && typeof ev.text === 'string') answer += ev.text;

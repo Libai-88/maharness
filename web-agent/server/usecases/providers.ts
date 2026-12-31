@@ -8,7 +8,7 @@ import { observeModelRequest, type ModelCallScope } from '../../kernel/model-cal
 import { MODEL_SCHEMA_VERSION, stableModelIdentity } from '../../kernel/model-schema';
 import type { ProviderGateway } from '../../kernel/provider-gateway';
 import type { Kernel } from '../../kernel';
-import { getProviderHealth, isAuthError, LLMHttpError, noteProviderFailure, noteProviderSuccess } from '../host/adapters/chat';
+import { getProviderHealth } from '../host/adapters/chat';
 import type { ProviderStore } from '../store/ports';
 import { buildModelToolCheck, modelCheckFingerprint, toolCheckView } from '../model-tool-check';
 import { finalizeAndSaveToolCheck } from '../model-tool-capabilities';
@@ -17,8 +17,9 @@ import { getCacheAdmin, getChatRuntime, refreshChatProviders } from '../http/cha
 import { UsecaseError } from './error';
 import { priceOf } from './provider-price';
 import { providerId, readProvider } from './provider-write';
-import { buildPing, buildProviderDiagnostics, buildProviderGatewaySnapshot, isConcurrentStoreWrite, protocolOf } from './provider-support';
+import { buildProviderDiagnostics, buildProviderGatewaySnapshot, isConcurrentStoreWrite, protocolOf } from './provider-support';
 import type { ProviderProtocol } from './provider-support';
+import { resolvePingTarget, runProviderPing, type PingResult } from './provider-ping';
 
 export interface ProviderDeps {
   kernel: Kernel;
@@ -51,51 +52,60 @@ export function listProviders(deps: ProviderDeps) {
   }));
 }
 
+function buildModelBaseCap(m: ReturnType<ProviderDeps['store']['listModels']>[number]) {
+  return {
+    modelId: m.modelId,
+    contextWindow: m.contextWindow ?? 0,
+    maxOutput: m.maxOutput ?? 0,
+    vision: !!m.vision,
+    tools: !!m.tools,
+    reasoning: !!m.reasoning,
+    priceIn: m.priceIn ?? 0,
+    priceOut: m.priceOut ?? 0,
+    enabled: !!m.enabled,
+    source: m.source ?? 'unknown',
+    latencyMs: m.latencyMs ?? undefined,
+    privacyTier: m.privacyTier ?? undefined,
+    riskLevel: m.riskLevel ?? undefined,
+  };
+}
+
+function buildDiagnosticModel(
+  m: ReturnType<ProviderDeps['store']['listModels']>[number],
+  provider: NonNullable<ReturnType<ProviderDeps['store']['getProvider']>>,
+  cacheAdmin: ReturnType<typeof getCacheAdmin>,
+) {
+  const effectiveCacheProfile =
+    m.cacheProfile && cacheAdmin
+      ? cacheAdmin.previewProfile({
+          providerId: provider.id,
+          protocol: provider.protocol ?? 'openai',
+          model: m.modelId,
+          baseCap: buildModelBaseCap(m),
+          override: m.cacheProfile,
+        })
+      : undefined;
+  return {
+    ...stableModelIdentity(provider.id, m.modelId),
+    modelId: m.modelId,
+    contextWindow: m.contextWindow ?? 0,
+    maxOutput: m.maxOutput ?? 0,
+    vision: !!m.vision,
+    tools: !!m.tools,
+    reasoning: !!m.reasoning,
+    priceIn: m.priceIn ?? 0,
+    priceOut: m.priceOut ?? 0,
+    source: m.source ?? 'unknown',
+    ...(m.cacheProfile ? { cacheProfile: m.cacheProfile } : {}),
+    ...(effectiveCacheProfile ? { effectiveCacheProfile } : {}),
+  };
+}
+
 export function providerDiagnostics(deps: ProviderDeps, id: string) {
   const provider = deps.store.getProvider(id);
   if (!provider) throw new UsecaseError(404, '供应商不存在');
   const cacheAdmin = getCacheAdmin(deps.kernel);
-  const models = deps.store.listModels(provider.id).map((m) => {
-    const baseCap = {
-      modelId: m.modelId,
-      contextWindow: m.contextWindow ?? 0,
-      maxOutput: m.maxOutput ?? 0,
-      vision: !!m.vision,
-      tools: !!m.tools,
-      reasoning: !!m.reasoning,
-      priceIn: m.priceIn ?? 0,
-      priceOut: m.priceOut ?? 0,
-      enabled: !!m.enabled,
-      source: m.source ?? 'unknown',
-      latencyMs: m.latencyMs ?? undefined,
-      privacyTier: m.privacyTier ?? undefined,
-      riskLevel: m.riskLevel ?? undefined,
-    };
-    const effectiveCacheProfile =
-      m.cacheProfile && cacheAdmin
-        ? cacheAdmin.previewProfile({
-            providerId: provider.id,
-            protocol: provider.protocol ?? 'openai',
-            model: m.modelId,
-            baseCap,
-            override: m.cacheProfile,
-          })
-        : undefined;
-    return {
-      ...stableModelIdentity(provider.id, m.modelId),
-      modelId: m.modelId,
-      contextWindow: m.contextWindow ?? 0,
-      maxOutput: m.maxOutput ?? 0,
-      vision: !!m.vision,
-      tools: !!m.tools,
-      reasoning: !!m.reasoning,
-      priceIn: m.priceIn ?? 0,
-      priceOut: m.priceOut ?? 0,
-      source: m.source ?? 'unknown',
-      ...(m.cacheProfile ? { cacheProfile: m.cacheProfile } : {}),
-      ...(effectiveCacheProfile ? { effectiveCacheProfile } : {}),
-    };
-  });
+  const models = deps.store.listModels(provider.id).map((m) => buildDiagnosticModel(m, provider, cacheAdmin));
   return buildProviderDiagnostics(provider, models, getProviderHealth(provider.id));
 }
 
@@ -146,35 +156,45 @@ export async function createProvider(deps: ProviderDeps, body: Record<string, un
   return summarize(readProvider(store, id));
 }
 
+function providerUpdateRow(
+  existing: NonNullable<ReturnType<ProviderDeps['store']['getProvider']>>,
+  body: Record<string, string | number | boolean | undefined>,
+  protocol: ProviderProtocol,
+) {
+  const { label, baseUrl, apiKey, model, priceIn, priceOut, enabled } = body;
+  return {
+    id: existing.id,
+    label: typeof label === 'string' && label.trim() ? label.trim() : existing.label,
+    baseUrl: typeof baseUrl === 'string' && baseUrl.trim() ? baseUrl.trim() : existing.baseUrl,
+    // Key 留空/不传 = 保持不变
+    apiKey: typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : existing.apiKey,
+    model: typeof model === 'string' && model.trim() ? model.trim() : existing.model,
+    protocol,
+    priceIn: priceIn === undefined ? (existing.priceIn ?? undefined) : priceOf(priceIn, '输入价格'),
+    priceOut: priceOut === undefined ? (existing.priceOut ?? undefined) : priceOf(priceOut, '输出价格'),
+    enabled: enabled === undefined ? existing.enabled : enabled ? 1 : 0,
+    expectedUpdatedAt: Number(body.expectedUpdatedAt),
+  };
+}
+
 export async function updateProvider(deps: ProviderDeps, id: string, body: Record<string, unknown>) {
   const { kernel, store } = deps;
   const existing = store.getProvider(id);
   if (!existing) throw new UsecaseError(404, '供应商不存在');
   if (!Number.isSafeInteger(body.expectedUpdatedAt)) throw new UsecaseError(428, '更新供应商前须携带读取到的 updatedAt 版本');
-  const { label, baseUrl, apiKey, model, priceIn, priceOut, enabled } = body as Record<string, string | number | boolean | undefined>;
+  const fields = body as Record<string, string | number | boolean | undefined>;
   const protocol = protocolOf(body.protocol, (existing.protocol ?? 'openai') as ProviderProtocol);
   // H5 SSRF：仅当地址被修改时校验（沿用已保存地址无需重复检查）
-  if (typeof baseUrl === 'string' && baseUrl.trim() && baseUrl.trim() !== existing.baseUrl) {
+  const nextBaseUrl = typeof fields.baseUrl === 'string' ? fields.baseUrl.trim() : '';
+  if (nextBaseUrl && nextBaseUrl !== existing.baseUrl) {
     try {
-      await assertProviderBaseUrl(baseUrl.trim());
+      await assertProviderBaseUrl(nextBaseUrl);
     } catch (err) {
       throw new UsecaseError(400, err instanceof Error ? err.message : String(err));
     }
   }
   try {
-    store.upsertProvider({
-      id: existing.id,
-      label: typeof label === 'string' && label.trim() ? label.trim() : existing.label,
-      baseUrl: typeof baseUrl === 'string' && baseUrl.trim() ? baseUrl.trim() : existing.baseUrl,
-      // Key 留空/不传 = 保持不变
-      apiKey: typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : existing.apiKey,
-      model: typeof model === 'string' && model.trim() ? model.trim() : existing.model,
-      protocol,
-      priceIn: priceIn === undefined ? (existing.priceIn ?? undefined) : priceOf(priceIn, '输入价格'),
-      priceOut: priceOut === undefined ? (existing.priceOut ?? undefined) : priceOf(priceOut, '输出价格'),
-      enabled: enabled === undefined ? existing.enabled : enabled ? 1 : 0,
-      expectedUpdatedAt: Number(body.expectedUpdatedAt),
-    });
+    store.upsertProvider(providerUpdateRow(existing, fields, protocol));
   } catch (error) {
     if (isConcurrentStoreWrite(error)) throw new UsecaseError(409, '供应商已被其他写入者修改，请重新读取后再保存');
     throw error;
@@ -199,78 +219,16 @@ export function removeProvider(deps: ProviderDeps, id: string, body: Record<stri
   return { ok: true };
 }
 
-interface ProbePayload {
-  usage?: { prompt_tokens?: number; completion_tokens?: number; input_tokens?: number; output_tokens?: number };
-  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
-  model?: string;
-  modelVersion?: string;
-}
-
-async function fetchProbe(url: string, init: RequestInit & { signal: AbortSignal }, signal?: AbortSignal): Promise<Response> {
-  return fetchWithPublicRedirects(url, { ...init, signal: signal ? AbortSignal.any([signal, init.signal]) : init.signal });
-}
-
-async function readProbePayload(value: Response): Promise<ProbePayload> {
-  return (await value
-    .clone()
-    .json()
-    .catch(() => ({}))) as ProbePayload;
-}
-
 /** 连接测试：按协议发最小请求，返回真实往返延迟（替代前端伪造的 Math.random） */
-export async function testProvider(deps: ProviderDeps, body: Record<string, unknown>) {
-  const { store } = deps;
-  const { baseUrl, apiKey, model, providerId } = body as Record<string, string | undefined>;
-  let useKey = apiKey;
-  if (!useKey && providerId) useKey = store.getProvider(String(providerId))?.apiKey;
-  if (!baseUrl?.trim() || !model?.trim()) throw new UsecaseError(400, '地址 / 模型 均为必填');
-  if (!useKey?.trim() && String(body.protocol ?? '') !== 'ollama') throw new UsecaseError(400, 'Key 为必填');
-  const base = String(baseUrl).trim().replace(/\/+$/, '');
+export async function testProvider(deps: ProviderDeps, body: Record<string, unknown>): Promise<PingResult> {
+  const target = resolvePingTarget(deps, body);
   // H5 SSRF 防护：协议白名单 + 逐跳校验（redirect:'manual'，见 fetchWithPublicRedirects）
   try {
-    await assertProviderBaseUrl(base);
+    await assertProviderBaseUrl(target.base);
   } catch (err) {
     throw new UsecaseError(400, err instanceof Error ? err.message : String(err));
   }
-  const protocol = protocolOf(body.protocol);
-  const started = Date.now();
-  // 验证结果联动 provider 健康状态：换 key 后点「验证密钥」立即确认恢复
-  const pid = providerId ? String(providerId) : undefined;
-  try {
-    const [pingUrl, pingInit] = buildPing(base, protocol, String(useKey ?? ''), String(model));
-    const r = await observeModelRequest(
-      String(providerId ?? 'draft'),
-      String(model),
-      1,
-      async (signal) => {
-        const value = await fetchProbe(pingUrl, pingInit, signal);
-        const parsed = await readProbePayload(value);
-        return {
-          value,
-          input: parsed.usage?.prompt_tokens ?? parsed.usageMetadata?.promptTokenCount,
-          output: parsed.usage?.completion_tokens ?? parsed.usageMetadata?.candidatesTokenCount,
-          actualModel: parsed.model ?? parsed.modelVersion,
-        };
-      },
-      deps.modelScope?.(),
-    );
-    const latencyMs = Date.now() - started;
-    if (!r.ok) {
-      // H5：不回显远端 body（内网探针/错误页可能泄露内部信息）——只给状态码
-      const error = `HTTP ${r.status}`;
-      if (pid) noteProviderFailure(pid, new LLMHttpError(r.status, error));
-      return { ok: false, latencyMs, error, authFailed: isAuthError(error) };
-    }
-    await r.body?.cancel().catch(() => {
-      /* 忽略 */
-    });
-    if (pid) noteProviderSuccess(pid);
-    return { ok: true, latencyMs, protocol, message: `连接成功（${latencyMs}ms）——密钥有效，provider 已恢复健康` };
-  } catch (err) {
-    const error = err instanceof Error ? err.message : String(err);
-    if (pid) noteProviderFailure(pid, error);
-    return { ok: false, latencyMs: Date.now() - started, error, authFailed: isAuthError(error) };
-  }
+  return runProviderPing(deps, target, protocolOf(body.protocol));
 }
 
 /** 读取探测响应（上限 1MB）；只解析，不解释语义。 */

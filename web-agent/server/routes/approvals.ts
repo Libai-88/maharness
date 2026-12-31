@@ -20,7 +20,7 @@
  *  默认行为：local/trusted/remote 都要求一次性凭据；local 可用 MAHARNESS_APPROVAL_TOKEN=0
  *  显式关闭，trusted/remote 不允许关闭。前端三条审批通道都已自动回带凭据。
  */
-import type { Express, Request } from 'express';
+import type { Express, Request, Response } from 'express';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { getChatRuntime, getRunner, tenantIdOf, type RouteDeps } from './shared';
 import { pendingApprovalsForTenant } from './approval-tenant';
@@ -109,105 +109,115 @@ function providedApprovalToken(req: Request): string {
 
 let warnedLooseMode = false;
 
+function listPendingApprovals(deps: RouteDeps, kernel: RouteDeps['kernel'], req: Request, res: Response): void {
+  const chat = getChatRuntime(kernel);
+  if (!chat) {
+    res.json({ pending: [] });
+    return;
+  }
+  const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
+  const runId = typeof req.query.runId === 'string' ? req.query.runId.trim() : undefined;
+  const tenantId = tenantIdOf(req);
+  const all = chat.listApprovals();
+  approvalTokens.prune(new Set(all.map((approval) => approval.id)));
+  const pending = pendingApprovalsForTenant(all, {
+    sessionId,
+    runId,
+    tenantId,
+    lookup: (id, tenant) => deps.store.getSession(id, tenant),
+    issueToken: (a) => approvalTokens.issue(a.id, a.sessionId, a.expiresAt),
+  });
+  res.json({ pending });
+}
+
+function listApprovalHistory(deps: RouteDeps, req: Request, res: Response): void {
+  const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
+  if (sessionId && !deps.store.getSession(sessionId, tenantIdOf(req))) {
+    res.status(404).json({ error: '会话不存在' });
+    return;
+  }
+  res.json(deps.store.listApprovalRequests(tenantIdOf(req), sessionId));
+}
+
+function respondApprovalDenied(res: Response, kernel: RouteDeps['kernel'], deps: RouteDeps, reason: 'invalid' | 'required'): void {
+  auditAuthorizationDenial(
+    kernel,
+    {
+      subject: 'anonymous',
+      capability: 'approval:respond',
+      object: '/api/approvals/:id',
+      reason: reason === 'invalid' ? 'approval-token-invalid' : 'approval-token-required',
+    },
+    deps.store,
+  );
+  if (reason === 'invalid') {
+    res.status(403).json({ error: '审批凭据无效或已使用（一次性凭据不可重放）' });
+    return;
+  }
+  res.status(401).json({
+    error:
+      `未授权：回答审批必须携带一次性凭据（先 GET /api/approvals 取 approvalToken，` +
+      `回带于 ${APPROVAL_TOKEN_HEADER} 头或 body.approvalToken）`,
+  });
+}
+
+function authorizeApprovalPost(deps: RouteDeps, kernel: RouteDeps['kernel'], req: Request, res: Response, id: string): boolean {
+  const tenantId = tenantIdOf(req);
+  const target = getChatRuntime(kernel)
+    ?.listApprovals()
+    .find((approval) => approval.id === id);
+  if (target?.sessionId && !deps.store.getSession(target.sessionId, tenantId)) {
+    res.status(404).json({ error: '这个请求已经过期了' });
+    return false;
+  }
+  const provided = providedApprovalToken(req);
+  const verdict = provided ? approvalTokens.verify(id, provided) : undefined;
+  const decision = decideCredentialAuthorization({
+    enabled: approvalTokenRequired(),
+    supplied: !!provided,
+    // 只有明确通过校验的凭据才有效；过期凭据必须和错值/重放一样拒绝。
+    valid: verdict === 'ok',
+  });
+  if (!decision.allowed) {
+    respondApprovalDenied(res, kernel, deps, decision.reason === 'invalid' ? 'invalid' : 'required');
+    return false;
+  }
+  if (provided && verdict === 'ok')
+    auditAuthorizationGrant(
+      kernel,
+      { subject: 'approval-token', capability: 'approval:respond', object: '/api/approvals/:id' },
+      deps.store,
+    );
+  // 过期凭据已在上面按 invalid 拒绝；这里只处理未设 token 门时的本地兼容告警。
+  if (!approvalTokenRequired() && !warnedLooseMode) {
+    warnedLooseMode = true;
+    console.warn('[approvals] MAHARNESS_APPROVAL_TOKEN=0：本地兼容模式未强制一次性审批凭据；远程或受信部署仍会强制。');
+  }
+  return true;
+}
+
+function handleApprovalPost(deps: RouteDeps, kernel: RouteDeps['kernel'], req: Request, res: Response): void {
+  const id = String(req.params.id);
+  const approved = req.body?.approved === true;
+  if (!authorizeApprovalPost(deps, kernel, req, res, id)) return;
+  // 审批走执行循环服务（service:runner）的共享审批板入口——与 chat 服务解耦：
+  // 循环被别的插件接管时，审批语义（含子代理/并行的审批）仍由接管者负责兑现。
+  const runner = getRunner(kernel);
+  if (!runner) {
+    res.status(500).json({ error: '执行循环服务未加载' });
+    return;
+  }
+  if (!runner.approveApproval(id, approved)) {
+    res.status(404).json({ error: '这个请求已经过期了' });
+    return;
+  }
+  // 挂起条目已被回答：凭据墓碑随后由 prune 清掉（这里不立刻删，保留一次性语义）
+  res.json({ ok: true, approved });
+}
+
 export function registerApprovalRoutes(app: Express, deps: RouteDeps): void {
   const { kernel } = deps;
-
-  app.get('/api/approvals', (req, res) => {
-    const chat = getChatRuntime(kernel);
-    if (!chat) return res.json({ pending: [] });
-    const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
-    const runId = typeof req.query.runId === 'string' ? req.query.runId.trim() : undefined;
-    const tenantId = tenantIdOf(req);
-    const all = chat.listApprovals();
-    approvalTokens.prune(new Set(all.map((approval) => approval.id)));
-    const pending = pendingApprovalsForTenant(all, {
-      sessionId,
-      runId,
-      tenantId,
-      lookup: (id, tenant) => deps.store.getSession(id, tenant),
-      issueToken: (a) => approvalTokens.issue(a.id, a.sessionId, a.expiresAt),
-    });
-    res.json({ pending });
-  });
-
-  app.get('/api/approvals/history', (req, res) => {
-    const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : undefined;
-    if (sessionId && !deps.store.getSession(sessionId, tenantIdOf(req))) {
-      return res.status(404).json({ error: '会话不存在' });
-    }
-    res.json(deps.store.listApprovalRequests(tenantIdOf(req), sessionId));
-  });
-
-  app.post('/api/approvals/:id', (req, res) => {
-    const approved = req.body?.approved === true;
-    const id = req.params.id;
-    const tenantId = tenantIdOf(req);
-    const target = getChatRuntime(kernel)
-      ?.listApprovals()
-      .find((approval) => approval.id === id);
-    if (target?.sessionId && !deps.store.getSession(target.sessionId, tenantId)) {
-      return res.status(404).json({ error: '这个请求已经过期了' });
-    }
-    const provided = providedApprovalToken(req);
-    const verdict = provided ? approvalTokens.verify(id, provided) : undefined;
-    const decision = decideCredentialAuthorization({
-      enabled: approvalTokenRequired(),
-      supplied: !!provided,
-      // 只有明确通过校验的凭据才有效；过期凭据必须和错值/重放一样拒绝。
-      valid: verdict === 'ok',
-    });
-    if (!decision.allowed) {
-      if (decision.reason === 'invalid') {
-        auditAuthorizationDenial(
-          kernel,
-          {
-            subject: 'anonymous',
-            capability: 'approval:respond',
-            object: '/api/approvals/:id',
-            reason: 'approval-token-invalid',
-          },
-          deps.store,
-        );
-        return res.status(403).json({ error: '审批凭据无效或已使用（一次性凭据不可重放）' });
-      }
-      auditAuthorizationDenial(
-        kernel,
-        {
-          subject: 'anonymous',
-          capability: 'approval:respond',
-          object: '/api/approvals/:id',
-          reason: 'approval-token-required',
-        },
-        deps.store,
-      );
-      return res.status(401).json({
-        error:
-          `未授权：回答审批必须携带一次性凭据（先 GET /api/approvals 取 approvalToken，` +
-          `回带于 ${APPROVAL_TOKEN_HEADER} 头或 body.approvalToken）`,
-      });
-    }
-    if (provided && verdict === 'ok')
-      auditAuthorizationGrant(
-        kernel,
-        {
-          subject: 'approval-token',
-          capability: 'approval:respond',
-          object: '/api/approvals/:id',
-        },
-        deps.store,
-      );
-    // 过期凭据已在上面按 invalid 拒绝；这里只处理未设 token 门时的本地兼容告警。
-    if (!approvalTokenRequired() && !warnedLooseMode) {
-      warnedLooseMode = true;
-      console.warn('[approvals] MAHARNESS_APPROVAL_TOKEN=0：本地兼容模式未强制一次性审批凭据；' + '远程或受信部署仍会强制。');
-    }
-    // 审批走执行循环服务（service:runner）的共享审批板入口——与 chat 服务解耦：
-    // 循环被别的插件接管时，审批语义（含子代理/并行的审批）仍由接管者负责兑现。
-    const runner = getRunner(kernel);
-    if (!runner) return res.status(500).json({ error: '执行循环服务未加载' });
-    const ok = runner.approveApproval(id, approved);
-    if (!ok) return res.status(404).json({ error: '这个请求已经过期了' });
-    // 挂起条目已被回答：凭据墓碑随后由 prune 清掉（这里不立刻删，保留一次性语义）
-    res.json({ ok: true, approved });
-  });
+  app.get('/api/approvals', (req, res) => listPendingApprovals(deps, kernel, req, res));
+  app.get('/api/approvals/history', (req, res) => listApprovalHistory(deps, req, res));
+  app.post('/api/approvals/:id', (req, res) => handleApprovalPost(deps, kernel, req, res));
 }

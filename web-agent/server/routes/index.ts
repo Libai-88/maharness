@@ -7,6 +7,8 @@
 import express from 'express';
 import type { Express } from 'express';
 import type { Kernel } from '../../kernel';
+import type { RunRecord } from '../../kernel/run';
+import type { RunOptions } from '../../kernel/plugin-api';
 import type { Store } from '../db';
 import type { ClientTracker } from '../client-tracker';
 import { registerHealthRoutes } from './health';
@@ -100,95 +102,76 @@ export function registerRoutes(
   const modelScope = () => runs.maintenanceScope();
   const { automations, experience, memory, runTools } = createHostServices(kernel, store, modelScope);
   const { snapshots: workspaceSnapshots, close: closeSnapshots } = createWorkspaceSnapshots(kernel, lifecycle);
-  const runs = new RunService({
-    projectRoot: kernel.rootDir,
-    plugins: kernel.plugins.resolveService('service:task-plugins') as import('../../kernel/task-plugins').TaskPluginService | undefined,
-    store,
-    runner: () => getRunner(kernel),
-    tools: runTools,
-    pluginDependencies: () => kernel.config.get<string[]>('plugins.allowedDependencies', []),
-    maxDepth: kernel.config.get<number>('agent.maxDelegationDepth', 4),
-    executionSlots: kernel.config.get<number>('agent.executionSlots', 16),
-    workspace: (tenant) => tenantSandboxRoot(kernel.config.get<string>('sandboxRoot', kernel.rootDir), tenant),
-    provider: (session, selected) => {
-      const providers = getChatRuntime(kernel)?.providers ?? [];
-      const provider = selected
-        ? providers.find((p) => p.id === selected)
-        : (providers.find((p) => p.id === session.provider) ?? providers[0]);
-      return provider ? { id: provider.id, model: provider.defaultModel } : undefined;
-    },
-    prepare: (record) => {
-      const chat = getChatRuntime(kernel);
-      const provider = chat?.providers.find((p) => p.id === record.providerId);
-      if (!chat || !provider) throw new Error('任务模型供应商不可用，请恢复配置后重试');
-      const mode = modeOfRecord(record);
-      const contextWindow = resolveContextWindow(provider, record.model, record, kernel);
-      const modelCap = provider.models?.find((item) => item.modelId === record.model);
-      const reasoningEffort = resolveReasoningEffort(record.reasoningEffort ?? configuredReasoningChoice(kernel.config), {
-        ...(modelCap?.reasoning === undefined ? {} : { reasoning: modelCap.reasoning }),
-      });
-      const { availableTools, initialTools } = resolveRunSurface(record, runTools, contextWindow);
-      const roleSurface = resolveRoleSurface(kernel, chat, store, record, availableTools, mode.id === 'minimal');
-      const rules =
-        kernel.config.get<boolean>('rules.enabled', true) && mode.surface.rules
-          ? loadPromptRules({
-              dataDir: kernel.paths.data,
-              projectRoot: record.authorization.workspace,
-              maxChars: Math.max(1000, kernel.config.get<number>('rules.maxChars', 12_000)),
-            })
-          : { text: '', segments: [], sources: [], resolution: { schemaVersion: 1 as const, applied: [], ignored: [], conflicts: [] } };
-      const activationToolNames = activationTools(initialTools, roleSurface.tools);
-      const userContext = mode.surface.personas ? readPersonaContext(chat, record.objective, activationToolNames) : [];
-      const stablePersonas = mode.surface.personas ? readPersonaContext(chat, record.objective, activationToolNames, 'stable') : [];
-      const ruleResolution = buildRuleResolution(record, userContext, rules);
-      const authorizationContext = authorizationContextOf(record);
-      return {
-        provider,
-        model: record.model,
-        messages: [],
-        traceId: record.id,
-        ...(mode.id === 'minimal' ? {} : { ruleResolution }),
-        harnessProfile: mode.id === 'minimal' ? 'freehand' : 'guided',
-        tools: roleSurface.tools,
-        contextWindow,
-        ...(reasoningEffort ? { reasoningEffort } : {}),
-        systemPrompt: mode.surface.prompt === 'minimal' ? freehandSystemPrompt() : roleSurface.systemPrompt,
-        contextMessages: buildContextMessages(mode, stablePersonas, rules, authorizationContext),
-        ephemeralContext:
-          mode.id === 'minimal'
-            ? undefined
-            : (ctx: { activeTools: readonly string[] }) => [
-                ...readPersonaContext(chat, record.objective, ctx.activeTools, 'activated'),
-                runtimeClockContext(),
-              ],
-        maxTurns: record.maxTurns ?? mode.budget.maxTurns,
-        ...fileUndoHooks(kernel, workspaceSnapshots, record),
-        fallbackProviders: kernel.config
-          .get<string[]>('agent.fallbackProviders', [])
-          .flatMap((id) => chat.providers.filter((p) => p.id === id && p.id !== provider.id)),
-        compactFn: (history, maxTokens, signal, onUsage, request) =>
-          chat
-            .compactHistory(history, maxTokens ?? contextWindow, {
-              provider,
-              model: record.model,
-              traceId: record.id,
-              trace: kernel.trace,
-              kernel,
-              signal,
-              onUsage,
-              ...(request ? { reusePrefix: request } : {}),
-            })
-            .then((result) => result.messages),
-      };
-    },
-  });
+  const runs = createRunService(kernel, store, runTools, workspaceSnapshots);
   lifecycle?.defer(() => runs.shutdown());
   runs.attachMaintenance(closeSnapshots);
   const sseLimiter = new SseConnectionLimiter(Math.max(1, kernel.config.get<number>('sse.maxConnections', 8)));
   const cards = new CardsService(kernel, store);
   const coding = new CodingService(kernel, store, cards);
   lifecycle?.defer(() => cards.dispose());
-  const deps = {
+  const deps = buildRouteDeps({
+    kernel,
+    store,
+    tracker,
+    scheduler,
+    automations,
+    experience,
+    memory,
+    workspaceSnapshots,
+    sseLimiter,
+    modelScope,
+    runs,
+    cards,
+    coding,
+  });
+  registerRunRoutes(app, deps, runs);
+  registerItemRoutes(app, deps, runs);
+  scheduler?.attach(runs);
+  automations.attach(runs);
+  scheduler?.attachAutomations(automations);
+  registerHealthRoutes(app, {
+    kernel,
+    store,
+    dataDir: kernel.paths.data,
+    tracker,
+    activeRuns: () => runs.active.size,
+    sseSize: () => sseLimiter.size,
+  });
+  registerResourceRoutes(app, deps, runs);
+  return { runs, closeStreams: () => sseLimiter.close() };
+}
+
+function buildRouteDeps(input: {
+  kernel: Kernel;
+  store: Store;
+  tracker?: ClientTracker;
+  scheduler?: Scheduler;
+  automations: ReturnType<typeof createHostServices>['automations'];
+  experience: ReturnType<typeof createHostServices>['experience'];
+  memory?: ReturnType<typeof createHostServices>['memory'];
+  workspaceSnapshots: ReturnType<typeof createWorkspaceSnapshots>['snapshots'];
+  sseLimiter: SseConnectionLimiter;
+  modelScope: () => ReturnType<RunService['maintenanceScope']>;
+  runs: RunService;
+  cards: CardsService;
+  coding: CodingService;
+}): RouteDeps {
+  const {
+    kernel,
+    store,
+    tracker,
+    scheduler,
+    automations,
+    experience,
+    memory,
+    workspaceSnapshots,
+    sseLimiter,
+    modelScope,
+    runs,
+    cards,
+    coding,
+  } = input;
+  return {
     kernel,
     store,
     tracker,
@@ -204,23 +187,124 @@ export function registerRoutes(
     coding,
     workspacePermission: (tenantId: string) => runs.workspacePermission(tenantId),
   };
-  registerRunRoutes(app, deps, runs);
-  registerItemRoutes(app, deps, runs);
-  scheduler?.attach(runs);
-  automations.attach(runs);
-  scheduler?.attachAutomations(automations);
+}
 
-  registerHealthRoutes(app, {
-    kernel,
+function createRunService(
+  kernel: Kernel,
+  store: Store,
+  runTools: ReturnType<typeof createHostServices>['runTools'],
+  workspaceSnapshots: ReturnType<typeof createWorkspaceSnapshots>['snapshots'],
+): RunService {
+  return new RunService({
+    projectRoot: kernel.rootDir,
+    plugins: kernel.plugins.resolveService('service:task-plugins') as import('../../kernel/task-plugins').TaskPluginService | undefined,
     store,
-    dataDir: kernel.paths.data,
-    tracker,
-    activeRuns: () => deps.activeRunCount(),
-    sseSize: () => deps.sseLimiter?.size ?? 0,
+    runner: () => getRunner(kernel),
+    tools: runTools,
+    pluginDependencies: () => kernel.config.get<string[]>('plugins.allowedDependencies', []),
+    maxDepth: kernel.config.get<number>('agent.maxDelegationDepth', 4),
+    executionSlots: kernel.config.get<number>('agent.executionSlots', 16),
+    workspace: (tenant) => tenantSandboxRoot(kernel.config.get<string>('sandboxRoot', kernel.rootDir), tenant),
+    provider: (session, selected) => resolveRunProvider(kernel, session, selected),
+    prepare: buildRunPrepare(kernel, store, runTools, workspaceSnapshots),
   });
+}
 
-  registerResourceRoutes(app, deps, runs);
-  return { runs, closeStreams: () => sseLimiter.close() };
+function resolveRunProvider(kernel: Kernel, session: { provider?: string }, selected?: string) {
+  const providers = getChatRuntime(kernel)?.providers ?? [];
+  const provider = selected ? providers.find((p) => p.id === selected) : (providers.find((p) => p.id === session.provider) ?? providers[0]);
+  return provider ? { id: provider.id, model: provider.defaultModel } : undefined;
+}
+
+function buildRunPrepare(
+  kernel: Kernel,
+  store: Store,
+  runTools: ReturnType<typeof createHostServices>['runTools'],
+  workspaceSnapshots: ReturnType<typeof createWorkspaceSnapshots>['snapshots'],
+): (record: RunRecord) => RunOptions {
+  return (record) => {
+    const chat = getChatRuntime(kernel);
+    const provider = chat?.providers.find((p) => p.id === record.providerId);
+    if (!chat || !provider) throw new Error('任务模型供应商不可用，请恢复配置后重试');
+    const mode = modeOfRecord(record);
+    const contextWindow = resolveContextWindow(provider, record.model, record, kernel);
+    const reasoningEffort = resolvePrepareReasoning(kernel, provider, record);
+    const { availableTools, initialTools } = resolveRunSurface(record, runTools, contextWindow);
+    const roleSurface = resolveRoleSurface(kernel, chat, store, record, availableTools, mode.id === 'minimal');
+    const rules = resolveRunRules(kernel, mode, record);
+    const activationToolNames = activationTools(initialTools, roleSurface.tools);
+    const userContext = mode.surface.personas ? readPersonaContext(chat, record.objective, activationToolNames) : [];
+    const stablePersonas = mode.surface.personas ? readPersonaContext(chat, record.objective, activationToolNames, 'stable') : [];
+    return {
+      provider,
+      model: record.model,
+      messages: [],
+      traceId: record.id,
+      ...(mode.id === 'minimal' ? {} : { ruleResolution: buildRuleResolution(record, userContext, rules) }),
+      harnessProfile: mode.id === 'minimal' ? 'freehand' : 'guided',
+      tools: roleSurface.tools,
+      contextWindow,
+      ...(reasoningEffort ? { reasoningEffort } : {}),
+      systemPrompt: mode.surface.prompt === 'minimal' ? freehandSystemPrompt() : roleSurface.systemPrompt,
+      contextMessages: buildContextMessages(mode, stablePersonas, rules, authorizationContextOf(record)),
+      ephemeralContext:
+        mode.id === 'minimal'
+          ? undefined
+          : (ctx: { activeTools: readonly string[] }) => [
+              ...readPersonaContext(chat, record.objective, ctx.activeTools, 'activated'),
+              runtimeClockContext(),
+            ],
+      maxTurns: record.maxTurns ?? mode.budget.maxTurns,
+      ...fileUndoHooks(kernel, workspaceSnapshots, record),
+      fallbackProviders: kernel.config
+        .get<string[]>('agent.fallbackProviders', [])
+        .flatMap((id) => chat.providers.filter((p) => p.id === id && p.id !== provider.id)),
+      compactFn: buildRunCompactFn(chat, kernel, provider, record, contextWindow),
+    };
+  };
+}
+
+function resolvePrepareReasoning(
+  kernel: Kernel,
+  provider: NonNullable<ReturnType<typeof getChatRuntime>>['providers'][number],
+  record: RunRecord,
+) {
+  const modelCap = provider.models?.find((item) => item.modelId === record.model);
+  return resolveReasoningEffort(record.reasoningEffort ?? configuredReasoningChoice(kernel.config), {
+    ...(modelCap?.reasoning === undefined ? {} : { reasoning: modelCap.reasoning }),
+  });
+}
+
+function resolveRunRules(kernel: Kernel, mode: ReturnType<typeof modeOfRecord>, record: RunRecord) {
+  return kernel.config.get<boolean>('rules.enabled', true) && mode.surface.rules
+    ? loadPromptRules({
+        dataDir: kernel.paths.data,
+        projectRoot: record.authorization.workspace,
+        maxChars: Math.max(1000, kernel.config.get<number>('rules.maxChars', 12_000)),
+      })
+    : { text: '', segments: [], sources: [], resolution: { schemaVersion: 1 as const, applied: [], ignored: [], conflicts: [] } };
+}
+
+function buildRunCompactFn(
+  chat: NonNullable<ReturnType<typeof getChatRuntime>>,
+  kernel: Kernel,
+  provider: NonNullable<ReturnType<typeof getChatRuntime>>['providers'][number],
+  record: RunRecord,
+  contextWindow: number,
+): NonNullable<RunOptions['compactFn']> {
+  return (history, maxTokens, signal, onUsage, request) =>
+    chat
+      .compactHistory(history, maxTokens ?? contextWindow, {
+        provider,
+        model: record.model,
+        traceId: record.id,
+        trace: kernel.trace,
+        kernel,
+        signal,
+        onUsage,
+        ...(request ? { reusePrefix: request } : {}),
+      })
+      .then((result) => result.messages);
 }
 
 function registerResourceRoutes(app: Express, deps: RouteDeps, runs: RunService): void {

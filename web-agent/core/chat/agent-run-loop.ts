@@ -218,6 +218,7 @@ async function* noToolPhase(s: RunSession, turn: number): AsyncGenerator<AgentEv
       turn,
       maxTurns,
       finalTurn,
+      progress: s.progress,
       q,
       text: s.turnText,
       history,
@@ -328,7 +329,7 @@ async function* handoffCheckpointPhase(s: RunSession, turn: number): AsyncGenera
 
 /** 驱动主 turn 循环（每阶段返回控制流标记映射原 continue / return）。 */
 export async function* runTurnLoop(s: RunSession): AsyncGenerator<AgentEvent, boolean> {
-  for (let turn = 0; turn < s.maxTurns; turn++) {
+  for (let turn = 0; turn < s.maxTurns + (s.progress.graceExtraTurns ?? 0); turn++) {
     if ((yield* turnPrepPhase(s, turn)) === 'return') return false;
     const mt = yield* modelTurnPhase(s, turn);
     if (mt === 'return') return false;

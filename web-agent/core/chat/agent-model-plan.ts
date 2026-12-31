@@ -23,11 +23,17 @@ export interface ToolPlan {
  * 避免把已经缓存好的 tools 前缀整体改掉（前缀稳定工程的最后一处关键改动）。
  * 不支持 tool_choice 的旧 Provider 测试替身由 runModelAttempt 按能力回退为空目录。
  */
-export function resolveToolPlan(llmCtx: { tools: ToolDef[] }, opts: RunOptions, turn: number, maxTurns: number): ToolPlan {
+export function resolveToolPlan(
+  llmCtx: { tools: ToolDef[] },
+  opts: RunOptions,
+  turn: number,
+  maxTurns: number,
+  allowTools = false,
+): ToolPlan {
   const issuedTools = [...llmCtx.tools];
   const issuedAuthorizedTools = [...(opts.resolveTools?.() ?? opts.tools ?? issuedTools)];
   const schemas = issuedTools.map((tool) => ({ name: tool.name, description: tool.description, parameters: tool.parameters }));
-  const finalTurn = isFinalTurn(turn, maxTurns, opts.resumeRemaining);
+  const finalTurn = allowTools ? false : isFinalTurn(turn, maxTurns, opts.resumeRemaining);
   return {
     issuedTools,
     issuedAuthorizedTools,

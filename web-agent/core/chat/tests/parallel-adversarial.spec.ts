@@ -502,7 +502,7 @@ test('账本、统计与事件顺序：并行结果先完成也按调用顺序�
   );
 });
 
-test('步数预算耗尽：并行批只消耗一轮，最后一轮禁用工具不再执行新调用', async () => {
+test('步数预算耗尽：并行批只消耗一轮，最后一轮禁用工具；收尾轮无正文只做一次有界恢复', async () => {
   const ran: string[] = [];
   const chatToolsSnapshot: number[] = [];
   const provider: ProviderDef = {
@@ -533,9 +533,8 @@ test('步数预算耗尽：并行批只消耗一轮，最后一轮禁用工具�
     maxTurns: 2,
     tools,
   });
-  assert.deepEqual(ran.sort(), ['read_1', 'read_2'], '第二轮已无工具预算，第三次调用不得执行');
-  assert.equal(chatToolsSnapshot.length, 2);
-  assert.ok((chatToolsSnapshot[0] ?? 0) > 0 && chatToolsSnapshot[1] === 0, '最后一轮不应下发工具');
+  assert.deepEqual(ran.sort(), ['read_1', 'read_2', 'read_3'], '原预算末轮禁工具；只有一次有界恢复轮可执行工具并重新落盘');
+  assert.deepEqual(chatToolsSnapshot.map((n) => n > 0), [true, false, true, false], '工具目录：开 → 末轮关 → 恢复轮开 → 收尾轮再关');
   const error = events.find((event) => event.type === 'error');
   assert.ok(error && error.type === 'error' && /最后一轮已禁用工具/.test(error.error));
 });

@@ -469,6 +469,74 @@ describe('Anthropic 原生端点端到端', () => {
       }
     }
   });
+
+  it('空闲超时按数据块续期：流式总时长可超过 requestTimeoutMs，只要块间不空闲超时', async () => {
+    for (const protocol of ['openai', 'anthropic'] as const) {
+      const server = createServer((_req, res) => {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+        const delta =
+          protocol === 'anthropic'
+            ? 'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"a"}}\n\n'
+            : 'data: {"choices":[{"delta":{"content":"a"}}]}\n\n';
+        const tail =
+          protocol === 'anthropic'
+            ? 'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}\n\n'
+            : 'data: [DONE]\n\n';
+        let i = 0;
+        const timer = setInterval(() => {
+          if (i < 4) {
+            res.write(delta);
+            i += 1;
+            return;
+          }
+          clearInterval(timer);
+          res.write(protocol === 'anthropic' ? `${delta}${tail}data: {"type":"message_stop"}\n\n` : tail);
+          res.end();
+        }, 30);
+        res.on('close', () => clearInterval(timer));
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const p = createProvider({ id: `idle-ok-${protocol}`, baseUrl: base, apiKey: 'k', model: 'm', protocol, requestTimeoutMs: 80 });
+      try {
+        const chunks = await collect(p, [user('慢流')], 'm');
+        assert.equal(chunks.at(-1)?.type, 'done', `${protocol} 慢速长流应正常完成而不是 REQUEST_TIMEOUT`);
+      } finally {
+        await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+      }
+    }
+  });
+
+  it('流中途长时间无数据仍按空闲超时中止为 REQUEST_TIMEOUT', async () => {
+    for (const protocol of ['openai', 'anthropic'] as const) {
+      let closed = false;
+      const server = createServer((_req, res) => {
+        res.on('close', () => {
+          closed = true;
+        });
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+        res.write(
+          protocol === 'anthropic'
+            ? 'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"半截"}}\n\n'
+            : 'data: {"choices":[{"delta":{"content":"半截"}}]}\n\n',
+        );
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const p = createProvider({ id: `idle-stall-${protocol}`, baseUrl: base, apiKey: 'k', model: 'm', protocol, requestTimeoutMs: 60 });
+      try {
+        await assert.rejects(
+          () => collect(p, [user('卡住')], 'm'),
+          (error: unknown) => (error as { code?: string }).code === 'REQUEST_TIMEOUT',
+        );
+        const deadline = Date.now() + 2_000;
+        while (!closed && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+        assert.equal(closed, true, `${protocol} 空闲超时应关闭服务端流`);
+      } finally {
+        await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+      }
+    }
+  });
 });
 
 describe('Anthropic 模型参与能力路由（视觉借道再回切）', () => {
