@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.21.1](https://github.com/Libai-88/maharness/compare/v0.21.0...v0.21.1) (2026-12-31)
+
+### Fixed
+
+* **core,eval:** harden agent execution resilience for tool timeouts, socket drops and reasoning budget ([dc38efa](https://github.com/Libai-88/maharness/commit/dc38efacd4fa764898d3d76aee2b015c5b2d3278))
+
 ## [0.21.0](https://github.com/Libai-88/maharness/compare/v0.20.0...v0.21.0) (2026-12-31)
 
 ### Added
