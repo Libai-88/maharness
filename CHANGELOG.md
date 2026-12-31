@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.22.0](https://github.com/Libai-88/maharness/compare/v0.21.2...v0.22.0) (2026-12-31)
+
+### Added
+
+* **eval:** wave 6.7 slice 3 patch checkpoint guard for swe-bench runner ([ca889ca](https://github.com/Libai-88/maharness/commit/ca889ca5a27fe4b156530fb7f05b2475aaca994b))
+
 ## [0.21.2](https://github.com/Libai-88/maharness/compare/v0.21.1...v0.21.2) (2026-12-31)
 
 ### Fixed
