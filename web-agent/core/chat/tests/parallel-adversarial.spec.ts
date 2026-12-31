@@ -534,7 +534,11 @@ test('步数预算耗尽：并行批只消耗一轮，最后一轮禁用工具�
     tools,
   });
   assert.deepEqual(ran.sort(), ['read_1', 'read_2', 'read_3'], '原预算末轮禁工具；只有一次有界恢复轮可执行工具并重新落盘');
-  assert.deepEqual(chatToolsSnapshot.map((n) => n > 0), [true, false, true, false], '工具目录：开 → 末轮关 → 恢复轮开 → 收尾轮再关');
+  assert.deepEqual(
+    chatToolsSnapshot.map((n) => n > 0),
+    [true, false, true, false],
+    '工具目录：开 → 末轮关 → 恢复轮开 → 收尾轮再关',
+  );
   const error = events.find((event) => event.type === 'error');
   assert.ok(error && error.type === 'error' && /最后一轮已禁用工具/.test(error.error));
 });
