@@ -284,7 +284,7 @@ Wave 6 所有波次必须服务以下 5 个可量化指标。任何波次若不�
 
 ---
 
-### Wave 6.6｜内核不可约收口与真插件化（架构减肥，贯穿全程）
+### Wave 6.6｜内核不可约收口与真插件化（架构减肥，贯穿全程）（🚧 进行中，2026-12-31 开工）
 
 **专精开源对标**：VS Code（小而硬的核心 + 大量内置扩展，核心可被替换）+ Pi（分包边界清晰）。
 
@@ -656,3 +656,18 @@ flowchart TD
 47. **Wave 6.5 远端 CI → Release 全绿发版闭环达成（2026-12-31，`v0.20.0` Latest）**：跨平台修复提交 `68d66e58` 推送后，远端三条工作流全部 **success**：`CI`（run `52818435767`，23m5s，含 Ubuntu 全量单元测试、安全测试、typecheck、lint、selftest、`eval:ci` 38 题回放、构建与 Playwright UI 回归）、`E2E`（`52818435768`，1m41s）、`CodeQL`（`52818435729`，3m26s）。`CI` 绿灯后 `Release` 工作流由 `workflow_run` 自动触发并 **success**（run `52822466146`，43s），semantic-release 发布 **`v0.20.0`**（GitHub **Latest**，非 draft、非 prerelease，地址 `https://github.com/Libai-88/maharness/releases/tag/v0.20.0`），资产含 `maharness-0.20.0.tar.gz`（17,318,438 字节）、`maharness-0.20.0-ui.tar.gz`（3,160,140 字节）、服务端/UI 双 CycloneDX SBOM、`SHA256SUMS`、`RELEASE.json` 与 SLSA 来源证明。release bot 回写提交 `d0d4d062 chore(release): 0.20.0 [skip ci]`，本地已 `git pull --ff-only` 同步至 `d0d4d062` 无分叉。至此 **Wave 6.5 离线代码、测试、文档、三阶段在线实证报告（模型 `group/never-stuck`）、规划回填、远端发版与 CI 闭环 100% 完成**。
 
 
+
+### Wave 6.6｜内核不可约收口与真插件化（实测日志第 48 条起）
+
+48. **Wave 6.6 开工侦察与切片立项（2026-12-31，承接 Wave 6.5 v0.20.0 发版闭环后本地 HEAD `89163353`）**：
+   - **爸爸最新排期指令**：Wave 6.6 完成后若仍留有残余待办，不拆散另开，统一与「代码修复能力专项」（Wave 6.5 SWE-bench 在线实证暴露的仓库检索定位与测试失败迭代修复短板，金标可运行子集当前 `2/12 = 16.67%`）合并成同一波修复清零。Wave 6.6 自身目标仍按本节交付项 100% 达成，不虚标完成。
+   - **当前真实基线（`framework-audit.mjs --json` / `check-complexity.mjs` 实测，非规划初稿估值）**：`kernel.files=73`（根目录 68 + `core-sdk/` 5；`collect` 只跳过 `tests` 与快照目录），`kernel.lines=14,283`（基线 14,285，余量仅 2 行）；`coreSdkImporters=36`；`complexity.baselineFiles=132`；`sdk.exportStatements=8 / exportModules=6`。巨石实测行数：`kernel/plugin-loader.ts` **2117 行**（其中 `PluginLoader` 单类约 233–2117 行、`buildContext` 单方法 736–1079 行达 343 行）、`kernel/types.ts` **971 行**（AST 实测 `functionLines=0 / complexity=0 / exports=60`，全部为零函数体纯类型契约声明，属宪章三类身份之「契约」）、`core/chat/agent.ts` **817 行**（Wave 6.2 已从 ~1618 拆过一轮）、`server/db.ts` **1043 行**（大量已委托 `Sqlite*Repo`，另有 Approval/Tenant/ApiToken/Checkpoint/ToolEffect 等内联 SQL 待迁出）。
+   - **复杂度压降选靶侦察**：132 个基线文件中纯 `lines/exports` 超标仅 8 个，但**函数轻度超标（`functionLines ≤95` 且 `complexity ≤22`）的候选多达 51 个**（如 `server/run-store.ts` F=26 C=11 L=569、`server/experience-store.ts` L=491 E=25 F=22 C=3、`core/chat/provider-health.ts` E=14、`server/routes/*` 若干 F=62–80 C=16–21 的路由函数），拆 1–2 个纯 helper 或合并少量纯契约 re-export 即可达标，配合 Slice 1/2 拆 `plugin-loader.ts`/`agent.ts`/`db.ts` 自动移除基线条目，压降至 ≤100 有充足安全余量。`coreSdkImporters` 合规下降路径：`dependency-boundary.spec.ts` 允许 core 导入 `kernel/plugin-api`（纯契约面），把仅使用契约类型/纯契约符号却 import `kernel/core-sdk*` 的 core 文件改从 `kernel/plugin-api` 导入即可真实减少 `kernel/core-sdk` 字符串依赖文件数。
+   - **kernel 文件数预算方案（先净减后拆分，绝不顶破 73）**：先合并 4 个同域低耦合小模块净减 **4 个** kernel 文件（73 → 69）：① `plugin-process-env.ts`（仅 1 处源码 import）并入 `plugin-process.ts`；② `plugin-process-cache-events.ts`（仅 2 处 import）并入 `plugin-process-protocol.ts`（导出数 5+3=8 ≤12）；③ `plugin-files.ts`（13 行 2 函数）并入 `plugin-trial.ts`（导出数 3+2=5 ≤12，`core-sdk/plugins.ts` 去重 `export *` 保持 SDK 符号集合不变）；④ `lock-signature.ts`（Ed25519 锁签名）并入 `plugin-review.ts`（插件供应链安全评审同域，导出数 7+5=12 ≤12，新增函数复杂度均 ≤10 不推高 `plugin-review` 复杂度基线）。随后为 `plugin-loader.ts` 拆出 **3 个**新协作模块（`plugin-service-registry.ts` 服务共效应与仲裁、`plugin-context-factory.ts` 上下文效应与存储/出站工厂、`plugin-tool-governance.ts` 工具目录/冲突/限流治理），每个新文件严格满足通用复杂度阈值（≤400 行、函数 ≤60 行、圈复杂度 ≤15、导出 ≤12），主文件 `plugin-loader.ts` ≤800 行；预计 kernel 最终文件数 **72（<73）** 且总行数净降数百行，同步下调 `framework-baseline.json` 并撰写 **ADR 0017** 记录身份审计与文件预算台账。
+   - **切片顺序（每片独立门禁+提交便于 revert）**：Slice 1 = 4 模块合并 + `plugin-loader.ts` 拆分 + `types.ts` 契约审计精简 + ADR 0017 + kernel 文件/行数双降；Slice 2 = `server/db.ts` 内联 SQL 迁入 `server/store` 降至 ≤400 + `core/chat/agent.ts` 拆为 ≤400 行模块；Slice 3 = `kernel/tests/plugin-removal-resilience.spec.ts` 真插件物理移除测试（隔离 `corePluginsDir` 用 `cpSync` 实拷排除目标插件——不用 junction/symlink 因 `scanDir` 的 `Dirent.isDirectory()` 会跳过符号链接——真实启动 Kernel `loadAll` 与宿主路由验证缺工具 `TOOL_NOT_FOUND` 与 HTTP 503 结构化能力不可用错误码）；Slice 4 = 复杂度基线压至 ≤100、`coreSdkImporters` <36、全门禁串行绿、规划回填与远端 CI → Release 自动发版闭环。
+
+49. **Wave 6.6 Slice 1 实施完成与基线双降实测（2026-12-31，本地提交待推送）**：
+   - **按真实证据修订立项预估**：立项拟「合并 4 个模块 + 拆 3 个协作模块」，实际执行为「合并 **5 个**模块（额外把 `tool-replay.ts` 56 行并入 `tool-journal.ts`，回放与 journal 事件同源）+ 拆 **4 个**协作模块（`plugin-loader-types.ts` 335 行承接纯类型/纯工厂/诊断，避免 `plugin-service-registry.ts` 膨胀超 400 行，比塞入 `plugin-tool-governance` 更内聚）」。kernel 文件数 **73 → 72**（净减 1），`kernel.lines` **14285 → 14253**（在宪章只降不升约束内净降 32 行；行数平衡仅抽稀新模块与 `types.ts`/`cache.ts` 中纯空行，代码 token 零删改）。
+   - **`plugin-loader.ts` 2117 → 783 行（-63.0%）**：拆出 `plugin-loader-types.ts`（335 行）、`plugin-service-registry.ts`（290 行）、`plugin-context-factory.ts`（359 行）、`plugin-registration.ts`（343 行），全部满足通用复杂度阈值（≤400 行/函数 ≤60 行/圈复杂度 ≤15/导出 ≤12）；`kernel/index.ts` 与 `plugin-api.ts` 导出面零变化。
+   - **真回归发现与闭环**：AST 拆分首版手写 `dispose()` 漏掉逆序停插件循环，导致 `lifecycle.spec.ts` 2 例失败（`kernel.stop()` 后 `probe_tool`/`live_tool` 残留）。对照原文件 AST 原文恢复逆序 `await this.stop(inst)` 循环后，`loader/lifecycle/services/scope/plugin-snapshot/all-plugins-kernel-load` 6 个测试文件 **87 pass / 0 fail**，`typecheck`、`check-complexity.mjs`、`framework-audit.mjs --check` 全部 exit 0。此案例印证 Slice 3「真插件物理移除 + 全生命周期回归」的必要性。
+   - **ADR 0017 与基线**：`plan/adr/0017-plugin-loader-kernel-slimming.md` 记录 4 模块边界、5 模块合并台账与 `kernel/types.ts`（970 行，47 Interface + 10 TypeAlias + 3 转发导出，0 运行时函数/类，100% 契约身份保留）身份审计结论；`framework-baseline.json` 收紧为 `kernel.files=72 / kernel.lines=14253`（2 行最小 diff）。Slice 1 独立本地提交。

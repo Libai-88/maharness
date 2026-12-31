@@ -6,7 +6,6 @@ export * from '../plugin-review';
 export * from '../plugin-snapshot';
 export * from '../plugin-process';
 export * from '../plugin-loader';
-export * from '../plugin-files';
 export * from '../plugin-trial';
 export * from '../capability-identity';
 export * from '../config';

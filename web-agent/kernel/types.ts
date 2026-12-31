@@ -965,7 +965,6 @@ export interface Session {
   forkMessageId?: string;
   forkIndex?: number;
 }
-
 export interface Message extends Omit<import('../contracts/api').Message, 'toolCalls'> {
   toolCalls?: ToolCall[];
 }

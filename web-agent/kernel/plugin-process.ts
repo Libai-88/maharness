@@ -13,10 +13,7 @@
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Event, EventListener, Plugin, PluginContext, PluginManifest, ToolContext, ToolDef, ToolResult } from './types';
-import type { HostToParent, ParentToHost, ProcessCallContext, ProcessToolDescriptor } from './plugin-process-protocol';
-import { applyCacheIpcEvents } from './plugin-process-cache-events';
-import { buildProcessEnv } from './plugin-process-env';
-
+import { applyCacheIpcEvents, buildProcessEnv, type HostToParent, type ParentToHost, type ProcessCallContext, type ProcessToolDescriptor } from './plugin-process-protocol';
 export { buildProcessEnv };
 
 const HOST_PATH = fileURLToPath(new URL('./plugin-process-host.ts', import.meta.url));

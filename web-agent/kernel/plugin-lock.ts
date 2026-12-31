@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { dirDigest } from './plugin-snapshot';
-import { verifyLockFile, type LockSignature } from './lock-signature';
+import { verifyLockFile, type LockSignature } from './plugin-review';
 import type { PluginManifest } from './types';
 
 export interface PluginLockEntry {

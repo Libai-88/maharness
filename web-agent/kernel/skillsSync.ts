@@ -26,7 +26,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, copyFileSync, readdirSync, readFileSync, statSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
-import { verifyLockFile, type LockSignature } from './lock-signature';
+import { verifyLockFile, type LockSignature } from './plugin-review';
 
 export interface LockSkillEntry {
   source: string;

@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AgentRunner } from '../../core/chat/agent';
-import { recordTools, stubTools, type ToolRecording } from '../tool-replay';
+import { recordTools, stubTools, type ToolRecording } from '../tool-journal';
 import type { EventBusLike, KernelLike, LLMChunk, ProviderDef, StepHandle, ToolDef, TraceStepInit } from '../types';
 
 const bus: EventBusLike = {

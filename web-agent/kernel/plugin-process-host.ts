@@ -24,8 +24,7 @@ import type {
   ToolResult,
   TraceLike,
 } from './types';
-import type { HostToParent, ParentToHost, ProcessToolDescriptor } from './plugin-process-protocol';
-import { createCacheEventQueue } from './plugin-process-cache-events';
+import { createCacheEventQueue, type HostToParent, type ParentToHost, type ProcessToolDescriptor } from './plugin-process-protocol';
 import { installNetworkGuard } from './plugin-network';
 import { installFilesystemGuard } from './plugin-fs-guard';
 import { createSecretBox } from './secret-box';

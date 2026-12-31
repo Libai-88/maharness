@@ -2,10 +2,9 @@ import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { mkdtemp } from 'node:fs/promises';
 import { buildProcessEnv } from './plugin-process';
-import { assertPluginId, pluginFilePath } from './plugin-files';
 
 const execFileAsync = promisify(execFile);
 const projectRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -85,4 +84,16 @@ export async function runPluginTrial(input: PluginTrialInput): Promise<PluginTri
       /* 子进程退出后再由系统清理 */
     }
   }
+}
+
+export function pluginFilePath(directory: string, name: string): string {
+  const path = resolve(directory, name);
+  const rel = relative(directory, path);
+  if (!name || name.includes('\\') || name.includes(':') || isAbsolute(name) || !rel || rel.startsWith('..') || rel === 'plugin.json')
+    throw new Error('PLUGIN_FILE_PATH');
+  return path;
+}
+
+export function assertPluginId(id: unknown): asserts id is string {
+  if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(id)) throw new Error('PLUGIN_ID_INVALID');
 }

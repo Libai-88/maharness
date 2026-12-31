@@ -15,7 +15,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createHash, generateKeyPairSync } from 'node:crypto';
-import { signLockFile } from '../lock-signature';
+import { signLockFile } from '../plugin-review';
 import {
   installFromSourceTree,
   installSkill,

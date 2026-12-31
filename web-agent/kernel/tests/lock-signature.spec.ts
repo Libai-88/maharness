@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { canonicalJson, signLockFile, verifyLockFile } from '../lock-signature';
+import { canonicalJson, signLockFile, verifyLockFile } from '../plugin-review';
 
 describe('lock signature', () => {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');

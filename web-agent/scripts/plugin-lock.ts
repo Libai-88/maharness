@@ -11,7 +11,7 @@ import {
   writePluginLock,
   type PluginLockEntry,
 } from '../kernel/plugin-lock';
-import { signLockFile } from '../kernel/lock-signature';
+import { signLockFile } from '../kernel/plugin-review';
 
 const root = process.cwd();
 const pluginsDir = join(root, 'plugins');
@@ -82,7 +82,7 @@ if (command === 'generate') {
   }
   const signed = signLockFile(lock.data as unknown as Record<string, unknown>, privateKey, {
     keyId: process.env.MAHARNESS_LOCK_KEY_ID,
-  }) as { version: 1; plugins: Record<string, PluginLockEntry>; signature: import('../kernel/lock-signature').LockSignature };
+  }) as { version: 1; plugins: Record<string, PluginLockEntry>; signature: import('../kernel/plugin-review').LockSignature };
   const publicKey = createPublicKey(privateKey).export({ type: 'spki', format: 'pem' }).toString();
   const file = writePluginLock(root, signed, { publicKey });
   console.log(`已签名 ${file}（keyId=${process.env.MAHARNESS_LOCK_KEY_ID ?? '未命名'}）`);

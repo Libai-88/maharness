@@ -20,5 +20,6 @@
 | [0014](0014-kernel-cache-ledger.md) | Prompt 缓存账本与契约类型的内核登记 | accepted |
 | [0015](0015-code-mode-quickjs-worker.md) | Code-Mode（QuickJS WASM Worker + 原生组合工具桥） | accepted |
 | [0016](0016-scaffold-ablation-charter.md) | 脚手架消融宪章与基础设施错误防污染护栏 | accepted |
+| [0017](0017-plugin-loader-kernel-slimming.md) | plugin-loader 内核收口拆分与 types.ts 契约身份审计 | accepted |
 
 与本文关联的既有权威文档：威胁模型 [threat-model-v1.md](../threat-model-v1.md)、版本与兼容策略 [release-policy-v1.md](../release-policy-v1.md)、插件 manifest 兼容 [manifest-v1-compatibility.md](../manifest-v1-compatibility.md)、API 契约 [api-contract-v1.md](../api-contract-v1.md)、供应链策略 [supply-chain-policy-v1.md](../supply-chain-policy-v1.md)。

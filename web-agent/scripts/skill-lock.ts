@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { signLockFile, verifyLockFile } from '../kernel/lock-signature';
+import { signLockFile, verifyLockFile } from '../kernel/plugin-review';
 import { validateLockFile, type LockFile } from '../kernel/skillsSync';
 
 const root = process.cwd();
