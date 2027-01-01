@@ -1,11 +1,12 @@
 import type { ChatComposerController } from '../../hooks/useChatComposer';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useId, useState, type ReactNode } from 'react';
 import { AnimatePresence, m, useReducedMotion } from 'motion/react';
 import { ChevronDown as IconChevronDown } from 'lucide-react';
 import { collapse, rise } from '../../motion/tokens';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
-import PendingInferenceCard from './PendingInferenceCard';
+
+const PendingInferenceCard = lazy(() => import('./PendingInferenceCard'));
 
 interface Props {
   top?: ReactNode;
@@ -109,12 +110,14 @@ export default function ComposerTray({
                   animate="visible"
                   exit="exit"
                 >
-                  <PendingInferenceCard
-                    pendingInference={pendingInference}
-                    composer={composer}
-                    streaming={streaming}
-                    onConfirmInference={onConfirmInference}
-                  />
+                  <Suspense fallback={null}>
+                    <PendingInferenceCard
+                      pendingInference={pendingInference}
+                      composer={composer}
+                      streaming={streaming}
+                      onConfirmInference={onConfirmInference}
+                    />
+                  </Suspense>
                 </m.div>
               )}
             </AnimatePresence>

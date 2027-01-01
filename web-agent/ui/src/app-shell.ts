@@ -45,6 +45,9 @@ export function preloadSecondaryViews() {
   void import('./components/PluginsView');
   void import('./components/StatsView');
   void import('./components/SettingsView');
+  void import('./components/TracePanel');
+  void import('./components/chat/PlanEditorPanel');
+  void import('./components/chat/PendingInferenceCard');
 }
 
 export function viewFromLocation(): { tab: MainTab; settings: boolean; session?: string } {

@@ -190,3 +190,9 @@ node .release/verify-release.mjs --repo Libai-88/maharness --tag latest --verify
 - **启动观测**：新增 `server/startup/profile.ts`（`MAHARNESS_PROFILE_STARTUP=1` 时输出 `[startup]` 分段耗时，默认零日志）。
 - **同口径实测**（`desktop/scripts/bench-sidecar-startup.mjs`，默认 bundle + `NODE_COMPILE_CACHE`）：冷启动 **1016ms / ~91MB RSS**、热启动中位 **863ms / ~93MB RSS**；对比本轮之前（单进程 tsx import）冷 4517ms / 187MB、热中位 2695ms / 156MB，冷启动约 -77.5%、热启动约 -68.0%、热 RSS 约 -40%；回退 `--launch=import` 可用（热启动约 3.0s / 167MB）。口径仅为 sidecar ready 与 Node 进程树 RSS，不等同桌面窗口首帧或安装版冷盘首启。
 - **验证**：`npm run preflight` **12/12 通过（46.0s，含 build:sidecar）**；全量 `npm test` **2802 例 / 2801 pass / 0 fail / 1 skipped（exit 0，255.1s）**；`cargo test` **9/9 通过**；UI 构建与包体门禁通过（max chunk 148.93/153.59KB 97.0%、入口 89.8%、总 JS 96.6%，包体余量仍保留为 Phase 2 待办）。未虚报端到端总倍数；Phase 2/3/4/5 继续按方案推进。
+
+## 14. 性能优化执行记录（2027-01-01 第四轮：Phase 2 前端包体余量恢复）
+
+- **结果**：前端包体三项预算均恢复 ≥15% 余量——最大 chunk **121.25/153.59KB（78.9%，余量 21.1%）**、入口 **346.03/416.83KB（83.0%，余量 17.0%）**、全部 JS **1247.88/1558.72KB（80.1%，余量 19.9%）**；原为 97.0% / 89.8% / 96.6%。`bundle-budget.json` 未放宽、未收紧。
+- **实现**：① `ui/scripts/build-shiki-langs.mjs`（接入 `predev/prebuild/pretest`）把 Shiki 29 个支持语言及传递依赖拆成 35 份按模块去重的 JSON（`regs` + `deps`；2266KB 原始 / 269KB gzip，与旧语法 JS chunk 约 280KB gzip 持平，避免 Ruby 等嵌套语言重复序列化到 2.5MB），`lib/streamdown-code.ts` 按依赖图递归按需 fetch；Shiki core/engine/themes 改为首次高亮动态 import；② `TracePanel.tsx` 包装层懒加载实际面板、`GoalPlanTrace` 懒加载 `PlanEditorPanel`、`ComposerTray` 懒加载 `PendingInferenceCard`，`app-shell.ts` idle 预取补齐三项，占位不白屏；`AppView` 未改以保持复杂度基线。全部语言离线可用，功能不减。
+- **验证**：UI 单测 **83 文件 / 349 例通过**（新增 `streamdown-code.spec.ts` 2 例验证 TypeScript/C++ 从 JSON 还原高亮）；真实浏览器定向 E2E `trace-redesign` 8/8、`wave56-alignment` 1/1、`chat-layout` 32/32；`preflight` **12/12（45.4s）**；UI 构建 + `check-bundle-budget` 通过。口径说明：语法数据仍随离线包发布（gzip 约 269KB），收益为 JS chunk/解析与预算余量，不宣称磁盘总字节大幅下降。下一阶段：Phase 3 数据/流式热路径。

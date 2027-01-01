@@ -1,5 +1,5 @@
+import { Suspense, lazy } from 'react';
 import type { PlanState, TodoCard } from '../../types';
-import PlanEditorPanel from './PlanEditorPanel';
 import { tidySentence } from '../../voice';
 import { Ban as IconBlock, Check as IconCheck, Circle as IconCircle, ListChecks as IconPlan, Play as IconPlay } from 'lucide-react';
 import {
@@ -12,6 +12,8 @@ import {
   TraceLine,
   TraceTitle,
 } from '@/components/ui/trace';
+
+const PlanEditorPanel = lazy(() => import('./PlanEditorPanel'));
 
 function planLineStatus(status: string): 'running' | 'error' | 'pending' | undefined {
   if (status === 'in_progress' || status === 'doing') return 'running';
@@ -63,7 +65,11 @@ export default function GoalPlanTrace({ plan, todos }: { plan: PlanState | null;
           </TraceCollapsibleTrigger>
           <TraceCollapsibleContent className="pb-2">
             <Trace>
-              {plan && <PlanEditorPanel plan={plan} />}
+              {plan && (
+                <Suspense fallback={<div className="py-1 text-xs text-muted-foreground">正在加载计划编辑器…</div>}>
+                  <PlanEditorPanel plan={plan} />
+                </Suspense>
+              )}
               {plan?.steps.map((step, index) => (
                 <TraceLine key={step.id ?? `${step.title}|${index}`} status={planLineStatus(step.status)}>
                   <StatusIcon status={step.status} />

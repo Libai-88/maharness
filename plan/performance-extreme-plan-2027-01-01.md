@@ -17,7 +17,7 @@
 | --- | --- | --- |
 | Phase 0 基线 | 端到端可复现基线：sidecar 启动/健康 ready/RSS、前端包体、会话查询、桌面 Rust 单测 | 已有脚本：`desktop/scripts/bench-sidecar-startup.mjs`、`scripts/bench-sessions.ts`、`scripts/bench-messages.ts`、`scripts/check-bundle-budget.mjs`；持续补齐 |
 | Phase 1 启动路径 | 生产 sidecar 预编译、移除主进程运行时 tsx 转译、Node 编译缓存、启动分段可观测、桌面壳优先预编译产物、构建自动产出 | **2027-01-01 已落地**（见第 3 节） |
-| Phase 2 前端渲染 | 保持现有虚拟滚动/rAF 合帧/缓存；继续拆包恢复包体 ≥15% 余量；流式渲染/重型预览移出首屏关键路径 | 部分完成（已有 idle 预取、虚拟列表、rAF；包体余量未达标） |
+| Phase 2 前端渲染 | 保持现有虚拟滚动/rAF 合帧/缓存；继续拆包恢复包体 ≥15% 余量；流式渲染/重型预览移出首屏关键路径 | **包体余量已达标（2027-01-01）**：max 78.9% / entry 83.0% / total 80.1%；其余渲染基线继续 |
 | Phase 3 数据与热路径 | SQLite 索引/相关子查询/游标分页/WAL 验证；SSE/JSON 批处理；大文件/快照/压缩/哈希移出主线程；工具输出背压与空闲回收 | 部分完成（会话最后消息查询 33.25ms→0.43ms、单页 ~0.95ms；其余待推进） |
 | Phase 4 选择性 Rust | 仅对 profiling 证明的热点下沉：文件搜索/watch、快照哈希/压缩、diff、进程树/PTY/沙箱；必须有端到端收益与等价测试 | 未开始；桌面壳本身已是 Rust/Tauri |
 | Phase 5 桌面端体验 | Tauri 启动页→sidecar 预编译就绪→WebView 首帧；安装版冷盘首启、窗口首帧、托盘/休眠恢复实测与回归 | 预编译 sidecar 与 `NODE_COMPILE_CACHE` 已接入 Rust；窗口首帧/安装版冷盘基线待补 |
@@ -59,3 +59,10 @@
 - 完成生产 sidecar 预编译、23 个内置插件预编译加载、`NODE_COMPILE_CACHE`、启动分段观测、桌面 Rust 优先预编译启动、`build:sidecar` 接入桌面构建与 preflight。
 - `npm run preflight` 12/12 通过；`cargo test` 9/9 通过；`bench-sidecar-startup` 冷 1016ms / 热中位 863ms / RSS ~91-93MB；回退 import 路径可用。
 - 后端全量测试：**2802 例 / 2801 pass / 0 fail / 1 skipped（exit 0，255.1s）**；`preflight` **12/12（46.0s）**；UI build + 包体门禁通过（max chunk 148.93/153.59KB 97.0%、总 JS 96.6%），前端包体余量 ≥15% 仍保留为 Phase 2 待办。
+
+### 2027-01-01 · Phase 2（前端包体余量 + 重组件懒加载）
+
+- **目标与结果**：前端包体三项预算从 max 148.93/153.59KB（97.0%，余量 3.0%）、入口 374.19/416.83KB（89.8%，余量 10.2%）、总 JS 1505.17/1558.72KB（96.6%，余量 3.4%）降到 **max 121.25/153.59KB（78.9%，余量 21.1%）、入口 346.03/416.83KB（83.0%，余量 17.0%）、总 JS 1247.88/1558.72KB（80.1%，余量 19.9%）**，三项均恢复 ≥15% 余量；预算文件未放宽、未运行 `--update` 收紧。
+- **Shiki 语法数据化**：新增 `ui/scripts/build-shiki-langs.mjs`（接入 `predev/prebuild/pretest`），把 29 个支持语言及其传递依赖拆为 35 份按模块去重的 JSON（`regs` + `deps`，共 2266KB 原始 / 269KB gzip，与旧语法 JS chunk 的约 280KB gzip 基本持平，不重复嵌套语言；如 Ruby 不再被放大到 2.5MB）；`lib/streamdown-code.ts` 运行时按依赖图递归按需 fetch + `loadLanguage`，并把 shiki core/engine/themes 改为首次高亮时动态 import；全部语言仍离线可用，首屏/JS 解析与总 JS 预算下降，新增 2 条真实高亮回归测试（TypeScript、C++）。
+- **重组件懒加载 + 保留体验**：`TracePanel.tsx` 包装层懒加载 `trace/TracePanel`（AppView 保持原样以不抬高复杂度基线）；`GoalPlanTrace` 懒加载 `PlanEditorPanel`；`ComposerTray` 懒加载 `PendingInferenceCard`（含 questionnaire 依赖）；`app-shell.ts` 的 idle 预取补齐三者，首次点击前已预取；保留加载占位，不白屏。
+- **验证**：UI 全量单测 **83 文件 / 349 例通过**（含新增 2 例）；真实浏览器定向 E2E：`trace-redesign` 8/8、`wave56-alignment` 1/1、`chat-layout` 32/32 通过；`preflight` **12/12（45.4s）**；UI 构建与 `check-bundle-budget` 通过。口径说明：语法 JSON 仍在离线包内（gzip 约 269KB），收益是 JS chunk/解析与门禁余量，不宣称磁盘总字节大幅下降。

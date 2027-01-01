@@ -1,38 +1,39 @@
 import type { CodeHighlighterPlugin, HighlightOptions, HighlightResult } from 'streamdown';
-import { createHighlighterCore, type HighlighterCore } from 'shiki/core';
-import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
+import type { HighlighterCore } from 'shiki/core';
 
-const LANGUAGES: Record<string, () => Promise<{ default: unknown }>> = {
-  typescript: () => import('shiki/langs/typescript.mjs'),
-  tsx: () => import('shiki/langs/tsx.mjs'),
-  javascript: () => import('shiki/langs/javascript.mjs'),
-  jsx: () => import('shiki/langs/jsx.mjs'),
-  json: () => import('shiki/langs/json.mjs'),
-  css: () => import('shiki/langs/css.mjs'),
-  html: () => import('shiki/langs/html.mjs'),
-  markdown: () => import('shiki/langs/markdown.mjs'),
-  python: () => import('shiki/langs/python.mjs'),
-  bash: () => import('shiki/langs/bash.mjs'),
-  shellscript: () => import('shiki/langs/shellscript.mjs'),
-  yaml: () => import('shiki/langs/yaml.mjs'),
-  sql: () => import('shiki/langs/sql.mjs'),
-  diff: () => import('shiki/langs/diff.mjs'),
-  go: () => import('shiki/langs/go.mjs'),
-  rust: () => import('shiki/langs/rust.mjs'),
-  java: () => import('shiki/langs/java.mjs'),
-  c: () => import('shiki/langs/c.mjs'),
-  cpp: () => import('shiki/langs/cpp.mjs'),
-  csharp: () => import('shiki/langs/csharp.mjs'),
-  php: () => import('shiki/langs/php.mjs'),
-  ruby: () => import('shiki/langs/ruby.mjs'),
-  swift: () => import('shiki/langs/swift.mjs'),
-  kotlin: () => import('shiki/langs/kotlin.mjs'),
-  docker: () => import('shiki/langs/docker.mjs'),
-  xml: () => import('shiki/langs/xml.mjs'),
-  toml: () => import('shiki/langs/toml.mjs'),
-  ini: () => import('shiki/langs/ini.mjs'),
-  powershell: () => import('shiki/langs/powershell.mjs'),
-};
+// 语言语法定义在构建前由 scripts/build-shiki-langs.mjs 预生成为按需拉取的 JSON
+//（public/shiki-langs/<id>.json），保持全部语言离线可用，同时不把这些数据计入 JS chunk。
+const LANGUAGES = new Set([
+  'typescript',
+  'tsx',
+  'javascript',
+  'jsx',
+  'json',
+  'css',
+  'html',
+  'markdown',
+  'python',
+  'bash',
+  'shellscript',
+  'yaml',
+  'sql',
+  'diff',
+  'go',
+  'rust',
+  'java',
+  'c',
+  'cpp',
+  'csharp',
+  'php',
+  'ruby',
+  'swift',
+  'kotlin',
+  'docker',
+  'xml',
+  'toml',
+  'ini',
+  'powershell',
+]);
 
 const ALIASES: Record<string, string> = {
   ts: 'typescript',
@@ -49,15 +50,57 @@ const ALIASES: Record<string, string> = {
 
 const THEMES = ['github-light', 'github-dark'] as const;
 const cache = new Map<string, HighlightResult>();
+const languageData = new Map<string, Promise<{ deps?: string[]; regs: unknown[] }>>();
+const loadedModules = new Set<string>();
+const loadingModules = new Map<string, Promise<void>>();
 let highlighterPromise: Promise<HighlighterCore> | null = null;
 
 function getHighlighter() {
-  highlighterPromise ??= createHighlighterCore({
-    themes: [import('shiki/themes/github-light.mjs'), import('shiki/themes/github-dark.mjs')],
-    langs: [],
-    engine: createJavaScriptRegexEngine({ forgiving: true }),
-  });
+  highlighterPromise ??= Promise.all([
+    import('shiki/core'),
+    import('shiki/engine/javascript'),
+    import('shiki/themes/github-light.mjs'),
+    import('shiki/themes/github-dark.mjs'),
+  ]).then(([{ createHighlighterCore }, { createJavaScriptRegexEngine }, light, dark]) =>
+    createHighlighterCore({
+      themes: [light.default, dark.default],
+      langs: [],
+      engine: createJavaScriptRegexEngine({ forgiving: true }),
+    }),
+  );
   return highlighterPromise;
+}
+
+function loadLanguageData(language: string) {
+  let pending = languageData.get(language);
+  if (!pending) {
+    const url = `${import.meta.env.BASE_URL}shiki-langs/${language}.json`;
+    pending = fetch(url).then((response) => {
+      if (!response.ok) throw new Error(`加载语法定义失败：${language}（HTTP ${response.status}）`);
+      return response.json() as Promise<{ deps?: string[]; regs: unknown[] }>;
+    });
+    languageData.set(language, pending);
+    pending.catch(() => languageData.delete(language));
+  }
+  return pending;
+}
+
+async function ensureLanguage(highlighter: HighlighterCore, language: string) {
+  if (loadedModules.has(language)) return;
+  const pending = loadingModules.get(language);
+  if (pending) return pending;
+  const task = (async () => {
+    const payload = await loadLanguageData(language);
+    for (const dep of payload.deps ?? []) await ensureLanguage(highlighter, dep);
+    await highlighter.loadLanguage(payload.regs as never);
+    loadedModules.add(language);
+  })();
+  loadingModules.set(language, task);
+  try {
+    await task;
+  } finally {
+    loadingModules.delete(language);
+  }
 }
 
 function resolveLanguage(language: string) {
@@ -68,11 +111,11 @@ function resolveLanguage(language: string) {
 export const streamdownCode: CodeHighlighterPlugin = {
   name: 'shiki',
   type: 'code-highlighter',
-  getSupportedLanguages: () => [...Object.keys(LANGUAGES), 'text'],
+  getSupportedLanguages: () => [...LANGUAGES, 'text'],
   getThemes: () => [...THEMES],
   supportsLanguage: (language) => {
     const key = resolveLanguage(language);
-    return key === 'text' || key === 'plaintext' || key in LANGUAGES;
+    return key === 'text' || key === 'plaintext' || LANGUAGES.has(key);
   },
   highlight({ code, language, themes, isIncomplete }: HighlightOptions, callback?: (result: HighlightResult) => void) {
     const key = `${resolveLanguage(language)}\0${themes[0]}\0${themes[1]}\0${code}`;
@@ -82,12 +125,10 @@ export const streamdownCode: CodeHighlighterPlugin = {
     void getHighlighter()
       .then(async (highlighter) => {
         const requested = resolveLanguage(language);
-        const hasLanguage = requested in LANGUAGES;
-        if (hasLanguage && !highlighter.getLoadedLanguages().includes(requested)) {
-          await highlighter.loadLanguage(LANGUAGES[requested]() as never);
-        }
+        const hasLanguage = LANGUAGES.has(requested);
+        if (hasLanguage) await ensureLanguage(highlighter, requested);
         const result = highlighter.codeToTokens(code, {
-          lang: hasLanguage && highlighter.getLoadedLanguages().includes(requested) ? requested : 'text',
+          lang: hasLanguage && loadedModules.has(requested) ? requested : 'text',
           themes: { light: themes[0] as never, dark: themes[1] as never },
         });
         if (!isIncomplete) cache.set(key, result);

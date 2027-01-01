@@ -21,3 +21,6 @@ plugins/*@*/
 evals/reports/
 # 真实轨迹回放副本包含 SQLite、迁移备份与本地路径，只保留摘要证据
 evals/replays/
+
+# Shiki 语法 JSON（构建前由 ui/scripts/build-shiki-langs.mjs 生成）
+ui/public/shiki-langs/

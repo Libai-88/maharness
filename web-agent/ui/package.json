@@ -4,9 +4,12 @@
   "version": "0.23.6",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/build-shiki-langs.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/build-shiki-langs.mjs",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
+    "pretest": "node scripts/build-shiki-langs.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
