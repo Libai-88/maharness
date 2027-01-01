@@ -6,11 +6,13 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::webview::PageLoadEvent;
+use tauri::window::Color;
 use tauri::{AppHandle, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 mod updater;
@@ -27,6 +29,12 @@ const HEALTH_FAST_INTERVAL: Duration = Duration::from_millis(50);
 const HEALTH_FAST_WINDOW: Duration = Duration::from_secs(6);
 const HEALTH_SLOW_INTERVAL: Duration = Duration::from_millis(500);
 const SHUTDOWN_GRACE: Duration = Duration::from_millis(2500);
+const SPLASH_NAV_FALLBACK: Duration = Duration::from_millis(1500);
+const WINDOW_BACKGROUND: Color = Color(7, 10, 18, 255);
+
+static START: OnceLock<Instant> = OnceLock::new();
+static SPLASH_LOADED: AtomicBool = AtomicBool::new(false);
+static NAV_STARTED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,9 +78,18 @@ fn now_secs() -> u64 {
 fn trace(message: &str) {
     if let Ok(path) = std::env::var("MAHARNESS_DESKTOP_TRACE") {
         if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
-            let _ = writeln!(file, "[{}] {message}", now_secs());
+            let elapsed = START.get().map(|start| start.elapsed().as_millis()).unwrap_or(0);
+            let _ = writeln!(file, "[+{elapsed}ms] {message}");
         }
     }
+}
+
+fn sanitize_mark(label: &str) -> String {
+    label
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .take(64)
+        .collect::<String>()
 }
 
 fn append_log(path: &Path, message: &str) {
@@ -253,6 +270,7 @@ impl SidecarManager {
 
     /// 最小化到托盘时回收本地 Node 后端（保持零闲置开销）；从托盘恢复时再按需重启。
     fn suspend(&self) {
+        trace("suspend: to tray, stopping sidecar");
         if let Ok(mut guard) = self.state.lock() {
             guard.generation += 1;
             let child = guard.child.take();
@@ -361,9 +379,34 @@ fn terminate_child(child: &mut Child) {
 fn navigate_to_app(app: &AppHandle, url: &str) {
     if let Some(window) = app.get_webview_window("main") {
         if let Ok(literal) = serde_json::to_string(url) {
-            let _ = window.eval(&format!("window.location.replace({literal})"));
+            NAV_STARTED.store(true, Ordering::Release);
+            let result = window.eval(&format!("window.location.replace({literal})"));
+            trace(&format!("nav: eval requested url={url} ok={}", result.is_ok()));
         }
     }
+}
+
+/// sidecar 就绪后等待 splash 完成首次加载再跳转；若窗口/页面迟迟未就绪，回退直接跳转。
+fn wait_and_navigate(app: &AppHandle, manager: &Arc<SidecarManager>, generation: u64, port: u16, url: &str) {
+    let started = Instant::now();
+    let deadline = started + HEALTH_TIMEOUT;
+    while Instant::now() < deadline {
+        if manager.generation() != generation {
+            return;
+        }
+        let window_ready = app.get_webview_window("main").is_some();
+        let splash_ready = SPLASH_LOADED.load(Ordering::Acquire) || started.elapsed() >= SPLASH_NAV_FALLBACK;
+        if window_ready && splash_ready {
+            trace(&format!(
+                "monitor: navigate dispatch port={port} splashLoaded={}",
+                SPLASH_LOADED.load(Ordering::Acquire)
+            ));
+            navigate_to_app(app, url);
+            return;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    trace("monitor: navigate wait timeout");
 }
 
 fn monitor_start(app: AppHandle, manager: Arc<SidecarManager>, generation: u64, port: u16) {
@@ -378,7 +421,8 @@ fn monitor_start(app: AppHandle, manager: Arc<SidecarManager>, generation: u64, 
         if health_ok(port) {
             manager.update_status(generation, "ready", "本地服务已就绪，正在进入工作台…", Some(url.clone()));
             append_log(&manager.log_path, &format!("sidecar ready at {url}"));
-            navigate_to_app(&app, &url);
+            trace(&format!("sidecar: ready at {url}"));
+            wait_and_navigate(&app, &manager, generation, port, &url);
             return;
         }
         let exited = {
@@ -434,6 +478,7 @@ fn start_sidecar(app: &AppHandle, manager: &Arc<SidecarManager>) {
             return;
         }
     };
+    trace(&format!("sidecar: spawn requested port={port}"));
     append_log(
         &manager.log_path,
         &format!(
@@ -461,6 +506,7 @@ fn start_sidecar(app: &AppHandle, manager: &Arc<SidecarManager>) {
             return;
         }
     };
+    trace(&format!("sidecar: spawned pid={}", child.id()));
     match manager.state.lock() {
         Ok(mut guard) if guard.generation == generation => {
             guard.child = Some(child);
@@ -480,7 +526,13 @@ fn start_sidecar(app: &AppHandle, manager: &Arc<SidecarManager>) {
     drop(_guard);
     let app_handle = app.clone();
     let manager_handle = manager.clone();
+    trace("monitor: thread start");
     thread::spawn(move || monitor_start(app_handle, manager_handle, generation, port));
+}
+
+#[tauri::command]
+fn desktop_trace_mark(label: String) {
+    trace(&format!("mark: {}", sanitize_mark(&label)));
 }
 
 #[tauri::command]
@@ -528,6 +580,7 @@ fn show_main_window(app: &AppHandle) {
         let _ = window.set_focus();
         let manager = app.state::<Arc<SidecarManager>>().inner().clone();
         if manager.status().state == "suspended" {
+            trace("resume: show_main_window restarting sidecar");
             let app_handle = app.clone();
             thread::spawn(move || start_sidecar(&app_handle, &manager));
         }
@@ -589,6 +642,7 @@ fn setup_tray(app: &tauri::App, exit_allowed: Arc<AtomicBool>) -> Result<(), Box
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let _ = START.set(Instant::now());
     trace("run: enter");
     let should_exit = Arc::new(AtomicBool::new(false));
     let exit_flag = should_exit.clone();
@@ -598,26 +652,51 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app);
         }))
-        .invoke_handler(tauri::generate_handler![desktop_status, desktop_retry_start, desktop_open_logs])
+        .invoke_handler(tauri::generate_handler![
+            desktop_status,
+            desktop_retry_start,
+            desktop_open_logs,
+            desktop_trace_mark
+        ])
         .setup(move |app| {
             trace("setup: enter");
             let handle = app.handle().clone();
-            let manager = SidecarManager::new(&handle)
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+            let manager = Arc::new(
+                SidecarManager::new(&handle)
+                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?,
+            );
             trace(&format!("setup: manager ready data={}", manager.data_dir.display()));
+            let serial_start = std::env::var("MAHARNESS_DESKTOP_SERIAL_START").ok().as_deref() == Some("1");
+            if !serial_start {
+                trace("setup: early sidecar start (overlap window build)");
+                let start_handle = handle.clone();
+                let start_manager = manager.clone();
+                thread::spawn(move || start_sidecar(&start_handle, &start_manager));
+            }
             let webview_dir = manager.data_dir.join("webview");
             fs::create_dir_all(&webview_dir)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("无法创建 WebView 数据目录: {e}")))?;
+            trace("setup: building window");
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("maharness")
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(1080.0, 720.0)
                 .center()
                 .resizable(true)
+                .background_color(WINDOW_BACKGROUND)
                 .data_directory(webview_dir)
+                .on_page_load(|_window, payload| {
+                    let phase = match payload.event() {
+                        PageLoadEvent::Started => "started",
+                        PageLoadEvent::Finished => "finished",
+                    };
+                    trace(&format!("page: {phase} url={}", payload.url()));
+                    if matches!(payload.event(), PageLoadEvent::Finished) && !NAV_STARTED.load(Ordering::Acquire) {
+                        SPLASH_LOADED.store(true, Ordering::Release);
+                    }
+                })
                 .build()
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, format!("无法创建主窗口: {e}")))?;
-            let manager = Arc::new(manager);
             app.manage(manager.clone());
             app.manage(setup_exit_allowed.clone());
             setup_tray(app, setup_exit_allowed.clone())?;
@@ -634,8 +713,12 @@ pub fn run() {
                 });
             }
             trace("setup: window built, tray ready");
-            let start_handle = handle.clone();
-            thread::spawn(move || start_sidecar(&start_handle, &manager));
+            if serial_start {
+                trace("setup: serial sidecar start after window build");
+                let start_handle = handle.clone();
+                let start_manager = manager.clone();
+                thread::spawn(move || start_sidecar(&start_handle, &start_manager));
+            }
             trace("setup: done");
             Ok(())
         })
@@ -697,6 +780,12 @@ mod tests {
         assert!(args[2].to_string_lossy().ends_with("desktop-sidecar.ts"));
         assert!(!args.iter().any(|arg| arg.to_string_lossy().contains("cli.mjs")));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn trace_mark_sanitizes_control_chars_and_caps_length() {
+        assert_eq!(sanitize_mark("a\nb\tc\rd"), "abcd");
+        assert_eq!(sanitize_mark(&"x".repeat(200)).len(), 64);
     }
 
     #[test]

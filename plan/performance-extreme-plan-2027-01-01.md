@@ -20,7 +20,7 @@
 | Phase 2 前端渲染 | 保持现有虚拟滚动/rAF 合帧/缓存；继续拆包恢复包体 ≥15% 余量；流式渲染/重型预览移出首屏关键路径 | **包体余量已达标（2027-01-01）**：max 78.9% / entry 83.0% / total 80.1%；其余渲染基线继续 |
 | Phase 3 数据与热路径 | SQLite 索引/相关子查询/游标分页/WAL 验证；SSE/JSON 批处理；大文件/快照/压缩/哈希移出主线程；工具输出背压与空闲回收 | **核心热路径已完成（2027-01-02）**：快照索引/文件读取/SHA-256/git ls-files 移入按需 worker（空闲 10s 自动回收），SSE 同 tick cork 合帧（每客户端一次底层写出），SQLite/流式落库/工具输出背压复核；见第 6 节 |
 | Phase 4 选择性 Rust | 仅对 profiling 证明的热点下沉：文件搜索/watch、快照哈希/压缩、diff、进程树/PTY/沙箱；必须有端到端收益与等价测试 | **已完成（2027-01-02）**：profiling 证明快照索引的文件读取+SHA-256 是首要热点；新增 Rust `maharness-native hash-files` 并行哈希 helper（仅处理 TS 已初筛路径，安全规则仍全在 TS），worker 内优先调用、校验二进制 SHA-256、失败/非 Windows 自动回退 TS；见第 7 节 |
-| Phase 5 桌面端体验 | Tauri 启动页→sidecar 预编译就绪→WebView 首帧；安装版冷盘首启、窗口首帧、托盘/休眠恢复实测与回归 | 预编译 sidecar 与 `NODE_COMPILE_CACHE` 已接入 Rust；窗口首帧/安装版冷盘基线待补 |
+| Phase 5 桌面端体验 | Tauri 启动页→sidecar 预编译就绪→WebView 首帧；安装版冷盘首启、窗口首帧、托盘/休眠恢复实测与回归 | **已完成（2027-01-02）**：启动 trace 毫秒里程碑、早启 sidecar 与窗口构建重叠（`MAHARNESS_DESKTOP_SERIAL_START=1` 可回退）、深色窗口底/内联关键样式防白闪、splash 首帧 mark 与 `wait_and_navigate` 等待页面就绪；新增 `bench:desktop` 与 `smoke:desktop`（托盘隐藏→sidecar 回收→single-instance 恢复实测）；便携版/安装版主界面加载中位 1896/1882ms，同二进制串行基线 2138/2126ms（约 -242/-244ms）；见第 8 节 |
 
 ## 3. Phase 0/1 落地详情（2027-01-01）
 
@@ -50,7 +50,9 @@
 1. Phase 2：前端主 chunk 148.93/153.59KB（97.0%）、总 JS 1505.17/1558.72KB（96.6%）；目标恢复 ≥15% 余量，结合真实窗口/浏览器指标验证首屏与切换体验不退化。
 2. ~~Phase 3：继续 profiling 数据/流式热路径（SSE 批处理、大文件哈希/压缩移出主线程、工具输出背压、空闲回收），以基准脚本锁定。~~ **已完成（2027-01-02，见第 6 节）**
 3. ~~Phase 4：对 profiling 确认的热点做选择性 Rust 原生模块，附等价测试与端到端收益证据。~~ **已完成（2027-01-02，见第 7 节）**
-4. Phase 5：补桌面窗口首帧与安装版冷盘启动基线；验证构建脚本全链路（web → sidecar → portable/NSIS）与固定清理流程。
+4. ~~Phase 5：补桌面窗口首帧与安装版冷盘启动基线；验证构建脚本全链路（web → sidecar → portable/NSIS）与固定清理流程。~~ **已完成（2027-01-02，见第 8 节）**
+
+> Phase 0–5 已全部按序落地；后续如继续追求极致性能，必须先在真实工作负载取得可复现 profiling 证据，再决定是否新增原生下沉，不得以迁移语言本身为目标。
 
 ## 5. 执行日志
 
@@ -66,6 +68,11 @@
 - **Shiki 语法数据化**：新增 `ui/scripts/build-shiki-langs.mjs`（接入 `predev/prebuild/pretest`），把 29 个支持语言及其传递依赖拆为 35 份按模块去重的 JSON（`regs` + `deps`，共 2266KB 原始 / 269KB gzip，与旧语法 JS chunk 的约 280KB gzip 基本持平，不重复嵌套语言；如 Ruby 不再被放大到 2.5MB）；`lib/streamdown-code.ts` 运行时按依赖图递归按需 fetch + `loadLanguage`，并把 shiki core/engine/themes 改为首次高亮时动态 import；全部语言仍离线可用，首屏/JS 解析与总 JS 预算下降，新增 2 条真实高亮回归测试（TypeScript、C++）。
 - **重组件懒加载 + 保留体验**：`TracePanel.tsx` 包装层懒加载 `trace/TracePanel`（AppView 保持原样以不抬高复杂度基线）；`GoalPlanTrace` 懒加载 `PlanEditorPanel`；`ComposerTray` 懒加载 `PendingInferenceCard`（含 questionnaire 依赖）；`app-shell.ts` 的 idle 预取补齐三者，首次点击前已预取；保留加载占位，不白屏。
 - **验证**：UI 全量单测 **83 文件 / 349 例通过**（含新增 2 例）；真实浏览器定向 E2E：`trace-redesign` 8/8、`wave56-alignment` 1/1、`chat-layout` 32/32 通过；`preflight` **12/12（45.4s）**；UI 构建与 `check-bundle-budget` 通过。口径说明：语法 JSON 仍在离线包内（gzip 约 269KB），收益是 JS chunk/解析与门禁余量，不宣称磁盘总字节大幅下降。
+
+### 2027-01-02 · Phase 4（选择性 Rust）与 Phase 5（桌面端体验）
+
+- Phase 4：Rust `hash-files` 并行哈希 helper 在 2,000×16KB 快照索引上把 worker 内 TS→原生从约 1.1s 降到 282ms（同口径 3.2–3.9x 区间，主线程阻塞毫秒级），详见第 7 节；定向 40/40、全量 2806 例通过、preflight 12/12。
+- Phase 5：桌面端启动分段 trace + 早启 sidecar 重叠窗口构建 + 深色防白闪 + `wait_and_navigate`；便携版 5 轮中位主界面加载 1896ms vs 串行 2138ms，安装版 3 轮中位 1882ms vs 2126ms；托盘 suspend→sidecar 回收→single-instance 恢复冒烟通过；完整构建链重建便携/zip/NSIS 并静默安装/卸载校验通过。详见第 8 节。
 
 ## 6. Phase 3 落地详情（2027-01-02）
 
@@ -118,3 +125,33 @@
 - **加速比**：worker 内 TS→Rust 原生 **3.89x**；同步 TS→worker+原生 **3.985x**（同一 JSON 基准口径）。修改后另一次普通输出运行记录为 workerTs 1113.326ms → workerNative 283.818ms（**3.92x**）；更早一次为 354.759ms（3.24x），存在调度波动，不宣称固定倍数，只报告可复现区间约 3.2–3.9x。主线程阻塞从同步约 1.1s 降到毫秒级（本轮 0.181ms 为定时器测量值，另一轮 8.044ms，均远低于同步基线）。
 - 验证：定向 **40/40**（新增 `snapshot-index-native.spec.ts` 2 例：原生/TS 逐文件一致且敏感/超大文件淘汰一致；开关强制回退），全量 `npm test` **2806 例 / 2805 pass / 0 fail / 1 skipped（237.4s）**；`preflight` **12/12（47.4s）**；后端 typecheck 通过；预编译 worker 独立运行返回 `ok:true`；`cargo build --release --offline` 通过。
 - 边界说明：native 二进制当前仅 Windows x64，其他平台/CI Linux 自动走 TS 索引（测试标 skip/回退），不宣称跨平台原生收益；Rust 只做哈希，不接管路径安全、沙箱或进程执行。
+
+## 8. Phase 5 落地详情（2027-01-02，桌面端启动与生命周期实测）
+
+### 8.1 实现
+
+- **启动分段可观测**：`desktop/src-tauri/src/lib.rs` 以 `run()` 开始为 0ms，通过 `MAHARNESS_DESKTOP_TRACE=<file>` 输出 `[+Nms]` 里程碑（manager ready / sidecar spawn requested/spawned / window built / sidecar ready / navigate dispatch / page started/finished / suspend / resume）；新增 `desktop_trace_mark` command，`desktop/src/main.ts` 在 splash 首次 `requestAnimationFrame` 回调标记 `splash-first-frame`；所有 trace 默认不写文件（仅设置环境变量才落盘）。
+- **启动重叠**：默认在创建 Tauri 窗口前就启动 sidecar 线程，与 WebView/窗口构建并行（`MAHARNESS_DESKTOP_SERIAL_START=1` 可回退旧串行顺序）；`wait_and_navigate` 等待窗口存在且 splash 页面 `Finished`（或 1.5s 兜底）后再跳转，避免提前 eval 丢导航；增加 setup/sidecar/monitor/suspend/resume 关键 trace。
+- **防白闪**：Tauri 窗口设置深色背景 `Color(7,10,18,255)`，`desktop/index.html` 内联关键样式统一深色底，避免 CSS 加载前白屏；`on_page_load` 记录页面开始/完成事件。
+- **基准与生命周期脚本**：新增 `desktop/scripts/bench-desktop-startup.mjs`（`npm --prefix desktop run bench:desktop`，默认自动发现 `dist-portable` 当前版本 exe，支持 `--exe`/`--runs`/`--json`，同二进制交替 A/B early vs serial，全新临时 data/workspace/Node 编译缓存/WebView 数据目录，`taskkill /T /F` 回收进程树）；新增 `desktop/scripts/smoke-desktop-lifecycle.mjs`（`npm --prefix desktop run smoke:desktop`，真实 exe：主界面加载→健康检查→Win32 `WM_CLOSE` 触发隐藏到托盘→校验 trace suspend 与旧 sidecar 退出/端口不可访问/窗口隐藏→二次启动触发 single-instance（调用与托盘点击相同的 `show_main_window`）→校验 resume 标记、新 sidecar pid/端口健康、主界面重新加载、窗口重新可见）。
+
+### 8.2 同口径实测
+
+口径：`run()` 进入为 0ms，**不含 exe 加载与 OS 调度**；计时为 trace 毫秒里程碑；`splashFirstFrame` 为 splash 首次 `requestAnimationFrame` 回调，`mainPageFinished` 为 WebView `on_page_load Finished`（主界面 DOM load 完成），**不等同像素级 FCP/LCP**；每轮使用全新临时 data/workspace/Node 编译缓存/WebView 数据目录，但**未清空操作系统文件缓存**，因此这里称“全新数据目录首启基线”，不宣称为物理冷盘。安装版通过 NSIS 静默安装到临时目录 `D:\Temp\mh-nsis-test` 后以同一脚本实测，随后静默卸载清理。
+
+| 场景（中位数） | managerReady | sidecarSpawned | windowBuilt | splashFirstFrame | sidecarReady | navigate | mainPageFinished |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 便携版 early（5 轮） | 15 | 62 | 700 | 820 | 1704 | 1704 | **1896** |
+| 便携版 serial 基线（5 轮，同二进制） | 14 | 721 | 667 | 786 | 1959 | 1960 | **2138** |
+| 安装版 early（3 轮） | 14 | 56 | 713 | 818 | 1696 | 1697 | **1882** |
+| 安装版 serial 基线（3 轮，同二进制） | 14 | 702 | 655 | 781 | 1940 | 1940 | **2126** |
+
+- 便携版主界面加载中位 **1896ms vs 2138ms（-242ms，约 -11.3%）**；安装版 **1882ms vs 2126ms（-244ms，约 -11.5%）**；sidecarReady 分别 -255ms / -244ms。试跑 1 轮曾为 2007ms vs 2144ms（-137ms），存在启动调度波动，报告 5 轮/3 轮中位与方向性收益，不宣称端到端固定倍数。
+- **不隐藏的权衡**：并行 overlap 期间 Node 与 WebView 创建争用 CPU，便携版 `windowBuilt` 中位 +33ms、`splashFirstFrame` +34ms（安装版 +58ms / +37ms），即 splash 首帧约晚 4–9%（仍在 ~0.82s 内，深色窗口底与内联样式保证不白闪），但换来到主界面可交互提前约 0.24s；如某设备更重视最先像素，可用 `MAHARNESS_DESKTOP_SERIAL_START=1` 回退，不删功能/不动效/不降画质。
+- **生命周期冒烟实测**（便携版）：首次启动 port 52377 / sidecar pid 27880 → `WM_CLOSE` 后 trace 出现 `suspend: to tray`，sidecar 进程退出、旧端口健康检查失败、窗口隐藏、桌面进程驻留 → 二次启动（同 exe/同数据目录）触发 `resume: show_main_window`，新 sidecar pid 36548 / port 58156 健康检查 200、主界面重新加载、主窗口重新可见。限制：未注入鼠标点击托盘图标，但 single-instance 与托盘点击共享 `show_main_window` 路径；未做真实休眠/睡眠唤醒（suspended 状态恢复路径已实测）。
+
+### 8.3 构建链与验证
+
+- `npm --prefix desktop run build:desktop` 全链路：清理旧 `dist`/`dist-portable`（含历史 0.23.5 便携产物）→ build:sidecar（desktop-sidecar 1550.0KB、plugins 23、total 3604.1KB）→ Web 构建与 `check:bundle-budget`（max 121.24/153.59KB 78.9%、entry 346.02/416.83KB 83.0%、total 1247.85/1558.72KB 80.1%，预算未动）→ Tauri release（2m24s）→ stage-portable（便携目录 560,324,054B，含 `native/rust-index/bin/maharness-native.exe`，不含 `native/rust-index/target`）→ zip（170,912,458B，SHA-256 `0fb6f6d17ed00fe721103120f01f7d1b6d31d5f2d9abfca52407aa865c9fb05d`）→ NSIS（155,224,136B，SHA-256 `e09a08fcdf477055d2bb83acebb0e811d33fff8a6efd1c201c64a8dc9e7895c0`）→ `build-info.json`。
+- NSIS 安装版验证：静默安装 `setup.exe /S /D=D:\Temp\mh-nsis-test` 退出码 0，`maharness-installed.txt`/exe/uninstall.exe 存在；3 轮基准后执行 `uninstall.exe /S`，桌面快捷方式、开始菜单目录与 HKCU 卸载键已清除，临时安装目录经 NSIS 异步删除后确认完全移除；无残留 `maharness-desktop` 进程。
+- 单测/门禁：`cargo test --offline` **10/10 通过**（新增 `trace_mark_sanitizes_control_chars_and_caps_length`）；`desktop npm run build`（tsc + vite）通过；`preflight` **12/12（49.7s）**。本轮仅改 `desktop/` 与规划文档，未改后端源码，未重跑后端全量测试（由远端 CI 全量回归兜底）。

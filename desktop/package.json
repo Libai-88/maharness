@@ -11,7 +11,9 @@
     "build:desktop": "node scripts/build-desktop.mjs",
     "stage:portable": "node scripts/stage-portable.mjs",
     "package:nsis": "node scripts/package-nsis.mjs",
-    "bench:sidecar": "node scripts/bench-sidecar-startup.mjs"
+    "bench:sidecar": "node scripts/bench-sidecar-startup.mjs",
+    "bench:desktop": "node scripts/bench-desktop-startup.mjs",
+    "smoke:desktop": "node scripts/smoke-desktop-lifecycle.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2"

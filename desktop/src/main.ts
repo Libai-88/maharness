@@ -55,5 +55,8 @@ window.addEventListener("DOMContentLoaded", () => {
   logsBtn?.addEventListener("click", () => {
     void invoke("desktop_open_logs");
   });
+  requestAnimationFrame(() => {
+    void invoke("desktop_trace_mark", { label: "splash-first-frame" }).catch(() => undefined);
+  });
   void refresh();
 });
