@@ -282,9 +282,10 @@ jobs:
       attestations: read
       id-token: write
     steps:
-      - name: 检出仓库（含 tags，供校验 RELEASE.json 的 releaseCommit）
+      - name: 检出发布分支（含 tags，供校验 RELEASE.json 的 releaseCommit）
         uses: actions/checkout@v4
         with:
+          ref: maharness
           fetch-depth: 0
 
       - name: 配置 Node 22
@@ -295,4 +296,6 @@ jobs:
       - name: 复核 Release 资产 SHA-256 与来源证明
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node .release/verify-release.mjs --repo "${{ github.repository }}" --tag "${{ needs.release.outputs.tag }}" --verify-attestations
+        run: |
+          git fetch --no-tags origin maharness:refs/remotes/origin/maharness --force
+          node .release/verify-release.mjs --repo "${{ github.repository }}" --tag "${{ needs.release.outputs.tag }}" --verify-attestations
