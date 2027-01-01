@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.23.10](https://github.com/Libai-88/maharness/compare/v0.23.9...v0.23.10) (2027-01-01)
+
+### Performance
+
+* **desktop:** 启动分段重叠与生命周期实测 ([4f79887](https://github.com/Libai-88/maharness/commit/4f798870c212e605dd23f51590158039863f7ba6))
+
 ## [0.23.9](https://github.com/Libai-88/maharness/compare/v0.23.8...v0.23.9) (2027-01-01)
 
 ### Performance
