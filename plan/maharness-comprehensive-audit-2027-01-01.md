@@ -1,0 +1,168 @@
+# maharness 全系统深度审核报告（v0.23.2，2027-01-01）
+
+> 审核对象：`D:\DEEPSEEK\maharness`（分支 `maharness`，代码线 `b54b8c4c` / 发布提交 `c8332a51` / 文档提交 `914f1f2e`，Latest `v0.23.2`）
+> 审核性质：只读代码、文档、测试与发布证据审计；本报告只如实给结论，不用愿景代替证据。
+
+## 0. 先说结论（不夸大）
+
+**当前 maharness 的核心机制完整度、可信执行闭环与工程门禁，已经达到“单机本地 Agent Harness 前沿梯队”；但还不能诚实盖章“比任何一个开源项目都简约强大”。**
+
+更准确的定位是：
+
+- **强项很硬**：内核边界与插件热回滚、只读并行 + 写串行工具账本、断点/检查点/副作用重放保护、Windows L1 Job Object / L2 Low MIC 原生沙箱、Code-Mode QuickJS 隔离编排、MCP/ACP/技能供应链安全、统一权限与审计、备份恢复、桌面端自动发布与 SLSA 证明。这些不是“功能列表”，而是有门禁、有对抗测试、有实机/远端验证的机制资产。
+- **距离“任何开源项目都比不过”的真实差距**：一是**简约债务**仍在（80 个复杂度超标文件、若干 800–1,500 行巨石）；二是**系统性艺术设计尚未收口**（12 个功能主题 CSS 共 11,415 行，与“`index.css` 唯一真源”的文档直接冲突；视觉回归基线只有 2 条且默认不跑）；三是**“最强”还缺外部同口径横评**（在线 SWE-bench 6/12 是金标可运行子集，多供应商真实端点矩阵证据窄，桌面安装包 154–170MB 的体积也谈不上领先的“简约”）。
+- **审核结论等级**：核心机制 **A-（前沿且可用）**；稳定性/工程治理 **A-（门禁强、历史故障有闭环）**；架构简约度 **B（方向对、存量债仍重）**；系统性艺术设计 **B（审美方向鲜明、系统一致性未收口）**；综合不能给“绝对第一”，但可以明确说：**在“单机、自包含、本地执行闭环 + 可审计工程体系”这一细分赛道，已经具备与头部开源项目正面比较的资格，下一步要把简约度、艺术一致性和外部实证补齐。**
+
+## 1. 审核范围与方法
+
+- 范围：`kernel/`、`core/`、`server/`、`plugins/`、`ui/src/`、`sdk/`、`evals/`、`desktop/`、`.github/workflows/`、`.release/`、`plan/` 与 `web-agent/docs/`。
+- 方法：① 跑当前门禁与审计脚本；② 读取框架宪章、架构、UI 视觉语言、路线图与最近纠错日志；③ 抽样核对真实源码与测试落点；④ 查当前 GitHub Release / CI 证据。
+- 说明：本报告新增了结构化审核结论，但不改动任何功能代码；审核中产生的判断均为可复核的工程判断，不是对第三方项目的商业评测。
+
+## 2. 量化基线（审核当日实测）
+
+| 指标 | 实测值 | 判读 |
+| --- | --- | --- |
+| `kernel/` | 72 文件 / 14,246 行 | 机制与契约集中，但 `types.ts` 970、`cache.ts` 934、`skillsSync.ts` 812、`plugin-loader.ts` 783、`trace.ts` 660 行 |
+| `core/` | 345 文件 / 54,525 行 | `core/chat` 约 13.9k 行；`memory` 6.3k、`document` 5.7k、`mcp` 4.1k |
+| `server/` | 316 文件 / 46,854 行 | `routes` 10.7k、`store` 6.2k、`run` 2.1k；另有 `automations.ts` 1,476、`experience.ts` 1,234 等顶层巨石 |
+| `ui/src/` | 681 文件 / 73,178 行 | 功能覆盖完整；主题 CSS 高度分散（见第 5 节） |
+| `plugins/` | 5 文件 / 1,030 行 | 已收窄；`plugin-api` 公共面 6 模块 / 8 导出语句，legacy `plugin-sdk` importer = 0 |
+| 公共边界 | `core-sdk` 6 域入口；`core` 依赖 `core-sdk` 23 文件；路由意图正则 0；已下线领域引用 0 | 架构纪律执行到位；`organization_*` 17 张表为惰性兼容遗留 |
+| 复杂度门禁 | 扫描 1,472 文件，**基线超标 80 个**；阈值 文件 400 行 / 函数 60 行 / 圈复杂 15 / 导出 12 | 只降不升已生效，但 80 个存量债仍是“简约”最大扣分项 |
+| 静态门禁 | `npm run preflight` **9/9 通过，39.5s**（typecheck×2、Biome、威胁模型、边界 7/7、契约 1375+131 行一致、doc-facts 6+9、框架宪章、复杂度） | 提交前门禁可信，确实能拦住跨层/契约/格式回归 |
+| 后端测试 | 全量 **2801 例 / 2800 pass / 0 fail / 1 skipped**（304.9s）；安全专项 **422/422**（54.3s） | 主干回归覆盖强；安全测试实跑通过 |
+| 前端测试 | UI Vitest **82 文件 / 347 例**（29.1s）；Playwright **332 passed**（最近 CI 实测，约 10 分钟） | 交互层有实机门禁；但全量 E2E 串行耗时偏长 |
+| 前端包体 | 最大 chunk **149.03 KB / 153.59 KB（97.0%）**；入口 **374.31 / 416.83 KB（89.8%）**；全部 JS **1505.31 / 1558.72 KB（96.6%）**；原始 6423.70 KB | 预算门禁通过，但余量已很薄，新功能容易顶线 |
+| 桌面发布 | `v0.23.2` Latest；11 项资产；setup **154,121,105 B**、zip **169,733,154 B**；10/10 资产 SHA-256 一致且 SLSA 证明通过 | 自动构建/校验链完整；“体积简约”不算优势 |
+| 外部基准 | SWE-bench 金标可运行 12 题 **6/12（50%）**；最小测试子集硬门禁、定向 29/29、preflight 9/9 | 有真实硬证据，但只覆盖单一本地模型路由组，不等于“全网任意模型第一” |
+
+## 3. 全系统板块审核清单
+
+> 评级：**A-** 前沿可用、可对外主打；**B+** 成熟但有明确边界；**B** 方向正确但有结构性缺口；**P1/P2** 为建议处理优先级（P0 = 阻断发布/安全，本轮无 P0）。
+
+| # | 板块 | 评级 | 已核实的前沿/稳定性资产 | 审核发现的缺口 | 优先级 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 内核与插件契约 | A- | 分层边界 7/7；`plugin-api` 6 模块；`core-sdk` 6 域入口；`coreSdkImporters` 23；legacy 0；插件事务热重载/回滚/EffectScope/进程宿主/快照内容寻址 | 80 个复杂度基线超标文件；`kernel/cache.ts` 934 行/单函数 114 行/复杂度 38；`skillsSync.ts` 812；`plugin-loader.ts` 783；`types.ts` 970 行/60 导出（纯类型块本身合法，但接口面偏宽） | P1/P2 |
+| 2 | Agent Loop / 工具执行 | A- | 只读工具最多 4 并行、写/审批/外部副作用串行；7 例并行对抗矩阵；账本顺序、abort、超时、预算、工具版本冻结；Code-Mode QuickJS WASM 沙箱 + 统一工具闸门 | `core/chat/tool-executor.ts` 250 行、单函数 145 行、圈复杂度 **69**（阈值的 4.6 倍）；`core/chat` 总规模 13.9k 行，是所有模块最高 | P1 |
+| 3 | 上下文 / 缓存 / 模型兼容 | A- | 稳定前缀、EphemeralTail、压缩事实锚点与 14 场景回归；L1/L2/L3 缓存与缓存账本；供应商兼容矩阵、429/5xx 退避观测；模型工具能力真值探测 | 线上实证集中在本地 MAGPIE 网关与 `group/never-stuck`；对 OpenAI / Anthropic / 其他真实供应商的在线多模型矩阵证据仍窄；缓存真实供应商命中率缺少本轮外部回归证据 | P1/P2 |
+| 4 | Run 持久化 / 恢复 / 审批 | A | SQLite WAL + 不可变迁移 + 单写者队列；事件 journal、断点、检查点、工具结果账本、副作用账本；`pending` 未知副作用禁止自动重放；备份/恢复/校验链；schema v30 | 17 张已下线 `organization_*` 表保留为兼容债务（不 drop，已声明）；`server/index.ts` 812 行、单函数 426 行/复杂度 49，启动装配仍是巨石 | P2 |
+| 5 | Windows OS 沙箱与命令执行 | A- | `sandbox-helper.exe` 零第三方 Go 依赖；L1 Job Object 硬限额（内存/进程数/CPU 时间/CPU 速率）+ 环境密钥剥离；L2 Low MIC 低完整性 + 可写目录 DACL/标签精确恢复；挂起创建→入 Job→降权→放行零未受控窗口；父死回收；Defender 真实扫描无威胁；stdout 首行 159ms | 仅 Windows 一等公民；生产级受信任 Authenticode 代码签名未完成（当前是开发自签 `UnknownError`）；Linux/macOS 无同等 OS 级沙箱声明 | P1/P2 |
+| 6 | MCP / 插件 / 技能 / 生态互操作 | A- | MCP stdio/http、OAuth、工具级策略继承、诊断、重连监督、Prompt allowlist；技能 17 条静态风险规则 + Ed25519 树签名；ACP stdio JSON-RPC 服务端/客户端互验；Claude `.claude` 导入器（hooks 默认不自动执行）；插件包/锁/校验 | 插件进程的 OS 级硬资源配额仍是边界声明（L1/L2 沙箱主要覆盖命令执行）；更细粒度依赖拓扑可视化、跨平台桌面分发未做（可接受） | P2 |
+| 7 | 记忆 / 规则 / 黑板 | B+ | 事实/记忆块/向量/评分；LLM 抽取/晋升/遗忘队列；否定/反义/数值冲突预检；本地 OpenAI 兼容 embedding + SecretVault 托管；规则命中审计/精简建议；黑板 TTL 与 LWW/merge/keep-both | 记忆质量评估依赖本地模型/embedding 配置，离线公开基准规模有限；跨工作区长时记忆漂移仍需要持续回归 | P2 |
+| 8 | 内置工具生态（搜索 / 浏览器 / LSP / 文档 / OCR / 学术） | A- | 搜索去重评分、站点限速、缓存、多源核验；浏览器 23 工具 + 网络 mock/trace/video 证据；LSP definition/references/symbols/rename/callHierarchy + 多语言握手；文档/OCR/学术离线样本与来源去重 | OCR 依赖外部引擎；复杂 Word 结构和质量评分仍有边界；Playwright/Chromium、部分 OCR 资产属于可选外部依赖 | P2 |
+| 9 | 会话 / CodingSession / 工作台 / 自动化 | A- | 消息级 fork（through/before）+ 谱系 + 版本切换 + 含图 ZIP/PNG 导出；worktree 隔离、轮次 diff/回滚、人工冲突解决；任务 `blockedBy` 无环/阻塞保护/批量模板；自动化 IANA 时区/DST、静默抑制/升级/通知渠道 SSRF/Vault | 归档项目的依赖浏览仍可打磨（原 P2）；自动化与工作台边界使用共享 `automations.ts` 巨石；未发现阻断级缺陷 | P2 |
+| 10 | 安全 / 权限 / 审计 | A- | 422 安全测试；威胁模型 24 引用文件有效；loopback/Origin/mutation token/SSRF/路径边界；统一权限中心 8 视图；审计 JSON/CSV（BOM、RFC4180、公式注入防护）；SecretVault 轮换/吊销/使用追溯 | 桌面端与 helper 对外发布缺少受信任代码签名；更新器当前依赖 GitHub Release HTTPS + SHA-256，未做独立发布签名校验；本地安装信任链尚未产品化 | P1 |
+| 11 | 可观测 / 成本 / OTel | A- | 模型调用账本、Trace、工具延迟/失败率/成本画像；OTLP 批处理背压、429 Retry-After、确定性采样、掩码；供应商退避观测；子代理成本账本；缓存归因 | OTel 外部真实 collector 的长期稳定性/高负载压测证据仍以单测+本地为主；仪表盘可定制化属于后续产品层 | P2 |
+| 12 | Evals / 外部实证 | A- | `eval:ci` 回放、selftest 90/90、验收任务包；SWE-bench 金标 12 题 6/12；最小测试子集硬命令门禁；同模型 A/B 与脚手架消融宪章；样本/回执/指纹分离 | 在线只覆盖单一模型路由组；6/12 是子集结果，不能推导为“全面第一”；缺与主流开源 Agent 在同一公开基准上的同口径横向对照表 | P1 |
+| 13 | UI/UX 功能与前端稳定 | A- | 58 个 E2E 规格 / 332 用例；82 个 Vitest 文件 / 347 用例；390/768/1024/1440 响应式；虚拟滚动、消息分页、跨年时间修复；20 个文件含 axe 检查；312 处 aria-label | 全量 E2E 串行约 10 分钟；近期两次失败分别为跨年日期假设与加载中按钮竞态，说明测试夹具对真实时钟/异步态仍敏感；2 个像素截图断言默认不执行 | P1/P2 |
+| 14 | 艺术性与系统性视觉设计 | B | 明确的“暖纸白瓷 / 墨面”品牌叙事；Geist + Instrument Serif + 楷体点缀；品牌 Mark/Wordmark/Stroke 自绘资产；CSS/JS 共用 motion 时长与贝塞尔；12 份主题样式均覆盖 `prefers-reduced-motion`；未发现 purple/violet | 设计规范与代码事实多处冲突：规范称 `--radius=0.875rem` 实际 0.75rem、称“只改 index.css”实际 12 个 `*-theme.css` 合计 11,415 行；32 处任意值 `shadow-[...]`、多处 `rounded-[18px]` 绕过语义令牌；规范仍写 125 个 E2E / 1,529 测试（实际 332 / 2801）；缺失自动化的设计令牌/任意值 lint 与系统级视觉回归基线 | P1 |
+| 15 | 桌面端 / 构建 / 发布 | A- | Tauri 2 Rust 壳 + Node/TS sidecar；托盘/休眠恢复/NSIS/自动更新/唯一构建入口；v0.23.2 自动产出 11 项资产；10/10 SHA-256 + SLSA 证明独立验证通过 | 安装包 154MB / 便携包 170MB，主要来自 Node 运行时和可选重依赖，体积不是“简约”优势；生产代码签名与 SmartScreen 信任未完成；更新器未独立校验发布签名 | P1 |
+| 16 | 工程质量 / 文档 / 治理 | B+ | preflight 9/9；契约单一来源；doc-facts 6+9；框架宪章边界；CI/E2E/CodeQL/Release 自动闭环；v0.23.2 发布 SHA/attestation 校验通过；规划日志与纠错记录详尽 | 复杂度基线允许 80 个存量超标文件继续存在；`server/` 顶层 38 个文件仍在四层架构目录之外（含 automations/experience 巨石）；`UI-VISUAL-LANGUAGE.md` 没有被 doc-facts 覆盖，已发生明显漂移 | P1/P2 |
+
+## 4. 底层核心“简约且强大”专项清单
+
+### 4.1 已经很强的部分（不要为了极简拆掉）
+
+1. **统一契约与边界**：`contracts/api.ts` 单一类型源，CI 字节比对；kernel/core/server 分层测试 7/7；插件只经 `plugin-api`，core 只经 `core-sdk`，legacy importer 0。这是很多开源 Agent 项目的薄弱点，maharness 做得更严格。
+2. **可信执行内核**：工具契约包含 sideEffect/contentTrust/timeout/outputSchema；审批、取消、预算、副作用账本、检查点、恢复、未知副作用不重放是一整套闭环，而不是零散功能。
+3. **插件生命周期**：manifest/权限/版本锁/事务性热重载/失败回滚/EffectScope/进程宿主/内容寻址快照组合完整，达到“真插件化”而不是目录级插件。
+4. **原生执行底座**：Windows L1 Job Object + L2 Low MIC 的“先入 Job 再降权后放行”是实打实的 OS 级工程，不是 JS 层伪沙箱；且有真实 Defender 扫描和 36 例沙箱专项回归。
+5. **评测诚实度**：SWE-bench 采用金标可运行子集、硬命令门禁和真实 FAIL_TO_PASS，不靠放宽题面虚报；A/B 与消融宪章明确 `infra_blocked` 一票否决。
+
+### 4.2 简约度的主要失分项（按修整价值排序）
+
+| 编号 | 位置 | 实测债务 | 风险 | 建议 |
+| --- | --- | --- | --- | --- |
+| S1 | `server/index.ts` | 812 行；单函数 426 行；复杂度 49 | 启动/路由/生命周期耦在一处，任何新路由继续加都会放大冲突 | 拆为 bootstrap / middleware / route mounting / shutdown 四段，主函数压到 ≤60 行 |
+| S2 | `core/chat/tool-executor.ts` | 250 行；145 行函数；复杂度 69 | 工具执行是最高风险热路径，复杂度太高会使审批/取消/账本顺序回归难定位 | 拆为 preflight/approval/execute/ledger 四个状态处理器，保留单测矩阵 |
+| S3 | `server/automations.ts` / `server/experience.ts` | 1,476 / 1,234 行，仍在 `server/` 顶层而非四层目录 | 架构文档描述的四层结构未覆盖这些域，长期漂移 | 按 `usecases` + `store` 迁移公开服务，先加委托薄壳保证兼容 |
+| S4 | `kernel/cache.ts` / `skillsSync.ts` / `plugin-loader.ts` | 934 / 812 / 783 行；cache 单函数 114 行、复杂度 38；trace 660 行/复杂度 56 | 内核机制变复杂后单测维护成本上升 | 以“缓存解析 / 缓存账本 / 异步同步 / 加载阶段机”拆子模块，不改公共导出 |
+| S5 | `kernel/types.ts` | 970 行 / 60 导出 | 大量纯类型本身合法，但一个文件承担过多域契约，阅读和变更边界不清 | 按 loop/tool/plugin/context/run 域做 `export *` 聚合，保持 `plugin-api` 不变 |
+| S6 | 复杂度门禁 | 80 个基线超标文件，阈值 400/60/15/12 | 门禁只防新增，不自动产生“简约” | 下轮以季度预算把基线降到 ≤50，并把 CSS 纳入样式预算/令牌门禁 |
+| S7 | `server/` 顶层文件 | 38 个顶层 `.ts`，包含 300–1,500 行服务文件 | 新代码不知道该放四层还是顶层；认知负担大 | 制定目录归属表，新增文件默认禁止放 `server/` 顶层 |
+| S8 | 包体/依赖 | 后端运行时依赖 23 个；UI 30 个；桌面 154–170MB；前端总 JS 包体预算用掉 96.6% | 体积和首次加载不是“极简”招牌，重依赖（onnx/office/playwright）全量进桌面包 | 可选能力拆按需下载/独立组件包；前端做路由级 chunk 瘦身并恢复预算余量 |
+
+## 5. 系统性艺术设计专项清单
+
+### 5.1 做得好的艺术资产
+
+- **品牌叙事统一**：`UI-VISUAL-LANGUAGE.md` 提出“暖纸白瓷 / 墨色玻璃”，实际 `index.css` 与 `BrandMark/Wordmark/Stroke` 有独立品牌记忆点，不是通用组件库换皮。
+- **字体层级有主张**：Geist Variable 正文 + Instrument Serif 展示衬线 + 楷体 `--font-hand` 作为克制点缀，排版身份清晰；`tnum` 等宽数字用于目录/时间，有编辑设计意识。
+- **动效有节奏系统**：CSS `--motion-fast/base/slow` 与 `motion/tokens.ts` 的 `DURATION/EASE_SNAPPY/EASE_GLIDE` 对齐；统一使用高阻尼弹簧，避免弹性过冲。
+- **无障碍动效降级做得到位**：每个 `*-theme.css` 与 `composer-run-beam` 等都有 `prefers-reduced-motion` 分支；抽检未见 purple/violet，品牌色克制。
+- **响应式与真实页面验收**：390/768/1024/1440 视口、明暗主题、156 张过程截图（作为证据产物）、20 个 axe 检查文件，说明体验不是只看桌面 1440 截图。
+
+### 5.2 系统性艺术设计的问题清单
+
+| 编号 | 问题 | 证据 | 影响 | 建议 |
+| --- | --- | --- | --- | --- |
+| A1 | “单一真源”名不副实 | `UI-VISUAL-LANGUAGE.md` 称只改 `index.css`；实际 `*-theme.css` 共 12 个、合计 11,415 行（stats 2,095 / settings 1,656 / skills 1,501 / plugins 1,209 / rail 815 / chat 798 等），远大于 `index.css` 的 442 行 | 改主题/对比度需跨十几处维护，容易明暗不一致、设计师与开发者认知分裂 | 建立 token 层（全局语义 token + 每模块只允许局部布局变量），把 12 个 theme CSS 纳入同一设计规范章节；把“禁止 hardcode 颜色”改为可检查规则 |
+| A2 | 文档规范与实现数值漂移 | 规范写 `--radius = 0.875rem`，实际 `index.css` 为 `0.75rem`；规范写“浅色暖纸/深色玻璃”，`index.css` 注释写“深色不用玻璃”；规范写 125 E2E / 1,529 测试，实际 58 E2E 规格 / 332 用例 / 后端 2,801 用例 | 新人按文档做会产出与现状不一致的 UI；验收口径不可信 | 先修 `UI-VISUAL-LANGUAGE.md`，再把它纳入 `check-doc-facts`（至少锁定 token 数值与命令计数方式） |
+| A3 | 语义令牌纪律不严 | 32 处任意值 `shadow-[...]`，多处 `rounded-[18px]`（Coding 系列/自动化等），覆盖 `rounded-2xl`/`shadow-sm` 语义令牌 | 主题与密度迁移变成搜索替换难题；视觉细节逐渐分叉 | 增加 Tailwind/源码静态规则：正文禁止 `shadow-[...]` 与 `rounded-[1–9]px`，确有特种效果走白名单 token |
+| A4 | 视觉回归门禁覆盖薄 | 全仓仅 `visual-layout.spec.ts` 2 条 `toHaveScreenshot`，且由 `PW_VISUAL_PIXEL=1` 才跑；仓库无提交 PNG 基线（0 张） | 色彩/圆角/阴影/布局回归主要靠人眼，艺术设计一致性无法制度化 | 为主视图建立明/暗 × 1440/390 的稳定截图基线（允许少量像素容差），CI 夜间跑；日常跑几何/对比度契约 |
+| A5 | 可访问性有抽查但非全量 | 20 个 E2E 文件引用 axe；312 处 `aria-label`、73 处 `focus-visible`；并非每个复杂卡片/弹窗/自定义区域都有键盘闭环 | 视觉优雅但键盘/读屏体验可能局部掉队 | 将 axe 检查扩展到所有主视图 + 关键对话框；把焦点陷阱/键盘 Esc/Tab 顺序作为 E2E 必测项 |
+| A6 | 过度装饰性效果的边界 | `border-beam`、`HeroSticker` 等视觉特效存在；有 reduced-motion 与边框 beam 测试，但缺少统一“性能/注意力预算”规则 | 容易从“有品味”滑向“装饰大于内容”，并增加主线程成本 | 明确“每屏最多一个氛围特效”，所有持续动画受 reduced-motion 和离开视口暂停约束 |
+
+## 6. 稳定性与前沿性专项清单
+
+| 编号 | 结论 | 证据/说明 | 建议 |
+| --- | --- | --- | --- |
+| F1 | 门禁链稳定，自动发布可信 | 最近 `v0.23.2` CI / E2E / CodeQL / Release 全部 success；Release 11 资产、10/10 SHA-256、10/10 SLSA 通过；工作流覆盖 Defender 扫描、桌面构建、校验和合并 | 保持；把 release verify 脚本纳入 Nightly 或发版后自动验证并向仓库回写摘要 |
+| F2 | 核心机制前沿性成立 | OS 原生 L1/L2 沙箱、Code-Mode QuickJS、只读并行 + 副作用账本、MCP 策略、ACP、技能签名/风险扫描、备份恢复、OTel 背压 | 继续守住“机制而非提示词”的路线，不为功能数量加浅层壳 |
+| F3 | 外部泛化实证仍偏窄（P1） | SWE-bench 6/12 与 A/B 都基于本地 MAGPIE 单网关；没有 OpenAI/Anthropic/Gemini 同任务包在线矩阵和第三方 Agent 同口径横评 | 建“发布前多供应商 × 多模型 × 安全红线”矩阵；固定公开基准、同预算同温度跑，不把 6/12 外推成全局第一 |
+| F4 | 桌面端信任链未生产化（P1） | `sandbox-helper` 当前为开发自签证书，`Get-AuthenticodeSignature` 状态 `UnknownError`；更新器校验 GitHub Release 资产 SHA-256，但不验独立发布签名；setup/exe 未做公开可信代码签名 | 接入生产代码签名证书（PFX/云签名 + 时间戳），更新器增加独立签名校验（minisign/Tauri updater 签名任一），在 SmartScreen 实机验证 |
+| F5 | E2E 对真实时间/异步态敏感（P2） | 刚修复跨年 `YYYY-MM` 与“加载中按钮改名”竞态；全量 Playwright 仍需约 10 分钟串行；没有时钟注入统一工具 | 抽出 `page.clock`/固定 `now` 夹具，滚动/加载等待改为数据态条件；按 spec 分片，CI 目标 <6 分钟 |
+| F6 | 包体预算逼近红线（P1） | 前端主 chunk 149.03/153.59KB（97.0%），全部 JS 1505.31/1558.72KB（96.6%）；桌面包 154–170MB | 拆分重依赖（PDF/Office/图表/插件面板按路由 lazy）、Node sidecar 打包时裁剪可选原生模块；设体积回归门禁 |
+| F7 | 文档事实校验有盲区（P1） | `check-doc-facts` 校验 API 6 字段 + headless 9 事实，但未覆盖 `UI-VISUAL-LANGUAGE.md` 的 token 数值/测试数量/样式源规则 | 把设计规范关键数值与命令口径纳入 doc-facts 或单独 check:visual-doc |
+| F8 | 存量兼容债务已明示，非隐性 bug | 17 张 organization 表只保留迁移兼容（领域引用 0）；`npm test` 1 条 skipped 为已知边界；MSVC/GNU WebView2Loader 差异已实测后条件处理 | 保持迁移审计记录；每次 schema 变更继续不可变迁移 + 备份；不要为了“干净”做不可逆 drop |
+
+## 7. 建议整改优先级（下一轮真正冲“最强”的路线）
+
+### P0（阻断发布/安全）
+- 本轮无 P0。当前 `v0.23.2` 可发布、可校验、核心安全测试通过。
+
+### P1（应在下一轮集中处理）
+1. **架构减肥第二刀**：拆 `core/chat/tool-executor.ts`、`server/index.ts`、`server/automations.ts`、`server/experience.ts`，复杂度基线 80 → ≤60，`core/chat` 单文件不再有复杂度 >40 的执行中枢。
+2. **艺术设计真源收口**：修正 `UI-VISUAL-LANGUAGE.md`；把 12 个 `*-theme.css` 纳入 token 体系或明确“模块局部主题协议”；加源码 lint 禁止裸 `shadow-[...]`/任意圆角绕令牌；补 2–3 套关键页面视觉基线。
+3. **外部实证能力矩阵**：建立多供应商在线验收（OpenAI/Anthropic/本地 MAGPIE 等）与至少一份与头部开源 Agent 的同公开基准同口径对照；把 SWE-bench 12 题扩展为更稳定样本集并记录每次基线。
+4. **发布信任链**：生产 Authenticode 签名 + 更新器独立签名校验 + SmartScreen 实机验收；把 `verify-release --verify-attestations` 接入自动发布后校验。
+5. **包体/预算治理**：前端 chunk 预算恢复 ≥15% 余量；桌面端可选依赖拆分策略（PDF/Office/OCR/浏览器/onnx），明确“安装包体积预算”。
+
+### P2（持续打磨）
+6. 拆分 `kernel/cache.ts`、`skillsSync.ts`、`plugin-loader.ts`、`trace.ts`；`kernel/types.ts` 按域聚合导出。
+7. `server/` 顶层服务目录归位，禁止新文件继续堆在顶层。
+8. E2E 时钟注入、分片并行、Flake 追踪看板（最近两次 flake 已修，但应制度化）。
+9. 记忆/学术/OCR 的离线质量样本扩容；OTel 接真实 collector 压测。
+10. 保持 17 张兼容表不 drop、明确桌面仅 Windows 一等公民、Linux/macOS 桌面不承诺的边界文档。
+
+## 8. 与主流开源的诚实对照定位
+
+| 维度 | maharness 现状 | 主流开源参照 | 结论 |
+| --- | --- | --- | --- |
+| 单机本地完整闭环 | 内核 + 持久 Run + 权限/审批 + 备份 + 自动化 + 工作台 + 桌面端一体 | 多为 CLI/单 Agent 或框架为主，产品层需另搭 | **maharness 有独特完整度** |
+| 可信执行与恢复 | 工具账本、副作用账本、检查点、OS 沙箱、审计、恢复 | 头部项目有审批与沙箱，但少见把账本/恢复/审计/备份做成同一产品闭环 | **机制完整度处于前沿** |
+| 插件热回滚/生态 | 事务热重载/快照/锁/签名/进程宿主的组合 | VS Code 级生态更大，独立 Agent 插件体系较弱 | **机制强于多数 Agent 开源，生态规模不如 VS Code** |
+| 极简/极致体积 | 80 个超标文件、154–170MB 桌面、96.6% JS 预算 | Rust/Go 单二进制项目更小，但功能面通常更窄 | **不同取舍，不能宣称全面更简约** |
+| 外部实证/模型覆盖 | 6/12 金标 + 单网关在线 A/B + 422 安全测试 | 头部项目有更大社区、多模型与公开 benchmark 记录 | **证据厚度仍需补，不可自称绝对第一** |
+| 艺术设计 | 品牌叙事/字体/动效系统鲜明，但样式源分散、基线不足 | 商业桌面产品通常有更完整设计系统与视觉回归体系 | **有辨识度，系统一致性尚未达到“艺术品级收口”** |
+
+## 9. 审核证据快照（可复核）
+
+```powershell
+cd D:\DEEPSEEK\maharness\web-agent
+npm run audit:framework        # kernel 72/14246; core 345/54525; server 316/46854; ui 681/73178; baseline 80
+npm run preflight              # 9/9 passed, 39.5s
+npm run test:security          # 422/422 passed, 54.3s
+node scripts/check-bundle-budget.mjs   # main 149.03/153.59KB (97.0%); total 1505.31/1558.72KB (96.6%)
+node .release/verify-release.mjs --repo Libai-88/maharness --tag latest --verify-attestations
+# Release 完整性校验通过：v0.23.2；10 个资产 SHA-256 一致；10/10 SLSA 证明通过
+```
+
+- 最近全量后端测试：2801 例 / 2800 pass / 0 fail / 1 skipped（304.9s）；UI Vitest 82 文件 / 347 例（29.1s）；Playwright 332 passed（最近 CI）。
+- 最近远端：CI `53098980831` success；E2E `53098980886` success；CodeQL `53098980985` success；Release `53101488120` success（`v0.23.2` Latest）。
+- 关联现有文档：`web-agent/docs/FRAMEWORK-CHARTER.md`、`web-agent/docs/ARCHITECTURE.md`、`web-agent/docs/UI-VISUAL-LANGUAGE.md`、`plan/framework-audit-2026-12.md`、`plan/whole-project-alignment-audit-2026-12-27.md`、`plan/harness-excellence-roadmap-2026-12-29.md`（日志 63）。
+
+## 10. 最终一句话
+
+**机制层面，maharness 已经值得被当作前沿本地 Agent Harness 认真对待；要把“比任何开源项目都简约强大”变成可辩护的事实，下一轮必须做的是减复杂度、统一艺术设计真源、补外部多模型/同公开基准实证、补生产签名与包体预算，而不是继续堆功能。**
