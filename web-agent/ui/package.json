@@ -1,7 +1,7 @@
 {
   "name": "maharness-ui",
   "private": true,
-  "version": "0.23.8",
+  "version": "0.23.9",
   "type": "module",
   "scripts": {
     "predev": "node scripts/build-shiki-langs.mjs",

@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.23.9](https://github.com/Libai-88/maharness/compare/v0.23.8...v0.23.9) (2027-01-01)
+
+### Performance
+
+* **native:** Rust 并行快照哈希 helper ([0521b31](https://github.com/Libai-88/maharness/commit/0521b31b3734d0c52b30d25a769d3026ea842055))
+
 ## [0.23.8](https://github.com/Libai-88/maharness/compare/v0.23.7...v0.23.8) (2027-01-01)
 
 ### Performance
