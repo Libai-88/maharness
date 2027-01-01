@@ -171,3 +171,5 @@ node .release/verify-release.mjs --repo Libai-88/maharness --tag latest --verify
 
 - **已落地**：工具执行器与 server 启动入口拆分（复杂度基线 80→79；`server/index.ts` 移出基线）；UI 设计令牌收敛 + `UI-VISUAL-LANGUAGE.md` v2 + `check:ui-tokens`/`check:visual-doc` 门禁（preflight 11/11）+ 设计令牌契约 E2E；发布更新器独立 Ed25519 签名校验（Rust 单测 7/7、发布工具测试 8/8）、`release.yml` 签名/attestation/`SHA256SUMS` 与发布后 `verify-release` job；server 顶层归属冻结门禁与架构边界文档。
 - **受条件限制未完成（如实记录）**：生产受信任 Authenticode 代码签名（无证书，仅开发自签）；外部多供应商在线实证矩阵与同公开基准开源 Agent 对照（缺真实外部 API key）；`automations.ts`/`experience.ts` 与 kernel 大文件拆分、复杂度基线 ≤60；前端包体余量恢复 ≥15% 与桌面可选依赖拆分；E2E 时钟注入/分片；像素截图基线提交；记忆/学术/OCR 样本扩容与真实 OTel collector 压测。
+
+- **发布链实机结果（2027-01-01）**：`v0.23.4`（Latest）自动发布成功，12 项资产含桌面安装包独立签名 `.sig`；`release` / `desktop-windows` / `verify-release` 三个 job 全部 success（Release run `53136192838`）。此前 `v0.23.3` 已由本地独立 `verify-release --verify-attestations` 复核 11/11 资产 SHA-256 与 SLSA 证明通过。
