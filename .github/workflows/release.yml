@@ -227,5 +227,14 @@ jobs:
           $tag = "${{ needs.release.outputs.tag }}"
           $version = $tag.TrimStart('v')
           $prefix = "desktop/dist-portable/maharness-desktop-$version-win-x64"
-          gh release upload $tag "$prefix-setup.exe" "$prefix-setup.exe.sha256" "$prefix.zip" "$prefix.zip.sha256" "desktop/dist-portable/build-info.json" --clobber
+          $info = Get-Content "desktop/dist-portable/build-info.json" -Raw | ConvertFrom-Json
+          if ($info.version -ne $version) { throw "build-info 版本不一致：$($info.version) != $version" }
+          foreach ($artifact in @("${prefix}-setup.exe", "${prefix}.zip")) {
+            if (-not (Test-Path $artifact) -or -not (Test-Path "${artifact}.sha256")) { throw "缺少桌面发布资产：$artifact" }
+            $expected = ((Get-Content "${artifact}.sha256" -Raw).Split(' ')[0]).Trim().ToLower()
+            $actual = (Get-FileHash $artifact -Algorithm SHA256).Hash.ToLower()
+            if ($actual -ne $expected) { throw "SHA-256 不一致：$artifact" }
+          }
+          if (-not (Test-Path "${prefix}-setup.exe.sha256") -or -not (Test-Path "${prefix}.zip.sha256") -or -not (Test-Path "desktop/dist-portable/build-info.json")) { throw "缺少桌面发布校验文件" }
+          gh release upload $tag "${prefix}-setup.exe" "${prefix}-setup.exe.sha256" "${prefix}.zip" "${prefix}.zip.sha256" "desktop/dist-portable/build-info.json" --clobber
           Write-Output "已上传 $tag 的 Windows 桌面端安装包与校验文件" >> $env:GITHUB_STEP_SUMMARY
