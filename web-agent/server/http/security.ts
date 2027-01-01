@@ -4,7 +4,6 @@
  */
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { Agent, fetch as undiciFetch } from 'undici';
 import { allowsPrivateUrls, isPrivateAddress } from '../../kernel/net-address';
 
 export function maskKey(key: string): string {
@@ -107,9 +106,12 @@ export type FetchResponse = Awaited<ReturnType<typeof fetch>>;
  *  /api/providers/models 会把响应体解析后回吐给前端（可读型 SSRF），/test 则是盲 SSRF。
  *  这里自己逐跳走：每一跳先过 assertUrl 再发请求，超过 maxHops 直接拒绝。
  *  默认路径将 DNS 解析结果同时用于地址校验和 socket lookup，避免校验/连接间重解析。 */
-function createPinnedDispatcher(target: { url: URL; addresses: ResolvedAddress[] }): Agent {
+function createPinnedDispatcher(
+  AgentCtor: typeof import('undici').Agent,
+  target: { url: URL; addresses: ResolvedAddress[] },
+): import('undici').Agent {
   const pinned = new Set(target.addresses.map(({ address }) => address));
-  return new Agent({
+  return new AgentCtor({
     connect: {
       lookup: (hostname, options, callback) => {
         if (hostname !== target.url.hostname || !pinned.size) {
@@ -162,6 +164,8 @@ export async function fetchWithPublicRedirects(url: string, init: RequestInit = 
   const assertUrl = deps.assertUrl ?? assertProviderBaseUrl;
   const maxHops = deps.maxHops ?? 5;
   const firstOrigin = new URL(url).origin;
+  // undici 体积较大（>1MB）：只在真正发起受保护的外部抓取时加载，避免拖慢服务/桌面端启动。
+  const { Agent, fetch: undiciFetch } = await import('undici');
   let state: RedirectState = {
     current: url,
     headers: init.headers,
@@ -177,7 +181,7 @@ export async function fetchWithPublicRedirects(url: string, init: RequestInit = 
     } else {
       target = await resolveHttpTarget(state.current, { allowPrivate: allowsPrivateUrls() }, deps.resolveAddresses ?? resolveHost);
     }
-    const dispatcher = createPinnedDispatcher(target);
+    const dispatcher = createPinnedDispatcher(Agent, target);
     let res: FetchResponse;
     try {
       res = (await undiciFetch(target.url.toString(), {

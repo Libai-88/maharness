@@ -173,3 +173,11 @@ node .release/verify-release.mjs --repo Libai-88/maharness --tag latest --verify
 - **受条件限制未完成（如实记录）**：生产受信任 Authenticode 代码签名（无证书，仅开发自签）；外部多供应商在线实证矩阵与同公开基准开源 Agent 对照（缺真实外部 API key）；`automations.ts`/`experience.ts` 与 kernel 大文件拆分、复杂度基线 ≤60；前端包体余量恢复 ≥15% 与桌面可选依赖拆分；E2E 时钟注入/分片；像素截图基线提交；记忆/学术/OCR 样本扩容与真实 OTel collector 压测。
 
 - **发布链实机结果（2027-01-01）**：`v0.23.4`（Latest）自动发布成功，12 项资产含桌面安装包独立签名 `.sig`；`release` / `desktop-windows` / `verify-release` 三个 job 全部 success（Release run `53136192838`）。此前 `v0.23.3` 已由本地独立 `verify-release --verify-attestations` 复核 11/11 资产 SHA-256 与 SLSA 证明通过。
+
+## 12. 性能优化执行记录（2027-01-01 第二轮）
+
+- **启动期依赖懒加载**：`kernel/plugin-review.ts` 的 TypeScript 编译器（约 9.7MB）改为审查插件时才 require；`server/http/security.ts`、`core/mcp/http-connection.ts`、`core/search/index.ts`（新 `core/search/undici-lazy.ts`）的 undici（约 1.3MB）改为真实发起请求时加载。服务/桌面启动图不再解析这两个大依赖；框架行数/复杂度基线未放宽。
+- **热查询**：`server/store/sqlite/session-query.ts` 最后可见消息查询由窗口函数全扫改为按会话索引倒序 `LIMIT 1` 相关子查询；`npm run bench:sessions`（60 会话 × 1000 消息）下纯查询 p50 33.25ms → 0.43ms（p95 50.91ms → 0.72ms），结果一致；完整 `listSessionsPage(50)` p50 约 0.94~0.98ms。消息分页基准 `bench:messages` 回归通过（首屏 p50 2.194ms、翻完 25 页 66.811ms、唯一性 5000/5000）。
+- **桌面端**：sidecar 改为 `node --import tsx scripts/desktop-sidecar.ts` 单进程；健康探针前 6s 50ms、其后 500ms；新增 `desktop/scripts/bench-sidecar-startup.mjs`（`npm run bench:sidecar`）。同一基准脚本对比基线 `be8263f6`：冷启动 5561→4517ms、冷 RSS 312→187MB；热启动中位 3798→2695ms（-29.0%）、热 RSS 275→156MB（-43.3%），Node 进程 2→1。`cargo test` 8/8。
+- **前端**：idle 预取补齐 RunsView/CodingSessionsPanel；UI 构建与包体门禁通过（max chunk 148.93/153.59KB，97.0%；总 JS 96.6%），包体余量 ≥15% 的审计目标仍未达成，继续保留为后续项。
+- **验证**：`preflight` 11/11；全量 `npm test` 2801 例 / 2800 pass / 0 fail / 1 skipped；定向测试 344/344；三份基准脚本实测完成。未虚报端到端总启动倍数；桌面窗口首帧/安装版冷盘启动、外部模型实测、生产签名证书仍为未完成项。

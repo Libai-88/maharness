@@ -1,11 +1,11 @@
 /**
  * 搜索 provider 优先级：SEARXNG_BASE_URL → TAVILY_API_KEY → DuckDuckGo（零配置兜底）。
  */
-import { Agent, ProxyAgent, fetch as undiciFetch, type Response as UndiciResponse } from 'undici';
 import { isIP } from 'node:net';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import type { Plugin } from '../../kernel/plugin-api';
 import { isPrivateAddress, stripBrackets } from '../../kernel/core-sdk/content';
+import { loadUndici, undiciFetch, type UndiciResponse } from './undici-lazy';
 
 const SEARCH_TTL = 10 * 60_000;
 
@@ -114,7 +114,7 @@ export function getSearchDispatcher(): import('undici').Dispatcher | undefined {
   }
   let d = dispatchers.get(proxy);
   if (!d) {
-    d = new ProxyAgent(proxy);
+    d = new (loadUndici().ProxyAgent)(proxy);
     dispatchers.set(proxy, d);
   }
   return d;
@@ -278,7 +278,7 @@ export async function fetchDoc(
     const addressSet = new Set(target.addresses.map(({ address }) => address));
     // Arbitrary destinations stay direct so the validated IP is the socket peer;
     // SEARCH_PROXY is reserved for the fixed search-provider endpoints below.
-    const dispatcher = new Agent({
+    const dispatcher = new (loadUndici().Agent)({
       connect: {
         lookup: (hostname, options, callback) => {
           if (hostname !== u.hostname || !addressSet.size) {

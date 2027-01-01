@@ -10,7 +10,8 @@
     "tauri": "tauri",
     "build:desktop": "node scripts/build-desktop.mjs",
     "stage:portable": "node scripts/stage-portable.mjs",
-    "package:nsis": "node scripts/package-nsis.mjs"
+    "package:nsis": "node scripts/package-nsis.mjs",
+    "bench:sidecar": "node scripts/bench-sidecar-startup.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2"

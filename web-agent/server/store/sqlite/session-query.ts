@@ -27,19 +27,24 @@ const LAST_MESSAGE_FILTER = `m.role IN ('user','assistant')
   AND m.content IS NOT NULL AND m.content <> ''
   AND (m.tool_calls IS NULL OR m.tool_calls = '' OR m.tool_calls = '[]')`;
 
-/** 当前页每个会话的最后一条可见消息；只在仓储补水时执行，避免列表 SQL 逐行相关子查询。 */
+/** 当前页每个会话的最后一条可见消息；只在仓储补水时执行，避免列表 SQL 逐行相关子查询。
+ *  查询按会话 id 走复合索引倒序 LIMIT 1：长会话（上千条消息）不必像窗口函数那样扫描该会话全部历史，
+ *  只回看末尾少量消息即可命中；无可见消息的会话不返回行（与窗口函数版本语义一致）。 */
 export function sessionLastMessageQuery(sessionIds: string[]): SessionListSql | null {
   if (sessionIds.length === 0) return null;
   const marks = sessionIds.map(() => '?').join(',');
+  const latestVisible = `FROM messages m
+            WHERE m.session_id = s.id AND ${LAST_MESSAGE_FILTER}
+            ORDER BY m.created_at DESC, m.rowid DESC
+            LIMIT 1`;
   return {
     sql: `SELECT sessionId, lastMsg, lastRole FROM (
-            SELECT m.session_id AS sessionId,
-                   SUBSTR(m.content, 1, 120) AS lastMsg,
-                   m.role AS lastRole,
-                   ROW_NUMBER() OVER (PARTITION BY m.session_id ORDER BY m.created_at DESC, m.rowid DESC) AS rn
-            FROM messages m
-            WHERE m.session_id IN (${marks}) AND ${LAST_MESSAGE_FILTER}
-          ) WHERE rn = 1`,
+            SELECT s.id AS sessionId,
+                   (SELECT SUBSTR(m.content, 1, 120) ${latestVisible}) AS lastMsg,
+                   (SELECT m.role ${latestVisible}) AS lastRole
+            FROM sessions s
+            WHERE s.id IN (${marks})
+          ) WHERE lastMsg IS NOT NULL`,
     params: sessionIds,
   };
 }

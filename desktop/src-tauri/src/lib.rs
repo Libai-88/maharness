@@ -1,4 +1,5 @@
 use serde::Serialize;
+use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -21,7 +22,10 @@ use std::os::windows::process::CommandExt;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(45);
-const HEALTH_INTERVAL: Duration = Duration::from_millis(250);
+/// 启动期以 50ms 轻量轮询缩短「后端已就绪 → 桌面跳转」的空等；超窗后退避到 500ms。
+const HEALTH_FAST_INTERVAL: Duration = Duration::from_millis(50);
+const HEALTH_FAST_WINDOW: Duration = Duration::from_secs(6);
+const HEALTH_SLOW_INTERVAL: Duration = Duration::from_millis(500);
 const SHUTDOWN_GRACE: Duration = Duration::from_millis(2500);
 
 #[derive(Clone, Serialize)]
@@ -89,7 +93,17 @@ fn read_log_tail(path: &Path, max_chars: usize) -> String {
 
 fn is_server_root(path: &Path) -> bool {
     path.join("scripts").join("desktop-sidecar.ts").is_file()
-        && path.join("node_modules").join("tsx").join("dist").join("cli.mjs").is_file()
+        && path.join("node_modules").join("tsx").join("dist").join("loader.mjs").is_file()
+}
+
+/// 以单个 Node 进程运行 sidecar（`node --import tsx scripts/desktop-sidecar.ts`）：
+/// 旧版 `tsx cli.mjs` 会再 fork 一个子进程，多占一份进程与约 40MB 内存。
+fn sidecar_args(server_root: &Path) -> Vec<OsString> {
+    vec![
+        OsString::from("--import"),
+        OsString::from("tsx"),
+        server_root.join("scripts").join("desktop-sidecar.ts").into_os_string(),
+    ]
 }
 
 fn executable_dir() -> PathBuf {
@@ -279,8 +293,6 @@ fn hide_console(cmd: &mut Command) -> &mut Command {
 }
 
 fn spawn_sidecar(spec: &SpawnSpec) -> Result<Child, String> {
-    let tsx_cli = spec.server_root.join("node_modules").join("tsx").join("dist").join("cli.mjs");
-    let entry = spec.server_root.join("scripts").join("desktop-sidecar.ts");
     let log_file = OpenOptions::new()
         .create(true)
         .append(true)
@@ -288,8 +300,7 @@ fn spawn_sidecar(spec: &SpawnSpec) -> Result<Child, String> {
         .map_err(|e| format!("无法打开桌面日志 {}: {e}", spec.log_path.display()))?;
     let log_err = log_file.try_clone().map_err(|e| format!("无法复制日志句柄: {e}"))?;
     let mut cmd = Command::new(&spec.node_bin);
-    cmd.arg(&tsx_cli)
-        .arg(&entry)
+    cmd.args(sidecar_args(&spec.server_root))
         .current_dir(&spec.server_root)
         .env("PORT", spec.port.to_string())
         .env("MAHARNESS_NO_OPEN", "1")
@@ -343,7 +354,9 @@ fn navigate_to_app(app: &AppHandle, url: &str) {
 }
 
 fn monitor_start(app: AppHandle, manager: Arc<SidecarManager>, generation: u64, port: u16) {
-    let deadline = Instant::now() + HEALTH_TIMEOUT;
+    let started = Instant::now();
+    let deadline = started + HEALTH_TIMEOUT;
+    let fast_until = started + HEALTH_FAST_WINDOW;
     let url = format!("http://127.0.0.1:{port}");
     while Instant::now() < deadline {
         if manager.generation() != generation {
@@ -369,7 +382,12 @@ fn monitor_start(app: AppHandle, manager: Arc<SidecarManager>, generation: u64, 
             manager.update_status(generation, "error", detail, None);
             return;
         }
-        thread::sleep(HEALTH_INTERVAL);
+        let interval = if Instant::now() < fast_until {
+            HEALTH_FAST_INTERVAL
+        } else {
+            HEALTH_SLOW_INTERVAL
+        };
+        thread::sleep(interval);
     }
     if manager.generation() != generation {
         return;
@@ -637,6 +655,15 @@ mod tests {
         let port = listener.local_addr().expect("addr").port();
         drop(listener);
         assert!(!health_ok(port));
+    }
+
+    #[test]
+    fn sidecar_uses_single_process_tsx_loader() {
+        let args = sidecar_args(Path::new("web-agent"));
+        assert_eq!(args[0], OsString::from("--import"));
+        assert_eq!(args[1], OsString::from("tsx"));
+        assert!(args[2].to_string_lossy().ends_with("desktop-sidecar.ts"));
+        assert!(!args.iter().any(|arg| arg.to_string_lossy().contains("cli.mjs")));
     }
 
     #[test]

@@ -3,7 +3,6 @@
  *
  * 只依赖协议类型、安全辅助与工具适配层；不依赖插件入口，便于独立测试。
  */
-import { Agent, fetch as undiciFetch } from 'undici';
 import type { McpCallResult, McpConnection, McpPromptDef, McpResourceContent, McpResourceDef, McpToolDef, ServerCfg } from './protocol';
 import { MCP_PROTOCOL_VERSION } from './protocol';
 import type { McpOAuthClient } from './oauth';
@@ -38,6 +37,7 @@ export class HttpConnection implements McpConnection {
 
   /** 用一次 DNS 结果建立本次连接：校验过的 IP 直接交给 socket lookup，避免二次解析。 */
   private async pinnedFetch(url: string, init: RequestInit): Promise<Response> {
+    const { Agent, fetch: undiciFetch } = await import('undici');
     const target = await resolveSafeMcpTarget(url, { allowPrivate: this.cfg.allowPrivate });
     const address = target.addresses[0];
     if (!address) throw new Error(`MCP url 域名无法解析: ${url}`);

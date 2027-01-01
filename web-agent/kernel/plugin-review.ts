@@ -1,9 +1,9 @@
 /** 静态插件审查：在现场插件进入 loader 前拦截明显的越权实现。 */
 import { createPublicKey, sign, verify } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { isAbsolute, join, relative } from 'node:path';
-import ts from 'typescript';
+import type ts from 'typescript';
 import { CAPABILITY_IDENTIFIERS } from './capability-identity';
-
 export interface PluginReviewIssue {
   code:
     | 'native-process'
@@ -15,7 +15,6 @@ export interface PluginReviewIssue {
     | 'dependency-policy';
   message: string;
 }
-
 export interface PluginReviewResult {
   ok: boolean;
   highRisk: boolean;
@@ -86,6 +85,7 @@ function importSpecifiers(source: string): string[] {
 
 /** 从常见 ctx.register 形状提取能力，供权限审查报告使用。 */
 function capabilitiesOf(source: string): { capabilities: { kind: string; name: string }[]; complete: boolean } {
+  const ts = createRequire(import.meta.url)('typescript') as typeof import('typescript');
   const out: { kind: string; name: string }[] = [];
   let complete = true;
   const tree = ts.createSourceFile('plugin.ts', source, ts.ScriptTarget.Latest, true);

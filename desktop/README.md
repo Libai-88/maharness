@@ -9,6 +9,7 @@ Windows 桌面壳 + 现有 Node/TS 后端 sidecar：双击 `maharness-desktop.ex
 - `src-tauri/src/updater.rs`：自动更新（查询 GitHub Release、下载 NSIS 安装包、校验 SHA-256 与独立发布签名、退出后静默覆盖安装并重启；便携版仅提示打开 Release 页）。
 - `scripts/stage-portable.mjs`：组装 Windows 便携版（exe + `node.exe` + 精简 `web-agent/`；GNU 构建存在 `WebView2Loader.dll` 时一并复制）。
 - `scripts/package-nsis.mjs`：基于便携目录生成 NSIS 安装包（per-user，无需管理员，优先默认安装到 `D:\Programs\maharness`，卸载保留用户数据）。
+- `scripts/bench-sidecar-startup.mjs`：桌面 sidecar 启动基准（`npm run bench:sidecar`），与桌面壳同口径轮询 `/api/health`，输出冷/热启动就绪耗时与 PID 树 RSS。
 - `../web-agent/scripts/desktop-sidecar.ts`：桌面壳专用后端入口，通过 stdin 的 `shutdown` 或 EOF 优雅关闭服务。
 
 ## 构建
@@ -49,7 +50,8 @@ NSIS 工具默认查找 `MAKENSIS` 环境变量、`D:\Tools\nsis\makensis.exe`�
 
 ## 运行时契约
 
-- 后端监听 `127.0.0.1:<随机空闲端口>`，设置 `MAHARNESS_NO_OPEN=1`、`MAHARNESS_DESKTOP=1`、`AUTO_STOP_IDLE_MS=0`（窗口关闭由桌面壳负责回收，避免 SSE 空闲误停）。
+- 后端监听 `127.0.0.1:<随机空闲端口>`，以单 Node 进程运行（`node --import tsx scripts/desktop-sidecar.ts`，不再经 `tsx cli.mjs` 多起一个父进程），设置 `MAHARNESS_NO_OPEN=1`、`MAHARNESS_DESKTOP=1`、`AUTO_STOP_IDLE_MS=0`（窗口关闭由桌面壳负责回收，避免 SSE 空闲误停）。
+- 就绪探测：启动前 6 秒每 50ms 探测一次 `/api/health` 以缩短进入工作台的等待，超窗后退避为 500ms 轮询（总超时 45 秒）。
 - 关闭主窗口不会退出：窗口隐藏到系统托盘，本地后端立即停止回收（状态 `suspended`）；点击托盘图标、托盘菜单「显示主窗口」或再次启动第二个实例都会恢复窗口并按需重新拉起后端；托盘菜单「退出 maharness」才真正退出并回收 sidecar。
 - 数据目录：便携版默认 `<exe 目录>/data`（目录中无 `maharness-installed.txt`）；NSIS 安装版目录带该 marker，默认使用系统用户 AppData 下的 `com.libai.maharness/data`，卸载不会删除用户数据；`MAHARNESS_DESKTOP_DATA_DIR` 可覆盖。日志在 `data/logs/maharness-desktop.log`，WebView2 缓存在 `data/webview`。
 - 默认工作区/沙箱根目录：`data/workspace`（`MAHARNESS_WORKSPACE` 可覆盖），可在界面里切换工作区。
@@ -64,6 +66,7 @@ NSIS 工具默认查找 `MAKENSIS` 环境变量、`D:\Tools\nsis\makensis.exe`�
 
 ## 验证清单
 
-- `cargo test --lib`：6 项单测（端口选择、健康探活拒绝、日志尾部、版本号比较、更新资产选择与 SHA 解析、更新脚本生成）。
+- `cargo test --lib`：8 项单测（端口选择、健康探活拒绝、日志尾部、单进程 sidecar 启动参数、版本号比较、更新资产选择与 SHA 解析、更新脚本生成、发布签名验签）。
+- 性能基准：`cd desktop && npm run bench:sidecar` 默认 3 轮，冷启动用全新数据/快照目录，热启动复用同目录取中位数与 PID 树 RSS；不接触真实用户数据。
 - 便携版实机：无环境变量启动 → 窗口标题 `maharness` → 后端 `/api/health` 200 → 工作台页面加载 → 第二个实例唤起首个实例 → 关闭窗口后桌面进程仍在、node 后端退出（休眠到托盘）→ 再次启动恢复后端 → 托盘退出后全部进程回收。
 - NSIS 安装版实机：静默安装到临时目录 → 校验 marker/快捷方式/注册表 → 启动 `/api/health` 200 → 卸载后安装目录清理、用户数据保留。

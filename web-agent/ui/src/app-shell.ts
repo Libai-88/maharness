@@ -37,6 +37,8 @@ export function dingOnce() {
 // 注意：插件页面【不在】此列表——它们由插件在 plugin.json 声明 nav，
 // 前端遍历 /api/nav 生成标签页，内容由 PluginTabView 通用渲染（前端不认识任何插件）。
 export function preloadSecondaryViews() {
+  void import('./components/RunsView');
+  void import('./components/CodingSessionsPanel');
   void import('./components/FilesView');
   void import('./components/WorkbenchView');
   void import('./components/AutomationsView');
