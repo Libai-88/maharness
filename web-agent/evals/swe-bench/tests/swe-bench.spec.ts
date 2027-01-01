@@ -62,6 +62,22 @@ test('SWE-bench 抽样器：固定 seed 跨调用完全一致，30 题精确覆�
   }
 });
 
+test('SWE-bench 抽样器：size 不超过池规模时精确抽满，小仓库配额不超容量导致漏题', () => {
+  const raw = [
+    tinyRaw('a__a-1', 'a', '<15 min fix'),
+    tinyRaw('b__b-1', 'b', '<15 min fix'),
+    tinyRaw('c__c-1', 'c', '<15 min fix'),
+    ...Array.from({ length: 9 }, (_, i) => tinyRaw(`d__d-${i + 1}`, 'd', '<15 min fix')),
+  ];
+  for (let size = 1; size <= raw.length; size += 1) {
+    const picked = sampleSweStratified(raw, { size, seed: 20261230 });
+    assert.equal(picked.length, size, `size=${size} 应精确抽满`);
+    assert.equal(new Set(picked.map((x) => x.instanceId)).size, size, '不得重复');
+  }
+  const full = sampleSweStratified(raw, { size: 12, seed: 20261230 });
+  assert.deepEqual([...new Set(full.map((x) => x.repo))].sort(), ['a', 'b', 'c', 'd']);
+});
+
 test('JUnit XML 解析与 nodeid 匹配：兼容参数化 [param]、类方法与失败/跳过状态', () => {
   const xml = `<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" tests="4">
     <testcase classname="pkg.tests.test_a" name="test_ok" time="0.01"></testcase>

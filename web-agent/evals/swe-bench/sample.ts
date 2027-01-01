@@ -24,34 +24,53 @@ function shuffleDeterministic<T>(items: readonly T[], rand: () => number): T[] {
   return out;
 }
 
-/** 最大余数法分配整数配额，total 为整数且 >= 非零下限数量时保证 sum(quotas) === total */
+/**
+ * 最大余数法分配整数配额；weights 为各分层可用题目数（容量上限）。
+ * total 为整数时保证 sum(quotas) === min(total, 可用题总数)，且任何配额不超过该分层容量。
+ */
 function allocateQuotas(weights: Record<string, number>, total: number, minPerKey = 1): Record<string, number> {
   const keys = Object.keys(weights)
     .filter((k) => weights[k]! > 0)
     .sort();
   const quotas: Record<string, number> = Object.fromEntries(Object.keys(weights).map((k) => [k, 0]));
   if (keys.length === 0 || total <= 0) return quotas;
-  let remaining = total;
-  const baseMin = minPerKey > 0 && total >= keys.length * minPerKey ? minPerKey : 0;
-  for (const k of keys) {
-    quotas[k] = baseMin;
-    remaining -= baseMin;
+  const capacity = (key: string) => Math.max(0, Math.floor(weights[key]!));
+  const totalCapacity = keys.reduce((sum, key) => sum + capacity(key), 0);
+  let remaining = Math.min(Math.floor(total), totalCapacity);
+  if (remaining <= 0) return quotas;
+  if (minPerKey > 0 && remaining >= keys.length * minPerKey) {
+    for (const key of keys) {
+      const base = Math.min(minPerKey, capacity(key));
+      quotas[key] = base;
+      remaining -= base;
+    }
   }
-  if (remaining > 0) {
-    const sumW = keys.reduce((s, k) => s + weights[k]!, 0);
-    const raw = keys.map((k) => ({ k, exact: (weights[k]! / sumW) * remaining }));
-    for (const r of raw) {
-      const add = Math.floor(r.exact);
-      quotas[r.k]! += add;
-      remaining -= add;
+  while (remaining > 0) {
+    const active = keys.filter((key) => quotas[key]! < capacity(key));
+    if (active.length === 0) break;
+    const sumW = active.reduce((sum, key) => sum + weights[key]!, 0);
+    const remainders: { key: string; frac: number }[] = [];
+    let distributed = 0;
+    for (const key of active) {
+      const exact = (weights[key]! / sumW) * remaining;
+      const add = Math.min(Math.floor(exact), capacity(key) - quotas[key]!);
+      quotas[key]! += add;
+      distributed += add;
+      remainders.push({ key, frac: exact - Math.floor(exact) });
     }
-    raw.sort((a, b) => b.exact - Math.floor(b.exact) - (a.exact - Math.floor(a.exact)) || a.k.localeCompare(b.k));
-    let idx = 0;
-    while (remaining > 0) {
-      quotas[raw[idx % raw.length]!.k]! += 1;
-      remaining -= 1;
-      idx += 1;
+    remaining -= distributed;
+    if (remaining <= 0) break;
+    remainders.sort((a, b) => b.frac - a.frac || a.key.localeCompare(b.key));
+    let assigned = false;
+    for (const { key } of remainders) {
+      if (remaining <= 0) break;
+      if (quotas[key]! < capacity(key)) {
+        quotas[key]! += 1;
+        remaining -= 1;
+        assigned = true;
+      }
     }
+    if (!assigned) break;
   }
   return quotas;
 }
