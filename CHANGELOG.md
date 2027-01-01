@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.23.7](https://github.com/Libai-88/maharness/compare/v0.23.6...v0.23.7) (2027-01-01)
+
+### Performance
+
+* **ui:** 前端包体余量恢复与重组件懒加载 ([25c2ef8](https://github.com/Libai-88/maharness/commit/25c2ef81c680a9a8f09632011bbc130eea91ad62))
+
 ## [0.23.6](https://github.com/Libai-88/maharness/compare/v0.23.5...v0.23.6) (2027-01-01)
 
 ### Performance
