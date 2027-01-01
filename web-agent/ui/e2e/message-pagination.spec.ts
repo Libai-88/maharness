@@ -94,6 +94,9 @@ test('600 条消息连续向上加载三页，锚点不跳且无重复气泡', a
   expect(await page.locator('[data-virtual-row]').count()).toBeLessThan(80);
 
   await page.getByRole('button', { name: '加载更早消息' }).click();
+  // 加载期间按钮名会变成「加载中…」，不能只等旧名字消失，否则可能在新页数据落库前就滚动
+  await expect.poll(() => calls.length).toBe(3);
+  await expect(page.getByRole('button', { name: '加载中…' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '加载更早消息' })).toHaveCount(0);
 
   expect(calls).toHaveLength(3);

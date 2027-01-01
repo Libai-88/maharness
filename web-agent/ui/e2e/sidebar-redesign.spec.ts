@@ -240,11 +240,19 @@ test('目录脊：深色下针脚更细、苔绿提亮，正文仍是最高对�
 });
 
 test('页码列：时间短格式，hover 时与 ⋯ 在同一格换手', async ({ page }) => {
-  await setup(page);
+  const now = Date.now();
+  await setup(page, { sessions: buildSessions(now) });
 
   const active = page.getByTitle('设计核对');
   await expect(active.locator('.ms-row-time')).toHaveText(/^\d{2}:\d{2}$/);
-  await expect(page.getByTitle('旧版配色讨论').locator('.ms-row-time')).toHaveText(/^\d{2}-\d{2}$/);
+  // 跨年后 40 天前已是上一年，页码列按规则显示 YYYY-MM 而非 MM-DD
+  const archivedAt = new Date(now - 40 * DAY);
+  const pad2 = (value: number) => String(value).padStart(2, '0');
+  const archivedTime =
+    archivedAt.getFullYear() === new Date(now).getFullYear()
+      ? `${pad2(archivedAt.getMonth() + 1)}-${pad2(archivedAt.getDate())}`
+      : `${archivedAt.getFullYear()}-${pad2(archivedAt.getMonth() + 1)}`;
+  await expect(page.getByTitle('旧版配色讨论').locator('.ms-row-time')).toHaveText(archivedTime);
   await expect(page.getByTitle('历史对话').locator('.ms-row-time')).toHaveText(/^\d{2}:\d{2}$/);
 
   const mono = await active.locator('.ms-row-time').evaluate((node) => getComputedStyle(node).fontFamily);
