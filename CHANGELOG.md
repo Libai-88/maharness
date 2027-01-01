@@ -1,5 +1,12 @@
 # 更新日志
 
+## [0.23.2](https://github.com/Libai-88/maharness/compare/v0.23.1...v0.23.2) (2027-01-01)
+
+### Fixed
+
+* **desktop:** skip WebView2Loader.dll requirement on MSVC builds ([b54b8c4](https://github.com/Libai-88/maharness/commit/b54b8c4cbdcabd4e4df9b21e7ef4a32503322b46))
+* **eval:** cap SWE-bench strata quotas to pool capacity ([34ae17a](https://github.com/Libai-88/maharness/commit/34ae17aba8f07af6719832a8e492938d59345584))
+
 ## [0.23.1](https://github.com/Libai-88/maharness/compare/v0.23.0...v0.23.1) (2027-01-01)
 
 ### Fixed

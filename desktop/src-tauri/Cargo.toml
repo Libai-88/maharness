@@ -1,6 +1,6 @@
 [package]
 name = "maharness-desktop"
-version = "0.23.1"
+version = "0.23.2"
 description = "maharness 本地 Agent Harness 桌面端壳"
 authors = ["Libai"]
 edition = "2024"
