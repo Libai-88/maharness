@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.23.5](https://github.com/Libai-88/maharness/compare/v0.23.4...v0.23.5) (2027-01-01)
+
+### Performance
+
+* **harness:** lazy-load startup deps and streamline desktop sidecar ([b5ac37a](https://github.com/Libai-88/maharness/commit/b5ac37a5a8b3b4edf7847f404a419fe8767e1ff3))
+
 ## [0.23.4](https://github.com/Libai-88/maharness/compare/v0.23.3...v0.23.4) (2027-01-01)
 
 ### Fixed
