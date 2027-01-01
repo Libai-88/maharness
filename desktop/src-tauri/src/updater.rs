@@ -369,28 +369,29 @@ pub(crate) fn run_update_check(app: AppHandle, data_dir: PathBuf, log_path: Path
         }
         let sig_path = updates_dir.join(format!("{asset_name}.sig"));
         let _ = fs::remove_file(&sig_path);
-        let sig_output = match run_curl(&[
-            "-fL",
-            "--retry",
-            "2",
-            "--connect-timeout",
-            "15",
-            "--max-time",
-            "60",
-            "-H",
-            "User-Agent: maharness-desktop",
-            "-o",
-            &sig_path.to_string_lossy(),
-            &sig_url,
-        ]) {
-            Ok(output) if output.status.success() => output,
-            _ => {
-                let _ = fs::remove_file(&setup_path);
-                notify("下载发布签名文件失败，已取消安装。", "maharness 自动更新", &log_for_thread);
-                return;
-            }
-        };
-        let _ = sig_output;
+        let sig_downloaded = matches!(
+            run_curl(&[
+                "-fL",
+                "--retry",
+                "2",
+                "--connect-timeout",
+                "15",
+                "--max-time",
+                "60",
+                "-H",
+                "User-Agent: maharness-desktop",
+                "-o",
+                &sig_path.to_string_lossy(),
+                &sig_url,
+            ]),
+            Ok(output) if output.status.success()
+        );
+        if !sig_downloaded {
+            let _ = fs::remove_file(&setup_path);
+            let _ = fs::remove_file(&sig_path);
+            notify("下载发布签名文件失败，已取消安装。", "maharness 自动更新", &log_for_thread);
+            return;
+        }
         if let Err(reason) = verify_release_signature(&app, &setup_path, &sig_path, &log_for_thread) {
             let _ = fs::remove_file(&setup_path);
             let _ = fs::remove_file(&sig_path);
