@@ -1,15 +1,16 @@
 /**
  * scripts/bench-sidecar-startup.mjs —— 桌面 sidecar 就绪耗时基准（与 Rust 桌面壳同口径）。
  *
- * 以 `node --import tsx scripts/desktop-sidecar.ts` 启动后端，按 20ms 轮询 /api/health，
- * 记录首个 200 {"ok":true} 的端到端耗时与进程 RSS。首次用全新数据/快照目录测冷启动，
- * 随后复用同一目录测热启动中位数；默认 3 轮，不触碰用户真实数据。
+ * 以与桌面壳一致的方式启动后端（优先预编译 `scripts/dist/desktop-sidecar.mjs`，否则回退
+ * `node --import tsx scripts/desktop-sidecar.ts`），按 20ms 轮询 /api/health，记录首个
+ * 200 {"ok":true} 的端到端耗时与进程 RSS。首次用全新数据/快照目录测冷启动，随后复用同一
+ * 目录测热启动中位数；默认 3 轮，不触碰用户真实数据。
  *
  *   node scripts/bench-sidecar-startup.mjs
- *   node scripts/bench-sidecar-startup.mjs --runs=5 --json
+ *   node scripts/bench-sidecar-startup.mjs --launch=bundle|import|cli --runs=5 --json
  */
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -24,7 +25,8 @@ function parseArgs(argv) {
     const inline = argv.find((arg) => arg.startsWith(`--${name}=`));
     return inline ? inline.slice(name.length + 3) : fallback;
   };
-  const launch = get('launch', 'import') === 'cli' ? 'cli' : 'import';
+  const rawLaunch = get('launch', 'auto');
+  const launch = ['auto', 'bundle', 'import', 'cli'].includes(rawLaunch) ? rawLaunch : 'auto';
   return {
     runs: Math.max(1, Number(get('runs', 3)) || 3),
     launch,
@@ -35,6 +37,9 @@ function parseArgs(argv) {
 
 const options = parseArgs(process.argv.slice(2));
 const serverRoot = options.serverRoot;
+const bundleEntry = join(serverRoot, 'scripts', 'dist', 'desktop-sidecar.mjs');
+const resolvedLaunch =
+  options.launch === 'auto' ? (existsSync(bundleEntry) ? 'bundle' : 'import') : options.launch;
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -120,9 +125,11 @@ async function measureOnce(root, runIndex) {
   const port = await freePort();
   const started = performance.now();
   const launchArgs =
-    options.launch === 'cli'
-      ? [join(serverRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs'), join(serverRoot, 'scripts', 'desktop-sidecar.ts')]
-      : ['--import', 'tsx', join(serverRoot, 'scripts', 'desktop-sidecar.ts')];
+    resolvedLaunch === 'bundle'
+      ? [bundleEntry]
+      : resolvedLaunch === 'cli'
+        ? [join(serverRoot, 'node_modules', 'tsx', 'dist', 'cli.mjs'), join(serverRoot, 'scripts', 'desktop-sidecar.ts')]
+        : ['--import', 'tsx', join(serverRoot, 'scripts', 'desktop-sidecar.ts')];
   const child = spawn(process.execPath, launchArgs, {
     cwd: serverRoot,
     env: {
@@ -134,6 +141,7 @@ async function measureOnce(root, runIndex) {
       AGENT_DATA_DIR: dataDir,
       SANDBOX_ROOT: workspaceDir,
       MAHARNESS_SNAPSHOT_DIR: snapshotsDir,
+      NODE_COMPILE_CACHE: join(dataDir, 'cache', 'node-compile'),
     },
     stdio: ['pipe', 'ignore', 'pipe'],
   });
@@ -174,6 +182,7 @@ try {
   for (let i = 1; i < options.runs; i += 1) warmRuns.push(await measureOnce(root, i));
   const report = {
     ok: true,
+    launch: resolvedLaunch,
     runs: options.runs,
     cold,
     warm: warmRuns.length
@@ -189,7 +198,7 @@ try {
   } else {
     process.stdout.write(
       [
-        `sidecar=${serverRoot}`,
+        `sidecar=${serverRoot} launch=${resolvedLaunch}`,
         `cold ready=${cold.readyMs}ms rss=${cold.rssMb}MB`,
         report.warm
           ? `warm median ready=${report.warm.medianReadyMs}ms medianRss=${report.warm.medianRssMb}MB samples=${report.warm.samples

@@ -43,3 +43,4 @@ release-inputs/
 
 # 基准打包产物等本地构建产物（不入库）
 /dist/
+web-agent/scripts/dist/

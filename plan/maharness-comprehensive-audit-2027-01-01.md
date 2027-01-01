@@ -182,3 +182,11 @@ node .release/verify-release.mjs --repo Libai-88/maharness --tag latest --verify
 - **前端**：idle 预取补齐 RunsView/CodingSessionsPanel；UI 构建与包体门禁通过（max chunk 148.93/153.59KB，97.0%；总 JS 96.6%），包体余量 ≥15% 的审计目标仍未达成，继续保留为后续项。
 - **验证**：`preflight` 11/11（最终 40.8s）；最终全量 `npm test` 2802 例 / 2801 pass / 0 fail / 1 skipped；定向测试 344/344；三份基准脚本实测完成。未虚报端到端总启动倍数；桌面窗口首帧/安装版冷盘启动、外部模型实测、生产签名证书仍为未完成项。
 - **发布与本地桌面闭环（2027-01-01）**：提交 `b5ac37a5` 推送后 CI `53144092165`、CodeQL `53144092287`、E2E `53144092089`（failed job 重跑通过）和 Release `53146082700` 全部 success（含 `verify-release`），自动发布 **`v0.23.5`**（12 项资产含 `.sig`）；本地快进到 `aa9ea547` 后按固定入口 `desktop npm run build:desktop` 清理旧产物并重建 v0.23.5 便携目录/zip/NSIS 安装包与校验文件，`desktop/dist-portable` 中旧 0.23.0 产物已清除。
+
+## 13. 性能优化执行记录（2027-01-01 第三轮：启动期预编译与编译缓存）
+
+- **生产 sidecar 预编译**：新增 `web-agent/scripts/build-sidecar.mjs`，用 esbuild 将 `scripts/desktop-sidecar.ts` + 全部 23 个内置插件构建为 ESM splitting 产物（`web-agent/scripts/dist/`，已被 `.gitignore` 忽略），npm 依赖保持 external 且重写 `import.meta.url` 保持路径语义；`server/startup/compiled-plugins.ts` 在 bundled 模式旁路内置插件运行期快照复制与逐插件 tsx 转译，并保留用户 TS 插件的 `module.registerHooks` 按需转换；源码/开发/测试路径不变。主 sidecar 不再运行时加载 tsx；`plugin-process-host.mjs` 仍保留 tsx 以兼容 process 插件。详见 `plan/performance-extreme-plan-2027-01-01.md`。
+- **桌面壳衔接**：`desktop/src-tauri/src/lib.rs` 优先直启 `scripts/dist/desktop-sidecar.mjs`，缺失回退 `node --import tsx`；sidecar 注入 `NODE_COMPILE_CACHE=<data_dir>/cache/node-compile`；`desktop/scripts/build-desktop.mjs` 构建桌面前强制 `npm run build:sidecar`；`scripts/build-sidecar.mjs` 纳入 `web-agent/scripts/preflight.mjs`（11→12 项静态门禁）。
+- **启动观测**：新增 `server/startup/profile.ts`（`MAHARNESS_PROFILE_STARTUP=1` 时输出 `[startup]` 分段耗时，默认零日志）。
+- **同口径实测**（`desktop/scripts/bench-sidecar-startup.mjs`，默认 bundle + `NODE_COMPILE_CACHE`）：冷启动 **1016ms / ~91MB RSS**、热启动中位 **863ms / ~93MB RSS**；对比本轮之前（单进程 tsx import）冷 4517ms / 187MB、热中位 2695ms / 156MB，冷启动约 -77.5%、热启动约 -68.0%、热 RSS 约 -40%；回退 `--launch=import` 可用（热启动约 3.0s / 167MB）。口径仅为 sidecar ready 与 Node 进程树 RSS，不等同桌面窗口首帧或安装版冷盘首启。
+- **验证**：`npm run preflight` **12/12 通过（46.0s，含 build:sidecar）**；全量 `npm test` **2802 例 / 2801 pass / 0 fail / 1 skipped（exit 0，255.1s）**；`cargo test` **9/9 通过**；UI 构建与包体门禁通过（max chunk 148.93/153.59KB 97.0%、入口 89.8%、总 JS 96.6%，包体余量仍保留为 Phase 2 待办）。未虚报端到端总倍数；Phase 2/3/4/5 继续按方案推进。

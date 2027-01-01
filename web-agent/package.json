@@ -69,6 +69,7 @@
     "db:maintain": "tsx scripts/db-maintain.ts",
     "bench:messages": "tsx scripts/bench-messages.ts",
     "bench:sessions": "tsx scripts/bench-sessions.ts",
+    "build:sidecar": "node scripts/build-sidecar.mjs",
     "eval:experience:v2": "tsx evals/experience-v2.ts",
     "check:coverage": "node scripts/check-coverage.mjs",
     "check:complexity": "node scripts/check-complexity.mjs",
@@ -120,6 +121,7 @@
     "@types/better-sqlite3": "^7.6.12",
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.0",
+    "esbuild": "^0.28.2",
     "pdfjs-dist": "5.4.296"
   },
   "overrides": {

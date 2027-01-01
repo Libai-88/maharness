@@ -35,6 +35,7 @@ import {
 import { bootstrapRuntime, type RuntimeBootstrap } from './startup/bootstrap';
 import { watchEnvFile } from './startup/env-watcher';
 import { runStandalone } from './startup/cli';
+import { startupMark, startupSpan } from './startup/profile';
 
 // 兼容旧导入路径：token 门与租户解析的公共出口仍在 server/index.ts。
 export {
@@ -142,15 +143,16 @@ async function listen(
 }
 
 async function startServerResources(lifecycle: ServerLifecycle) {
-  const runtime = await bootstrapRuntime(lifecycle);
+  const runtime = await startupSpan('server:bootstrap', () => bootstrapRuntime(lifecycle));
   const { kernel, store } = runtime;
   refreshChatProviders(kernel, store); // 以 DB 配置热注入对话服务
   refreshChatPersonas(kernel, store); // 以 DB 人设热注入对话服务
   const app = express();
   installMiddleware(app, runtime);
-  const { tracker, scheduler, runs, closeStreams } = installRoutes(app, runtime, lifecycle);
+  const { tracker, scheduler, runs, closeStreams } = await startupSpan('server:routes', async () => installRoutes(app, runtime, lifecycle));
   const closeEnvWatcher = watchEnvFile(kernel, lifecycle);
-  const { server, stopScheduler } = await listen(app, runtime, scheduler, closeStreams, lifecycle);
+  const { server, stopScheduler } = await startupSpan('server:listen', () => listen(app, runtime, scheduler, closeStreams, lifecycle));
+  startupMark('server:ready');
   const close = () => {
     stopScheduler();
     closeEnvWatcher();

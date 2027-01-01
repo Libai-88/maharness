@@ -6,6 +6,8 @@
  */
 import { createInterface } from 'node:readline';
 import { startServer } from '../server/index';
+import { installCompiledPluginRuntime } from '../server/startup/compiled-plugins';
+import { startupMark } from '../server/startup/profile';
 
 let shuttingDown = false;
 
@@ -23,7 +25,10 @@ async function shutdown(close: () => Promise<void>, code = 0): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  if (process.env.MAHARNESS_BUNDLED_SIDECAR === '1') installCompiledPluginRuntime();
+  startupMark('desktop-sidecar:entry');
   const server = await startServer();
+  startupMark('desktop-sidecar:server-ready');
   const stop = () => void shutdown(server.close);
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);

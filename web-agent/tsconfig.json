@@ -15,5 +15,5 @@
     "noUnusedParameters": true
   },
   "include": ["kernel", "core", "server", "scripts", "plugins", "sdk"],
-  "exclude": ["node_modules", "**/*@*"]
+  "exclude": ["node_modules", "scripts/dist", "**/*@*"]
 }

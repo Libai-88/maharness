@@ -91,14 +91,26 @@ fn read_log_tail(path: &Path, max_chars: usize) -> String {
     tail.into_iter().collect::<String>().trim().to_string()
 }
 
-fn is_server_root(path: &Path) -> bool {
-    path.join("scripts").join("desktop-sidecar.ts").is_file()
-        && path.join("node_modules").join("tsx").join("dist").join("loader.mjs").is_file()
+fn compiled_sidecar(server_root: &Path) -> PathBuf {
+    server_root
+        .join("scripts")
+        .join("dist")
+        .join("desktop-sidecar.mjs")
 }
 
-/// 以单个 Node 进程运行 sidecar（`node --import tsx scripts/desktop-sidecar.ts`）：
-/// 旧版 `tsx cli.mjs` 会再 fork 一个子进程，多占一份进程与约 40MB 内存。
+fn is_server_root(path: &Path) -> bool {
+    compiled_sidecar(path).is_file()
+        || (path.join("scripts").join("desktop-sidecar.ts").is_file()
+            && path.join("node_modules").join("tsx").join("dist").join("loader.mjs").is_file())
+}
+
+/// 优先运行预编译 sidecar（内置插件共享 chunk，无 tsx 转译）；开发/未构建时回退到
+/// 单个 Node 进程 `node --import tsx scripts/desktop-sidecar.ts`。
 fn sidecar_args(server_root: &Path) -> Vec<OsString> {
+    let bundled = compiled_sidecar(server_root);
+    if bundled.is_file() {
+        return vec![bundled.into_os_string()];
+    }
     vec![
         OsString::from("--import"),
         OsString::from("tsx"),
@@ -308,6 +320,7 @@ fn spawn_sidecar(spec: &SpawnSpec) -> Result<Child, String> {
         .env("AUTO_STOP_IDLE_MS", "0")
         .env("AGENT_DATA_DIR", &spec.data_dir)
         .env("SANDBOX_ROOT", &spec.workspace_dir)
+        .env("NODE_COMPILE_CACHE", spec.data_dir.join("cache").join("node-compile"))
         .stdin(Stdio::piped())
         .stdout(Stdio::from(log_file))
         .stderr(Stdio::from(log_err));
@@ -658,12 +671,32 @@ mod tests {
     }
 
     #[test]
+    fn sidecar_prefers_precompiled_bundle() {
+        let dir = std::env::temp_dir().join(format!("maharness-desktop-bundle-test-{}", now_secs()));
+        fs::create_dir_all(dir.join("scripts").join("dist")).expect("mkdir");
+        fs::write(compiled_sidecar(&dir), "").expect("write");
+        assert!(is_server_root(&dir));
+        let args = sidecar_args(&dir);
+        assert_eq!(args.len(), 1);
+        assert!(args[0].to_string_lossy().ends_with("desktop-sidecar.mjs"));
+        assert!(!args.iter().any(|arg| arg.to_string_lossy().contains("tsx")));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn sidecar_uses_single_process_tsx_loader() {
-        let args = sidecar_args(Path::new("web-agent"));
+        let dir = std::env::temp_dir().join(format!("maharness-desktop-tsx-test-{}", now_secs()));
+        fs::create_dir_all(dir.join("scripts")).expect("mkdir scripts");
+        fs::create_dir_all(dir.join("node_modules").join("tsx").join("dist")).expect("mkdir tsx");
+        fs::write(dir.join("scripts").join("desktop-sidecar.ts"), "").expect("write");
+        fs::write(dir.join("node_modules").join("tsx").join("dist").join("loader.mjs"), "").expect("write");
+        assert!(is_server_root(&dir));
+        let args = sidecar_args(&dir);
         assert_eq!(args[0], OsString::from("--import"));
         assert_eq!(args[1], OsString::from("tsx"));
         assert!(args[2].to_string_lossy().ends_with("desktop-sidecar.ts"));
         assert!(!args.iter().any(|arg| arg.to_string_lossy().contains("cli.mjs")));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

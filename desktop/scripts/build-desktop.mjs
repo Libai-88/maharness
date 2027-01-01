@@ -82,6 +82,8 @@ const webUiDist = path.join(webAgentRoot, "ui", "dist");
 const webUiHtml = path.join(webUiDist, "index.html");
 const skipWebBuild = process.env.MAHARNESS_SKIP_WEB_BUILD === "1";
 const webStartedAt = Date.now();
+// 桌面便携版内置预编译 sidecar（scripts/dist），避免启动时逐个文件 tsx 转译。
+run("构建 sidecar 预编译产物", "npm", ["run", "build:sidecar"], env, webAgentRoot);
 if (!skipWebBuild) {
   // 桌面便携版内置 web-agent/ui/dist，构建桌面端前强制重编 Web 端，避免把旧前端打进桌面包。
   run("构建 Web 端（清理旧 ui/dist 后重建）", "npm", ["run", "build"], env, webAgentRoot);

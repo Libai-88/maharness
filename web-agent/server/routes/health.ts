@@ -3,7 +3,7 @@ import { existsSync, statfsSync } from 'node:fs';
 import type { Kernel } from '../../kernel';
 import type { Store } from '../db';
 import type { ClientTracker } from '../client-tracker';
-import pkg from '../../package.json';
+import pkg from '../../package.json' with { type: 'json' };
 import { getChatRuntime } from './shared';
 import { activeWarmupCount } from './warmup';
 import { capabilitiesSnapshot } from '../capabilities';

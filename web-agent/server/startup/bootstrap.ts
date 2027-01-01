@@ -17,6 +17,7 @@ import { assertTenantStorage, invalidateTenantStorage } from '../tenant-quota';
 import { assertTenantToolCall } from '../tenant-limits';
 import { isSafeWorkspaceRoot } from '../routes/workspaces';
 import type { ServerLifecycle } from '../lifecycle';
+import { startupMark, startupSpan } from './profile';
 
 export interface RuntimeBootstrap {
   rootDir: string;
@@ -119,6 +120,7 @@ function configureTenantQuota(kernel: Kernel, store: Store): void {
 
 /** 解析部署模式并创建 Kernel/Store；返回前完成密钥配置、种子与审计安装。 */
 export async function bootstrapRuntime(lifecycle: ServerLifecycle): Promise<RuntimeBootstrap> {
+  startupMark('bootstrap:begin');
   const rootDir = process.env.AGENT_ROOT ?? process.cwd();
   const port = Number(process.env.PORT ?? 3000);
   // API-02：部署模式解析与启动自检——local/trusted/remote；安全前置不满足时 fail-closed 拒绝启动。
@@ -152,14 +154,15 @@ export async function bootstrapRuntime(lifecycle: ServerLifecycle): Promise<Runt
       }
     }
   });
-  const { store, keyInfo } = openStore(kernel, secretBox);
+  const { store, keyInfo } = await startupSpan('bootstrap:open-store', async () => openStore(kernel, secretBox));
   ownedStore = store;
-  await kernel.start();
+  await startupSpan('bootstrap:kernel-start', () => kernel.start());
   stopApprovalAudit = installApprovalAudit(kernel.bus, store);
   configureTenantQuota(kernel, store);
   seedProvidersFromEnv(store);
   seedDefaultPersona(store);
   reportKeyStatus(store);
   seedWorkspace(store, kernel.config.get<string>('sandboxRoot', rootDir));
+  startupMark('bootstrap:end');
   return { rootDir, port, deployConfig, kernel, store, keyInfo };
 }
