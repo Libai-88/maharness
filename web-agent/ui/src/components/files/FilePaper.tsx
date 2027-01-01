@@ -25,7 +25,7 @@ function EditorPaper({
   const lines = fileStats(draft).lines;
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-[var(--shadow-2xs)]"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-2xs"
       data-testid="file-paper"
     >
       <div className="flex min-h-10 shrink-0 items-center gap-2 border-b border-border/50 bg-[var(--page-wash-gold)] px-4 py-2 text-[11px] text-muted-foreground">
@@ -63,7 +63,7 @@ function PreviewPaper({ preview }: { preview: Preview }) {
   const stats = fileStats(preview.text);
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-[var(--shadow-2xs)]"
+      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/70 bg-card shadow-2xs"
       data-testid="file-paper"
     >
       <CodeBlock className="min-h-0 flex-1 rounded-none border-0 bg-transparent shadow-none dark:bg-transparent">

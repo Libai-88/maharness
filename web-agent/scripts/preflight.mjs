@@ -41,6 +41,8 @@ const STEPS = [
   },
   { name: '契约单一来源', cmd: process.execPath, args: ['scripts/check-contracts.mjs'] },
   { name: '契约文档事实校验', cmd: process.execPath, args: ['scripts/check-doc-facts.mjs'] },
+  { name: '视觉规范事实校验（UI-VISUAL-LANGUAGE 与样式源互校）', cmd: process.execPath, args: ['scripts/check-visual-doc.mjs'] },
+  { name: 'UI 设计令牌纪律（禁止裸阴影/任意圆角/紫色系）', cmd: process.execPath, args: ['scripts/check-ui-tokens.mjs'] },
   { name: '框架宪章边界与 kernel 文件/行数预算', cmd: process.execPath, args: ['scripts/framework-audit.mjs', '--check'] },
   { name: '复杂度预算（只降不升）', cmd: process.execPath, args: ['scripts/check-complexity.mjs'] },
 ];

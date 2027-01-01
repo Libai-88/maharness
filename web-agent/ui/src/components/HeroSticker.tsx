@@ -71,14 +71,14 @@ function StickerPhoto({
       data-testid="hero-sticker"
       className="relative w-20 shrink-0 rotate-2 transition-transform hover:rotate-0 motion-reduce:transition-none motion-reduce:hover:rotate-2 sm:w-24"
     >
-      <div className="rounded-[1.55rem] border border-border/60 bg-card p-1.5 shadow-[0_18px_38px_-26px_rgb(75_55_32_/_0.55),0_1px_2px_rgb(20_20_18_/_0.05)] ring-1 ring-foreground/[0.03]">
+      <div className="rounded-sticker border border-border/60 bg-card p-1.5 shadow-sticker ring-1 ring-foreground/[0.03]">
         <button
           type="button"
           onClick={onPick}
           disabled={busy}
           title="点击换一张图片"
           aria-label="更换首页贴纸照片"
-          className="group relative block aspect-square w-full overflow-hidden rounded-[1.15rem] bg-card text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-wait"
+          className="group relative block aspect-square w-full overflow-hidden rounded-sticker-inner bg-card text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-wait"
         >
           <img
             src={src ?? DEFAULT_SRC}

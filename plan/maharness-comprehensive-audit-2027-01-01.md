@@ -166,3 +166,8 @@ node .release/verify-release.mjs --repo Libai-88/maharness --tag latest --verify
 ## 10. 最终一句话
 
 **机制层面，maharness 已经值得被当作前沿本地 Agent Harness 认真对待；要把“比任何开源项目都简约强大”变成可辩护的事实，下一轮必须做的是减复杂度、统一艺术设计真源、补外部多模型/同公开基准实证、补生产签名与包体预算，而不是继续堆功能。**
+
+## 11. 整改执行记录（2027-01-01 第一轮）
+
+- **已落地**：工具执行器与 server 启动入口拆分（复杂度基线 80→79；`server/index.ts` 移出基线）；UI 设计令牌收敛 + `UI-VISUAL-LANGUAGE.md` v2 + `check:ui-tokens`/`check:visual-doc` 门禁（preflight 11/11）+ 设计令牌契约 E2E；发布更新器独立 Ed25519 签名校验（Rust 单测 7/7、发布工具测试 8/8）、`release.yml` 签名/attestation/`SHA256SUMS` 与发布后 `verify-release` job；server 顶层归属冻结门禁与架构边界文档。
+- **受条件限制未完成（如实记录）**：生产受信任 Authenticode 代码签名（无证书，仅开发自签）；外部多供应商在线实证矩阵与同公开基准开源 Agent 对照（缺真实外部 API key）；`automations.ts`/`experience.ts` 与 kernel 大文件拆分、复杂度基线 ≤60；前端包体余量恢复 ≥15% 与桌面可选依赖拆分；E2E 时钟注入/分片；像素截图基线提交；记忆/学术/OCR 样本扩容与真实 OTel collector 压测。

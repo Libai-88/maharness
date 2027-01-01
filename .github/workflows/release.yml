@@ -220,12 +220,22 @@ jobs:
         shell: pwsh
         run: node desktop/scripts/build-desktop.mjs
 
+      - name: 生成桌面安装包独立发布签名（Ed25519）
+        shell: pwsh
+        env:
+          MAHARNESS_RELEASE_SIGNING_KEY: ${{ secrets.MAHARNESS_RELEASE_SIGNING_KEY }}
+        run: |
+          $setup = "desktop/dist-portable/maharness-desktop-${{ needs.release.outputs.version }}-win-x64-setup.exe"
+          if (-not $env:MAHARNESS_RELEASE_SIGNING_KEY) { throw "缺少仓库 Secret MAHARNESS_RELEASE_SIGNING_KEY，拒绝发布未签名桌面安装包" }
+          node .release/sign-release.mjs sign $setup
+
       - name: 生成桌面端构建来源证明
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             desktop/dist-portable/maharness-desktop-${{ needs.release.outputs.version }}-win-x64-setup.exe
             desktop/dist-portable/maharness-desktop-${{ needs.release.outputs.version }}-win-x64-setup.exe.sha256
+            desktop/dist-portable/maharness-desktop-${{ needs.release.outputs.version }}-win-x64-setup.exe.sig
             desktop/dist-portable/maharness-desktop-${{ needs.release.outputs.version }}-win-x64.zip
             desktop/dist-portable/maharness-desktop-${{ needs.release.outputs.version }}-win-x64.zip.sha256
             desktop/dist-portable/build-info.json
@@ -238,7 +248,7 @@ jobs:
           $tag = "${{ needs.release.outputs.tag }}"
           $version = "${{ needs.release.outputs.version }}"
           $prefix = "desktop/dist-portable/maharness-desktop-$version-win-x64"
-          $assets = @("${prefix}-setup.exe", "${prefix}-setup.exe.sha256", "${prefix}.zip", "${prefix}.zip.sha256", "desktop/dist-portable/build-info.json")
+          $assets = @("${prefix}-setup.exe", "${prefix}-setup.exe.sha256", "${prefix}-setup.exe.sig", "${prefix}.zip", "${prefix}.zip.sha256", "desktop/dist-portable/build-info.json")
           $info = Get-Content "desktop/dist-portable/build-info.json" -Raw | ConvertFrom-Json
           if ($info.version -ne $version) { throw "build-info 版本不一致：$($info.version) != $version" }
           foreach ($artifact in @("${prefix}-setup.exe", "${prefix}.zip")) {
@@ -259,5 +269,30 @@ jobs:
             [IO.File]::AppendAllText($sumsPath, "${hash}  ${name}`n", [Text.Encoding]::ASCII)
           }
           [IO.File]::WriteAllText("desktop/dist-portable/SHA256SUMS", ([IO.File]::ReadAllText($sumsPath) -replace "`r`n", "`n"), [Text.UTF8Encoding]::new($false))
-          gh release upload $tag "${prefix}-setup.exe" "${prefix}-setup.exe.sha256" "${prefix}.zip" "${prefix}.zip.sha256" "desktop/dist-portable/build-info.json" "desktop/dist-portable/SHA256SUMS" --clobber
-          Write-Output "已上传 $tag 的 Windows 桌面端安装包、校验文件与合并后的 SHA256SUMS" >> $env:GITHUB_STEP_SUMMARY
+          gh release upload $tag "${prefix}-setup.exe" "${prefix}-setup.exe.sha256" "${prefix}-setup.exe.sig" "${prefix}.zip" "${prefix}.zip.sha256" "desktop/dist-portable/build-info.json" "desktop/dist-portable/SHA256SUMS" --clobber
+          Write-Output "已上传 $tag 的 Windows 桌面端安装包、校验文件、独立发布签名与合并后的 SHA256SUMS" >> $env:GITHUB_STEP_SUMMARY
+
+  verify-release:
+    # 发布后自动复核：下载全部资产校验 SHA256SUMS、RELEASE.json 与 SLSA 来源证明（F1 闭环）。
+    needs: [release, desktop-windows]
+    if: needs.release.outputs.released == 'true' && needs.release.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      attestations: read
+      id-token: write
+    steps:
+      - name: 检出仓库（含 tags，供校验 RELEASE.json 的 releaseCommit）
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 配置 Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 复核 Release 资产 SHA-256 与来源证明
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node .release/verify-release.mjs --repo "${{ github.repository }}" --tag "${{ needs.release.outputs.tag }}" --verify-attestations

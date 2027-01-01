@@ -227,10 +227,7 @@ export default function CardHistoryCenter() {
   }, [open]);
 
   return (
-    <section
-      className="rounded-[18px] border border-border/80 bg-card px-4 py-4 shadow-[var(--shadow-2xs)]"
-      data-testid="card-history-center"
-    >
+    <section className="rounded-card border border-border/80 bg-card px-4 py-4 shadow-2xs" data-testid="card-history-center">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"

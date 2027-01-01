@@ -15,7 +15,7 @@ interface Props {
 
 function ArtifactShelf({ artifacts, onDownload }: Pick<Props, 'artifacts' | 'onDownload'>) {
   return (
-    <section data-testid="workbench-artifacts" className="rounded-[20px] border border-border/60 bg-muted/30 px-5 py-4">
+    <section data-testid="workbench-artifacts" className="rounded-panel border border-border/60 bg-muted/30 px-5 py-4">
       <p className="text-[10px] font-medium tracking-[0.2em] text-muted-foreground">最近产物</p>
       <p className="mt-1 text-xs text-muted-foreground">生成的文件，点一下就能带走。</p>
       {artifacts.length === 0 ? (
@@ -54,7 +54,7 @@ function ArtifactShelf({ artifacts, onDownload }: Pick<Props, 'artifacts' | 'onD
 
 function NotesShelf({ notes, onOpenWorkbench }: Pick<Props, 'notes' | 'onOpenWorkbench'>) {
   return (
-    <section data-testid="workbench-notes" className="rounded-[20px] border border-border/70 bg-[var(--page-wash-gold)] px-5 py-4">
+    <section data-testid="workbench-notes" className="rounded-panel border border-border/70 bg-[var(--page-wash-gold)] px-5 py-4">
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-[10px] font-medium tracking-[0.2em] text-muted-foreground">笔记</p>

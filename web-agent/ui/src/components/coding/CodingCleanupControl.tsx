@@ -98,7 +98,7 @@ export default function CodingCleanupControl({ session, hasRunningRound, onClean
   };
 
   return (
-    <section className="rounded-[18px] border border-border/80 bg-card px-4 py-4 shadow-[var(--shadow-2xs)]" data-testid="coding-cleanup">
+    <section className="rounded-card border border-border/80 bg-card px-4 py-4 shadow-2xs" data-testid="coding-cleanup">
       <CleanupHeader
         hasRunningRound={hasRunningRound}
         busy={busy}

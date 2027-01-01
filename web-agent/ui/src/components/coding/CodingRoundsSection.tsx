@@ -163,7 +163,7 @@ export default function CodingRoundsSection({ session, rounds, engines, onChange
   };
 
   return (
-    <section className="rounded-[18px] border border-border/80 bg-card px-4 py-4 shadow-[var(--shadow-2xs)]" data-testid="coding-rounds">
+    <section className="rounded-card border border-border/80 bg-card px-4 py-4 shadow-2xs" data-testid="coding-rounds">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-semibold">轮次</p>
         <span className="text-[10.5px] text-muted-foreground">{rounds.length} 轮</span>

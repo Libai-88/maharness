@@ -270,7 +270,7 @@ export default function AutomationDraftPanel({ form, editing, saving, missing, o
       id="automation-draft"
       data-testid="automation-draft"
       aria-labelledby="automation-draft-title"
-      className="min-w-0 self-start rounded-2xl border border-border/70 bg-card p-5 shadow-[var(--shadow-2xs)] sm:p-6 xl:sticky xl:top-6"
+      className="min-w-0 self-start rounded-2xl border border-border/70 bg-card p-5 shadow-2xs sm:p-6 xl:sticky xl:top-6"
     >
       <div className="flex items-start justify-between gap-3">
         <div>

@@ -22,10 +22,7 @@ export default function CardReminder(props: Props) {
   const cards = props.cards;
   if (!cards || !cards.items.length) return null;
   return (
-    <section
-      className="rounded-[18px] border border-border/80 bg-card px-4 py-4 shadow-[var(--shadow-2xs)]"
-      data-testid="workbench-card-reminder"
-    >
+    <section className="rounded-card border border-border/80 bg-card px-4 py-4 shadow-2xs" data-testid="workbench-card-reminder">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="flex items-center gap-1.5 text-xs font-semibold">
           <ClockAlert className="size-3.5 text-muted-foreground" />

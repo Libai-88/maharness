@@ -307,7 +307,7 @@ export default function AutomationAlertsPanel(props: Props) {
       data-testid="automation-alerts"
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
-      className="rounded-2xl border border-border/70 bg-card shadow-[var(--shadow-2xs)]"
+      className="rounded-2xl border border-border/70 bg-card shadow-2xs"
     >
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 rounded-2xl px-4 py-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/40 [&::-webkit-details-marker]:hidden sm:px-5">
         <ChevronDown

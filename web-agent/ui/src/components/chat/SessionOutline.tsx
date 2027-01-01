@@ -72,7 +72,7 @@ function OutlineItem({
         data-active={active ? 'true' : undefined}
         onClick={() => onPick(entry.anchorId)}
         className={cn(
-          'chat-outline-item flex w-full min-w-0 items-start gap-2 rounded-[10px] px-2 py-2 text-left text-sm transition-colors duration-150',
+          'chat-outline-item flex w-full min-w-0 items-start gap-2 rounded-chip px-2 py-2 text-left text-sm transition-colors duration-150',
           'hover:bg-muted/70 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring',
           active && 'bg-state-attention text-foreground',
         )}

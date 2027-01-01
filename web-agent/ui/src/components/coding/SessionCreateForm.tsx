@@ -110,10 +110,7 @@ export default function SessionCreateForm({ workspaces, currentChatSessionId, on
   };
 
   return (
-    <section
-      className="rounded-[18px] border border-border/80 bg-card px-4 py-4 shadow-[var(--shadow-2xs)] md:px-5"
-      data-testid="coding-create-form"
-    >
+    <section className="rounded-card border border-border/80 bg-card px-4 py-4 shadow-2xs md:px-5" data-testid="coding-create-form">
       <CreateFormHeader currentChatSessionId={currentChatSessionId} />
       <CreateFormFields
         workspaces={workspaces}

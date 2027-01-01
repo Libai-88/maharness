@@ -155,7 +155,7 @@ function GitCommitForm({
 }) {
   return (
     <form
-      className="mx-3 rounded-xl border border-border/70 bg-card p-3 shadow-[var(--shadow-2xs)]"
+      className="mx-3 rounded-xl border border-border/70 bg-card p-3 shadow-2xs"
       onSubmit={(event) => {
         event.preventDefault();
         onCommit();

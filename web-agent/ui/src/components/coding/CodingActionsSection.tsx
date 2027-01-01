@@ -268,7 +268,7 @@ export default function CodingActionsSection({ session, diff, hasRunningRound, o
   };
 
   return (
-    <section className="rounded-[18px] border border-border/80 bg-card px-4 py-4 shadow-[var(--shadow-2xs)]" data-testid="coding-actions">
+    <section className="rounded-card border border-border/80 bg-card px-4 py-4 shadow-2xs" data-testid="coding-actions">
       <ActionsHeader active={active} onToken={() => void requestToken()} />
       <ActionToolbar disabledChange={blockChangeActions} disabledDelete={!active || dirty || hasRunningRound} onPick={setAction} />
       {!hasChanges && active && (

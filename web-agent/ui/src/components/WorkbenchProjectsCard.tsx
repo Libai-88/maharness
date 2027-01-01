@@ -19,10 +19,7 @@ export default function WorkbenchProjectsCard({
   onOpenWorkbench?: () => void;
 }) {
   return (
-    <section
-      data-testid="workbench-projects"
-      className="rounded-[20px] border border-border/70 bg-card px-5 py-4 shadow-[var(--shadow-2xs)]"
-    >
+    <section data-testid="workbench-projects" className="rounded-panel border border-border/70 bg-card px-5 py-4 shadow-2xs">
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-[10px] font-medium tracking-[0.2em] text-muted-foreground">项目脉搏</p>

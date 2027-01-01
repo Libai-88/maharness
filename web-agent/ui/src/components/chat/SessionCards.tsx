@@ -221,7 +221,7 @@ function QuestionCard({ card, nowTick, onRespond }: { card: CardViewWire; nowTic
       aria-keyshortcuts="Escape Control+Enter Meta+Enter"
       data-testid="card-question"
       onKeyDown={onKeyDown}
-      className="m-0 min-w-0 rounded-2xl border border-border/80 bg-card p-3.5 shadow-[var(--shadow-2xs)]"
+      className="m-0 min-w-0 rounded-2xl border border-border/80 bg-card p-3.5 shadow-2xs"
     >
       <div className="flex items-start gap-2">
         <CircleHelp className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -284,7 +284,7 @@ function SecretCard({ card, nowTick, onRespond }: { card: CardViewWire; nowTick:
       aria-keyshortcuts="Escape Enter Control+Enter Meta+Enter"
       data-testid="card-secret"
       onKeyDown={onKeyDown}
-      className="m-0 min-w-0 rounded-2xl border border-border/80 bg-card p-3.5 shadow-[var(--shadow-2xs)]"
+      className="m-0 min-w-0 rounded-2xl border border-border/80 bg-card p-3.5 shadow-2xs"
     >
       <div className="flex items-start gap-2">
         <KeyRound className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />

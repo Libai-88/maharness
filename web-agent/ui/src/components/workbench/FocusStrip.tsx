@@ -88,7 +88,7 @@ export default function FocusStrip(props: Props) {
   return (
     <section
       data-testid="workbench-focus"
-      className="relative overflow-hidden rounded-2xl border border-border/70 bg-card px-5 py-5 shadow-[var(--shadow-2xs)] sm:px-6"
+      className="relative overflow-hidden rounded-2xl border border-border/70 bg-card px-5 py-5 shadow-2xs sm:px-6"
     >
       <span className="absolute inset-y-0 left-0 w-[3px] bg-state-landed/70" aria-hidden="true" />
       {props.candidate ? (

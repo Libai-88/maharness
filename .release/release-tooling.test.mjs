@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import * as tar from 'tar';
+import { generateSigningKeyPair, signContent, verifyContent } from './lib/minisign.mjs';
 import { buildReleaseAssets, collectArtifactMetadata, writeChecksumFile } from './build-release-assets.mjs';
 import { parseChecksums, sha256File, verifyChecksums } from './lib/release-utils.mjs';
 import { buildRollbackCommitMessage, parseRollbackArgs, performRollback, PROTECTED_PATHS } from './rollback.mjs';
@@ -304,5 +305,34 @@ test('rollback dry-run 校验祖先关系且不改动工作区', () => {
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+test('minisign 发布签名：往返校验通过，篡改内容/时间戳/换公钥均拒绝', () => {
+  const keys = generateSigningKeyPair();
+  const content = Buffer.from('release artifact bytes');
+  const sig = signContent(content, keys.secretKey, { timestamp: 1767225600, fileName: 'setup.exe' });
+  const ok = verifyContent(content, sig, keys.publicKey);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.trustedComment, 'timestamp:1767225600\tfile:setup.exe');
+  assert.equal(verifyContent(Buffer.from('tampered bytes'), sig, keys.publicKey).ok, false);
+  assert.equal(verifyContent(content, sig.replace('timestamp:1767225600', 'timestamp:1767225601'), keys.publicKey).ok, false);
+  assert.equal(verifyContent(content, sig, generateSigningKeyPair().publicKey).ok, false);
+});
+
+test('随包 verify-updater-signature.mjs 与发布签名格式互通（离线校验脚本）', () => {
+  const dir = tempDir('maharness-sig-');
+  try {
+    const keys = generateSigningKeyPair();
+    const file = join(dir, 'setup.exe');
+    const sigFile = join(dir, 'setup.exe.sig');
+    writeFileSync(file, 'installer-bytes');
+    writeFileSync(sigFile, signContent(readFileSync(file), keys.secretKey, { timestamp: 1767225600, fileName: 'setup.exe' }));
+    const script = join(process.cwd(), 'web-agent', 'scripts', 'verify-updater-signature.mjs');
+    const output = execFileSync(process.execPath, [script, file, sigFile, keys.publicKey], { encoding: 'utf8' });
+    assert.match(output, /^ok timestamp:1767225600\tfile:setup\.exe/);
+    writeFileSync(file, 'tampered');
+    assert.throws(() => execFileSync(process.execPath, [script, file, sigFile, keys.publicKey], { stdio: 'pipe' }));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

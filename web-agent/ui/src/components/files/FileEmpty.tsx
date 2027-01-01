@@ -7,7 +7,7 @@ export default function FileEmpty({ compact, onBrowse }: { compact: boolean; onB
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center px-4 py-8">
       <div className="w-full max-w-md">
-        <div className="relative overflow-hidden rounded-2xl border border-border/70 bg-card px-6 py-7 text-center shadow-[var(--shadow-xs)] sm:px-8">
+        <div className="relative overflow-hidden rounded-2xl border border-border/70 bg-card px-6 py-7 text-center shadow-xs sm:px-8">
           <span
             aria-hidden="true"
             className="absolute top-0 right-0 size-8 bg-[linear-gradient(225deg,var(--background)_46%,var(--border)_50%,var(--card)_53%)]"
@@ -16,7 +16,7 @@ export default function FileEmpty({ compact, onBrowse }: { compact: boolean; onB
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-[linear-gradient(180deg,var(--page-wash-gold),transparent)]"
           />
-          <div className="relative mx-auto grid size-12 place-items-center rounded-2xl border border-border/70 bg-background/70 shadow-[var(--shadow-2xs)]">
+          <div className="relative mx-auto grid size-12 place-items-center rounded-2xl border border-border/70 bg-background/70 shadow-2xs">
             <FileText className="size-5 text-foreground/70" aria-hidden="true" />
           </div>
           <p className="mt-4 text-[10px] font-medium tracking-[0.18em] text-muted-foreground">资料阅览台</p>

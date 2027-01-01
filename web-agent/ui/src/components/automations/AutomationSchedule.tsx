@@ -35,10 +35,7 @@ export default function AutomationSchedule(props: Props) {
       {automations.length === 0 ? (
         <AutomationEmpty onPickTemplate={props.onPickTemplate} />
       ) : (
-        <div
-          data-testid="automation-schedule"
-          className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-[var(--shadow-2xs)]"
-        >
+        <div data-testid="automation-schedule" className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-2xs">
           <ul>
             {automations.map((item) => (
               <AutomationRow

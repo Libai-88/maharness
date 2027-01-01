@@ -77,6 +77,8 @@
     "audit:framework": "node scripts/framework-audit.mjs",
     "audit:persona": "tsx scripts/persona-audit.ts",
     "check:contracts": "node scripts/check-contracts.mjs",
+    "check:ui-tokens": "node scripts/check-ui-tokens.mjs",
+    "check:visual-doc": "node scripts/check-visual-doc.mjs",
     "probe:surface": "tsx scripts/probe-surface.ts",
     "eval:loop": "tsx scripts/eval-loop.ts",
     "outcome:list": "tsx scripts/outcome-eval.ts --list",

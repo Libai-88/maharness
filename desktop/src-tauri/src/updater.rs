@@ -1,7 +1,8 @@
-//! 桌面端自动更新：检查 GitHub Release → 下载 NSIS 安装包 → 校验 SHA-256 → 退出后静默覆盖安装并重启。
+//! 桌面端自动更新：检查 GitHub Release → 下载 NSIS 安装包 → 校验 SHA-256 与独立发布签名 → 退出后静默覆盖安装并重启。
 //!
 //! 仅对 NSIS 安装版执行自动覆盖安装（安装目录存在 maharness-installed.txt 标记）；便携版只提示并打开 Release 页面，
-//! 避免把便携版偷偷装进系统目录。发布资产需要提供 `maharness-desktop-<version>-win-x64-setup.exe` 及同名 `.sha256`。
+//! 避免把便携版偷偷装进系统目录。发布资产需要提供 `maharness-desktop-<version>-win-x64-setup.exe` 及同名
+//! `.sha256` 与 `.sig`（由 `.release/sign-release.mjs` 用离线 Ed25519 私钥生成，公钥内置在下方常量里）。
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
@@ -11,9 +12,12 @@ use std::process::{Command, Stdio};
 use std::thread;
 use tauri::{AppHandle, Manager};
 
-use super::{append_log, executable_dir, hide_console};
+use super::{append_log, executable_dir, hide_console, resolve_node_bin, resolve_server_root};
 
 const RELEASE_API: &str = "https://api.github.com/repos/Libai-88/maharness/releases/latest";
+/// 发布签名公钥（base64("Ed" + keyId + publicKey)）；私钥只存于 GitHub Actions Secret
+/// `MAHARNESS_RELEASE_SIGNING_KEY` 与本地 `D:\DEEPSEEK\.secrets\`，不进入仓库。
+const UPDATE_PUBLIC_KEY: &str = "RWTqRz6zmJntqZdHyoLW4HQOzC1qlEBd2J7EerOzdVzrrvPEqCd5J1Zm";
 
 #[derive(Debug, Deserialize)]
 struct ReleaseAsset {
@@ -80,6 +84,47 @@ fn sha256_file(path: &Path) -> Result<String, String> {
 
 fn parse_sha256_text(text: &str) -> Option<String> {
     text.split_whitespace().next().filter(|value| value.len() == 64).map(|value| value.to_ascii_lowercase())
+}
+
+/// 用随包 node.exe 运行 `scripts/verify-updater-signature.mjs` 校验独立发布签名（Ed25519，内置公钥）。
+fn verify_release_signature(
+    app: &AppHandle,
+    setup: &Path,
+    sig_path: &Path,
+    log_path: &Path,
+) -> Result<(), String> {
+    let script = resolve_server_root(app).join("scripts").join("verify-updater-signature.mjs");
+    if !script.is_file() {
+        return Err(format!("找不到发布签名校验脚本：{}", script.display()));
+    }
+    let node = resolve_node_bin();
+    let mut cmd = Command::new(&node);
+    cmd.arg(&script)
+        .arg(setup)
+        .arg(sig_path)
+        .arg(UPDATE_PUBLIC_KEY)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    hide_console(&mut cmd);
+    let output = cmd
+        .output()
+        .map_err(|e| format!("无法启动发布签名校验（{}）：{e}", node.display()))?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    append_log(
+        log_path,
+        &format!("[updater] signature verify: {} {}", stdout.trim(), stderr.trim()),
+    );
+    if output.status.success() && stdout.trim_start().starts_with("ok") {
+        Ok(())
+    } else {
+        Err(if stderr.trim().is_empty() {
+            "发布签名校验未通过".to_string()
+        } else {
+            stderr.trim().to_string()
+        })
+    }
 }
 
 #[cfg(windows)]
@@ -237,6 +282,11 @@ pub(crate) fn run_update_check(app: AppHandle, data_dir: PathBuf, log_path: Path
             return;
         };
         let sha_url = sha_asset.browser_download_url.clone();
+        let Some(sig_asset) = release.assets.iter().find(|item| item.name == format!("{asset_name}.sig")) else {
+            notify(&format!("发现新版本 v{latest}，但发布资产缺少 {asset_name}.sig 独立签名，已拒绝自动安装。"), "maharness 自动更新", &log_for_thread);
+            return;
+        };
+        let sig_url = sig_asset.browser_download_url.clone();
         let exe_dir = executable_dir();
         let installed = exe_dir.join("maharness-installed.txt").is_file();
         if !installed {
@@ -247,7 +297,7 @@ pub(crate) fn run_update_check(app: AppHandle, data_dir: PathBuf, log_path: Path
             return;
         }
         let notes = if release.body.trim().is_empty() { String::new() } else { format!("\n\n{}", release.body.lines().take(8).collect::<Vec<_>>().join("\n")) };
-        let question = format!("发现新版本 v{latest}（当前 v{current}）{notes}\n\n是否现在下载并安装？下载完成后会校验 SHA-256，再退出应用静默安装并自动重启。");
+        let question = format!("发现新版本 v{latest}（当前 v{current}）{notes}\n\n是否现在下载并安装？下载完成后会校验 SHA-256 与独立发布签名，再退出应用静默安装并自动重启。");
         if !confirm(&question, "maharness 自动更新", &log_for_thread) {
             return;
         }
@@ -317,8 +367,38 @@ pub(crate) fn run_update_check(app: AppHandle, data_dir: PathBuf, log_path: Path
             notify("更新包 SHA-256 校验不通过，已删除下载文件并取消安装。", "maharness 自动更新", &log_for_thread);
             return;
         }
+        let sig_path = updates_dir.join(format!("{asset_name}.sig"));
+        let _ = fs::remove_file(&sig_path);
+        let sig_output = match run_curl(&[
+            "-fL",
+            "--retry",
+            "2",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "60",
+            "-H",
+            "User-Agent: maharness-desktop",
+            "-o",
+            &sig_path.to_string_lossy(),
+            &sig_url,
+        ]) {
+            Ok(output) if output.status.success() => output,
+            _ => {
+                let _ = fs::remove_file(&setup_path);
+                notify("下载发布签名文件失败，已取消安装。", "maharness 自动更新", &log_for_thread);
+                return;
+            }
+        };
+        let _ = sig_output;
+        if let Err(reason) = verify_release_signature(&app, &setup_path, &sig_path, &log_for_thread) {
+            let _ = fs::remove_file(&setup_path);
+            let _ = fs::remove_file(&sig_path);
+            notify(&format!("发布签名校验不通过（{reason}），已删除下载文件并取消安装。"), "maharness 自动更新", &log_for_thread);
+            return;
+        }
         let exe_path = exe_dir.join("maharness-desktop.exe");
-        if !confirm("更新包下载完成且 SHA-256 校验通过。\n现在将退出应用并静默安装，安装完成后自动重新打开 maharness。", "maharness 自动更新", &log_for_thread) {
+        if !confirm("更新包下载完成且 SHA-256 与发布签名校验通过。\n现在将退出应用并静默安装，安装完成后自动重新打开 maharness。", "maharness 自动更新", &log_for_thread) {
             return;
         }
         if let Err(error) = schedule_install_and_exit(&app, &setup_path, &exe_path, &log_for_thread) {
@@ -364,5 +444,45 @@ mod tests {
         assert!(script.contains("PID eq 4321"));
         assert!(script.contains(r#""D:\Temp\updates\setup.exe" /S"#));
         assert!(script.contains(r#"start "" "D:\Apps\maharness\maharness-desktop.exe""#));
+    }
+
+    #[test]
+    fn bundled_signature_verifier_accepts_fixture_and_rejects_tamper() {
+        const TEST_PUBLIC_KEY: &str = "RWRBT6HrRftvrWB0Bd9t7H0Mx3pnOArLdJPjxwMhXiBc4LXY465yE54R";
+        let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("web-agent")
+            .join("scripts")
+            .join("verify-updater-signature.mjs");
+        let dir = std::env::temp_dir().join(format!("maharness-sig-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("temp dir");
+        let file = dir.join("fixture.exe");
+        let sig = dir.join("fixture.exe.sig");
+        fs::write(&file, b"maharness updater test fixture\n").expect("fixture file");
+        fs::write(
+            &sig,
+            "untrusted comment: maharness release signature\n\
+             RURBT6HrRftvrR96Pm+pKvjZtJl4OMo0yLVTyg7ifipEjexn+JDhzjlNlehV4kAkdFyANoaEOXk/PjqqjFDe68v2QPWpcsoo/g8=\n\
+             trusted comment: timestamp:1767225600\tfile:fixture.exe\n\
+             GiW9dTIh60VV2hoFlQpjbl4oDU5FbeG6pRPSNr4Ih/g1LNXoanDXddXx3qgKJ77R2N7AzlPrYOkrai5NcDSzCQ==\n",
+        )
+        .expect("sig file");
+        let run = |target: &Path| {
+            Command::new("node")
+                .arg(&script)
+                .arg(target)
+                .arg(&sig)
+                .arg(TEST_PUBLIC_KEY)
+                .output()
+                .expect("node should be available for signature verifier test")
+        };
+        let ok = run(&file);
+        assert!(ok.status.success(), "valid fixture rejected: {}", String::from_utf8_lossy(&ok.stderr));
+        assert!(String::from_utf8_lossy(&ok.stdout).trim_start().starts_with("ok"));
+        fs::write(&file, b"tampered fixture\n").expect("tamper file");
+        let bad = run(&file);
+        assert!(!bad.status.success(), "tampered fixture must be rejected");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

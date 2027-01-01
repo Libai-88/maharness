@@ -143,7 +143,7 @@ function WorkspacePopover({
       <PopoverTrigger asChild>
         <Button
           variant="outline"
-          className="h-auto w-full justify-start gap-2 rounded-xl border-border/70 bg-card px-3 py-2.5 text-left shadow-[var(--shadow-2xs)] hover:bg-card/85"
+          className="h-auto w-full justify-start gap-2 rounded-xl border-border/70 bg-card px-3 py-2.5 text-left shadow-2xs hover:bg-card/85"
           aria-label={`切换工作区，${currentLabel}`}
           title={current}
         >

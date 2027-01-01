@@ -120,9 +120,9 @@
   "exports": 8
  },
  "core/chat/provider.ts": {
-  "lines": 402,
-  "functionLines": 97,
-  "complexity": 21,
+  "lines": 331,
+  "functionLines": 88,
+  "complexity": 17,
   "exports": 11
  },
  "core/chat/tool-broker.ts": {
@@ -132,9 +132,9 @@
   "exports": 2
  },
  "core/chat/tool-executor.ts": {
-  "lines": 250,
-  "functionLines": 145,
-  "complexity": 69,
+  "lines": 330,
+  "functionLines": 51,
+  "complexity": 17,
   "exports": 2
  },
  "core/code-intel/index.ts": {
@@ -196,12 +196,6 @@
   "functionLines": 74,
   "complexity": 32,
   "exports": 5
- },
- "server/index.ts": {
-  "lines": 812,
-  "functionLines": 426,
-  "complexity": 49,
-  "exports": 8
  },
  "server/routes/commands.ts": {
   "lines": 74,

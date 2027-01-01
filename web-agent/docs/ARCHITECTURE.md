@@ -24,6 +24,10 @@ React 界面 / HTTP API
 
 服务端与 UI 的类型契约只有一个来源：`contracts/api.ts`（零 import 的纯类型文件），由 `scripts/check-contracts.mjs --write` 逐字生成 `ui/src/generated/contracts.ts`，CI 做字节比对；`ui/src/types.ts` 只 re-export 生成物并保留 UI 专有类型（[ADR 0009](../../plan/adr/0009-contract-single-source.md)）。存储侧以 `server/store/ports.ts` 的聚合根端口（`SessionPort` / `ProviderPort` / `ModelPort` / `RunPort` / `TenantPort`）作为服务层依赖面，`server/store/sqlite.ts` 是当前适配器；所有 run 写事务经 `server/store/write-queue.ts` 的进程内单写者串行，`SQLITE_BUSY` 只重试一次（[ADR 0007](../../plan/adr/0007-deployment-envelope.md)）。结构性预算由 `scripts/check-complexity.mjs`（文件 400 行 / 函数 60 行 / 圈复杂度 15 / 导出 12，基线只降不升）与 `kernel/tests/dependency-boundary.spec.ts`（`npm run check:boundaries`）共同守护（[ADR 0011](../../plan/adr/0011-complexity-budget.md)）。
 
+`server/` 顶层文件归属：`server/tests/boundary.spec.ts` 冻结当前顶层 `.ts` 清单，**新增服务默认禁止再放 `server/` 顶层**——HTTP 传输放 `server/http/`，用例编排放 `server/usecases/`，run 引擎放 `server/run/`，仓储放 `server/store/`，路由协议映射放 `server/routes/`，领域服务放 `server/services/`。`server/index.ts` 已收敛为薄入口，启动装配在 `server/startup/`（`bootstrap.ts` 内核/存储/密钥/种子、`env-watcher.ts` 环境监听、`cli.ts` 参数解析），认证与请求守卫在 `server/http/api-token.ts` 与 `server/http/request-guards.ts`。存量顶层文件（含 `automations.ts`、`experience.ts` 两处待迁移巨石）只减不增，迁移时先保留原导出薄壳保证路由与测试兼容。
+
+平台与数据兼容边界：桌面端仅 Windows 一等公民（Tauri 2 Rust 壳 + NSIS 安装包 + 便携 zip），Linux/macOS 桌面不承诺；命令执行 OS 沙箱只声明 Windows L1 Job Object / L2 Low MIC。数据库中的 17 张 `organization_*` 历史表仅作已发布迁移兼容层保留，不做不可逆 drop。
+
 ## 任务生命周期
 
 `RunService` 是主任务、子任务和恢复执行的统一入口。会话保存对话，任务保存目标、权限快照、模型选择、显式预算、验收条件和结果。任务状态为 queued、running、waiting_approval、stopping、interrupted、completed、failed、cancelled。

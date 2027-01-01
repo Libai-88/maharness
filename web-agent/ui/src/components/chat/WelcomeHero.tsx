@@ -55,7 +55,7 @@ function StarterList({ onPick }: { onPick: (text: string) => void }) {
           key={text}
           type="button"
           onClick={() => onPick(text)}
-          className="chat-starter group flex w-full items-center gap-2.5 rounded-[14px] border border-border/75 bg-card/70 px-3 py-2.5 text-left text-[13.5px] leading-snug text-foreground transition-[transform,border-color,background-color,box-shadow] duration-[var(--motion-fast)] ease-[var(--ease-snappy)] hover:-translate-y-px hover:border-border hover:bg-card hover:shadow-[0_10px_26px_-24px_rgb(30_28_24_/_0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 sm:px-3.5 sm:py-3"
+          className="chat-starter group flex w-full items-center gap-2.5 rounded-tile border border-border/75 bg-card/70 px-3 py-2.5 text-left text-[13.5px] leading-snug text-foreground transition-[transform,border-color,background-color,box-shadow] duration-[var(--motion-fast)] ease-[var(--ease-snappy)] hover:-translate-y-px hover:border-border hover:bg-card hover:shadow-starter focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30 sm:px-3.5 sm:py-3"
         >
           <span aria-hidden="true" className="font-mono text-[10px] tabular-nums text-muted-foreground/65">
             {String(index + 1).padStart(2, '0')}

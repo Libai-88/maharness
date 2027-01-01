@@ -281,3 +281,56 @@ test('视觉契约：消息气泡与确认卡片不溢出、不重叠，明暗�
     await expect(page).toHaveScreenshot('cards-dark.png', { animations: 'disabled', maxDiffPixels: 120 });
   }
 });
+
+test('设计令牌契约：全局半径/阴影/动效令牌与模块语义令牌落到计算样式，深色为分层墨面而非纯黑', async ({ page }) => {
+  await setupTaskPage(page);
+  await expect(page.getByTestId('chat-welcome')).toBeVisible();
+  const tokens = await page.evaluate(() => {
+    const root = getComputedStyle(document.documentElement);
+    const makeProbe = (className, testId) => {
+      const node = document.createElement('div');
+      node.className = className;
+      node.setAttribute('data-testid', testId);
+      node.style.position = 'fixed';
+      node.style.left = '-9999px';
+      document.body.appendChild(node);
+      return node;
+    };
+    const cardProbe = makeProbe('rounded-card', 'design-token-card');
+    const panelProbe = makeProbe('rounded-panel', 'design-token-panel');
+    const floatProbe = makeProbe('shadow-float', 'design-token-float');
+    const stickerProbe = makeProbe('shadow-sticker', 'design-token-sticker');
+    const result = {
+      radius: root.getPropertyValue('--radius').trim(),
+      motionFast: root.getPropertyValue('--motion-fast').trim(),
+      cardRadius: getComputedStyle(cardProbe).borderTopLeftRadius,
+      panelRadius: getComputedStyle(panelProbe).borderTopLeftRadius,
+      shadow: getComputedStyle(floatProbe).boxShadow,
+      stickerShadow: getComputedStyle(stickerProbe).boxShadow,
+    };
+    cardProbe.remove();
+    panelProbe.remove();
+    floatProbe.remove();
+    stickerProbe.remove();
+    return result;
+  });
+  expect(tokens.radius).toMatch(/^0?\.75rem$/);
+  expect(tokens.motionFast).toMatch(/^(120ms|\.12s)$/);
+  expect(tokens.cardRadius).toBe('18px');
+  expect(tokens.panelRadius).toBe('20px');
+  expect(tokens.shadow).toContain('14px 32px -22px');
+  expect(tokens.stickerShadow).toContain('18px 38px -26px');
+
+  await switchTheme(page, 'dark');
+  const dark = await page.evaluate(() => {
+    const root = getComputedStyle(document.documentElement);
+    return {
+      background: root.getPropertyValue('--background').trim().toLowerCase(),
+      card: root.getPropertyValue('--card').trim().toLowerCase(),
+      elevation: root.getPropertyValue('--elev-md').trim(),
+    };
+  });
+  expect(dark.background).toBe('#0c0c0d');
+  expect(dark.card).not.toBe(dark.background);
+  expect(dark.elevation.length).toBeGreaterThan(0);
+});

@@ -98,10 +98,7 @@ export default function TodoLedger({ summary, quick, busy, onQuickChange, onAdd,
   const sections = todoSections(summary);
   const total = sections.reduce((count, section) => count + section.items.length, 0);
   return (
-    <section
-      data-testid="workbench-todo"
-      className="rounded-[20px] border border-border/80 bg-card px-4 py-5 shadow-[var(--shadow-2xs)] sm:px-6"
-    >
+    <section data-testid="workbench-todo" className="rounded-panel border border-border/80 bg-card px-4 py-5 shadow-2xs sm:px-6">
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border/60 pb-4">
         <div>
           <p className="text-[10px] font-medium tracking-[0.2em] text-muted-foreground">今日与待办</p>

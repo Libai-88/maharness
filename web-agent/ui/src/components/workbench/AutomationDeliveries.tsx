@@ -70,10 +70,7 @@ export default function AutomationDeliveries({ items, busy, onOpenSession, onRea
   if (!items.length) return null;
   const attention = items.filter((item) => item.state === 'attention').length;
   return (
-    <section
-      data-testid="workbench-deliveries"
-      className="rounded-[18px] border border-border/80 bg-card px-4 py-4 shadow-[var(--shadow-2xs)] md:px-5"
-    >
+    <section data-testid="workbench-deliveries" className="rounded-card border border-border/80 bg-card px-4 py-4 shadow-2xs md:px-5">
       <div className="flex items-baseline justify-between gap-2">
         <div>
           <p className="flex items-center gap-1.5 text-[10px] font-medium tracking-[0.2em] text-muted-foreground">

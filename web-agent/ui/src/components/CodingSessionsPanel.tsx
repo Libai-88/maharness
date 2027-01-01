@@ -123,7 +123,7 @@ function SessionList({ sessions, selectedId, query, status, onSelect, onQueryCha
     });
   };
   return (
-    <aside className="rounded-[18px] border border-border/80 bg-card p-2 shadow-[var(--shadow-2xs)]">
+    <aside className="rounded-card border border-border/80 bg-card p-2 shadow-2xs">
       <p className="px-2 py-1.5 text-[10px] font-medium tracking-[0.18em] text-muted-foreground">会话列表 · {sessions.length}</p>
       <CodingSessionFilters query={query} status={status} onQueryChange={onQueryChange} onStatusChange={onStatusChange} />
       <CodingBatchBar sessions={sessions} checkedIds={checkedIds} onCheckedChange={setCheckedIds} onChanged={onBatchChanged} />
@@ -146,10 +146,7 @@ function SessionList({ sessions, selectedId, query, status, onSelect, onQueryCha
 
 function SessionSummary({ session, onOpenSession }: { session: CodingSessionWire; onOpenSession: (id: string) => void }) {
   return (
-    <section
-      className="rounded-[18px] border border-border/80 bg-card px-4 py-4 shadow-[var(--shadow-2xs)]"
-      data-testid="coding-session-summary"
-    >
+    <section className="rounded-card border border-border/80 bg-card px-4 py-4 shadow-2xs" data-testid="coding-session-summary">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-[10px] font-medium tracking-[0.18em] text-muted-foreground">CodingSession {session.id}</p>
@@ -189,7 +186,7 @@ function SessionSummary({ session, onOpenSession }: { session: CodingSessionWire
 
 function DetailPlaceholder({ loading }: { loading: boolean }) {
   return (
-    <div className="rounded-[18px] border border-dashed border-border/80 bg-card/50 px-4 py-12 text-center text-xs text-muted-foreground">
+    <div className="rounded-card border border-dashed border-border/80 bg-card/50 px-4 py-12 text-center text-xs text-muted-foreground">
       {loading ? '正在加载会话…' : '选择左侧编码会话，或在上方选择工作区新建一个。'}
     </div>
   );

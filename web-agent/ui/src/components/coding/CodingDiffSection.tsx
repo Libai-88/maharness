@@ -33,7 +33,7 @@ function DiffFileRow({ file }: { file: CodingDiffWire['files'][number] }) {
 
 export default function CodingDiffSection({ diff, loading, onRefresh }: Props) {
   return (
-    <section className="rounded-[18px] border border-border/80 bg-card px-4 py-4 shadow-[var(--shadow-2xs)]" data-testid="coding-diff">
+    <section className="rounded-card border border-border/80 bg-card px-4 py-4 shadow-2xs" data-testid="coding-diff">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <p className="text-xs font-semibold">变更审阅</p>

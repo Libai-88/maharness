@@ -72,6 +72,16 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  /* 模块局部语义圆角：与既有视觉像素值一一对应（Coding/自动化卡片 18px、工作台面板 20px 等）。 */
+  --radius-card: 1.125rem;
+  --radius-panel: 1.25rem;
+  --radius-tile: 0.875rem;
+  --radius-chip: 0.625rem;
+  --radius-check: 0.25rem;
+  --radius-mark: 0.1875rem;
+  --radius-bar: 0.125rem;
+  --radius-sticker: 1.55rem;
+  --radius-sticker-inner: 1.15rem;
   /* 层级主要靠 1px 边框表达，阴影只做极轻的托底。 */
   --shadow-2xs: var(--elev-2xs);
   --shadow-xs: var(--elev-xs);
@@ -79,6 +89,10 @@
   --shadow-md: var(--elev-md);
   --shadow-lg: var(--elev-lg);
   --shadow-xl: var(--elev-xl);
+  /* 浮起类阴影：原先散落在组件里的裸值统一收口到这里。 */
+  --shadow-float: 0 14px 32px -22px rgb(30 28 24 / 0.45);
+  --shadow-starter: 0 10px 26px -24px rgb(30 28 24 / 0.35);
+  --shadow-sticker: 0 18px 38px -26px rgb(75 55 32 / 0.55), 0 1px 2px rgb(20 20 18 / 0.05);
 }
 
 /* ── 浅色：中性纸白 ─────────────────────────────────────────────

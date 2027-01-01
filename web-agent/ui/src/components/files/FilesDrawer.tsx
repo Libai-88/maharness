@@ -137,7 +137,7 @@ function SearchResultRow({ result, query, onOpen }: { result: SearchResult; quer
             <span
               // biome-ignore lint/suspicious/noArrayIndexKey: 搜索高亮分段无稳定主键，位置即身份
               key={index}
-              className={cn(part.match && 'rounded-[3px] bg-[var(--state-attention-bg)] px-0.5 font-semibold text-foreground')}
+              className={cn(part.match && 'rounded-mark bg-[var(--state-attention-bg)] px-0.5 font-semibold text-foreground')}
             >
               {part.text}
             </span>

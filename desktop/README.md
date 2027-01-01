@@ -1,12 +1,12 @@
 # maharness 桌面端（Tauri 2）
 
-Windows 桌面壳 + 现有 Node/TS 后端 sidecar：双击 `maharness-desktop.exe` 即可启动本地 maharness，自动选择本地端口、加载工作台；关闭窗口会最小化到系统托盘并休眠后端（零闲置开销），从托盘恢复时按需重启后端；托盘菜单提供显示/隐藏休眠/打开日志/检查更新/退出。支持便携目录 + zip 与 NSIS 安装包两种交付，并支持从 GitHub Release 下载安装包、校验 SHA-256 后静默覆盖更新的自动更新流程。
+Windows 桌面壳 + 现有 Node/TS 后端 sidecar：双击 `maharness-desktop.exe` 即可启动本地 maharness，自动选择本地端口、加载工作台；关闭窗口会最小化到系统托盘并休眠后端（零闲置开销），从托盘恢复时按需重启后端；托盘菜单提供显示/隐藏休眠/打开日志/检查更新/退出。支持便携目录 + zip 与 NSIS 安装包两种交付，并支持从 GitHub Release 下载安装包、校验 SHA-256 与 Ed25519 独立发布签名后静默覆盖更新的自动更新流程。
 
 ## 目录
 
 - `src/`：启动页（Vite + 原生 TS），展示启动/错误状态、重试与打开日志。
 - `src-tauri/src/lib.rs`：Rust 桌面壳，负责单实例、数据目录/工作区、sidecar 拉起、`/api/health` 探活、窗口导航、系统托盘与关闭到托盘休眠/恢复、退出回收。
-- `src-tauri/src/updater.rs`：自动更新（查询 GitHub Release、下载 NSIS 安装包、校验 SHA-256、退出后静默覆盖安装并重启；便携版仅提示打开 Release 页）。
+- `src-tauri/src/updater.rs`：自动更新（查询 GitHub Release、下载 NSIS 安装包、校验 SHA-256 与独立发布签名、退出后静默覆盖安装并重启；便携版仅提示打开 Release 页）。
 - `scripts/stage-portable.mjs`：组装 Windows 便携版（exe + `node.exe` + 精简 `web-agent/`；GNU 构建存在 `WebView2Loader.dll` 时一并复制）。
 - `scripts/package-nsis.mjs`：基于便携目录生成 NSIS 安装包（per-user，无需管理员，优先默认安装到 `D:\Programs\maharness`，卸载保留用户数据）。
 - `../web-agent/scripts/desktop-sidecar.ts`：桌面壳专用后端入口，通过 stdin 的 `shutdown` 或 EOF 优雅关闭服务。
@@ -55,7 +55,7 @@ NSIS 工具默认查找 `MAKENSIS` 环境变量、`D:\Tools\nsis\makensis.exe`�
 - 默认工作区/沙箱根目录：`data/workspace`（`MAHARNESS_WORKSPACE` 可覆盖），可在界面里切换工作区。
 - 运行时定位优先级：环境变量（`MAHARNESS_SERVER_ROOT` / `MAHARNESS_NODE_BIN`）→ exe 同级 `web-agent/`、`node.exe` → 开发仓库 `../web-agent`。
 - 退出时先向后端 stdin 写 `shutdown` 等待优雅关闭，超时再用 `taskkill /T /F` 清理进程树；后端 stdin EOF 也会自动关闭。
-- 自动更新：托盘菜单「检查更新」查询 GitHub `releases/latest`；若存在新版且发布资产包含 `maharness-desktop-<version>-win-x64-setup.exe` 与同名 `.sha256`，对安装版会下载并校验 SHA-256，确认后写入 `updates/apply-update.cmd`，等待当前进程退出后静默运行 NSIS `/S` 并重启新版本；便携版只提示打开 Release 页面。`MAHARNESS_UPDATE_API` 可覆盖检查地址（便于代理/本地测试），网络需代理时可设置 `HTTPS_PROXY`。发布工作流 `release.yml` 的 `desktop-windows` job 会在发版后自动构建并上传这些资产。
+- 自动更新：托盘菜单「检查更新」查询 GitHub `releases/latest`；若存在新版且发布资产包含 `maharness-desktop-<version>-win-x64-setup.exe` 与同名 `.sha256`，对安装版会下载并校验 SHA-256 与 `maharness-desktop-<version>-win-x64-setup.exe.sig` 独立发布签名（Ed25519，公钥内置在 `updater.rs` 的 `UPDATE_PUBLIC_KEY`；签名缺失/不匹配/内容被篡改即删除下载文件并拒绝安装），确认后写入 `updates/apply-update.cmd`，等待当前进程退出后静默运行 NSIS `/S` 并重启新版本；便携版只提示打开 Release 页面。`MAHARNESS_UPDATE_API` 可覆盖检查地址（便于代理/本地测试），网络需代理时可设置 `HTTPS_PROXY`。发布工作流 `release.yml` 的 `desktop-windows` job 会在发版后自动构建、用仓库 Secret `MAHARNESS_RELEASE_SIGNING_KEY`（`node .release/sign-release.mjs sign <setup.exe>`）生成 `.sig` 并随资产上传，同时纳入 SLSA attestation 与 `SHA256SUMS`；发布后 `verify-release` job 自动执行 `verify-release.mjs --verify-attestations` 复核全部资产与来源证明。
 
 ## Windows GNU 工具链注意事项
 

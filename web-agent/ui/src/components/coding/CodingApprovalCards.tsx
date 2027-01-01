@@ -243,7 +243,7 @@ export default function CodingApprovalCards({ cards, onRespond }: Props) {
   const empty = !pendingInputs.length && !approvalCards.length;
 
   return (
-    <section className="rounded-[18px] border border-border/80 bg-card px-4 py-4 shadow-[var(--shadow-2xs)]" data-testid="coding-cards">
+    <section className="rounded-card border border-border/80 bg-card px-4 py-4 shadow-2xs" data-testid="coding-cards">
       <div className="flex items-center gap-1.5">
         <ShieldAlert className="size-3.5 text-muted-foreground" />
         <p className="text-xs font-semibold">审批卡与密钥登记</p>

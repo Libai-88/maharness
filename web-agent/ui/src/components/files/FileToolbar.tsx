@@ -29,7 +29,7 @@ function FileIdentity({ path }: { path: string }) {
   const trail = segments.length > 1 ? segments.join(' › ') : `工作区 › ${name}`;
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2.5">
-      <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-border/70 bg-card shadow-[var(--shadow-2xs)]">
+      <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-border/70 bg-card shadow-2xs">
         <FileGlyph path={path} className="size-4 text-foreground/70" />
       </span>
       <div className="min-w-0 flex-1">
