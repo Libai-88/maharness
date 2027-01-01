@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.23.8](https://github.com/Libai-88/maharness/compare/v0.23.7...v0.23.8) (2027-01-01)
+
+### Performance
+
+* **hotpath:** 快照索引 worker 与 SSE 合帧 ([90f6c63](https://github.com/Libai-88/maharness/commit/90f6c6370bf70d1b6320f360a5125c91b0c0923f))
+
 ## [0.23.7](https://github.com/Libai-88/maharness/compare/v0.23.6...v0.23.7) (2027-01-01)
 
 ### Performance
