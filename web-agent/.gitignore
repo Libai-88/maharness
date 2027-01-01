@@ -24,3 +24,5 @@ evals/replays/
 
 # Shiki 语法 JSON（构建前由 ui/scripts/build-shiki-langs.mjs 生成）
 ui/public/shiki-langs/
+
+native/rust-index/target/

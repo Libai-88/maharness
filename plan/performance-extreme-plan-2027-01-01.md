@@ -19,7 +19,7 @@
 | Phase 1 启动路径 | 生产 sidecar 预编译、移除主进程运行时 tsx 转译、Node 编译缓存、启动分段可观测、桌面壳优先预编译产物、构建自动产出 | **2027-01-01 已落地**（见第 3 节） |
 | Phase 2 前端渲染 | 保持现有虚拟滚动/rAF 合帧/缓存；继续拆包恢复包体 ≥15% 余量；流式渲染/重型预览移出首屏关键路径 | **包体余量已达标（2027-01-01）**：max 78.9% / entry 83.0% / total 80.1%；其余渲染基线继续 |
 | Phase 3 数据与热路径 | SQLite 索引/相关子查询/游标分页/WAL 验证；SSE/JSON 批处理；大文件/快照/压缩/哈希移出主线程；工具输出背压与空闲回收 | **核心热路径已完成（2027-01-02）**：快照索引/文件读取/SHA-256/git ls-files 移入按需 worker（空闲 10s 自动回收），SSE 同 tick cork 合帧（每客户端一次底层写出），SQLite/流式落库/工具输出背压复核；见第 6 节 |
-| Phase 4 选择性 Rust | 仅对 profiling 证明的热点下沉：文件搜索/watch、快照哈希/压缩、diff、进程树/PTY/沙箱；必须有端到端收益与等价测试 | 未开始；桌面壳本身已是 Rust/Tauri |
+| Phase 4 选择性 Rust | 仅对 profiling 证明的热点下沉：文件搜索/watch、快照哈希/压缩、diff、进程树/PTY/沙箱；必须有端到端收益与等价测试 | **已完成（2027-01-02）**：profiling 证明快照索引的文件读取+SHA-256 是首要热点；新增 Rust `maharness-native hash-files` 并行哈希 helper（仅处理 TS 已初筛路径，安全规则仍全在 TS），worker 内优先调用、校验二进制 SHA-256、失败/非 Windows 自动回退 TS；见第 7 节 |
 | Phase 5 桌面端体验 | Tauri 启动页→sidecar 预编译就绪→WebView 首帧；安装版冷盘首启、窗口首帧、托盘/休眠恢复实测与回归 | 预编译 sidecar 与 `NODE_COMPILE_CACHE` 已接入 Rust；窗口首帧/安装版冷盘基线待补 |
 
 ## 3. Phase 0/1 落地详情（2027-01-01）
@@ -49,7 +49,7 @@
 
 1. Phase 2：前端主 chunk 148.93/153.59KB（97.0%）、总 JS 1505.17/1558.72KB（96.6%）；目标恢复 ≥15% 余量，结合真实窗口/浏览器指标验证首屏与切换体验不退化。
 2. ~~Phase 3：继续 profiling 数据/流式热路径（SSE 批处理、大文件哈希/压缩移出主线程、工具输出背压、空闲回收），以基准脚本锁定。~~ **已完成（2027-01-02，见第 6 节）**
-3. Phase 4：对 profiling 确认的热点做选择性 Rust 原生模块，附等价测试与端到端收益证据。
+3. ~~Phase 4：对 profiling 确认的热点做选择性 Rust 原生模块，附等价测试与端到端收益证据。~~ **已完成（2027-01-02，见第 7 节）**
 4. Phase 5：补桌面窗口首帧与安装版冷盘启动基线；验证构建脚本全链路（web → sidecar → portable/NSIS）与固定清理流程。
 
 ## 5. 执行日志
@@ -91,3 +91,30 @@
 ### 6.3 验证
 
 - 定向测试 **48 例 / 0 fail**（新增 `snapshot-index-async.spec.ts` 与 SSE cork 合帧用例；含 workspace-snapshots/cache/merge、session-delete-snapshots、stream-batching）；全量 `npm test` **2804 例 / 2803 pass / 0 fail / 1 skipped（exit 0，257.1s）**；后端 `typecheck` 通过；`preflight` **12/12（46.2s）**；`build:sidecar` + 预编译 worker 独立运行验证通过。
+
+## 7. Phase 4 落地详情（2027-01-02，选择性 Rust 原生哈希 helper）
+
+### 7.1 为什么只下沉这一处
+
+- 先对 2,000 文件 × 16KB（31.3MB）快照索引做 profiling：TS 同步索引约 **1.1s**，耗时集中在逐文件 `readFileSync` + SHA-256（Phase 3 只把它移出主线程，总耗时本身未降）；这是有明确端到端体验收益（写工具前 beginTurn 等待）且边界清晰的热点。
+- 其余候选（文件搜索/watch、diff、进程树/PTY）在现有代码中未发现同量级阻塞，且已有异步/子进程/Go sandbox-helper 路径；本轮不做“为用 Rust 而用 Rust”的迁移，也不做全量重写。构建/打包链路保持 TS/Node 主体。
+- **安全边界不下沉**：敏感路径（`.env`、`data/`）、受保护路径（`kernel/`、`core/chat/`）、符号链接、超大文件、预算上限全部仍由 TS `prepareCandidate`/`underRoot` 执行；Rust helper 只接收 TS 已初筛的候选路径并计算 SHA-256，不接收也未实现任何安全策略。
+
+### 7.2 实现
+
+- 新增 Rust crate `web-agent/native/rust-index`（`Cargo.toml`、`src/main.rs`、`Cargo.lock`、`build.ps1`、`README.md`）：子命令 `hash-files` 从 stdin 读 `{files:[{rel,abs}]}`，按可用并行度（上限 8 线程）读取、校验读中变化（大小/mtime）并计算 SHA-256，stdout 返回逐文件结果/跳过原因；release 二进制 `bin/maharness-native.exe` **369,664 字节（约 0.36MB）**，`bin/SHA256SUMS` 随包。
+- 新增 `server/store/snapshot-index-native.ts`：按需校验 `SHA256SUMS`（不匹配即禁用）、收集候选后调用 helper；跨语言 mtime 浮点可能差 1 ULP，校验漂移 ≤0.002ms 后沿用 TS `stat.mtimeMs`，保证索引字段与 TS 路径逐字节一致；helper 缺失/超时/输出异常/输入异常返回 `undefined` 回退 TS 索引；支持 `MAHARNESS_DISABLE_NATIVE_INDEX=1` 强制回退。`snapshot-index.ts` 仅导出既有内部 helper（`gitFiles`/`walkFiles`/`prepareCandidate`/`SnapshotCandidate`），原 TS 索引逻辑不变；worker 改为 `indexWorkspaceNative(...) ?? indexWorkspace(...)`。
+- 预编译 worker 路径重写自动覆盖 `maharness-native.exe` 与 `SHA256SUMS` 的 `import.meta.url`；`stage-portable.mjs` 复制 `native/` 时排除 `rust-index/target/`，避免把 Cargo 缓存打进桌面便携包；`native/rust-index/bin` 随桌面运行时打包。
+
+### 7.3 同口径实测（`npm run bench:phase4`，2,000 文件 × 16,384B = 31.3MB，3 次中位）
+
+| 模式 | 总耗时 | 主线程阻塞 | 说明 |
+| --- | --- | --- | --- |
+| TS 同步索引（主线程基线） | **1125.613ms** | 1125.613ms | 直连 `indexWorkspace` |
+| worker + TS 哈希（Phase 3 基线，环境变量禁用原生） | **1098.918ms** | 10.16ms | worker 启动预热后测量，含 IPC |
+| worker + Rust 原生哈希（本阶段） | **282.477ms** | 0.181ms | 含每次 `spawnSync` 启动 helper、JSON 往返全部开销 |
+| 结果校验 | `equivalent=true` | — | 3 种路径逐文件路径/大小/SHA-256/mtimeMs 全部一致 |
+
+- **加速比**：worker 内 TS→Rust 原生 **3.89x**；同步 TS→worker+原生 **3.985x**（同一 JSON 基准口径）。修改后另一次普通输出运行记录为 workerTs 1113.326ms → workerNative 283.818ms（**3.92x**）；更早一次为 354.759ms（3.24x），存在调度波动，不宣称固定倍数，只报告可复现区间约 3.2–3.9x。主线程阻塞从同步约 1.1s 降到毫秒级（本轮 0.181ms 为定时器测量值，另一轮 8.044ms，均远低于同步基线）。
+- 验证：定向 **40/40**（新增 `snapshot-index-native.spec.ts` 2 例：原生/TS 逐文件一致且敏感/超大文件淘汰一致；开关强制回退），全量 `npm test` **2806 例 / 2805 pass / 0 fail / 1 skipped（237.4s）**；`preflight` **12/12（47.4s）**；后端 typecheck 通过；预编译 worker 独立运行返回 `ok:true`；`cargo build --release --offline` 通过。
+- 边界说明：native 二进制当前仅 Windows x64，其他平台/CI Linux 自动走 TS 索引（测试标 skip/回退），不宣称跨平台原生收益；Rust 只做哈希，不接管路径安全、沙箱或进程执行。

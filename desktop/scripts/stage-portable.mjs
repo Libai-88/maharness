@@ -133,7 +133,9 @@ const runtimeRoot = path.join(finalDir, "web-agent");
 const runtimeDirs = ["server", "kernel", "core", "plugins", "contracts", "sdk", "sandbox", "native", "vendor", "market", "bin", "scripts"];
 for (const dir of runtimeDirs) {
   const src = path.join(webAgent, dir);
-  if (existsSync(src)) robocopy(src, path.join(runtimeRoot, dir));
+  if (!existsSync(src)) continue;
+  const excludes = dir === 'native' ? [path.join(webAgent, 'native', 'rust-index', 'target')] : [];
+  robocopy(src, path.join(runtimeRoot, dir), excludes);
 }
 robocopy(uiDist, path.join(runtimeRoot, "ui", "dist"));
 for (const file of ["package.json", "plugins-lock.json", "skills-evals.json", "config.example.json", "tsconfig.json", "bundle-budget.json"]) {

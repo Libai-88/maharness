@@ -6,6 +6,7 @@
  */
 import { parentPort } from 'node:worker_threads';
 import { indexWorkspace, type SnapshotEntry, type SnapshotIndexOptions, type SnapshotSkip } from './snapshot-index';
+import { indexWorkspaceNative } from './snapshot-index-native';
 
 interface IndexJob {
   id: number;
@@ -32,7 +33,7 @@ if (!parentPort) throw new Error('snapshot-index-worker 必须在 worker_threads
 parentPort.on('message', (job: IndexJob) => {
   let response: IndexSuccess | IndexFailure;
   try {
-    const index = indexWorkspace(job.root, job.options);
+    const index = indexWorkspaceNative(job.root, job.options) ?? indexWorkspace(job.root, job.options);
     response = {
       id: job.id,
       ok: true,

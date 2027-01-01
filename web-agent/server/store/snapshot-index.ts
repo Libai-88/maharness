@@ -69,7 +69,7 @@ function posixRelative(root: string, file: string): string {
   return relative(root, file).split(sep).join('/');
 }
 
-function gitFiles(root: string): string[] | undefined {
+export function gitFiles(root: string): string[] | undefined {
   // 非 Git 工作区不启动子进程；.git 也可能是 worktree 的文件。
   if (!existsSync(join(root, '.git'))) return undefined;
   const result = spawnSync('git', ['-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
@@ -83,7 +83,7 @@ function gitFiles(root: string): string[] | undefined {
   return result.stdout.toString('utf8').split('\0').filter(Boolean);
 }
 
-function walkFiles(root: string): string[] {
+export function walkFiles(root: string): string[] {
   const output: string[] = [];
   const visit = (dir: string): void => {
     let entries: import('node:fs').Dirent[];
@@ -110,14 +110,19 @@ function noteSkip(skipped: SnapshotSkip[], path: string, reason: SnapshotSkip['r
   return;
 }
 
-interface Candidate {
+export interface SnapshotCandidate {
   rel: string;
   abs: string;
   stat: import('node:fs').Stats;
 }
 
 /** 校验候选路径并返回可读取的文件；敏感/受保护/符号链接/超大文件在这里淘汰。 */
-function prepareCandidate(root: string, raw: string, options: SnapshotIndexOptions, skipped: SnapshotSkip[]): Candidate | undefined {
+export function prepareCandidate(
+  root: string,
+  raw: string,
+  options: SnapshotIndexOptions,
+  skipped: SnapshotSkip[],
+): SnapshotCandidate | undefined {
   const rel = raw.replace(/\\/g, '/').replace(/^\.?\//, '');
   if (!rel || rel.startsWith('../') || rel === '..' || excluded(rel)) return;
   const abs = resolve(root, ...rel.split('/'));
@@ -137,7 +142,7 @@ function prepareCandidate(root: string, raw: string, options: SnapshotIndexOptio
 }
 
 /** 读取并哈希一个文件；读中变化或链接逃逸时返回 undefined。 */
-function readCandidate(root: string, item: Candidate, skipped: SnapshotSkip[]): SnapshotEntry | undefined {
+function readCandidate(root: string, item: SnapshotCandidate, skipped: SnapshotSkip[]): SnapshotEntry | undefined {
   try {
     const real = realpathSync.native(item.abs);
     if (!under(root, real)) return noteSkip(skipped, item.rel, 'symlink');

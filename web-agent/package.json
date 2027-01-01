@@ -70,6 +70,7 @@
     "bench:messages": "tsx scripts/bench-messages.ts",
     "bench:sessions": "tsx scripts/bench-sessions.ts",
     "bench:phase3": "tsx scripts/bench-phase3.ts",
+    "bench:phase4": "tsx scripts/bench-phase4.ts",
     "build:sidecar": "node scripts/build-sidecar.mjs",
     "eval:experience:v2": "tsx evals/experience-v2.ts",
     "check:coverage": "node scripts/check-coverage.mjs",
