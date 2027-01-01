@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.23.3](https://github.com/Libai-88/maharness/compare/v0.23.2...v0.23.3) (2027-01-01)
+
+### Fixed
+
+* **release:** clean partial update signature file when download fails ([a46933a](https://github.com/Libai-88/maharness/commit/a46933a61c605522a46e1ea1f8a46da62a864d41))
+
 ## [0.23.2](https://github.com/Libai-88/maharness/compare/v0.23.1...v0.23.2) (2027-01-01)
 
 ### Fixed
