@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.23.4](https://github.com/Libai-88/maharness/compare/v0.23.3...v0.23.4) (2027-01-01)
+
+### Fixed
+
+* **release:** verify published release from the branch head commit ([0829750](https://github.com/Libai-88/maharness/commit/08297504c2636c4157a05906588747f3ae118fa4))
+
 ## [0.23.3](https://github.com/Libai-88/maharness/compare/v0.23.2...v0.23.3) (2027-01-01)
 
 ### Fixed
