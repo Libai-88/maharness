@@ -119,10 +119,14 @@ mkdirSync(finalDir, { recursive: true });
 
 console.log(`[stage] 组装 ${finalDir}`);
 cpSync(exeSrc, path.join(finalDir, "maharness-desktop.exe"));
-// Windows GNU 构建的 Tauri exe 动态导入 WebView2Loader.dll，必须与 exe 同级放置。
+// Windows GNU 构建的 Tauri exe 动态导入 WebView2Loader.dll，必须与 exe 同级放置；
+// MSVC 构建静态链接 WebView2LoaderStatic.lib，不会也不需要在产物目录生成该 DLL。
 const loaderDll = path.join(desktopRoot, "src-tauri", "target", "release", "WebView2Loader.dll");
-if (!existsSync(loaderDll)) throw new Error(`找不到 WebView2Loader.dll：${loaderDll}`);
-cpSync(loaderDll, path.join(finalDir, "WebView2Loader.dll"));
+if (existsSync(loaderDll)) {
+  cpSync(loaderDll, path.join(finalDir, "WebView2Loader.dll"));
+} else {
+  console.log("[stage] 未发现 WebView2Loader.dll：按静态链接 WebView2 loader 的构建产物处理");
+}
 cpSync(nodeExe, path.join(finalDir, "node.exe"));
 
 const runtimeRoot = path.join(finalDir, "web-agent");

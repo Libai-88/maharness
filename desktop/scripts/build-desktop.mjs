@@ -105,7 +105,6 @@ const infoPath = path.join(portableRoot, "build-info.json");
 const htmlPath = path.join(distDir, "index.html");
 const requiredFiles = [
   exePath,
-  path.join(portableDir, "WebView2Loader.dll"),
   path.join(portableDir, "node.exe"),
   htmlPath,
   zipPath,
@@ -114,6 +113,10 @@ const requiredFiles = [
   setupShaPath,
   infoPath,
 ];
+// GNU 工具链动态链接 WebView2Loader.dll；MSVC 静态链接 WebView2LoaderStatic.lib，不产出该文件。
+if (existsSync(path.join(releaseDir, "WebView2Loader.dll"))) {
+  requiredFiles.push(path.join(portableDir, "WebView2Loader.dll"));
+}
 for (const required of requiredFiles) {
   if (!existsSync(required)) throw new Error(`构建产物缺失：${required}`);
 }

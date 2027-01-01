@@ -7,7 +7,7 @@ Windows 桌面壳 + 现有 Node/TS 后端 sidecar：双击 `maharness-desktop.ex
 - `src/`：启动页（Vite + 原生 TS），展示启动/错误状态、重试与打开日志。
 - `src-tauri/src/lib.rs`：Rust 桌面壳，负责单实例、数据目录/工作区、sidecar 拉起、`/api/health` 探活、窗口导航、系统托盘与关闭到托盘休眠/恢复、退出回收。
 - `src-tauri/src/updater.rs`：自动更新（查询 GitHub Release、下载 NSIS 安装包、校验 SHA-256、退出后静默覆盖安装并重启；便携版仅提示打开 Release 页）。
-- `scripts/stage-portable.mjs`：组装 Windows 便携版（exe + `WebView2Loader.dll` + `node.exe` + 精简 `web-agent/`）。
+- `scripts/stage-portable.mjs`：组装 Windows 便携版（exe + `node.exe` + 精简 `web-agent/`；GNU 构建存在 `WebView2Loader.dll` 时一并复制）。
 - `scripts/package-nsis.mjs`：基于便携目录生成 NSIS 安装包（per-user，无需管理员，优先默认安装到 `D:\Programs\maharness`，卸载保留用户数据）。
 - `../web-agent/scripts/desktop-sidecar.ts`：桌面壳专用后端入口，通过 stdin 的 `shutdown` 或 EOF 优雅关闭服务。
 
@@ -28,7 +28,7 @@ node scripts/build-all.mjs --desktop   # 仅桌面端（自动先重编 Web 端�
 - 桌面端 `npm run build:desktop` 会先清理 `desktop/dist`、`desktop/dist-portable` 与 `target/release/bundle`，自动运行 Web 端最新构建，再执行 Tauri release 构建，依次组装便携版与 NSIS 安装包，并校验全部产物哈希与目录残留。
 - 仓库根 `dist/` 属于 benchmarks 基准包目录，不属于桌面构建产物，不会被清理。
 
-前提：Node.js 20.6+、Rust GNU 工具链（`stable-x86_64-pc-windows-gnu`）与 MinGW-w64 GCC；本机工具链在 `D:\Tools\cargo`、`D:\Tools\rustup`、`D:\Tools\msys64`（构建脚本会自动探测并加入 `PATH`/`RUSTUP_HOME`/`CARGO_HOME`）。
+前提：Node.js 20.6+、Rust（MSVC 或 GNU 工具链均可；本机工具链在 `D:\Tools\cargo`、`D:\Tools\rustup`、`D:\Tools\msys64`，使用 GNU 时构建脚本会自动探测并加入 `PATH`/`RUSTUP_HOME`/`CARGO_HOME`）。
 
 如需手动分步执行：
 
@@ -60,7 +60,7 @@ NSIS 工具默认查找 `MAKENSIS` 环境变量、`D:\Tools\nsis\makensis.exe`�
 ## Windows GNU 工具链注意事项
 
 - `src-tauri/Cargo.toml` 的 `[lib] crate-type` 固定为 `["rlib"]`：Windows GNU 下生成 `cdylib` 会触发 `ld: export ordinal too large`。
-- 构建产物依赖 `WebView2Loader.dll`，必须与 `maharness-desktop.exe` 放在同一目录（`stage-portable.mjs` 已自动复制）。
+- Windows GNU 构建产物动态依赖 `WebView2Loader.dll`，必须与 `maharness-desktop.exe` 放在同一目录（`stage-portable.mjs` 检测到该 DLL 时自动复制）；MSVC 构建静态链接 `WebView2LoaderStatic.lib`，不需要也不生成该 DLL。
 
 ## 验证清单
 
