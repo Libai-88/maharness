@@ -1,5 +1,13 @@
 # 更新日志
 
+## [0.23.1](https://github.com/Libai-88/maharness/compare/v0.23.0...v0.23.1) (2027-01-01)
+
+### Fixed
+
+* **ci:** attest desktop assets and merge release checksums ([5d02ead](https://github.com/Libai-88/maharness/commit/5d02ead2ea13bbbd1c1433445efcf13a7289e6ec))
+* **ci:** validate desktop release assets before upload ([d36d0c2](https://github.com/Libai-88/maharness/commit/d36d0c2b46f419ef66ec8c4c170675d435c26197))
+* **e2e:** stabilize year-boundary rail time and pagination checks ([f213183](https://github.com/Libai-88/maharness/commit/f213183621223f65e1f00ce6e00cecb938fb5e7c))
+
 ## [0.23.0](https://github.com/Libai-88/maharness/compare/v0.22.1...v0.23.0) (2026-12-31)
 
 ### Added
