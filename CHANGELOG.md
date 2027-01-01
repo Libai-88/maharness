@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.23.6](https://github.com/Libai-88/maharness/compare/v0.23.5...v0.23.6) (2027-01-01)
+
+### Performance
+
+* **startup:** 生产 sidecar 预编译与 Node 编译缓存 ([f48c8e8](https://github.com/Libai-88/maharness/commit/f48c8e867c33f1a5db8bb76d2f8b92a2f3151c1e))
+
 ## [0.23.5](https://github.com/Libai-88/maharness/compare/v0.23.4...v0.23.5) (2027-01-01)
 
 ### Performance
