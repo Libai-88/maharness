@@ -38,6 +38,12 @@ function bundlePlugin() {
             "new URL('../scripts/dist/plugin-process-host.mjs', import.meta.url)",
           );
         }
+        if (rel === 'server/store/snapshot-index-async.ts') {
+          contents = contents.replace(
+            "new URL('./snapshot-index-worker.ts', import.meta.url)",
+            "new URL('../../scripts/dist/snapshot-index-worker.mjs', import.meta.url)",
+          );
+        }
         contents = rewriteImportMetaUrl(contents, rel);
         return { contents, loader: 'ts', resolveDir: path.dirname(args.path) };
       });
@@ -125,6 +131,21 @@ await build({
   legalComments: 'none',
   logLevel: 'warning',
   banner: { js: hostBanner },
+  plugins: [bundlePlugin()],
+});
+
+await build({
+  absWorkingDir: root,
+  entryPoints: ['server/store/snapshot-index-worker.ts'],
+  outfile: path.join(outDir, 'snapshot-index-worker.mjs'),
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node22',
+  packages: 'external',
+  legalComments: 'none',
+  logLevel: 'warning',
+  banner: { js: rootUrlBanner },
   plugins: [bundlePlugin()],
 });
 

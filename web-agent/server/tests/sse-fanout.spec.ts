@@ -54,6 +54,34 @@ class FakeResponse extends EventEmitter {
   }
 }
 
+class CorkableResponse extends FakeResponse {
+  corkCalls = 0;
+  uncorkCalls = 0;
+  corked = false;
+  private readonly buffer: string[] = [];
+
+  cork(): void {
+    this.corkCalls += 1;
+    this.corked = true;
+  }
+
+  uncork(): void {
+    this.uncorkCalls += 1;
+    this.corked = false;
+    if (this.buffer.length > 0) this.frames.push(this.buffer.join(''));
+    this.buffer.length = 0;
+  }
+
+  override write(chunk: string): boolean {
+    if (this.corked) {
+      this.buffer.push(String(chunk));
+      return true;
+    }
+    this.frames.push(String(chunk));
+    return true;
+  }
+}
+
 function makeBus() {
   const wildcard = new Set<(event: BusEvent) => void>();
   const listeners = new Map<string, Set<(event: BusEvent) => void>>();
@@ -122,6 +150,51 @@ describe('/api/events 单监听器多路扇出', () => {
       assert.equal(bus.wildcardCount(), 0, '最后一个客户端断开后摘除总线监听');
       bus.emit({ type: 'trace.step', ts: 999, data: { sessionId: 's-known' } });
       assert.equal(clients[0].eventCount(), 200, '断开后不再写帧');
+    } finally {
+      store.close();
+    }
+  });
+
+  test('同 tick 的批量 SSE 事件通过 cork 合帧为一次底层写出，下一 tick 自动 uncork 且顺序不变', async (t) => {
+    const bus = makeBus();
+    const store = new Store(':memory:');
+    let handler: ((req: Request, res: Response) => void) | undefined;
+    const app = {
+      get: (_path: string, routeHandler: (req: Request, res: Response) => void) => {
+        handler = routeHandler;
+      },
+    } as unknown as Express;
+    const deps = {
+      kernel: { bus, config: { get: (_key: string, fallback?: unknown) => fallback } },
+      store,
+      sseLimiter: new SseConnectionLimiter(8),
+      tracker: { onConnect: () => {}, onDisconnect: () => {} },
+    } as unknown as RouteDeps;
+    try {
+      registerEventRoutes(app, deps);
+      assert.ok(handler);
+      const res = new CorkableResponse();
+      t.after(() => res.emit('close'));
+      handler({ tenantId: 'default' } as unknown as Request, res as unknown as Response);
+      const initialFrames = res.frames.length;
+      for (let n = 0; n < 100; n++) {
+        bus.emit({ type: 'trace.step', ts: n, data: { sessionId: 's-missing', seq: n, tenantId: 'default' } });
+      }
+      assert.equal(res.corkCalls, 1, '同 tick 多次写帧只应 cork 一次');
+      assert.equal(res.frames.length, initialFrames, 'cork 期间帧先缓冲，尚未逐帧写出');
+      assert.equal(res.uncorkCalls, 0, 'nextTick 之前不 uncork');
+
+      await new Promise<void>((resolve) => process.nextTick(resolve));
+      assert.equal(res.uncorkCalls, 1);
+      assert.equal(res.frames.length, initialFrames + 1, '100 帧应合并为一次底层写出');
+      const merged = res.frames[res.frames.length - 1] ?? '';
+      assert.equal(merged.split('event: event\n').length - 1, 100);
+      const seqs = [...merged.matchAll(/"seq":(\d+)/g)].map((m) => Number(m[1]));
+      assert.deepEqual(
+        seqs,
+        Array.from({ length: 100 }, (_, i) => i),
+        '合帧不得改变事件顺序',
+      );
     } finally {
       store.close();
     }

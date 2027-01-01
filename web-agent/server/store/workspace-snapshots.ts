@@ -26,7 +26,8 @@ import {
 import { dirname, join, resolve } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { resolveInSandbox } from '../../kernel/sandbox';
-import { diffIndexes, indexWorkspace, type SnapshotEntry, type SnapshotIndex } from './snapshot-index';
+import { diffIndexes, type SnapshotEntry, type SnapshotIndex } from './snapshot-index';
+import { indexWorkspaceAsync } from './snapshot-index-async';
 import { buildRewindPlan, type MergeSink } from './workspace-snapshot-plan';
 import { MergeLimiter, mergeSnapshotText } from './workspace-snapshot-merge';
 import { MergeBufferCache, RewindPlanCache, rewindPlanKey, snapshotFingerprint } from './workspace-snapshot-cache';
@@ -103,18 +104,18 @@ export class WorkspaceSnapshots {
   }
 
   /** 禁用或快照缺失时直接返回 undefined，避免无意义地索引整个工作区。 */
-  private readyIndex(runId: string, turn: number, workspace: string): SnapshotIndex | undefined {
+  private async readyIndex(runId: string, turn: number, workspace: string): Promise<SnapshotIndex | undefined> {
     if (this.layout.meta(runId)?.disabled) return undefined;
     if (!existsSync(join(this.layout.turnDir(runId, turn), 'start.json'))) return undefined;
-    return indexWorkspace(workspace, this.layout.indexOptions);
+    return indexWorkspaceAsync(workspace, this.layout.indexOptions);
   }
 
   /** 轮次第一次写工具前调用；重复调用幂等。临时失败只记 lastError，下一轮重试。 */
   beginTurn(runId: string, turn: number, workspace: string): Promise<void> {
-    return this.lock(runId, () => {
+    return this.lock(runId, async () => {
       this.planCache.clearRun(runId);
       try {
-        this.beginTurnSync(runId, turn, workspace);
+        await this.beginTurnUnlocked(runId, turn, workspace);
       } catch (error) {
         try {
           const dir = this.layout.turnDir(runId, turn);
@@ -127,14 +128,14 @@ export class WorkspaceSnapshots {
     });
   }
 
-  private beginTurnSync(runId: string, turn: number, workspace: string): void {
+  private async beginTurnUnlocked(runId: string, turn: number, workspace: string): Promise<void> {
     const dir = this.layout.turnDir(runId, turn);
     if (existsSync(join(dir, 'start.json'))) return;
     const rewind = readJson<{ turn?: number }>(join(this.layout.runDir(runId), 'rewind.json'));
     if (typeof rewind?.turn === 'number' && turn > rewind.turn) rmSync(join(this.layout.runDir(runId), 'rewind.json'), { force: true });
     const previous = this.layout.meta(runId);
     if (previous?.disabled) return;
-    const index = indexWorkspace(workspace, this.layout.indexOptions);
+    const index = await indexWorkspaceAsync(workspace, this.layout.indexOptions);
     if (index.truncated) {
       this.layout.disable(
         runId,
@@ -183,9 +184,9 @@ export class WorkspaceSnapshots {
 
   /** checkpoint 落盘前调用；没有 start 或已经写过 end 时幂等。 */
   endTurn(runId: string, turn: number, workspace: string): Promise<void> {
-    return this.lock(runId, () => {
+    return this.lock(runId, async () => {
       try {
-        this.endTurnSync(runId, turn, workspace);
+        await this.endTurnUnlocked(runId, turn, workspace);
         this.layout.clearError(runId, workspace);
       } catch (error) {
         this.layout.recordError(runId, workspace, error);
@@ -193,10 +194,10 @@ export class WorkspaceSnapshots {
     });
   }
 
-  private endTurnSync(runId: string, turn: number, workspace: string): void {
+  private async endTurnUnlocked(runId: string, turn: number, workspace: string): Promise<void> {
     const dir = this.layout.turnDir(runId, turn);
     if (!existsSync(join(dir, 'start.json')) || existsSync(join(dir, 'end.json'))) return;
-    const index = indexWorkspace(workspace, this.layout.indexOptions);
+    const index = await indexWorkspaceAsync(workspace, this.layout.indexOptions);
     const start = this.layout.readManifest(join(dir, 'start.json'), 'start');
     const changedFiles = start ? this.storeChangedBlobs(runId, start, index.files, workspace) : undefined;
     const manifest: SnapshotManifest = {
@@ -234,7 +235,7 @@ export class WorkspaceSnapshots {
   /** 读取回滚预览；不写任何文件。 */
   plan(runId: string, turn: number, workspace: string): Promise<RewindPlan> {
     return this.lock(runId, async () => {
-      const current = this.readyIndex(runId, turn, workspace);
+      const current = await this.readyIndex(runId, turn, workspace);
       if (!current) return this.planSync(runId, turn, workspace);
       const merged = new MergeBufferCache();
       const plan = await this.planSync(runId, turn, workspace, current, (change, data) => merged.remember(change, data));
@@ -253,7 +254,7 @@ export class WorkspaceSnapshots {
   }
 
   private async applySync(runId: string, turn: number, workspace: string): Promise<RewindResult> {
-    const current = this.readyIndex(runId, turn, workspace);
+    const current = await this.readyIndex(runId, turn, workspace);
     const cached = current ? this.planCache.take(rewindPlanKey(runId, turn, workspace), snapshotFingerprint(current)) : undefined;
     const merged = cached?.merged ?? new MergeBufferCache();
     const plan = cached

@@ -45,9 +45,34 @@ export function serializeSseEvent(type: string, data: unknown, traceId?: string)
   }
 }
 
+/** 正在 cork 合帧的连接：同 tick 的多次 write 合为一次底层写出，下一 tick 自动 uncork。 */
+const corkedResponses = new WeakSet<Response>();
+
+function corkForBatch(res: Response): void {
+  const writable = res as Response & { cork?: () => void; uncork?: () => void };
+  if (typeof writable.cork !== 'function' || typeof writable.uncork !== 'function') return;
+  if (corkedResponses.has(res)) return;
+  corkedResponses.add(res);
+  try {
+    writable.cork();
+  } catch {
+    corkedResponses.delete(res);
+    return;
+  }
+  process.nextTick(() => {
+    corkedResponses.delete(res);
+    try {
+      writable.uncork?.();
+    } catch {
+      /* 已关闭 */
+    }
+  });
+}
+
 /** 向一条 SSE 连接写已序列化的帧；背压或连接已关闭时静默处理。 */
 export function writeSseFrame(res: Response, frame: string): void {
   try {
+    corkForBatch(res);
     if (!res.write(frame) && res.writableLength > SSE_BACKPRESSURE_BYTES) res.destroy();
   } catch {
     /* 已关闭 */

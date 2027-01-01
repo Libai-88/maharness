@@ -18,7 +18,7 @@
 | Phase 0 基线 | 端到端可复现基线：sidecar 启动/健康 ready/RSS、前端包体、会话查询、桌面 Rust 单测 | 已有脚本：`desktop/scripts/bench-sidecar-startup.mjs`、`scripts/bench-sessions.ts`、`scripts/bench-messages.ts`、`scripts/check-bundle-budget.mjs`；持续补齐 |
 | Phase 1 启动路径 | 生产 sidecar 预编译、移除主进程运行时 tsx 转译、Node 编译缓存、启动分段可观测、桌面壳优先预编译产物、构建自动产出 | **2027-01-01 已落地**（见第 3 节） |
 | Phase 2 前端渲染 | 保持现有虚拟滚动/rAF 合帧/缓存；继续拆包恢复包体 ≥15% 余量；流式渲染/重型预览移出首屏关键路径 | **包体余量已达标（2027-01-01）**：max 78.9% / entry 83.0% / total 80.1%；其余渲染基线继续 |
-| Phase 3 数据与热路径 | SQLite 索引/相关子查询/游标分页/WAL 验证；SSE/JSON 批处理；大文件/快照/压缩/哈希移出主线程；工具输出背压与空闲回收 | 部分完成（会话最后消息查询 33.25ms→0.43ms、单页 ~0.95ms；其余待推进） |
+| Phase 3 数据与热路径 | SQLite 索引/相关子查询/游标分页/WAL 验证；SSE/JSON 批处理；大文件/快照/压缩/哈希移出主线程；工具输出背压与空闲回收 | **核心热路径已完成（2027-01-02）**：快照索引/文件读取/SHA-256/git ls-files 移入按需 worker（空闲 10s 自动回收），SSE 同 tick cork 合帧（每客户端一次底层写出），SQLite/流式落库/工具输出背压复核；见第 6 节 |
 | Phase 4 选择性 Rust | 仅对 profiling 证明的热点下沉：文件搜索/watch、快照哈希/压缩、diff、进程树/PTY/沙箱；必须有端到端收益与等价测试 | 未开始；桌面壳本身已是 Rust/Tauri |
 | Phase 5 桌面端体验 | Tauri 启动页→sidecar 预编译就绪→WebView 首帧；安装版冷盘首启、窗口首帧、托盘/休眠恢复实测与回归 | 预编译 sidecar 与 `NODE_COMPILE_CACHE` 已接入 Rust；窗口首帧/安装版冷盘基线待补 |
 
@@ -48,7 +48,7 @@
 ## 4. 后续待办（按顺序）
 
 1. Phase 2：前端主 chunk 148.93/153.59KB（97.0%）、总 JS 1505.17/1558.72KB（96.6%）；目标恢复 ≥15% 余量，结合真实窗口/浏览器指标验证首屏与切换体验不退化。
-2. Phase 3：继续 profiling 数据/流式热路径（SSE 批处理、大文件哈希/压缩移出主线程、工具输出背压、空闲回收），以基准脚本锁定。
+2. ~~Phase 3：继续 profiling 数据/流式热路径（SSE 批处理、大文件哈希/压缩移出主线程、工具输出背压、空闲回收），以基准脚本锁定。~~ **已完成（2027-01-02，见第 6 节）**
 3. Phase 4：对 profiling 确认的热点做选择性 Rust 原生模块，附等价测试与端到端收益证据。
 4. Phase 5：补桌面窗口首帧与安装版冷盘启动基线；验证构建脚本全链路（web → sidecar → portable/NSIS）与固定清理流程。
 
@@ -66,3 +66,28 @@
 - **Shiki 语法数据化**：新增 `ui/scripts/build-shiki-langs.mjs`（接入 `predev/prebuild/pretest`），把 29 个支持语言及其传递依赖拆为 35 份按模块去重的 JSON（`regs` + `deps`，共 2266KB 原始 / 269KB gzip，与旧语法 JS chunk 的约 280KB gzip 基本持平，不重复嵌套语言；如 Ruby 不再被放大到 2.5MB）；`lib/streamdown-code.ts` 运行时按依赖图递归按需 fetch + `loadLanguage`，并把 shiki core/engine/themes 改为首次高亮时动态 import；全部语言仍离线可用，首屏/JS 解析与总 JS 预算下降，新增 2 条真实高亮回归测试（TypeScript、C++）。
 - **重组件懒加载 + 保留体验**：`TracePanel.tsx` 包装层懒加载 `trace/TracePanel`（AppView 保持原样以不抬高复杂度基线）；`GoalPlanTrace` 懒加载 `PlanEditorPanel`；`ComposerTray` 懒加载 `PendingInferenceCard`（含 questionnaire 依赖）；`app-shell.ts` 的 idle 预取补齐三者，首次点击前已预取；保留加载占位，不白屏。
 - **验证**：UI 全量单测 **83 文件 / 349 例通过**（含新增 2 例）；真实浏览器定向 E2E：`trace-redesign` 8/8、`wave56-alignment` 1/1、`chat-layout` 32/32 通过；`preflight` **12/12（45.4s）**；UI 构建与 `check-bundle-budget` 通过。口径说明：语法 JSON 仍在离线包内（gzip 约 269KB），收益是 JS chunk/解析与门禁余量，不宣称磁盘总字节大幅下降。
+
+## 6. Phase 3 落地详情（2027-01-02）
+
+### 6.1 实现
+
+- **快照索引/读取/SHA-256 移出主线程**：新增 `server/store/snapshot-index-worker.ts`（worker 入口）与 `server/store/snapshot-index-async.ts`（主线程客户端）。`indexWorkspace` 的工作区遍历、`git ls-files` 子进程、`readFileSync`、`realpath/stat` 与 SHA-256 全部在 worker 内执行；`Map` 以条目数组跨线程返回后重建。客户端按需懒启动单个 worker（初始不占线程），请求期间 `ref()`，空闲 `unref()` 并在 **10s 空闲后自动 `terminate()`**；worker 不可用/异常时回退同步 `indexWorkspace`，功能不回退。`server/store/workspace-snapshots.ts` 的 `beginTurn/endTurn/readyIndex/apply` 改为 `await indexWorkspaceAsync`，沿用 per-run 串行锁，快照/回滚语义不变。
+- **预编译产物衔接**：`scripts/build-sidecar.mjs` 单独构建 `scripts/dist/snapshot-index-worker.mjs`（约 8.3KB），并把 `snapshot-index-async` 的 worker 路径重写为 `scripts/dist/snapshot-index-worker.mjs`；已脱离 tsx 直接运行该产物验证 `ok:true` 且文件哈希正确。
+- **SSE 同 tick 合帧**：`server/http/sse-visibility.ts` 的 `writeSseFrame` 在连接支持 `cork/uncork` 时，同 tick 首次写帧执行 `cork()`，下一 tick 自动 `uncork()`；同 tick 的批量事件合为一次底层写出，事件顺序、单事件一次序列化、1MB 背压阈值与断开处理不变；不支持 `cork` 的响应/测试假对象直接写。
+- **基准脚本**：新增 `scripts/bench-phase3.ts`（`npm run bench:phase3`），自动建临时工作区分别测同步索引与 worker 异步索引的耗时/主线程阻塞，并测 6 客户端同 tick SSE 合帧；`--json` 可机器读取，结果不一致或丢帧时非零退出。
+- **既有能力复核**：SQLite `WAL`（`openStoreDatabase` 的 `journal_mode = WAL`）、会话/消息游标分页与相关子查询、流式落库合批（`stream-batching.spec.ts`）仍通过；工具输出背压为 `core/powershell/processes.ts` 的 4MB 上限/停止与 16 进程容量、完成后从活跃表删除，SSE 流为 `run-events.ts` 的 100 条批量 + `writableNeedDrain` 暂停 + 1MB 断连阈值，本轮无需改动。请求热路径未发现同步压缩；仅租户备份归档（`tenant-backup-archive.ts`）在用户手动备份时使用 `gzipSync`，不在聊天/快照热路径，未冒进改动。
+
+### 6.2 同口径实测（本机 Windows，`npm run bench:phase3`）
+
+| 场景 | 结果 |
+| --- | --- |
+| 快照索引：800 文件 × 32KB = 25.0MB，worker 预热后 | 同步中位 **449.817ms**（主线程阻塞 **449.817ms**）；worker 异步中位 **450.564ms**（主线程阻塞 **5.527ms**）；800 文件，结果 `equivalent=true` |
+| SSE：2,000 事件 × 6 客户端，同 tick 写入 | 序列化+写帧 **5.535ms**；cork 后每客户端底层写出 **1 次**，每客户端送达 **2000/2000** |
+| SQLite `bench:sessions`（60 会话 × 1000 消息 = 60,000 条） | `listPage(50)` **p50 0.979ms / p95 1.107ms**，rows=50，ok=true |
+| SQLite `bench:messages`（5,000 条，pageSize=200） | 首屏 **p50 4.215ms / p95 5.561ms**（json 60,155B）；翻完 25 页 **111.304ms**（avg 4.452ms），unique **5000/5000** |
+
+- 口径说明：快照索引总耗时基本持平（450ms 左右），收益是**主线程阻塞从约 450ms 降到约 5.5ms（约 -98.8%）**，避免快照期间卡住 HTTP/SSE/聊天流；首次按需启动 worker 的一次性成本未计入表中（预热后测量），空闲 10s 自动终止。不宣称索引总耗时提升倍数。SSE 数字是同 tick 突发微基准（合帧次数与序列化开销），不等同真实网络往返延迟；SQLite 数字为本轮复测，不宣称本轮改动了 SQL。
+
+### 6.3 验证
+
+- 定向测试 **48 例 / 0 fail**（新增 `snapshot-index-async.spec.ts` 与 SSE cork 合帧用例；含 workspace-snapshots/cache/merge、session-delete-snapshots、stream-batching）；全量 `npm test` **2804 例 / 2803 pass / 0 fail / 1 skipped（exit 0，257.1s）**；后端 `typecheck` 通过；`preflight` **12/12（46.2s）**；`build:sidecar` + 预编译 worker 独立运行验证通过。
