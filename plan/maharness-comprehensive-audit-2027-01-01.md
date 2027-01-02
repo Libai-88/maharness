@@ -243,5 +243,6 @@ node .release/verify-release.mjs --repo Libai-88/maharness --tag latest --verify
 ### 18.4 验证与诚实口径
 
 - 后端 `npm run typecheck` 通过；`npm test` **2807 例 / 2806 pass / 0 fail / 1 skipped（217.8s）**；token 定向 6/6 通过（含旧口径逐样本等价、content/tool_calls 缓存失效、前缀 tool_calls 差异截断）。
-- UI `npm run typecheck` 通过；`npm test` **83 文件 / 350 例全部通过**；`npm run build` 通过（`main-Cm5EOoNk.js` 379.47KB）；`preflight` **12/12 通过（41.2s）**，kernel 行数预算维持 14246 基线未放宽（通过精简 `tokens.ts` 复用实现抵消新增行数）。
+- UI `npm run typecheck` 通过；`npm test` **83 文件 / 350 例全部通过**；`npm run build` 通过（`main-BrPjiCk6.js` 379.48KB）；`preflight` **12/12 通过（41.2s）**，kernel 行数预算维持 14246 基线未放宽（通过精简 `tokens.ts` 复用实现抵消新增行数）。
+- E2E 回归修复：远端 CI 全量 Playwright 发现 `chat-layout.spec.ts:729` 断言新消息入场后 `data-motion-fresh="true"` 归零；已让 `EnterMotion` 在保持首次挂载元素类型不切换（避免卸载重挂闪烁）的前提下，随 `fresh` 变为 false 更新 `data-motion-fresh`，新消息仍保留 rise 入场动效，本地目标 E2E 用例通过。
 - 结论：本轮在请求 token 统计分项上达到约 8–22x，前端首屏/切会话在无头浏览器口径约 -7% 至 -12%，**未达到端到端性能 10x、体验 5x**；不以删除功能/动效/画质或放宽门禁换取虚报数字，后续继续以真实 CPU profile 寻找可验证热点。

@@ -35,7 +35,14 @@ function EnterMotion({ fresh, children }: { fresh: boolean; children: ReactNode 
     );
   }
   return (
-    <m.div className="min-w-0" data-motion="message-enter" data-motion-fresh="true" variants={rise} initial="hidden" animate="visible">
+    <m.div
+      className="min-w-0"
+      data-motion="message-enter"
+      data-motion-fresh={fresh ? 'true' : 'false'}
+      variants={rise}
+      initial="hidden"
+      animate="visible"
+    >
       {children}
     </m.div>
   );
