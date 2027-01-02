@@ -1,5 +1,11 @@
 # 更新日志
 
+## [0.24.0](https://github.com/Libai-88/maharness/compare/v0.23.11...v0.24.0) (2027-01-02)
+
+### Added
+
+* **cache,memory:** 增强全供应商缓存与记忆适配 ([f2fcf2a](https://github.com/Libai-88/maharness/commit/f2fcf2acbd3708f5388486c3d68f43853a4bacb4))
+
 ## [0.23.11](https://github.com/Libai-88/maharness/compare/v0.23.10...v0.23.11) (2027-01-02)
 
 ### Fixed
