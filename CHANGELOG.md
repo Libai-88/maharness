@@ -1,5 +1,16 @@
 # 更新日志
 
+## [0.25.0](https://github.com/Libai-88/maharness/compare/v0.24.0...v0.25.0) (2027-01-02)
+
+### Added
+
+* **compat:** 增强插件/定时任务/模型配置/Skills/MCP/工具全供应商适配 ([50f2c88](https://github.com/Libai-88/maharness/commit/50f2c88c9bbeca7f24adb1f6b5f0eca0a4be689b))
+
+### Fixed
+
+* **compat:** 内联内核兼容逻辑并同步适配文档 ([be48035](https://github.com/Libai-88/maharness/commit/be48035ab2446264c7c4010360befd115fd9b06c))
+* **compat:** 遵守内核隔离边界并同步适配文档 ([e02a36f](https://github.com/Libai-88/maharness/commit/e02a36f0319fda03ac4b41ccdaf3a5f5ee63b48e))
+
 ## [0.24.0](https://github.com/Libai-88/maharness/compare/v0.23.11...v0.24.0) (2027-01-02)
 
 ### Added
