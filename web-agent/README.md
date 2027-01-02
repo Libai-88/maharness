@@ -279,7 +279,7 @@ Provider（`<NAME>_BASE_URL/API_KEY/MODEL` 自动发现，任意命名）之外�
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
 | `<NAME>_PRICE_IN` / `_PRICE_OUT` | — | 覆盖价格（USD/百万 token，用于成本核算） |
-| `EMBEDDING_BASE_URL/API_KEY/MODEL` | 未设 | 三者齐备才激活 L1 语义缓存、长期记忆向量召回和技能语义路由；否则走自研 bigram + 置信度/时效评分（始终可用） |
+| `EMBEDDING_BASE_URL/MODEL`（`EMBEDDING_API_KEY` 可选） | 未设 | 配置地址+模型即激活 L1 语义缓存、长期记忆向量召回和技能语义路由；自动适配 OpenAI/Azure OpenAI/Ollama/Gemini/Cohere 端点（本机 Ollama 等可留空密钥，404 时自动切换原生协议并记住方言）；否则走自研 bigram + 置信度/时效评分（始终可用） |
 | `TAVILY_API_KEY` | 未设 | 联网搜索用 Tavily；未配置自动降级 DuckDuckGo |
 | `SEARXNG_BASE_URL` | 未设 | 自托管 SearXNG 地址（如 `http://127.0.0.1:8080`）；配置后优先于 Tavily / DuckDuckGo |
 | `SEARCH_PROXY` | 未设 | DuckDuckGo/Tavily 搜索服务请求走无凭据 HTTP(S) 代理（如 `http://127.0.0.1:7897`）；拒绝其他协议、凭据、查询参数和片段；用户提供的网页抓取 URL 直连并固定到已校验 IP |

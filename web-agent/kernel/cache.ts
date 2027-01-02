@@ -666,6 +666,7 @@ export class Cache {
       this.counter.l1Misses++;
       return { hit: false };
     }
+    const now = Date.now();
     // 动作方向集合：语义匹配与向量匹配都必须过这一关（B5）
     const qActions = actionGroups(norm);
     if (this.embeddingFn) {
@@ -687,7 +688,7 @@ export class Cache {
           if (entry.promptKey !== promptKey) continue;
           if (!tenantEntryVisible(entry.tenantId, tenantId)) continue;
           if (entry.scope && entry.scope !== scope) continue; // 会话自产答案：仅本会话可见
-          if (entry.expiresAt < Date.now()) {
+          if (entry.expiresAt < now) {
             this.l1.delete(key);
             continue;
           }
@@ -714,8 +715,7 @@ export class Cache {
           this.counter.l1Hits++;
           return { hit: true, answer: entry.answer, key: best.key, hitScope: best.scope, meta: this.l1Meta(best.key, entry, 'vector') };
         }
-        this.counter.l1Misses++;
-        return { hit: false };
+        // 向量无命中/维度切换/存量无向量时继续走精确实时与文本相似度回退，避免“有 embedding 就饿死文本缓存”。
       }
     }
     // 自研文本相似度：内容词 bigram Dice（轻量语义归一化——忽略表面措辞，保留内容词）
@@ -725,7 +725,7 @@ export class Cache {
     if (entry) {
       if (entry.scope && entry.scope !== scope) {
         // 精确键存在但作用域不匹配：会话自产答案不串用，继续相似度扫描
-      } else if (tenantEntryVisible(entry.tenantId, tenantId) && entry.expiresAt >= Date.now()) {
+      } else if (tenantEntryVisible(entry.tenantId, tenantId) && entry.expiresAt >= now) {
         entry.hits++;
         // LRU：命中重插到尾部
         this.l1.delete(exactKey);
@@ -742,7 +742,7 @@ export class Cache {
       if (entry.promptKey !== promptKey) continue;
       if (!tenantEntryVisible(entry.tenantId, tenantId)) continue;
       if (entry.scope && entry.scope !== scope) continue; // 会话自产答案：仅本会话可见
-      if (entry.expiresAt < Date.now()) {
+      if (entry.expiresAt < now) {
         // TTL 过期：删除并按未命中处理
         this.l1.delete(key);
         continue;

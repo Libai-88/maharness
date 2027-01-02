@@ -1,5 +1,5 @@
 /**
- * core/chat/cache/provider-request.ts —— 带缓存提示 400 自动降级的统一 POST 请求。
+ * core/chat/cache/provider-request.ts —— 带缓存提示 400/422 自动降级的统一 POST 请求。
  * 两条内置协议（OpenAI 兼容 / Anthropic）共用：先按 cachePlan 发提示，被 400 拒绝就剥一层重试，最多 4 次。
  */
 import type { ChatCachePlan, ChatOptions } from '../../../kernel/plugin-api';
@@ -38,7 +38,7 @@ function httpFailure(providerId: string, status: number, text: string, retryAfte
   return new LLMHttpError(status, `LLM 请求失败 [${providerId}] ${status}: ${text.slice(0, 400)}`, parseRetryAfterMs(retryAfter));
 }
 
-/** 发送请求；若 400 且缓存提示可降级则剥一层继续重试。 */
+/** 发送请求；若 400/422 且缓存提示可降级则剥一层继续重试。 */
 export async function postWithCacheRetry(initialOpts: ChatOptions, request: CacheRetryRequest): Promise<Response> {
   let attemptOpts = initialOpts;
   let lastFailure: { status: number; text: string; retryAfter: string | null } | undefined;
@@ -53,7 +53,10 @@ export async function postWithCacheRetry(initialOpts: ChatOptions, request: Cach
     });
     if (candidate.ok) return candidate;
     const text = await candidate.text().catch(() => '');
-    if (candidate.status !== 400) throw httpFailure(request.providerId, candidate.status, text, candidate.headers.get('retry-after'));
+    // 除标准 400 外，部分网关/框架对未知请求字段返回 422 Unprocessable Entity；仅在错误明确命中
+    // 缓存提示或思考强度字段时才降级重试，其它 422 校验错误原样抛出，避免掩盖请求体问题。
+    if (candidate.status !== 400 && candidate.status !== 422)
+      throw httpFailure(request.providerId, candidate.status, text, candidate.headers.get('retry-after'));
     const plan = attemptOpts.cachePlan;
     const degraded = plan ? request.degrade(plan, text) : null;
     if (plan && degraded) {

@@ -180,7 +180,7 @@ interface VendorMatcher {
 }
 
 const VENDOR_MATCHERS: VendorMatcher[] = [
-  { model: /deepseek/, provider: /deepseek/, profile: DEEPSEEK },
+  { model: /deepseek/, provider: /deepseek|deepseek-ai/, profile: DEEPSEEK },
   { model: /gpt-5[.-](?:6|[7-9]|\d{2,})|gpt-[6-9]\b/, profile: OPENAI_GPT56, cloneHints: true },
   {
     model: /gpt-|chatgpt-|(?:^|[-_/])o[134](?:[-_.]|$)/,
@@ -188,16 +188,19 @@ const VENDOR_MATCHERS: VendorMatcher[] = [
     profile: OPENAI_AUTO,
     cloneHints: true,
   },
-  { model: /gemini|google/, provider: /gemini|google/, profile: GEMINI },
-  { model: /qwen|qwq|dashscope/, provider: /qwen|dashscope/, profile: QWEN },
-  { model: /kimi|moonshot/, provider: /kimi|moonshot/, profile: KIMI },
-  { model: /glm|zhipu|chatglm/, provider: /zhipu|glm/, profile: GLM },
-  { model: /grok/, provider: /xai|grok/, profile: GROK, cloneHints: true },
-  { model: /mistral|magistral|codestral|devstral/, provider: /mistral/, profile: MISTRAL, cloneHints: true },
+  { model: /gemini|google/, provider: /gemini|google|vertex|google-vertex|google-ai-studio/, profile: GEMINI },
+  { model: /qwen|qwq|dashscope/, provider: /qwen|dashscope|aliyun|alibaba|bailian/, profile: QWEN },
+  { model: /kimi|moonshot/, provider: /kimi|moonshot|moonshotai/, profile: KIMI },
+  { model: /glm|zhipu|chatglm/, provider: /zhipu|glm|bigmodel|z-ai|zai/, profile: GLM },
+  { model: /grok/, provider: /xai|x-ai|grok/, profile: GROK, cloneHints: true },
+  { model: /mistral|magistral|codestral|devstral/, provider: /mistral|mistralai/, profile: MISTRAL, cloneHints: true },
 ];
 
 function matchVendorProfile(model: string, provider: string): CacheProfile | undefined {
-  const matched = VENDOR_MATCHERS.find((entry) => entry.model.test(model) || Boolean(entry.provider?.test(provider)));
+  // 模型名（含 OpenRouter/聚合网关的 vendor/model 前缀）优先于 provider 别名；
+  // provider 兜底只用于模型名为自定义别名、无法从名称判断厂商的情况。
+  const matched =
+    VENDOR_MATCHERS.find((entry) => entry.model.test(model)) ?? VENDOR_MATCHERS.find((entry) => Boolean(entry.provider?.test(provider)));
   if (!matched) return undefined;
   return matched.cloneHints ? cloneProfile(matched.profile) : plainProfile(matched.profile);
 }
@@ -209,7 +212,8 @@ export function builtinCacheProfile(input: Pick<CacheProfileInput, 'providerId' 
   const protocol = (input.protocol ?? 'openai').toLowerCase();
   if (protocol === 'gemini') return plainProfile(GEMINI);
   if (protocol === 'anthropic') return /kimi|moonshot/.test(`${model} ${provider}`) ? plainProfile(KIMI) : claudeProfile(protocol);
-  if (protocol === 'ollama' || /ollama|vllm|sglang|localhost/.test(provider)) return plainProfile(LOCAL);
+  if (protocol === 'ollama' || /ollama|vllm|sglang|lmstudio|llamacpp|localhost/.test(provider)) return plainProfile(LOCAL);
+  if (/claude|anthropic/.test(`${model} ${provider}`)) return claudeProfile(protocol);
   return matchVendorProfile(model, provider) ?? plainProfile(GENERIC);
 }
 

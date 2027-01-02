@@ -178,9 +178,33 @@ function viewOf(
   };
 }
 
+function createVectorCache(limit = 128) {
+  const entries = new Map<string, number[]>();
+  return {
+    get(key: string): number[] | undefined {
+      const hit = entries.get(key);
+      if (!hit) return undefined;
+      entries.delete(key);
+      entries.set(key, hit);
+      return [...hit];
+    },
+    set(key: string, vector: number[]) {
+      entries.delete(key);
+      entries.set(key, [...vector]);
+      while (entries.size > limit) {
+        const oldest = entries.keys().next().value;
+        if (oldest === undefined) break;
+        entries.delete(oldest);
+      }
+    },
+    clear: () => entries.clear(),
+  };
+}
+
 export function createEmbeddingRuntime(config: MemoryEmbeddingConfig, usage: Record<string, MemoryEmbeddingUsage>): EmbeddingRuntime {
   let injected: EmbeddingService | undefined;
   let vault: EmbeddingVaultAccess | undefined;
+  const cache = createVectorCache();
   const active = (tenantId = 'default'): EmbeddingService | undefined => configuredClient(config, tenantId, vault) ?? injected;
   return {
     config,
@@ -189,20 +213,27 @@ export function createEmbeddingRuntime(config: MemoryEmbeddingConfig, usage: Rec
     injected: () => injected,
     setInjected: (service) => {
       injected = service;
+      cache.clear();
     },
     setVault: (next) => {
       vault = next;
+      cache.clear();
     },
     setConfig: (next) => {
       Object.assign(config, next);
+      cache.clear();
     },
     view: (tenantId, now) => viewOf(config, usage, tenantId, now, injected, vault),
     async embedText(tenantId, text, persistFn) {
       const service = active(tenantId);
       if (!service) return undefined;
+      const input = text.slice(0, 500);
+      const key = `${service.model}\u0000${input}`;
+      const cached = cache.get(key);
+      if (cached) return cached;
       const now = Date.now();
       const used = usageFor(usage, tenantId, now);
-      const tokens = Math.max(1, estimateTokens(text.slice(0, 500)));
+      const tokens = Math.max(1, estimateTokens(input));
       if (budgetDenied(config, used, tokens)) {
         used.budgetDenied += 1;
         used.lastError = '月度 embedding 预算已用尽，已回退本地 bigram 检索';
@@ -211,13 +242,14 @@ export function createEmbeddingRuntime(config: MemoryEmbeddingConfig, usage: Rec
         return undefined;
       }
       try {
-        const vector = await service.embed(text.slice(0, 500));
+        const vector = await service.embed(input);
         if (!validVector(vector)) throw new Error('Embedding 服务返回了无效向量');
         used.tokens += tokens;
         used.calls += 1;
         used.estimatedCostUsd = Math.round((used.estimatedCostUsd + costOf(tokens, config) + Number.EPSILON) * 1e6) / 1e6;
         delete used.lastError;
         used.updatedAt = now;
+        cache.set(key, vector);
         persistFn();
         return vector;
       } catch (error) {

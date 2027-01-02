@@ -250,3 +250,9 @@ node .release/verify-release.mjs --repo Libai-88/maharness --tag latest --verify
 
 - `19431d8f` 推送后 CI `53253306998` success、E2E `53253306988` success、CodeQL `53253306970` success；Release `53255142505` success，semantic-release 发布 **v0.23.11**（release commit `df3a703b`，12 项资产：安装包/zip 及 `.sha256`、`.sig`、SBOM、UI tar、RELEASE.json、SHA256SUMS、build-info.json）。
 - 本地已 `git pull --ff-only` 同步 `v0.23.11` 并按桌面唯一入口重建 `desktop/dist-portable/maharness-desktop-0.23.11-win-x64/`（534.4 MB）；zip 163.0 MB（SHA-256 `07339387fab7e9f69892d1a74f33f2ba7a0f134975e43a7734ac34867eda7d60`）、NSIS 安装包 148.0 MB（SHA-256 `892ce42d0c5f6efba26d3a4c78ab187c3adac53685831714ffc64bd93c0db9b3`）。本地构建与 CI 发布资产分别编译，哈希不同属正常。
+
+## 19. 缓存与记忆模块全供应商适配（2027-01-02，离线协议理论与测试）
+
+- **缓存模块**：`core/chat/cache/usage-vendors.ts` 拆分并扩展 usage 方言（嵌套 usage、字符串数字、Gemini snake_case、Bedrock、OpenAI details 字符串、OpenAI 中转混合 Anthropic 字段）；`profiles.ts` 模型名优先 + provider 别名兜底（OpenRouter Claude 走自动缓存且不发 Anthropic 请求字段，补 vertex/moonshotai/z-ai/x-ai/mistralai/ollama 等）；`provider-request.ts` 支持 422 被拒缓存提示/思考字段降级重试并按路由记忆；`kernel/cache.ts` 向量未命中或维度切换时回退精确/Dice 文本匹配，避免换 embedding 模型后 L1 饿死。
+- **记忆模块**：新增共享 `core/shared/embedding-client.ts` 自动适配 OpenAI / Azure OpenAI / Ollama / Gemini / Cohere 端点（404 探测并记住方言，支持 base64 Float32 等响应），`core/memory/embedding-client.ts` 与 `core/chat/provider.ts` 复用，`EMBEDDING_BASE_URL + EMBEDDING_MODEL` 即可激活（API Key 可选）；`runtime-embedding.ts` 增加 128 条 LRU 向量缓存（命中返回副本、配置变更清空）；`llm-gateway.ts` 增加健康优先/跨 provider 故障转移、按模型能力下发 `reasoningEffort` 与 `responseFormat`、被拒字段同 provider 剥离重试并记忆；`llm-extract.ts` 剥离 think/reasoning 标签并鲁棒提取 fenced/正文裸 JSON。
+- **验证与边界**：新增 4 份离线测试共 14 例全部通过（本地 HTTP 模拟，无真实模型验收）；后端全量 `npm test` **2821 例 / 2820 pass / 0 fail / 1 skipped（209.4s）**；`preflight` **12/12（40.0s）**，Biome/复杂度/框架基线通过；README 与 `.env.example` 同步激活口径。未做真实供应商在线验收，不宣称性能倍数或在线兼容性实证。

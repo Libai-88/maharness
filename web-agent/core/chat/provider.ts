@@ -11,6 +11,7 @@ import { callEmbedding, estimateTokens, inferCapabilities, ModelResponseError } 
  * 真实命中率只能由 provider 说了算，本地估算不可替代。
  */
 import { openAIRequestBody } from './openai-body';
+import { createEmbeddingClient } from '../shared/embedding-client';
 export { openAIResponseFormat, serializeMessages } from './openai-body';
 import { anthropicStream } from './provider-anthropic';
 import { geminiStream } from './gemini-stream';
@@ -306,25 +307,15 @@ export interface EmbeddingService {
   embed(text: string): Promise<number[]>;
 }
 
-/** 若配置了 EMBEDDING_* 环境变量，激活 L1 语义缓存并暴露 embedding 服务 */
+/** 配置了 EMBEDDING_BASE_URL + EMBEDDING_MODEL 即激活 L1 语义缓存并暴露 embedding 服务；
+ *  API Key 可选（本机 Ollama / llama.cpp / vLLM 等无需密钥），传输层自动适配多供应商端点。 */
 export function setupEmbedding(ctx: PluginContext): EmbeddingService | undefined {
-  const baseUrl = process.env.EMBEDDING_BASE_URL;
-  const apiKey = process.env.EMBEDDING_API_KEY;
-  const model = process.env.EMBEDDING_MODEL;
-  if (!baseUrl || !apiKey || !model) return undefined;
-  const embed = async (text: string): Promise<number[]> =>
-    callEmbedding(model, text, async (signal) => {
-      // 本地 embedding（本机 Ollama 等）常见，不做私网限制；超时防 L1 查询被无期限网络请求拖住
-      const res = await fetch(`${baseUrl.replace(/\/+$/, '')}/embeddings`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({ model, input: text }),
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
-      });
-      if (!res.ok) throw new Error(`Embedding 请求失败 ${res.status}`);
-      const json = (await res.json()) as { data: { embedding: number[] }[] };
-      return json.data[0]?.embedding ?? [];
-    });
+  const baseUrl = process.env.EMBEDDING_BASE_URL?.trim();
+  const apiKey = process.env.EMBEDDING_API_KEY?.trim() || undefined;
+  const model = process.env.EMBEDDING_MODEL?.trim();
+  if (!baseUrl || !model) return undefined;
+  const transport = createEmbeddingClient({ baseUrl, model, ...(apiKey ? { apiKey } : {}), timeoutMs: 30_000 });
+  const embed = async (text: string): Promise<number[]> => callEmbedding(model, text, async (signal) => transport.embed(text, signal));
   ctx.cache.setEmbeddingFn(embed);
   ctx.logger.info(`L1 语义缓存已激活（${model}）`);
   return { model, embed };

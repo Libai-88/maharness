@@ -84,23 +84,40 @@ function normalizeQuote(text: string): string {
 }
 
 function parseJsonPayload(raw: string): unknown {
-  const trimmed = raw
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
+  const cleaned = raw
+    .replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '')
+    .replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, '')
     .trim();
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    const start = trimmed.indexOf('[');
-    const end = trimmed.lastIndexOf(']');
-    if (start < 0 || end <= start) return undefined;
+  const candidates: string[] = [];
+  const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(cleaned);
+  if (fence?.[1]) candidates.push(fence[1].trim());
+  candidates.push(
+    cleaned
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim(),
+  );
+  for (const text of candidates) {
+    if (!text) continue;
     try {
-      return JSON.parse(trimmed.slice(start, end + 1));
+      return JSON.parse(text);
     } catch {
-      return undefined;
+      for (const [open, close] of [
+        ['{', '}'],
+        ['[', ']'],
+      ] as const) {
+        const start = text.indexOf(open);
+        const end = text.lastIndexOf(close);
+        if (start < 0 || end <= start) continue;
+        try {
+          return JSON.parse(text.slice(start, end + 1));
+        } catch {
+          /* 尝试下一种包裹形态 */
+        }
+      }
     }
   }
+  return undefined;
 }
 
 function itemsArray(parsed: unknown): unknown[] | undefined {
