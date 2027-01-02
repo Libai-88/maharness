@@ -17,6 +17,42 @@ import ThreadEndButton from './ThreadEndButton';
 import WelcomeHero from './WelcomeHero';
 import type { ChatThreadProps } from './chat-thread-types';
 import { noop, useFreshTimeline, useMaterialCapabilities } from './chat-thread-hooks';
+
+function EmptyWelcomeThread(props: {
+  streaming: boolean;
+  greet: string;
+  hasModels: boolean;
+  capabilities: ReturnType<typeof useMaterialCapabilities>;
+  onPick: (text: string) => void;
+  onOpenSettings?: () => void;
+}) {
+  const viewportClass =
+    'size-full min-h-0 min-w-0 scroll-fade-b scrollbar-thin scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-content';
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden" data-slot="message-scroller">
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: 与 MessageScroller 视口一致，支持键盘滚动 */}
+      <section aria-label="对话消息" tabIndex={0} data-slot="message-scroller-viewport" className={viewportClass}>
+        <div
+          role="log"
+          aria-relevant="additions"
+          aria-busy={props.streaming}
+          data-slot="message-scroller-content"
+          className="chat-thread-content mx-auto flex h-max min-h-full w-full max-w-3xl min-w-0 flex-col gap-6 px-4 pt-5 pb-40 sm:gap-[22px] sm:px-8 sm:pt-7 sm:pb-44"
+        >
+          <div data-slot="message-scroller-item" className="min-w-0 shrink-0 [contain-intrinsic-size:auto_10rem] [content-visibility:auto]">
+            <WelcomeHero
+              greet={props.greet}
+              hasModels={props.hasModels}
+              capabilities={props.capabilities}
+              onPick={props.onPick}
+              onOpenSettings={props.onOpenSettings}
+            />
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
 import { markerRowContent, runRowContent, userRowContent, type TimelineRenderProps } from './chat-timeline-rows';
 
 const StaticMarker = memo(function StaticMarker({ item }: { item: ChatMarkerItem }) {
@@ -100,6 +136,21 @@ export default function StaticChatThread(props: ChatThreadProps) {
     () => ({ freshKeys, canResend, onResend, modelTag, squad, pattedId, onPat, onQuote, onRemove, onViewAction: handleViewAction }),
     [freshKeys, canResend, onResend, modelTag, squad, pattedId, onPat, onQuote, onRemove, handleViewAction],
   );
+  if (timeline.length === 0 && props.hasEarlierMessages !== true) {
+    return (
+      <>
+        <EmptyWelcomeThread
+          streaming={streaming}
+          greet={props.greet}
+          hasModels={props.hasModels}
+          capabilities={capabilities}
+          onPick={onDraft ?? props.onSend}
+          onOpenSettings={props.onOpenSettings}
+        />
+        <ViewNotice text={viewNotice} />
+      </>
+    );
+  }
   return (
     <MessageScrollerProvider defaultScrollPosition="end">
       <MessageScroller className="min-h-0 flex-1">

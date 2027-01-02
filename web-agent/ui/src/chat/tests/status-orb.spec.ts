@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { orbMotion } from '../../lib/thinking-orb/motion';
 import { isSearchingActivity, sessionOrbState } from '../status-orb';
 
 describe('会话状态球映射', () => {
@@ -24,5 +25,14 @@ describe('会话状态球映射', () => {
 
   it('空闲时回到待机态', () => {
     expect(sessionOrbState({ liveState: 'open', streaming: false, activity: null })).toBe('idle');
+  });
+
+  it('主题颜色直接解析 hex/rgb，不再依赖 canvas getImageData', () => {
+    expect(orbMotion.rgbTuple('#4f7767')).toEqual([79, 119, 103, 1]);
+    expect(orbMotion.rgbTuple('#fff')).toEqual([255, 255, 255, 1]);
+    expect(orbMotion.rgbTuple('#0f08')).toEqual([0, 255, 0, 136 / 255]);
+    expect(orbMotion.rgbTuple('rgb(28 28 30)')).toEqual([28, 28, 30, 1]);
+    expect(orbMotion.rgbTuple('rgba(10, 20, 30, 0.5)')).toEqual([10, 20, 30, 0.5]);
+    expect(orbMotion.rgbTuple('rgb(100% 0% 50% / 25%)')).toEqual([255, 0, 127.5, 0.25]);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateTokenBudget, deterministicInputTokenUpperBound } from '../tokens';
+import { allocateTokenBudget, countMessageTokens, deterministicInputTokenUpperBound, estimateTokens, sharedPrefixTokens } from '../tokens';
 
 describe('allocateTokenBudget', () => {
   test('分项总和稳定等于总预算，剩余额度归历史', () => {
@@ -44,6 +44,55 @@ describe('allocateTokenBudget', () => {
       for (const [key, value] of Object.entries(budget)) assert.equal(value, 0, `${key} 应为 0`);
     }
   });
+});
+
+test('单遍扫描估算与正则口径逐值一致，并按消息对象缓存 content 结果', () => {
+  const legacy = (text: string) => {
+    if (!text) return 0;
+    const cjk = (text.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) ?? []).length;
+    const rest = text.length - cjk;
+    if (rest <= 0) return cjk;
+    const symbols = (text.match(/[{}[\]()<>;:,&|=!+\-*/\\'"`@#$%^~?]/g) ?? []).length;
+    return Math.ceil(cjk + rest / (symbols / text.length > 0.1 ? 3 : 4));
+  };
+  const samples = [
+    '',
+    'hello world',
+    '你好，世界！这是上下文预算。',
+    'const x = {a: [1, 2, 3]}; // 符号密集的代码片段\n',
+    JSON.stringify({ tools: [{ name: 'read_file', parameters: { type: 'object', properties: { path: { type: 'string' } } } }] }),
+    'かなカナ한글 mixed ASCII 12345 !@#$%^&*()_+-=[]{}|;:,.<>/?',
+    '😀 emoji 与中文混排',
+  ];
+  for (const sample of samples) assert.equal(estimateTokens(sample), legacy(sample), `sample=${sample.slice(0, 30)}`);
+
+  const message: { role: string; content: string } = { role: 'user', content: '第一版内容'.repeat(50) };
+  const first = countMessageTokens([message]);
+  assert.equal(first, estimateTokens(message.content));
+  message.content = '第二版，更长的内容 with code {}[]();'.repeat(80);
+  assert.equal(countMessageTokens([message]), estimateTokens(message.content), 'content 变化必须使缓存失效');
+
+  const withTools: { role: string; content: string | null; tool_calls?: unknown } = {
+    role: 'assistant',
+    content: null,
+    tool_calls: [{ id: 'a', function: { name: 'run', arguments: '{"x":1}' } }],
+  };
+  assert.equal(countMessageTokens([withTools]), estimateTokens(JSON.stringify(withTools.tool_calls)));
+  withTools.tool_calls = [{ id: 'b', function: { name: 'run', arguments: '{"x":2,"long":true}' } }];
+  assert.equal(countMessageTokens([withTools]), estimateTokens(JSON.stringify(withTools.tool_calls)), 'tool_calls 引用替换必须使缓存失效');
+
+  const prefix = [
+    { role: 'user', content: '共同前缀'.repeat(30) },
+    {
+      role: 'assistant',
+      content: null as string | null,
+      tool_calls: [{ id: 'a', type: 'function', function: { name: 'run', arguments: '{"x":1}' } }],
+    },
+  ];
+  const same = prefix.map((item) => ({ ...item }));
+  const changed = [prefix[0], { ...prefix[1], tool_calls: [{ id: 'b', type: 'function', function: { name: 'run', arguments: '{}' } }] }];
+  assert.equal(sharedPrefixTokens(prefix, same), estimateTokens(prefix[0].content) + estimateTokens(JSON.stringify(prefix[1].tool_calls)));
+  assert.equal(sharedPrefixTokens(prefix, changed), estimateTokens(prefix[0].content));
 });
 
 test('deterministic input ceiling includes message, tool, image and response framing', () => {

@@ -250,10 +250,15 @@ class ThinkingOrbRuntime implements ThinkingOrbHandle {
   private updateColors(): void {
     if (this.colors) return;
     const props = this.propsBox.current;
+    const [foreground, success, danger] = orbMotion.cssTokens(this.host, [
+      { name: 'foreground', fallback: 'rgb(28 28 30)' },
+      { name: 'success', fallback: 'rgb(52 199 89)' },
+      { name: 'danger', fallback: 'rgb(255 59 48)' },
+    ]);
     this.colors = {
-      fg: toUnitColor(props.color ?? orbMotion.cssToken(this.host, 'foreground', 'rgb(28 28 30)')),
-      ok: toUnitColor(orbMotion.cssToken(this.host, 'success', 'rgb(52 199 89)')),
-      bad: toUnitColor(orbMotion.cssToken(this.host, 'danger', 'rgb(255 59 48)')),
+      fg: toUnitColor(props.color ?? foreground ?? 'rgb(28 28 30)'),
+      ok: toUnitColor(success ?? 'rgb(52 199 89)'),
+      bad: toUnitColor(danger ?? 'rgb(255 59 48)'),
     };
   }
 

@@ -118,11 +118,63 @@ function injectOrbStyle(root: Node): void {
   target.appendChild(style);
 }
 
-function cssToken(node: HTMLElement, name: string, fallback: string): string {
-  return getComputedStyle(node).getPropertyValue(`--dissolve-${name}`).trim() || fallback;
+type Rgba = [number, number, number, number];
+const colorCache = new Map<string, Rgba>();
+const COLOR_CACHE_LIMIT = 64;
+
+function parseAlpha(raw: string): number | undefined {
+  const text = raw.trim();
+  if (!text) return undefined;
+  const value = text.endsWith('%') ? Number(text.slice(0, -1)) / 100 : Number(text);
+  return Number.isFinite(value) ? clamp(value) : undefined;
 }
 
-function rgbTuple(color: string): [number, number, number, number] {
+function parseHexColor(color: string): Rgba | undefined {
+  const hex = color.slice(1);
+  if (!/^[0-9a-f]+$/i.test(hex)) return undefined;
+  if (hex.length !== 3 && hex.length !== 4 && hex.length !== 6 && hex.length !== 8) return undefined;
+  if (hex.length <= 4) {
+    const r = Number.parseInt(hex[0] + hex[0], 16);
+    const g = Number.parseInt(hex[1] + hex[1], 16);
+    const b = Number.parseInt(hex[2] + hex[2], 16);
+    const a = hex.length === 4 ? Number.parseInt(hex[3] + hex[3], 16) / 255 : 1;
+    return [r, g, b, a];
+  }
+  const r = Number.parseInt(hex.slice(0, 2), 16);
+  const g = Number.parseInt(hex.slice(2, 4), 16);
+  const b = Number.parseInt(hex.slice(4, 6), 16);
+  const a = hex.length === 8 ? Number.parseInt(hex.slice(6, 8), 16) / 255 : 1;
+  return [r, g, b, a];
+}
+
+function parseChannel(raw: string): number | undefined {
+  const text = raw.trim();
+  if (!text) return undefined;
+  const value = text.endsWith('%') ? (Number(text.slice(0, -1)) / 100) * 255 : Number(text);
+  return Number.isFinite(value) ? clamp(value, 0, 255) : undefined;
+}
+
+function parseRgbColor(color: string): Rgba | undefined {
+  const match = /^rgba?\(([^)]+)\)$/i.exec(color);
+  if (!match?.[1]) return undefined;
+  const parts = match[1]
+    .replace(/\//g, ' ')
+    .split(/[\s,]+/)
+    .filter(Boolean);
+  if (parts.length !== 3 && parts.length !== 4) return undefined;
+  const r = parseChannel(parts[0] ?? '');
+  const g = parseChannel(parts[1] ?? '');
+  const b = parseChannel(parts[2] ?? '');
+  if (r === undefined || g === undefined || b === undefined) return undefined;
+  const a = parts[3] === undefined ? 1 : parseAlpha(parts[3]);
+  return a === undefined ? undefined : [r, g, b, a];
+}
+
+function parseFastColor(color: string): Rgba | undefined {
+  return color.startsWith('#') ? parseHexColor(color) : parseRgbColor(color);
+}
+
+function canvasRgba(color: string): Rgba {
   const canvas = document.createElement('canvas');
   canvas.width = 1;
   canvas.height = 1;
@@ -134,6 +186,26 @@ function rgbTuple(color: string): [number, number, number, number] {
   ctx.fillRect(0, 0, 1, 1);
   const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
   return [r, g, b, a / 255];
+}
+
+function rgbTuple(color: string): [number, number, number, number] {
+  const key = color.trim();
+  const cached = colorCache.get(key);
+  if (cached) return [cached[0], cached[1], cached[2], cached[3]];
+  const parsed = parseFastColor(key) ?? canvasRgba(key);
+  if (colorCache.size >= COLOR_CACHE_LIMIT) colorCache.delete(colorCache.keys().next().value as string);
+  colorCache.set(key, parsed);
+  return [parsed[0], parsed[1], parsed[2], parsed[3]];
+}
+
+function cssToken(node: HTMLElement, name: string, fallback: string): string {
+  return getComputedStyle(node).getPropertyValue(`--dissolve-${name}`).trim() || fallback;
+}
+
+/** 一次样式计算读取多枚颜色变量，避免每个颜色单独触发 getComputedStyle 读取。 */
+function cssTokens(node: HTMLElement, specs: readonly { name: string; fallback: string }[]): string[] {
+  const style = getComputedStyle(node);
+  return specs.map(({ name, fallback }) => style.getPropertyValue(`--dissolve-${name}`).trim() || fallback);
 }
 
 function onThemeChange(scope: Scope, fn: () => void): void {
@@ -195,6 +267,7 @@ export const orbMotion = {
   vibrate,
   injectOrbStyle,
   cssToken,
+  cssTokens,
   rgbTuple,
   onThemeChange,
   createFrameLoop,

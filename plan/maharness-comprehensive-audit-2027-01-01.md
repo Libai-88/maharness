@@ -220,3 +220,28 @@ node .release/verify-release.mjs --repo Libai-88/maharness --tag latest --verify
 - **生命周期冒烟**：便携版首次启动 port 52377 / sidecar pid 27880 → `WM_CLOSE` 后 trace 出现 `suspend: to tray`，sidecar 退出、旧端口健康失败、窗口隐藏、桌面进程驻留 → 二次启动触发 `resume: show_main_window`，新 sidecar pid 36548 / port 58156 健康 200、主界面重新加载、窗口可见。限制：未注入鼠标点击托盘图标（与 single-instance 共享 `show_main_window`），未做真实系统睡眠唤醒。
 - **构建链验证**：`desktop npm run build:desktop` 清理旧 `dist`/`dist-portable`（含历史 0.23.5 产物）→ sidecar 预编译（1550.0KB / plugins 23 / total 3604.1KB）→ Web 构建与包体预算（max 121.24/153.59KB 78.9%、entry 346.02/416.83KB 83.0%、total 1247.85/1558.72KB 80.1%）→ Tauri release 2m24s → portable（560,324,054B，含 native helper、排除 rust-index/target）→ zip 170,912,458B（SHA-256 `0fb6f6d17ed00fe721103120f01f7d1b6d31d5f2d9abfca52407aa865c9fb05d`）→ NSIS 155,224,136B（SHA-256 `e09a08fcdf477055d2bb83acebb0e811d33fff8a6efd1c201c64a8dc9e7895c0`）；静默安装 `/S /D=D:\Temp\mh-nsis-test` 退出码 0，marker/exe/uninstaller 存在，3 轮基准后静默卸载，快捷方式/开始菜单/卸载注册表键清除，安装目录经 NSIS 异步删除后确认完全移除；无残留桌面进程。
 - **验证**：`cargo test --offline` **10/10 通过**；`desktop npm run build`（tsc + vite）通过；`preflight` **12/12（49.7s）**。本轮仅改 `desktop/` 与规划文档，未改后端源码，后端全量回归由远端 CI 兜底。Phase 0–5 已全部落地，后续性能追加须以真实 profiling 证据为准。
+
+## 18. 性能优化执行记录（2027-01-02 第八轮：Phase 6 token 热路径与前端首屏/切会话体验）
+
+### 18.1 实现
+
+- **请求 token 估算热路径（`web-agent/kernel/tokens.ts`、`core/chat/agent-model-budget.ts`）**：`estimateTokens` 用单遍 UTF-16 扫描 + 128 字节符号查表替代两次全局正则匹配（复刻原口径：CJK 三个区间、ASCII 符号密度 >0.1 时 3 字符/token，否则 4，结果向上取整）；新增 `WeakMap` 按消息对象缓存 content 与 tool_calls（含 `JSON.stringify` 文本）的 token 估算，content 变化或 tool_calls 引用替换即失效；`countMessageTokens` 与 `sharedPrefixTokens` 共用该缓存，前缀比较避免相同引用重复序列化；`agent-model-budget.ts` 用 `ephemeralTokensOf` 闭包，首次与压缩后各计算一次，避免未压缩时重复统计与重复序列化临时上下文。
+- **前端首屏与切会话**：`ui/src/lib/thinking-orb/motion.ts` 新增 `parseFastColor` 与最多 64 条缓存，支持 `#rgb/#rgba/#rrggbb/#rrggbbaa`、`rgb()/rgba()`（空格/逗号、百分比、`/ alpha`），未知格式（HSL/命名色等）回退原 1×1 canvas readback；`engine.ts` 用 `cssTokens` 一次 `getComputedStyle` 读取 foreground/success/danger。`StaticChatThread.tsx` 新增 `EmptyWelcomeThread`：空时间线且无更早消息时直接渲染轻量滚动容器，保留 `region`/`log` 语义、`aria-busy` 与 `ViewNotice`，不挂 `MessageScrollerProvider` 引擎，去掉空态全局 `scrollHeight`/`getComputedStyle(rowGap)` 强制测量。`chat-timeline-rows.tsx` 的 `EnterMotion` 冻结首次挂载是否 fresh：历史行渲染普通 `div` 不再订阅 motion，新消息仍使用 `m.div` + `rise` 入场动效。`use-virtual-chat-scroll.ts` 首帧行数从固定 18 改为 `min(24, max(12, ceil(innerHeight / 96)))`（SSR 回退 18），1440×900 稳定后虚拟行数为 9。
+- **可复现基准**：新增 `web-agent/scripts/bench-phase6.ts`（`npm run bench:phase6`，旧实现 vs 当前实现 A/B 并校验 `equal`）与 `web-agent/scripts/bench-phase6-ux.mjs`（`npm run bench:phase6:ux -- --runs=N`，真实 sidecar + Playwright Chromium 1440×900，种子 3 个会话 400/100/100 条消息，测量输入框可见、首条助手气泡可见、切换会话到最新消息可见）。
+
+### 18.2 同口径实测
+
+- **token 基准（`npm run bench:phase6 -- --json`）**：`estimateTokens` legacy 4.217ms → current 0.529ms（**7.97x**，equal=true）；`countGrowingHistory`（160 条基础上再追加 40 轮、每轮 2 条含 tool_calls，共 98,080 字符）73.374ms → 4.516ms（**16.25x**，equal=true）；`sharedPrefix`（240 条共享前缀、每轮尾部新增不同消息，热前缀缓存统计）25.207ms → 1.135ms（**22.20x**，equal=true）。此前同脚本多轮结果约 7.0–8.0x / 14.6–16.3x / 11.7–22.2x，报告可复现区间，不宣称固定倍数。
+- **前端 UX 基准（1440×900 headless Chromium，软件渲染，数值受系统负载波动影响）**：优化后 5 轮 composer 526/469/580/525/516ms（中位 **525ms**）、firstAssistant 567/506/596/570/554ms（中位 **567ms**）、switch 159/170/174/187/178ms（中位 **174ms**），稳定后 virtualRows=9。同机同口径临时基线工作树（HEAD `45a1b8c6`）交替 A/B 3 轮：base composer/firstAssistant/switch 中位 **599/615/182ms**；opt 中位 **526/543/169ms**，差值约 **-12.2% / -11.7% / -7.1%**。headless 软件渲染下布局/绘制 `(program)` 占大头，不能宣称端到端 10x/5x；可确定收益是去掉 ThinkingOrb 每次 canvas readback（profile 热路径约 90ms）、空态 scroller 强制测量（约 92ms + 31ms）、历史行 motion 订阅与首帧多余虚拟行，且不删功能、不删动效、不降画质、不放宽包体/复杂度/行数预算。
+
+### 18.3 已否决并还原的方向
+
+- **插件 `scanDir` 并行加载**：临时改为 `Promise.all` 并加同二进制 A/B 开关，交替 4 对测量 serial `kernelMedian=307ms` / `readyMedian=1000ms`，parallel `312ms` / `998ms`，无收益，已完整还原（`kernel/plugin-loader.ts` 无改动）。
+- **`MarkdownLazy` 首帧门控延后升级**：用 `paintReady` 状态门控首帧 fallback→Markdown 升级，多条历史消息同时升级出现约 580–600ms 长任务，已还原为原实现（`MarkdownLazy.tsx` 无改动）。
+- **首帧固定 18 行**：改为按视口动态 12–24 行并保留，避免高视口首帧露空与低视口多渲染。
+
+### 18.4 验证与诚实口径
+
+- 后端 `npm run typecheck` 通过；`npm test` **2807 例 / 2806 pass / 0 fail / 1 skipped（217.8s）**；token 定向 6/6 通过（含旧口径逐样本等价、content/tool_calls 缓存失效、前缀 tool_calls 差异截断）。
+- UI `npm run typecheck` 通过；`npm test` **83 文件 / 350 例全部通过**；`npm run build` 通过（`main-Cm5EOoNk.js` 379.47KB）；`preflight` **12/12 通过（41.2s）**，kernel 行数预算维持 14246 基线未放宽（通过精简 `tokens.ts` 复用实现抵消新增行数）。
+- 结论：本轮在请求 token 统计分项上达到约 8–22x，前端首屏/切会话在无头浏览器口径约 -7% 至 -12%，**未达到端到端性能 10x、体验 5x**；不以删除功能/动效/画质或放宽门禁换取虚报数字，后续继续以真实 CPU profile 寻找可验证热点。

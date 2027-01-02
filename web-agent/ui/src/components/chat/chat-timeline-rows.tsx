@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 import { m } from 'motion/react';
 import { UsersRound as IconParallel } from 'lucide-react';
 import { rise } from '../../motion/tokens';
@@ -24,15 +24,18 @@ export interface TimelineRenderProps {
 }
 
 function EnterMotion({ fresh, children }: { fresh: boolean; children: ReactNode }) {
+  // 历史行在挂载时就已确定不做入场：用普通 div，避免每条历史消息挂上 motion 订阅；
+  // 新消息首次挂载时走 motion，之后 fresh 失效也不切换元素类型（防止卸载重挂导致闪烁）。
+  const animated = useRef(fresh).current;
+  if (!animated) {
+    return (
+      <div className="min-w-0" data-motion="message-enter" data-motion-fresh="false">
+        {children}
+      </div>
+    );
+  }
   return (
-    <m.div
-      className="min-w-0"
-      data-motion="message-enter"
-      data-motion-fresh={fresh ? 'true' : 'false'}
-      variants={rise}
-      initial={fresh ? 'hidden' : false}
-      animate="visible"
-    >
+    <m.div className="min-w-0" data-motion="message-enter" data-motion-fresh="true" variants={rise} initial="hidden" animate="visible">
       {children}
     </m.div>
   );

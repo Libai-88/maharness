@@ -14,7 +14,10 @@ import {
   type VirtualScrollStore,
 } from './virtual-scroll-store';
 
-const INITIAL_ROWS = 18;
+/** 首帧按估算高度只挂接近视口的少量行，实测后由 syncAfterLayout/ResizeObserver 精确补齐，
+ *  避免切会话时先多渲染 6 行再丢弃（每行包含 Markdown 消息块）造成首帧长任务；
+ *  视口越高首帧行数按比例增加，避免大窗口首帧底部露空。 */
+const INITIAL_ROWS = typeof window === 'undefined' ? 18 : Math.min(24, Math.max(12, Math.ceil(window.innerHeight / 96)));
 
 export interface VirtualChatScroll {
   viewportRef: RefObject<HTMLDivElement | null>;
