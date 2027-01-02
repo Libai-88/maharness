@@ -1,7 +1,6 @@
 /** 插件上下文与私有存储/出站工厂（把插件副作用收束进 EffectScope 逆元栈的纯跨插件机制）。 */
 import { EventBus } from './bus';
 import { capabilityName } from './capability-identity';
-import { enrichDiscoveryMetadata } from '../contracts/tool-name-match';
 import { assertCapabilityPermission, capabilityDiscoveryOf, manifestLimit } from './plugin-manifest';
 import type { ServiceRegistry } from './plugin-service-registry';
 import type { PluginInstance, ProviderBinding } from './plugin-loader-types';
@@ -107,13 +106,16 @@ function registerCapability(host: ContextFactoryHost, inst: PluginInstance, scop
     throw err;
   }
   if (cap.kind === 'tool') {
-    // 插件工具自动带来源/能力索引元数据：弱模型用自然语言 search 时也能凭别名与业务能力找到，仍不扩大权限。
-    cap.tool.discovery = enrichDiscoveryMetadata(
-      cap.tool.discovery ?? {},
-      inst.manifest.id,
-      inst.manifest.version,
-      capabilityDiscoveryOf(inst.manifest, cap.tool.name),
-    ) as ToolDef['discovery'];
+    const d = capabilityDiscoveryOf(inst.manifest, cap.tool.name);
+    const p = cap.tool.discovery ?? {};
+    const k = [...new Set([...(p.keywords ?? []), ...d.flatMap((x) => [x.name, ...(x.aliases ?? [])])])].filter(Boolean);
+    cap.tool.discovery = {
+      ...p,
+      pluginId: p.pluginId ?? inst.manifest.id,
+      pluginVersion: p.pluginVersion ?? inst.manifest.version,
+      ...(k.length ? { keywords: k } : {}),
+      ...(d.length && !p.capabilities?.length ? { capabilities: d } : {}),
+    } as ToolDef['discovery'];
     cap.tool.handler = wrapToolQuota(host, inst, cap);
   }
   inst.caps.push(cap);

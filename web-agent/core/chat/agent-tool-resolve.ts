@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { CATALOG_MANAGER_TOOLS, catalogToolEnabled } from './agent-runtime';
 import { repairToolArgs, unwrapToolArgsBySchema } from './tool-args-normalize';
 import { isToolDisabled } from './tool-governance';
+import { closestNames, resolveUniqueByName } from '../../contracts/tool-name-match';
 import type { ToolCall, ToolDef, ToolSideEffect } from '../../kernel/plugin-api';
 
 export interface ResolvedToolCall {
@@ -33,18 +34,9 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function looseName(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, '');
-}
-
 /** 精确名优先；找不到时按大小写/分隔符归一化做唯一匹配（避免非原生模型把 mcp_x 写成 MCP-X）。 */
 export function resolveToolByName<T extends { name: string }>(list: T[], rawName: string): T | undefined {
-  const direct = list.find((item) => item.name === rawName);
-  if (direct) return direct;
-  const target = looseName(rawName);
-  if (!target) return undefined;
-  const matches = list.filter((item) => looseName(item.name) === target);
-  return matches.length === 1 ? matches[0] : undefined;
+  return resolveUniqueByName(list, rawName);
 }
 
 function disabledNames(...names: string[]): boolean {
@@ -52,24 +44,7 @@ function disabledNames(...names: string[]): boolean {
 }
 
 function closestToolNames(list: { name: string }[], rawName: string): string[] {
-  const target = looseName(rawName);
-  if (!target) return [];
-  return list
-    .map((item) => {
-      const candidate = looseName(item.name);
-      const hit = candidate.includes(target) || target.includes(candidate) ? 2 : sharedBigrams(candidate, target);
-      return { name: item.name, hit };
-    })
-    .filter((item) => item.hit > 0)
-    .sort((a, b) => b.hit - a.hit || a.name.localeCompare(b.name))
-    .slice(0, 4)
-    .map((item) => item.name);
-}
-
-function sharedBigrams(a: string, b: string): number {
-  let hits = 0;
-  for (let i = 0; i < a.length - 1; i++) if (b.includes(a.slice(i, i + 2))) hits++;
-  return hits >= 2 ? 1 : 0;
+  return closestNames(list, rawName, 4);
 }
 
 function notEnabled(
