@@ -1,5 +1,15 @@
 # 更新日志
 
+## [0.23.11](https://github.com/Libai-88/maharness/compare/v0.23.10...v0.23.11) (2027-01-02)
+
+### Fixed
+
+* **ui:** 新消息入场结束后复位 fresh 标记 ([19431d8](https://github.com/Libai-88/maharness/commit/19431d8f47722dccb8c6b4e87e1dbb47949a643a))
+
+### Performance
+
+* **web:** Phase 6 token 热路径与首屏/切会话优化 ([393c944](https://github.com/Libai-88/maharness/commit/393c944b6657c7741aa1987c7117447888b5d639))
+
 ## [0.23.10](https://github.com/Libai-88/maharness/compare/v0.23.9...v0.23.10) (2027-01-01)
 
 ### Performance
