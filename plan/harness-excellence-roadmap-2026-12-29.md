@@ -868,3 +868,4 @@ flowchart TD
     - **MCP/Skills**：MCP 暴露名 ≤64 字符稳定截断并补来源/风险/审批描述；技能名归一化与唯一前缀解析、错误建议、标点无关与中英意图扩展路由、canonical 台账、allowed-tools 归一化比较。
     - **工具/插件/定时任务**：工具名宽松解析与建议、带前后缀 JSON 提取、`manage_tools` 容错；为遵守 kernel 隔离边界与行数预算，kernel 内联宽松名称/中文二元搜索词、enable/release/call 容错与插件 capability discovery 元数据补齐（未新增 kernel 依赖的 contracts 模块）；定时任务支持中文时间/6 字段 cron/类型别名/缺省 recurrence/宿主时区回退/JSON 字符串触发器解析。
     - **验证**：新增 7 份离线测试 18 例全过（无真实模型验收）；同步诊断测试新字段；`typecheck` 通过；产品级 `selftest` **90 通过 / 0 失败**（含 kernel 隔离边界）；全量 `npm test` **2839 例 / 2838 pass / 0 fail / 1 skipped（228.4s）**；`preflight` **12/12（43.5s）**，Biome/复杂度/框架预算通过（kernel 14246 = 基线），未放宽门禁；UI `typecheck` 通过。不宣称真实供应商在线兼容实证或性能倍数。
+    - **远端闭环（2027-01-02）**：修复提交 `e02a36f0`/`be48035a` 推送后 CI `53314202613` success、E2E `53314202614` success、CodeQL `53314202631` success、Release `53316366050` success，semantic-release 发布 **v0.25.0**（release commit `559f531a`，12 项资产）。

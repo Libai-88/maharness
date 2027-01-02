@@ -265,3 +265,5 @@ node .release/verify-release.mjs --repo Libai-88/maharness --tag latest --verify
 - **MCP 与 Skills**：MCP 暴露名统一清洗并在超 64 字符时稳定截断（sha1 后 8 位），描述补充来源与风险/审批提示；Skills 名称归一化、唯一前缀解析、错误“你是不是想用”建议，路由兼容标点/大小写/中英意图扩展与中文二元词，canonical 台账与 allowed-tools 归一化比较。
 - **工具、插件与定时任务**：工具名宽松解析/建议、带前后缀 JSON 参数提取、`manage_tools` 容错；为遵守 kernel 隔离边界与行数预算，`kernel/tool-discovery-manager.ts` 内联宽松名称/中文二元搜索词与 enable/release/call 容错，`kernel/plugin-context-factory.ts` 内联插件 capability 自动补齐 discovery 元数据（pluginId/version/keywords/capabilities，不改权限）；定时任务支持中文时间/6 字段 cron/类型别名/缺省 recurrence/宿主时区回退与 JSON 字符串触发器解析。
 - **验证与诚实口径**：新增 7 份离线测试共 18 例全部通过（本地纯函数与 mock HTTP，无真实模型验收），同步既有诊断测试期望；后端 `typecheck` 通过；产品级 `selftest` **90 通过 / 0 失败**（含 kernel 隔离边界）；全量 `npm test` **2839 例 / 2838 pass / 0 fail / 1 skipped（228.4s）**；`preflight` **12/12 通过（43.5s）**；UI `typecheck` 通过；kernel 行数 14246 = 基线、复杂度门禁未放宽。
+
+- **远端闭环（2027-01-02）**：修复提交 `e02a36f0`/`be48035a` 推送后 CI `53314202613` success、E2E `53314202614` success、CodeQL `53314202631` success、Release `53316366050` success，semantic-release 发布 **v0.25.0**（release commit `559f531a`，12 项资产）。
