@@ -6,6 +6,7 @@
 import type { ChatCachePlan, LLMChunk, LLMMessage, ResponseFormat, ToolCall, ToolDef } from '../../kernel/plugin-api';
 import { normalizeUsageDetailed, usageChunkFields } from './cache/usage';
 import { sortedTools } from './cache/prefix';
+import { sanitizeToolSchema } from './tool-schema-compat';
 
 interface GeminiPart {
   text?: string;
@@ -141,7 +142,7 @@ export function mapGeminiTools(tools: ToolDef[]): { functionDeclarations: Record
       functionDeclarations: sortedTools(tools).map((t) => ({
         name: t.name,
         description: t.description,
-        parameters: t.parameters ?? { type: 'object', properties: {} },
+        parameters: sanitizeToolSchema(t.parameters ?? { type: 'object', properties: {} }, 'minimal'),
       })),
     },
   ];
@@ -171,7 +172,7 @@ function generationConfigFor(
   if (opts.responseFormat?.type === 'json_object') config.responseMimeType = 'application/json';
   if (opts.responseFormat?.type === 'json_schema') {
     config.responseMimeType = 'application/json';
-    config.responseSchema = opts.responseFormat.schema;
+    config.responseSchema = sanitizeToolSchema(opts.responseFormat.schema, 'minimal');
   }
   const thinking = geminiThinkingConfig(model, opts.reasoningEffort);
   if (thinking) config.thinkingConfig = thinking;

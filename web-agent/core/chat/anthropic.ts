@@ -11,6 +11,7 @@
  */
 import type { ChatCachePlan, LLMChunk, LLMMessage, ToolCall, ToolDef } from '../../kernel/plugin-api';
 import { sortedTools } from './cache/prefix';
+import { sanitizeToolSchema } from './tool-schema-compat';
 import { applyAnthropicCachePlan, applyMessageStartUsage, type AnthropicCacheControl, type AnthropicSystem } from './anthropic-cache';
 
 export interface AnthropicContentBlock {
@@ -107,7 +108,7 @@ export function mapTools(tools: ToolDef[]): AnthropicTool[] {
   return sortedTools(tools).map((t) => ({
     name: t.name,
     description: t.description,
-    input_schema: t.parameters ?? { type: 'object', properties: {} },
+    input_schema: sanitizeToolSchema(t.parameters ?? { type: 'object', properties: {} }, 'portable'),
   }));
 }
 

@@ -358,6 +358,27 @@ export interface ModelCapabilityInfo {
   riskLevel?: 'low' | 'medium' | 'high' | null;
   updatedAt?: number;
   cacheProfile?: CacheCapabilityOverrideInfo | null;
+  compatProfile?: CompatProfileOverrideInfo | null;
+}
+
+/** 模型级供应商兼容画像覆盖（缺省字段由协议/供应商自动推断）。 */
+export interface CompatProfileOverrideInfo {
+  schemaMode?: 'full' | 'portable' | 'minimal';
+  toolNameMaxLength?: number;
+  toolDescriptionMaxLength?: number;
+  maxTokensField?: 'max_tokens' | 'max_completion_tokens';
+  supportsStreamUsage?: boolean;
+  supportsTemperature?: boolean;
+  supportsReasoningEffort?: boolean;
+  responseFormat?: 'json_schema' | 'json_object' | 'none';
+  supportsToolChoice?: boolean;
+  supportsParallelToolCalls?: boolean;
+  supportsStrictSchema?: boolean;
+}
+
+export interface ResolvedCompatProfileInfo extends Required<Omit<CompatProfileOverrideInfo, never>> {
+  protocol: string;
+  source: 'inferred' | 'override';
 }
 
 export interface ModelInfo {
@@ -426,6 +447,8 @@ export interface ProviderDiagnosticModel {
   priceOut: number;
   source: string;
   cacheProfile?: CacheCapabilityOverrideInfo | null;
+  compatProfile?: CompatProfileOverrideInfo | null;
+  effectiveCompatProfile?: ResolvedCompatProfileInfo;
   effectiveCacheProfile?: CacheProfilePreviewInfo;
 }
 

@@ -63,9 +63,11 @@ function registerBeforeTool(ctx: PluginContext, deps: SkillHookDeps): void {
     const allowed = deps.entryOf(active.name, h.sandboxRoot)?.allowedTools;
     if (!allowed?.length) return;
     const toolName = h.tool?.name ?? '';
-    if (!toolName || toolName === 'get_skill' || toolName === 'get_skill_file' || allowed.includes(toolName)) return;
+    const loose = (value: string) => value.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, '');
+    const allowedLoose = new Set([...allowed, 'get_skill', 'get_skill_file'].map(loose));
+    if (!toolName || allowed.includes(toolName) || allowedLoose.has(loose(toolName))) return;
     h.blocked = true;
-    h.blockReason = `技能「${active.name}」声明 allowed-tools，未授权调用 ${toolName}`;
+    h.blockReason = `技能「${active.name}」声明 allowed-tools，未授权调用 ${toolName}（允许: ${allowed.join(', ')}）`;
   });
 }
 

@@ -261,6 +261,7 @@ function capabilitiesOf(
       privacyTier: m.privacyTier ?? undefined,
       riskLevel: m.riskLevel ?? undefined,
       ...(m.cacheProfile ?? {}),
+      compatProfile: m.compatProfile ?? undefined,
     };
   });
   if (defaultModel && !out.some((m) => m.modelId === defaultModel)) {

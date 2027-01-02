@@ -279,6 +279,21 @@ describe('GET /api/providers/:id/diagnose', () => {
         priceIn: 1,
         priceOut: 2,
         source: 'pulled',
+        effectiveCompatProfile: {
+          protocol: 'openai',
+          source: 'inferred',
+          schemaMode: 'portable',
+          toolNameMaxLength: 64,
+          toolDescriptionMaxLength: 1024,
+          maxTokensField: 'max_tokens',
+          supportsStreamUsage: false,
+          supportsTemperature: true,
+          supportsReasoningEffort: true,
+          responseFormat: 'json_object',
+          supportsToolChoice: true,
+          supportsParallelToolCalls: true,
+          supportsStrictSchema: false,
+        },
       },
     ]);
     assert.deepEqual(body.issues, []);

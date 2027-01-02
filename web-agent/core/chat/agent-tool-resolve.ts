@@ -33,6 +33,45 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function looseName(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, '');
+}
+
+/** 精确名优先；找不到时按大小写/分隔符归一化做唯一匹配（避免非原生模型把 mcp_x 写成 MCP-X）。 */
+export function resolveToolByName<T extends { name: string }>(list: T[], rawName: string): T | undefined {
+  const direct = list.find((item) => item.name === rawName);
+  if (direct) return direct;
+  const target = looseName(rawName);
+  if (!target) return undefined;
+  const matches = list.filter((item) => looseName(item.name) === target);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+function disabledNames(...names: string[]): boolean {
+  return names.some(isToolDisabled);
+}
+
+function closestToolNames(list: { name: string }[], rawName: string): string[] {
+  const target = looseName(rawName);
+  if (!target) return [];
+  return list
+    .map((item) => {
+      const candidate = looseName(item.name);
+      const hit = candidate.includes(target) || target.includes(candidate) ? 2 : sharedBigrams(candidate, target);
+      return { name: item.name, hit };
+    })
+    .filter((item) => item.hit > 0)
+    .sort((a, b) => b.hit - a.hit || a.name.localeCompare(b.name))
+    .slice(0, 4)
+    .map((item) => item.name);
+}
+
+function sharedBigrams(a: string, b: string): number {
+  let hits = 0;
+  for (let i = 0; i < a.length - 1; i++) if (b.includes(a.slice(i, i + 2))) hits++;
+  return hits >= 2 ? 1 : 0;
+}
+
 function notEnabled(
   tool: ToolDef,
   args: unknown,
@@ -72,24 +111,28 @@ function resolveGatewayCall(
   if (!targetName || !isPlainObject(gatewayArgs)) {
     return { tool: direct, args, argsError: 'manage_tools call 需要非空 name 与对象 arguments', resultId };
   }
-  const target = input.issuedAuthorizedTools.find((t) => t.name === targetName);
+  const target = resolveToolByName(input.issuedAuthorizedTools, targetName);
   if (!target) {
+    const suggestions = closestToolNames(input.issuedAuthorizedTools, targetName);
     return {
       args: gatewayArgs,
       argsError: null,
       resultId,
       displayName: targetName,
       viaManageTools: true,
-      error: { code: 'TOOL_NOT_AUTHORIZED', message: `工具「${targetName}」不存在或未授权，无法调用` },
+      error: {
+        code: 'TOOL_NOT_AUTHORIZED',
+        message: `工具「${targetName}」不存在或未授权，无法调用${suggestions.length ? `；可用工具: ${suggestions.join('、')}` : ''}`,
+      },
     };
   }
   const unwrapped = unwrapToolArgsBySchema(target.parameters as Record<string, unknown> | undefined, gatewayArgs);
   const repaired = [...outerRepaired, ...(parsedGateway?.repaired ?? []).map((l) => `arguments:${l}`), ...unwrapped.repaired];
   const withRepair = repaired.length ? { argsRepaired: repaired } : {};
-  if (!catalogToolEnabled(input.toolDefs, targetName)) {
-    return { ...notEnabled(target, unwrapped.value, null, resultId, targetName, true), ...withRepair };
+  if (!catalogToolEnabled(input.toolDefs, target.name)) {
+    return { ...notEnabled(target, unwrapped.value, null, resultId, target.name, true), ...withRepair };
   }
-  return { tool: target, args: unwrapped.value, argsError: null, resultId, displayName: targetName, viaManageTools: true, ...withRepair };
+  return { tool: target, args: unwrapped.value, argsError: null, resultId, displayName: target.name, viaManageTools: true, ...withRepair };
 }
 
 function missingTool(
@@ -99,17 +142,20 @@ function missingTool(
   argsError: string | null,
   resultId: string,
 ): ResolvedToolCall {
-  const authorized = input.issuedAuthorizedTools.find((t) => t.name === callName);
+  const authorized = resolveToolByName(input.issuedAuthorizedTools, callName);
+  const suggestions = closestToolNames(input.issuedAuthorizedTools, callName);
   const hint = authorized
     ? catalogToolEnabled(input.toolDefs, authorized.name)
       ? `；该工具已启用但不在工具面，请用 manage_tools({action:"call",name:"${authorized.name}",arguments:{...}}) 调用`
       : `；该工具已授权但尚未启用，请先 manage_tools({action:"enable",names:["${authorized.name}"]}) 再用 call 调用`
-    : '';
+    : suggestions.length
+      ? `；你是不是想用: ${suggestions.join('、')}`
+      : '';
   return {
     args,
     argsError,
     resultId,
-    displayName: callName,
+    displayName: authorized?.name ?? callName,
     error: { code: 'TOOL_NOT_FOUND', message: `工具不存在: ${callName}${hint}` },
   };
 }
@@ -117,7 +163,8 @@ function missingTool(
 /** 解析工具调用；manage_tools({action:'call'}) 在此解包为目标工具 + 目标参数。 */
 export function resolveTool(input: ResolveToolInput): ResolvedToolCall {
   const callName = input.tc.function.name;
-  const direct = input.issuedTools.find((t) => t.name === callName);
+  const direct = resolveToolByName(input.issuedTools, callName);
+  const canonicalName = direct?.name ?? callName;
   const parsed = repairToolArgs(input.tc.function.arguments, direct?.parameters as Record<string, unknown> | undefined);
   const args = parsed.args;
   const argsError = parsed.argsError;
@@ -127,14 +174,14 @@ export function resolveTool(input: ResolveToolInput): ResolvedToolCall {
     ...(argsErrorCode ? { argsErrorCode } : {}),
     ...(parsed.repaired.length ? { argsRepaired: parsed.repaired } : {}),
   };
-  if (isToolDisabled(callName))
+  if (disabledNames(callName, canonicalName))
     return {
       args,
       argsError,
       ...meta,
       resultId,
-      displayName: callName,
-      error: { code: 'TOOL_DISABLED', message: `工具 ${callName} 已被全局禁用` },
+      displayName: canonicalName,
+      error: { code: 'TOOL_DISABLED', message: `工具 ${canonicalName} 已被全局禁用` },
     };
   if (direct?.name === 'manage_tools' && !argsError && isPlainObject(args) && args.action === 'call') {
     const via = resolveGatewayCall(input, direct, args, resultId, parsed.repaired);

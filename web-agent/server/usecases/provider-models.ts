@@ -1,6 +1,7 @@
 /** server/usecases/provider-models.ts —— 模型列表拉取与模型画像（ADR 0010） */
 import type { ModelCapability } from '../../kernel/types';
 import type { CacheCapabilityOverride } from '../../kernel/plugin-api';
+import { resolveCompatProfile as resolveCompat, validateCompatProfile, type CompatProfileOverride } from '../../contracts/compat-profile';
 import { MODEL_SCHEMA_VERSION, stableModelIdentity } from '../../kernel/model-schema';
 import type { ProviderStore } from '../store/ports';
 import { assertProviderBaseUrl } from '../http/security';
@@ -30,6 +31,7 @@ function baseCapOf(row: ModelListRow): Partial<ModelCapability> {
     latencyMs: row.latencyMs ?? undefined,
     privacyTier: row.privacyTier ?? undefined,
     riskLevel: row.riskLevel ?? undefined,
+    compatProfile: row.compatProfile ?? undefined,
   };
 }
 
@@ -137,6 +139,13 @@ function resolveCacheProfile(prev: ModelListRow, body: Record<string, unknown>):
   return checked.value;
 }
 
+function resolveModelCompatProfile(prev: ModelListRow, body: Record<string, unknown>): CompatProfileOverride | null {
+  if (body.compatProfile === undefined) return prev.compatProfile ?? null;
+  const checked = validateCompatProfile(body.compatProfile);
+  if (!checked.ok) throw new UsecaseError(400, checked.error);
+  return checked.value;
+}
+
 function oneOf<T extends string>(value: unknown, allowed: readonly T[]): T | null {
   const text = String(value);
   return allowed.includes(text as T) ? (text as T) : null;
@@ -163,13 +172,19 @@ function modelPriceTierFields(prev: ModelListRow, body: Record<string, unknown>)
   };
 }
 
-function applyModelBody(prev: ModelListRow, body: Record<string, unknown>, cacheProfile: CacheCapabilityOverride | null): ModelListRow {
+function applyModelBody(
+  prev: ModelListRow,
+  body: Record<string, unknown>,
+  cacheProfile: CacheCapabilityOverride | null,
+  compatProfile: CompatProfileOverride | null,
+): ModelListRow {
   return {
     ...prev,
     ...modelCoreFields(prev, body),
     ...modelPriceTierFields(prev, body),
     source: 'manual',
     cacheProfile,
+    compatProfile,
   };
 }
 
@@ -183,7 +198,8 @@ export function updateModelProfile(deps: ProviderDeps, providerId: string, query
   if (!prev) throw new UsecaseError(404, '模型未登记，请先拉取模型列表');
   if (!Number.isSafeInteger(body.expectedUpdatedAt)) throw new UsecaseError(428, '更新模型画像前须携带读取到的 updatedAt 版本');
   const cacheProfile = resolveCacheProfile(prev, body);
-  const nextRow = applyModelBody(prev, body, cacheProfile);
+  const compatProfile = resolveModelCompatProfile(prev, body);
+  const nextRow = applyModelBody(prev, body, cacheProfile, compatProfile);
   try {
     store.updateModel(nextRow, Number(body.expectedUpdatedAt));
   } catch (error) {
@@ -192,7 +208,8 @@ export function updateModelProfile(deps: ProviderDeps, providerId: string, query
   }
   refreshChatProviders(kernel, store);
   const effectiveProfile = previewForModel(deps, provider, nextRow, cacheProfile);
-  return { ok: true, cacheProfile, ...(effectiveProfile ? { effectiveProfile } : {}) };
+  const effectiveCompatProfile = resolveCompat(provider.protocol ?? 'openai', provider.id, nextRow.modelId, compatProfile);
+  return { ok: true, cacheProfile, compatProfile, effectiveCompatProfile, ...(effectiveProfile ? { effectiveProfile } : {}) };
 }
 
 /** 预览候选缓存覆盖字段的最终生效画像（不落库，便于设置页编辑时即时校验与查看） */
@@ -208,7 +225,9 @@ export function previewModelCacheProfile(
   const row = deps.store.listModels(provider.id).find((m) => m.modelId === modelId);
   if (!row) throw new UsecaseError(404, '模型未登记，请先拉取模型列表');
   const cacheProfile = resolveCacheProfile(row, body);
+  const compatProfile = resolveModelCompatProfile(row, body);
   const effectiveProfile = previewForModel(deps, provider, row, cacheProfile);
+  const effectiveCompatProfile = resolveCompat(provider.protocol ?? 'openai', provider.id, modelId, compatProfile);
   if (!effectiveProfile) throw new UsecaseError(503, '对话引擎未加载，无法预览缓存画像');
-  return { ok: true, cacheProfile, effectiveProfile };
+  return { ok: true, cacheProfile, compatProfile, effectiveCompatProfile, effectiveProfile };
 }

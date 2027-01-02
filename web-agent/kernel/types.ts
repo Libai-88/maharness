@@ -685,10 +685,10 @@ export interface CommandDef {
   timeoutMs?: number;
   handler(args: string[], context?: { signal?: AbortSignal }): Promise<string> | string;
 }
-// ---------- LLM Provider（v1 内置 OpenAI 兼容，预留多实现） ----------
-/** 运行时模型能力（由 models 表 + modelCatalog 推断合并而来，选路与预算的事实源） */
+/** LLM Provider（v1 内置 OpenAI 兼容，预留多实现）；运行时模型能力（由 models 表 + modelCatalog 推断合并而来，选路与预算的事实源） */
 export interface ModelCapability extends CacheCapabilityOverride {
   modelId: string;
+  compatProfile?: import('../contracts/compat-profile').CompatProfileOverride;
   contextWindow: number;
   maxOutput: number;
   vision: boolean;

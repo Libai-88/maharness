@@ -257,3 +257,11 @@ node .release/verify-release.mjs --repo Libai-88/maharness --tag latest --verify
 - **记忆模块**：新增共享 `core/shared/embedding-client.ts` 自动适配 OpenAI / Azure OpenAI / Ollama / Gemini / Cohere 端点（404 探测并记住方言，支持 base64 Float32 等响应），`core/memory/embedding-client.ts` 与 `core/chat/provider.ts` 复用，`EMBEDDING_BASE_URL + EMBEDDING_MODEL` 即可激活（API Key 可选）；`runtime-embedding.ts` 增加 128 条 LRU 向量缓存（命中返回副本、配置变更清空）；`llm-gateway.ts` 增加健康优先/跨 provider 故障转移、按模型能力下发 `reasoningEffort` 与 `responseFormat`、被拒字段同 provider 剥离重试并记忆；`llm-extract.ts` 剥离 think/reasoning 标签并鲁棒提取 fenced/正文裸 JSON。
 - **验证与边界**：新增 4 份离线测试共 14 例全部通过（本地 HTTP 模拟，无真实模型验收）；后端全量 `npm test` **2821 例 / 2820 pass / 0 fail / 1 skipped（209.4s）**；`preflight` **12/12（40.0s）**，Biome/复杂度/框架基线通过；README 与 `.env.example` 同步激活口径。未做真实供应商在线验收，不宣称性能倍数或在线兼容性实证。
 - **远端闭环（2027-01-02）**：CI `53261209988`、E2E `53261209920`、CodeQL `53261209926`、Release `53262860254` 全部 success，semantic-release 发布 **v0.24.0**（release commit `f9a58669`，12 项资产）；本地同步后重建 `desktop/dist-portable/maharness-desktop-0.24.0-win-x64/`（zip SHA-256 `1874ae5d…`、NSIS SHA-256 `31c577cc…`）。
+
+## 20. 插件、定时任务、模型配置、Skills、MCP、工具六模块全供应商适配（2027-01-02，离线协议理论与测试，无真实模型验收）
+
+- **兼容画像与请求降级**：新增共享 `contracts/compat-profile.ts`，按 protocol/provider/model 推断兼容画像并支持模型级覆盖/校验；新增 `core/chat/tool-schema-compat.ts`、`core/chat/provider-compat.ts` 完成工具名稳定映射与回写、消息/流式名称同步、portable/minimal schema 清洗、OpenAI 请求字段收敛与 json_schema→json_object 降级、Anthropic/Gemini schema 清洗；`cache/provider-request.ts` 对 400/422 点名的可选字段剥除重试并记忆（最多 7 次，非 400/422 原样抛出）。
+- **模型配置**：`ModelCapability`/`models` 表/旧库迁移/基线 schema/模型更新与预览/供应商诊断全链路支持 `compatProfile` 与 `effectiveCompatProfile`，非法覆盖返回 400 不污染数据，契约与 UI 生成类型同步。
+- **MCP 与 Skills**：MCP 暴露名统一清洗并在超 64 字符时稳定截断（sha1 后 8 位），描述补充来源与风险/审批提示；Skills 名称归一化、唯一前缀解析、错误“你是不是想用”建议，路由兼容标点/大小写/中英意图扩展与中文二元词，canonical 台账与 allowed-tools 归一化比较。
+- **工具、插件与定时任务**：工具名宽松解析/建议、带前后缀 JSON 参数提取、`manage_tools` 容错（并将 enable/release/call 移到 `contracts/tool-catalog-manage.ts` 控制 kernel 行数）；插件 capability 自动补齐 discovery 元数据（pluginId/version/keywords/capabilities，不改权限）；定时任务支持中文时间/6 字段 cron/类型别名/缺省 recurrence/宿主时区回退与 JSON 字符串触发器解析。
+- **验证与诚实口径**：新增 7 份离线测试共 18 例全部通过（本地纯函数与 mock HTTP，无真实模型验收），同步既有诊断测试期望；后端 `typecheck` 通过；全量 `npm test` **2839 例 / 2838 pass / 0 fail / 1 skipped（241.5s）**；`preflight` **12/12 通过（47.0s）**；UI `typecheck` 通过；kernel 行数预算与复杂度门禁未放宽。

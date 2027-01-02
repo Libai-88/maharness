@@ -60,6 +60,7 @@ export const BASELINE_SCHEMA = `
         reasoning INTEGER NOT NULL DEFAULT 0,
         price_in REAL, price_out REAL, enabled INTEGER NOT NULL DEFAULT 1,
         source TEXT NOT NULL DEFAULT 'manual', latency_ms INTEGER, privacy_tier TEXT, risk_level TEXT, updated_at INTEGER NOT NULL,
+        cache_profile TEXT, compat_profile TEXT,
         PRIMARY KEY (provider_id, model_id)
       );
       CREATE TABLE IF NOT EXISTS authorization_audit (

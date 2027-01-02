@@ -10,17 +10,16 @@ import { callEmbedding, estimateTokens, inferCapabilities, ModelResponseError } 
  * Anthropic cache_read_input_tokens），此处统一归一化为 cachedInput/missInput——
  * 真实命中率只能由 provider 说了算，本地估算不可替代。
  */
-import { openAIRequestBody } from './openai-body';
 import { createEmbeddingClient } from '../shared/embedding-client';
 export { openAIResponseFormat, serializeMessages } from './openai-body';
-import { anthropicStream } from './provider-anthropic';
-import { geminiStream } from './gemini-stream';
 import { OpenAiStreamParser } from './openai-stream-parser';
-import { ExplicitCacheRuntime, applyExplicitOpenAIBody } from './cache/explicit-runtime';
+import { ExplicitCacheRuntime } from './cache/explicit-runtime';
 export { normalizeUsage } from './usage-normalize';
 import { degradeOpenAIHints } from './cache/request-hints';
 import { postWithCacheRetry } from './cache/provider-request';
 import { createRequestGuard } from './request-signal';
+import { compatChatInput, disabledBodyFieldsOf, nativeProtocolStream, openAIRequestHooks, traceLLMBody } from './provider-compat';
+import { restoreToolCallNames } from './tool-schema-compat';
 import type {
   ChatCachePlan,
   ChatOptions,
@@ -226,46 +225,38 @@ async function* chatStream(ctx: ChatRunContext, messages: LLMMessage[], opts: Ch
     };
     // 探测判定不支持原生工具时，两条协议都不发工具 schema——不让模型“看见”它调不动的工具。
     const effectiveOpts = modelCap.tools === false ? { ...opts, tools: undefined } : opts;
+    const { compat, adaptedMessages, requestOpts, exposedToOriginal } = compatChatInput(
+      protocol,
+      cfg,
+      opts.model,
+      messages,
+      modelCap,
+      effectiveOpts,
+    );
     const preparedPlan = await explicitRuntime.prepare({
       model: opts.model,
-      messages,
-      tools: effectiveOpts.tools,
+      messages: adaptedMessages,
+      tools: requestOpts.tools,
       plan: effectiveOpts.cachePlan,
     });
-    const attemptBase = preparedPlan ? { ...effectiveOpts, cachePlan: preparedPlan } : effectiveOpts;
-    if (protocol === 'anthropic') {
-      yield* anthropicStream({
-        providerId: cfg.id,
-        baseUrl,
-        apiKey: cfg.apiKey,
-        messages,
-        opts: { ...attemptBase, signal: requestSignal },
-        explicitRuntime,
-        guard,
-      });
+    const attemptBase = preparedPlan ? { ...requestOpts, cachePlan: preparedPlan } : requestOpts;
+    const nativeStream = nativeProtocolStream(
+      protocol,
+      cfg,
+      baseUrl,
+      timeoutMs,
+      adaptedMessages,
+      attemptBase,
+      requestSignal,
+      explicitRuntime,
+      guard,
+    );
+    if (nativeStream) {
+      yield* restoreToolCallNames(nativeStream, exposedToOriginal);
       return;
     }
-    if (protocol === 'gemini') {
-      yield* geminiStream(
-        cfg.id,
-        baseUrl,
-        cfg.apiKey,
-        messages,
-        { ...attemptBase, signal: requestSignal },
-        timeoutMs,
-        explicitRuntime,
-        guard,
-      );
-      return;
-    }
-    if (process.env.TRACE_LLM_BODY === 'on') {
-      const { appendFileSync } = await import('node:fs');
-      try {
-        appendFileSync('llm-body.log', JSON.stringify(messages) + '\n');
-      } catch {
-        /* ignore */
-      }
-    }
+    await traceLLMBody(messages);
+    const disabledBodyFields = disabledBodyFieldsOf(cfg.id, opts.model);
     const res = await postWithCacheRetry(attemptBase, {
       url: `${baseUrl}/chat/completions`,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
@@ -273,11 +264,7 @@ async function* chatStream(ctx: ChatRunContext, messages: LLMMessage[], opts: Ch
       traceLog: 'llm-full.log',
       providerId: cfg.id,
       model: opts.model,
-      buildBody: (attemptOpts) =>
-        applyExplicitOpenAIBody(
-          openAIRequestBody(messages, { ...attemptOpts, signal: requestSignal }, modelCap) as Record<string, unknown>,
-          attemptOpts.cachePlan,
-        ),
+      ...openAIRequestHooks(cfg, opts.model, adaptedMessages, modelCap, compat, requestSignal, disabledBodyFields),
       degrade: (plan, errorText) => releaseIfExplicitDropped(explicitRuntime, plan, degradeOpenAIHints(plan, errorText)),
     });
     if (!res.body) throw new Error('LLM 响应无 body');
@@ -289,7 +276,7 @@ async function* chatStream(ctx: ChatRunContext, messages: LLMMessage[], opts: Ch
       estimateInputTokens: () => messages.reduce((total, m) => total + estimateTokens(m.content ?? ''), 0),
     });
     const reader = res.body.getReader();
-    yield* readOpenAiStream(parser, reader, guard);
+    yield* restoreToolCallNames(readOpenAiStream(parser, reader, guard), exposedToOriginal);
   } catch (error) {
     if (!opts.signal?.aborted && guard.timedOut()) {
       throw new ModelResponseError('REQUEST_TIMEOUT', '模型请求超时，已保存的内容保留，可重试或继续任务');

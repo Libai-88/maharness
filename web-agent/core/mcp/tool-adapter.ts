@@ -3,6 +3,7 @@
  *
  * 这里只做纯映射与调用包装；连接、限流/熔断实例由运行时注入。
  */
+import { createHash } from 'node:crypto';
 import type { LLMMessage, ToolContext, ToolDef } from '../../kernel/plugin-api';
 import type { McpCallLimiter } from './limits';
 import type { McpCircuitBreaker } from './health';
@@ -21,6 +22,14 @@ function isMcpParallelSafe(cfg: ServerCfg, mt: McpToolDef, approval: boolean): b
 /** 工具名净化：MCP 工具名可能含 . : 等字符 → 统一为 [a-z0-9_-] 的合法函数名 */
 export function sanitize(s: string): string {
   return s.replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
+}
+
+/** 暴露给模型的 MCP 工具名：稳定截断到 64 字符内，避免长 server/tool 名被供应商拒收。 */
+export function mcpExposedName(serverName: string, toolName: string): string {
+  const full = `mcp_${sanitize(serverName)}_${sanitize(toolName)}`;
+  if (full.length <= 64) return full;
+  const suffix = createHash('sha1').update(full).digest('hex').slice(0, 8);
+  return `${full.slice(0, 55)}_${suffix}`;
 }
 
 /** MCP 列表分页：逐页跟随 nextCursor，页数封顶防止恶意 server 无限翻页。 */
@@ -105,7 +114,7 @@ export function planMcpTools(
   const states: McpToolState[] = [];
   let disabled = 0;
   for (const mt of exposed) {
-    const exposedName = `mcp_${sanitize(serverName)}_${sanitize(mt.name)}`;
+    const exposedName = mcpExposedName(serverName, mt.name);
     const policy = resolveMcpToolPolicy(cfg, mt.name);
     let on = policy.enabled;
     let reason = policy.reason;
@@ -274,19 +283,25 @@ export function wrapMcpTool(
   breaker?: McpCircuitBreaker,
   reconnect?: () => Promise<McpConnection | undefined>,
 ): ToolDef {
-  const toolName = `mcp_${sanitize(serverName)}_${sanitize(mt.name)}`;
+  const toolName = mcpExposedName(serverName, mt.name);
   const policy = resolveMcpToolPolicy(cfg, mt.name);
   const gate = assessApprovalGate(cfg, `${serverName}/${mt.name}`, policy);
   const metadata = mcpToolMetadata(mt);
+  const destructive = mt.annotations?.destructiveHint === true;
+  const readOnly = !destructive && mt.annotations?.readOnlyHint === true;
   const policyNote =
     policy.policySource === 'server'
       ? ''
       : `；工具策略=${policy.policySource === 'tool' ? mt.name : '*'}，审批=${gate.approval ? '开' : '关'}${policy.reason ? `（${policy.reason}）` : ''}`;
+  const modelHints = [
+    readOnly ? '只读' : destructive ? '不可逆/破坏性操作' : '外部副作用',
+    gate.approval ? '调用需用户审批' : '免审批',
+  ].join('，');
   const base: ToolDef = {
     version: '2.0.0',
     permissions: ['network'],
     name: toolName,
-    description: `${mt.annotations?.title ? `${mt.annotations.title}：` : ''}${mt.description ?? `调用 MCP server ${serverName} 的 ${mt.name} 工具`}（来源: MCP server「${serverName}」）`,
+    description: `${mt.annotations?.title ? `${mt.annotations.title}：` : ''}${mt.description ?? `调用 MCP server ${serverName} 的 ${mt.name} 工具`}（来源: MCP server「${serverName}」；${modelHints}）`,
     parameters: mt.inputSchema ?? { type: 'object', properties: {} },
     ...metadata,
     contentTrust: 'untrusted',

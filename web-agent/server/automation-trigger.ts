@@ -94,8 +94,23 @@ function weekdayValue(value: unknown): number | undefined {
   return WEEKDAY_ALIASES[text];
 }
 
+function timeText(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const text = String(value).trim();
+  const match = /^(?:(上午|早上|凌晨|中午|下午|晚上)\s*)?(\d{1,2})\s*[:：点时]\s*(\d{1,2})?/.exec(text);
+  if (!match) return text;
+  let hour = Number(match[2]);
+  const period = match[1];
+  if ((period === '下午' || period === '晚上' || period === '中午') && hour < 12) hour += 12;
+  if ((period === '上午' || period === '早上' || period === '凌晨') && hour === 12) hour = 0;
+  const minute = Number(match[3] ?? 0);
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
 function presetCron(cron: unknown): Partial<Record<string, unknown>> {
-  const text = String(cron ?? '').trim();
+  const raw = String(cron ?? '').trim();
+  // 兼容模型偶发的 6 字段 cron（首字段为秒，且为 0）
+  const text = raw.split(/\s+/).length === 6 && /^0\s+/.test(raw) ? raw.replace(/^0\s+/, '') : raw;
   const match = /^(\d{1,2})\s+(\d{1,2})\s+(\*|\d{1,2})\s+\*\s+(\*|\d|1-5|[A-Za-z]{3,9})$/i.exec(text);
   if (!match) return {};
   const minute = Number(match[1]);
@@ -143,19 +158,34 @@ function triggerTypeOf(raw: Record<string, unknown>): string {
   const requested = String(raw.type ?? raw.kind ?? '')
     .trim()
     .toLowerCase();
-  return requested === 'recurring' || requested === 'cron' ? 'schedule' : requested;
+  if (['recurring', 'cron', 'scheduled', 'timer', 'every', 'recurrence'].includes(requested) && requested !== 'timer') return 'schedule';
+  if (['one-time', 'one_time', 'at', 'timer'].includes(requested)) return 'once';
+  if (['watch', 'file-watch', 'file_watch'].includes(requested)) return 'file';
+  if (['webhook', 'http', 'page'].includes(requested)) return 'url';
+  return requested;
 }
 
 function fillOnceFields(trigger: Record<string, unknown>, raw: Record<string, unknown>): void {
   trigger.at = raw.at ?? raw.runAt ?? raw.scheduledAt ?? raw.datetime ?? raw.when;
 }
 
+function scheduleRecurrence(raw: Record<string, unknown>, recurrence: string, time: string | undefined): unknown {
+  if (recurrence) return RECURRENCE_ALIASES[recurrence] ?? raw.recurrence;
+  const hasWeekday = raw.dayOfWeek !== undefined || raw.weekday !== undefined;
+  const hasMonthDay = raw.dayOfMonth !== undefined || raw.monthDay !== undefined;
+  if (hasWeekday) return 'weekly';
+  if (hasMonthDay) return 'monthly';
+  return time !== undefined ? 'daily' : undefined;
+}
+
 function fillScheduleFields(trigger: Record<string, unknown>, raw: Record<string, unknown>): void {
   trigger.timeZone = raw.timeZone ?? raw.timezone;
+  const time = timeText(raw.time ?? raw.atTime);
+  if (time !== undefined) trigger.time = time;
   const recurrence = String(raw.recurrence ?? raw.repeat ?? raw.frequency ?? '')
     .trim()
     .toLowerCase();
-  trigger.recurrence = RECURRENCE_ALIASES[recurrence] ?? raw.recurrence;
+  trigger.recurrence = scheduleRecurrence(raw, recurrence, time);
   trigger.dayOfWeek = weekdayValue(raw.dayOfWeek ?? raw.weekday);
   const dayOfMonth = raw.dayOfMonth ?? raw.monthDay;
   trigger.dayOfMonth = dayOfMonth === undefined ? undefined : Number(dayOfMonth);
@@ -185,7 +215,9 @@ function parseOnceTrigger(trigger: Record<string, unknown>): AutomationTrigger {
 }
 
 function parseTimeZone(value: unknown): string {
-  const timeZone = String(value ?? '');
+  const raw = String(value ?? '').trim();
+  // 非原生模型经常漏填时区；缺省回退到宿主本地时区，无效值仍明确报错。
+  const timeZone = raw || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   try {
     new Intl.DateTimeFormat('en', { timeZone }).format();
   } catch {
@@ -257,7 +289,15 @@ function parseUrlTrigger(trigger: Record<string, unknown>): AutomationTrigger {
 }
 
 export function assertValidTrigger(value: unknown): AutomationTrigger {
-  const trigger = normalizeTriggerInput(value) as Record<string, unknown> | null;
+  let raw = value;
+  if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+    try {
+      raw = JSON.parse(raw) as unknown;
+    } catch {
+      throw new AutomationError(400, 'INVALID_TRIGGER', '触发器 JSON 字符串无法解析');
+    }
+  }
+  const trigger = normalizeTriggerInput(raw) as Record<string, unknown> | null;
   if (!trigger || typeof trigger !== 'object') throw new AutomationError(400, 'INVALID_TRIGGER', '触发器格式无效');
   if (trigger.type === 'manual') return { type: 'manual' };
   if (trigger.type === 'once') return parseOnceTrigger(trigger);

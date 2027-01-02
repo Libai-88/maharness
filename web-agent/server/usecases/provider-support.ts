@@ -53,6 +53,9 @@ export interface ProviderDiagnosticModel {
   cacheProfile?: import('../../kernel/plugin-api').CacheCapabilityOverride | null;
   /** 当前覆盖与 cache.l3 策略下实际生效的缓存画像与请求计划（对话插件可用时） */
   effectiveCacheProfile?: import('../../contracts/api').CacheProfilePreviewInfo;
+  /** 模型级兼容画像覆盖与最终生效画像 */
+  compatProfile?: import('../../contracts/compat-profile').CompatProfileOverride | null;
+  effectiveCompatProfile?: import('../../contracts/compat-profile').ResolvedCompatProfile;
 }
 
 export interface ProviderDiagnostics {

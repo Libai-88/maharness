@@ -3,6 +3,8 @@
  * 与 tool-discovery.ts 的目录构建/刷新解耦，避免单文件与单函数超复杂度基线。
  */
 import type { CapabilityDescriptor, ToolDef } from './types';
+import { toolSearchWords } from '../contracts/tool-name-match';
+import { manageCall, manageEnable, manageRelease } from '../contracts/tool-catalog-manage';
 import { estimateTokens } from './tokens';
 import { usageOf } from './tool-usage';
 
@@ -48,8 +50,6 @@ export interface CatalogState {
 export const schemaTokens = (tool: ToolDef) =>
   estimateTokens(JSON.stringify({ name: tool.name, description: tool.description, parameters: tool.parameters }));
 export const isOnDemand = (tool: ToolDef) => tool.discovery?.onDemand === true;
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** 校验并排序授权工具表（重名冲突/重复定义保护保持旧语义）。 */
 export function normalizeAuthorized(authorized: ToolDef[]): { list: ToolDef[]; byName: Map<string, ToolDef> } {
@@ -188,7 +188,7 @@ function managerSearch(runtime: CatalogRuntime, state: CatalogState, args: Manag
   const query = String(args.query ?? '')
     .toLowerCase()
     .trim();
-  const words = query.split(/[\s，、,]+/).filter(Boolean);
+  const words = toolSearchWords(query);
   const normalized = (text: string) => text.toLowerCase().replace(/[_\-\s]/g, '');
   const matches = searchToolMatches(runtime, query, words, normalized);
   const offset = args.offset ?? 0;
@@ -202,76 +202,6 @@ function managerSearch(runtime: CatalogRuntime, state: CatalogState, args: Manag
       // 能力索引随工具索引一起返回：模型不必再多记一个 discover_capabilities。
       capabilities: capabilityEntries(runtime, query, words, limit),
     },
-  };
-}
-
-function managerEnable(runtime: CatalogRuntime, state: CatalogState, args: ManagerArgs) {
-  const requested = [...new Set(args.names ?? [])];
-  if (!requested.length) return { ok: false, error: 'names 不能为空' };
-  // 能力 id 与工具名共用同一入口：少一个工具，就少一次选错的机会。
-  const unknown = requested.filter((name) => !runtime.byName.has(name));
-  const capabilities = unknown.flatMap((id) => runtime.capabilities.filter((item) => item.key === id));
-  if (capabilities.length !== unknown.length)
-    return {
-      ok: false,
-      error: '包含不存在或未授权的工具或能力',
-      failure: { code: 'TOOL_NOT_AUTHORIZED', retryable: false, outcome: 'not_started' as const },
-    };
-  const tools = [
-    ...new Set([
-      ...requested.filter((name) => runtime.byName.has(name)),
-      ...capabilities.flatMap((item) => item.descriptor.tools).filter((name) => runtime.byName.has(name)),
-    ]),
-  ];
-  for (const name of tools) {
-    state.released.delete(name);
-    state.enabled.add(name);
-  }
-  for (const item of capabilities) state.selectedCapabilities.add(item.key);
-  return {
-    ok: true,
-    data: {
-      enabled: tools,
-      capabilities: capabilities.map((item) => item.key),
-      note: '已启用（不改变工具面）；使用 manage_tools({action:"call",name,arguments}) 调用；参数契约可 search details:true 查看',
-    },
-  };
-}
-
-function managerRelease(runtime: CatalogRuntime, state: CatalogState, args: ManagerArgs) {
-  const names = [...new Set(args.names ?? [])].filter((name) => runtime.byName.has(name) && !REQUIRED_TOOLS.has(name));
-  for (const name of names) {
-    state.enabled.delete(name);
-    state.released.add(name);
-  }
-  for (const id of [...state.selectedCapabilities]) {
-    const capability = runtime.capabilities.find((item) => item.key === id);
-    if (!capability || !capability.descriptor.tools.some((name) => state.enabled.has(name))) state.selectedCapabilities.delete(id);
-  }
-  return { ok: true, data: { released: names } };
-}
-
-/** call 动作只做形状/状态校验；真正的工具执行由 preflight 层解包为目标工具的原生调用。 */
-function managerCall(runtime: CatalogRuntime, state: CatalogState, args: ManagerArgs) {
-  const target = typeof args.name === 'string' ? args.name.trim() : '';
-  if (!target) return { ok: false, error: 'call 需要非空 name（目标工具名）' };
-  if (!isPlainObject(args.arguments)) return { ok: false, error: 'call 的 arguments 必须是对象' };
-  if (!runtime.byName.has(target))
-    return {
-      ok: false,
-      error: `工具「${target}」不存在或未授权`,
-      failure: { code: 'TOOL_NOT_AUTHORIZED', retryable: false, outcome: 'not_started' as const },
-    };
-  if (!state.enabled.has(target) || state.released.has(target))
-    return {
-      ok: false,
-      error: `工具「${target}」未启用或已释放：请先 manage_tools({action:"enable",names:["${target}"]}) 再 call`,
-      failure: { code: 'TOOL_NOT_ENABLED', retryable: false, outcome: 'not_started' as const },
-    };
-  return {
-    ok: false,
-    error: 'manage_tools.call 需经工具执行链路解包执行；请直接发起目标工具调用',
-    failure: { code: 'TOOL_CALL_REQUIRES_PREFLIGHT', retryable: false, outcome: 'not_started' as const },
   };
 }
 
@@ -304,9 +234,9 @@ export function createManagerTool(runtime: CatalogRuntime, state: CatalogState):
     outputSchema: { type: 'object', properties: { tools: { type: 'array' }, enabled: { type: 'array' } } },
     async handler(args: ManagerArgs) {
       if (args.action === 'search') return managerSearch(runtime, state, args);
-      if (args.action === 'enable') return managerEnable(runtime, state, args);
-      if (args.action === 'release') return managerRelease(runtime, state, args);
-      if (args.action === 'call') return managerCall(runtime, state, args);
+      if (args.action === 'enable') return manageEnable(runtime, state, args);
+      if (args.action === 'release') return manageRelease(runtime, state, args, REQUIRED_TOOLS);
+      if (args.action === 'call') return manageCall(runtime, state, args);
       return { ok: false, error: 'action 必须是 search / enable / release / call' };
     },
   };

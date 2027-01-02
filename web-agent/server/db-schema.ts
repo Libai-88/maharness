@@ -78,6 +78,8 @@ export interface ModelRow {
   updatedAt: number;
   /** 模型级缓存覆盖（CacheCapabilityOverride，JSON 列 cache_profile 解析后的对象） */
   cacheProfile?: import('../kernel/plugin-api').CacheCapabilityOverride | null;
+  /** 模型级供应商兼容画像覆盖（JSON 列 compat_profile 解析后的对象） */
+  compatProfile?: import('../contracts/compat-profile').CompatProfileOverride | null;
 }
 
 /** 用户人设行 */

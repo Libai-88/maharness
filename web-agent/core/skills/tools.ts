@@ -164,12 +164,13 @@ function registerGetTool(ctx: PluginContext, deps: SkillToolDeps): void {
         const r = deps.get(String(args.name ?? ''), tctx.sandboxRoot);
         if (!r.ok) return { ok: false, error: r.error };
         const e = deps.entryOf(String(args.name ?? ''), tctx.sandboxRoot);
-        const row = deps.ledger.row(String(args.name));
+        const canonical = e?.name ?? String(args.name ?? '');
+        const row = deps.ledger.row(canonical);
         row.reads++;
         row.bodyTokens += deps.estimateTokens(r.content ?? '');
         row.lastReadAt = Date.now();
         deps.ledger.markDirty();
-        deps.activeSkills.set(deps.activeKey(tctx.tenantId, tctx.sessionId), { name: String(args.name ?? ''), at: Date.now() });
+        deps.activeSkills.set(deps.activeKey(tctx.tenantId, tctx.sessionId), { name: canonical, at: Date.now() });
         return {
           ok: true,
           data: {

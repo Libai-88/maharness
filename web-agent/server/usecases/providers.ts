@@ -6,6 +6,7 @@
  */
 import { observeModelRequest, type ModelCallScope } from '../../kernel/model-call';
 import { MODEL_SCHEMA_VERSION, stableModelIdentity } from '../../kernel/model-schema';
+import { resolveCompatProfile } from '../../contracts/compat-profile';
 import type { ProviderGateway } from '../../kernel/provider-gateway';
 import type { Kernel } from '../../kernel';
 import { getProviderHealth } from '../host/adapters/chat';
@@ -97,6 +98,8 @@ function buildDiagnosticModel(
     priceOut: m.priceOut ?? 0,
     source: m.source ?? 'unknown',
     ...(m.cacheProfile ? { cacheProfile: m.cacheProfile } : {}),
+    ...(m.compatProfile ? { compatProfile: m.compatProfile } : {}),
+    effectiveCompatProfile: resolveCompatProfile(provider.protocol ?? 'openai', provider.id, m.modelId, m.compatProfile ?? null),
     ...(effectiveCacheProfile ? { effectiveCacheProfile } : {}),
   };
 }

@@ -136,6 +136,28 @@ function toJson5SubsetJson(text: string): string {
   return out;
 }
 
+/** 从“这是参数：{...}”这类带前后缀文本里截取第一个括号配平的 JSON 对象（忽略字符串内括号）。 */
+function extractFirstJsonObject(input: string): string {
+  const start = input.indexOf('{');
+  if (start < 0) return input;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < input.length; i++) {
+    const ch = input[i]!;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}' && --depth === 0) return input.slice(start, i + 1);
+  }
+  return input;
+}
+
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
@@ -155,6 +177,11 @@ const ATTEMPTS: Attempt[] = [
   {
     labels: ['strip-code-fence', 'fix-invalid-escape', 'json5-subset'],
     transform: (s) => toJson5SubsetJson(repairDoubleQuotedEscapes(stripCodeFence(s))),
+  },
+  { labels: ['extract-json-object'], transform: (s) => extractFirstJsonObject(s) },
+  {
+    labels: ['extract-json-object', 'fix-invalid-escape', 'json5-subset'],
+    transform: (s) => toJson5SubsetJson(repairDoubleQuotedEscapes(extractFirstJsonObject(s))),
   },
 ];
 
