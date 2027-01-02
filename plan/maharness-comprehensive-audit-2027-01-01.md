@@ -246,3 +246,7 @@ node .release/verify-release.mjs --repo Libai-88/maharness --tag latest --verify
 - UI `npm run typecheck` 通过；`npm test` **83 文件 / 350 例全部通过**；`npm run build` 通过（`main-BrPjiCk6.js` 379.48KB）；`preflight` **12/12 通过（41.2s）**，kernel 行数预算维持 14246 基线未放宽（通过精简 `tokens.ts` 复用实现抵消新增行数）。
 - E2E 回归修复：远端 CI 全量 Playwright 发现 `chat-layout.spec.ts:729` 断言新消息入场后 `data-motion-fresh="true"` 归零；已让 `EnterMotion` 在保持首次挂载元素类型不切换（避免卸载重挂闪烁）的前提下，随 `fresh` 变为 false 更新 `data-motion-fresh`，新消息仍保留 rise 入场动效，本地目标 E2E 用例通过。
 - 结论：本轮在请求 token 统计分项上达到约 8–22x，前端首屏/切会话在无头浏览器口径约 -7% 至 -12%，**未达到端到端性能 10x、体验 5x**；不以删除功能/动效/画质或放宽门禁换取虚报数字，后续继续以真实 CPU profile 寻找可验证热点。
+### 18.5 远端闭环与发布（2027-01-02）
+
+- `19431d8f` 推送后 CI `53253306998` success、E2E `53253306988` success、CodeQL `53253306970` success；Release `53255142505` success，semantic-release 发布 **v0.23.11**（release commit `df3a703b`，12 项资产：安装包/zip 及 `.sha256`、`.sig`、SBOM、UI tar、RELEASE.json、SHA256SUMS、build-info.json）。
+- 本地已 `git pull --ff-only` 同步 `v0.23.11` 并按桌面唯一入口重建 `desktop/dist-portable/maharness-desktop-0.23.11-win-x64/`（534.4 MB）；zip 163.0 MB（SHA-256 `07339387fab7e9f69892d1a74f33f2ba7a0f134975e43a7734ac34867eda7d60`）、NSIS 安装包 148.0 MB（SHA-256 `892ce42d0c5f6efba26d3a4c78ab187c3adac53685831714ffc64bd93c0db9b3`）。本地构建与 CI 发布资产分别编译，哈希不同属正常。
